@@ -24,6 +24,7 @@ partial class Desktop {
     volatile int audioLevel;
     Button chevron;
     Point dragStart;
+    bool dragArmed;
     int dock=1;
 
     // The companion: a single bar (the live dot, the field, send), a fact line
@@ -41,17 +42,19 @@ partial class Desktop {
         bubble.Content=card;
         var body=new StackPanel{Cursor=Cursors.Arrow};card.Child=body;
         // Drag the bar by any empty part of it to dock at the left, middle or right of the top edge.
-        card.MouseLeftButtonDown+=(s,e)=>{dragStart=System.Windows.Forms.Cursor.Position.ToPoint();card.CaptureMouse();};
+        // No mouse capture, so clicks on the reply and the buttons still arrive.
+        card.MouseLeftButtonDown+=(s,e)=>{dragStart=System.Windows.Forms.Cursor.Position.ToPoint();dragArmed=true;};
         card.MouseMove+=(s,e)=>{
-            if(!card.IsMouseCaptured || e.LeftButton!=MouseButtonState.Pressed)return;
+            if(!dragArmed)return;
+            if(e.LeftButton!=MouseButtonState.Pressed){dragArmed=false;return;}
             var p=System.Windows.Forms.Cursor.Position.ToPoint();
             if((p-dragStart).Length<6)return;
-            card.ReleaseMouseCapture();bubble.DragMove();
+            dragArmed=false;bubble.DragMove();
             var area=SystemParameters.WorkArea;
             dock=Math.Max(0,Math.Min(2,(int)((bubble.Left+bubble.ActualWidth/2-area.Left)/area.Width*3)));
             PositionBar();
         };
-        card.MouseLeftButtonUp+=delegate{if(card.IsMouseCaptured)card.ReleaseMouseCapture();};
+        card.MouseLeftButtonUp+=delegate{dragArmed=false;};
 
         var bar=new DockPanel();body.Children.Add(bar);
         liveDot=new Ellipse{Width=Theme.DotSize,Height=Theme.DotSize,Margin=Theme.After,VerticalAlignment=VerticalAlignment.Center};
