@@ -21,6 +21,14 @@ Click **Open companion** or press **Ctrl + Space** to bring up the orb. Hover ov
 - Model sessions can include recent requests and short results for up to ten minutes on the same provider, model and target. Scope changes, Settings, the plus button and Clear reset this in-memory context. The model may receive these notes and your optional custom instructions. Keep secrets out of both.
 - Say or type “clear drawings” and submit to dismiss arrows. Guide can display several named pointers at once on the primary display. Labels expire after 12 seconds.
 
+## Check setup
+
+Settings, **Check setup**, checks what a task needs before anything is shared: the installed files, one-app sharing on this Windows build, the keyboard hook behind Esc twice, the speech language and microphone, the local model server when you use Ollama or LM Studio, and apps that run as administrator. Each line says what is wrong and the one thing to do. A check that could not run says "Not checked", never "Ready".
+
+**Test model connection** sends one short text message to the model you chose, with no screenshot, and only when you click it. A hosted model may count a few tokens. The key never appears in its answer.
+
+An app that runs as administrator is marked "administrator" in the app list. Freefall refuses a Background task in it, because Windows blocks its clicks and typing there and Esc twice may not be heard. Dry run and Guide still work.
+
 ## Local commands
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Freefall’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.

@@ -213,7 +213,7 @@ partial class Desktop {
                 if(p.Id==selfId || p.MainWindowHandle==IntPtr.Zero ||
                     p.ProcessName.Equals("WindowsTerminal",StringComparison.OrdinalIgnoreCase)) continue;
                 string id=p.Id+"-"+p.StartTime.ToFileTimeUtc();
-                Scope.Items.Add(p.ProcessName+"   ·   "+p.Id); identities.Add(id);
+                Scope.Items.Add(p.ProcessName+"   ·   "+p.Id+AppTags(p)); identities.Add(id);
             } catch { }
         }
     }
