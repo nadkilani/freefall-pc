@@ -416,6 +416,10 @@ class GeminiComputerUseProvider:
     supports_images = True
     supports_audio_in = False
     coordinate_space = "pixels"  # denormalizes the 0-999 grid itself before emitting lines
+    # The model points on its own 0-999 grid whatever a prompt says. A caller that
+    # asks for one point (live/resolve.py) words the request on that grid and reads
+    # a plain-text answer, which reaches it as a say line, on that grid too.
+    native_grid = True
 
     def __init__(
         self,

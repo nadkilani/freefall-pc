@@ -211,6 +211,9 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
     return group[i], best
 
 
+_SAID_CLICK = re.compile(r'\s*say\s+"\s*(click\s+\d+\s+\d+)\s*"\s*$', re.I)
+
+
 class ProviderGrounder:
     """Ask a vision model for one `click X Y` line on the newest frame.
 
@@ -235,9 +238,13 @@ class ProviderGrounder:
         from ..providers.cutoff import ReplyCutOff
 
         grid = coordinate_space(self.provider) == NORM1000  # e.g. Gemini models point on a 0-1000 grid
+        # A computer-use model points on its own grid and its adapter maps the
+        # action to pixels. Asked for pixels it sometimes answers in text on
+        # the grid instead, which the adapter can only pass on as a say line.
+        native = getattr(self.provider, "native_grid", False) is True
         units = (
             f"on a 0-{GRID} grid (0 0 top-left, {GRID} {GRID} bottom-right)"
-            if grid
+            if grid or native
             else f"in screenshot pixels (the screenshot is {frame.width}x{frame.height})"
         )
         prompt = (
@@ -260,14 +267,24 @@ class ProviderGrounder:
         t = getattr(self.provider, "timing", None)
         self.input_tokens += getattr(t, "input_tokens", 0) or 0
         self.output_tokens += getattr(t, "output_tokens", 0) or 0
-        for line in text.splitlines():
-            if grid:
+        def point(line: str, on_grid: bool) -> tuple[int, int] | None:
+            if on_grid:
                 p = parse_line(line, width=GRID + 1, height=GRID + 1)
                 p = grid_to_frame(p, frame.width, frame.height) if isinstance(p, Command) else p
             else:
                 p = parse_line(line, width=frame.width, height=frame.height)
             if isinstance(p, Command) and p.verb in POINTER and "x" in p.args:
                 return int(p.args["x"]), int(p.args["y"])
+            return None
+
+        for line in text.splitlines():
+            found = point(line, grid)
+            if found is None and native:
+                # The model's answer as text: `say "click 391 505"`, on its grid.
+                said = _SAID_CLICK.match(line)
+                found = point(said.group(1), True) if said else None
+            if found is not None:
+                return found
         return None
 
 

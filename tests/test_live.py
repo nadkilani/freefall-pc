@@ -790,6 +790,41 @@ def test_grounder_follows_the_provider_coordinate_space():
     assert "1000x800" in px.prompt
 
 
+def test_grounder_reads_a_computer_use_model_that_answers_in_text():
+    """Measured against the real service: asked for pixels, the computer-use
+    model sometimes wrote `click 391 505` as text on its own 0-1000 grid. The
+    adapter passes text on as a say line, and the point was lost."""
+    from freefall.live.resolve import ProviderGrounder
+
+    class Stub:
+        coordinate_space, native_grid = "pixels", True
+
+        def __init__(self, reply):
+            self.reply, self.prompt = reply, ""
+
+        async def stream(self, msgs, images=None, max_tokens=0):
+            self.prompt = msgs[-1].content
+            yield self.reply
+
+    def locate(reply, native=True):
+        g = ProviderGrounder.__new__(ProviderGrounder)
+        g.provider, g.calls, g.input_tokens, g.output_tokens = Stub(reply), 0, 0, 0
+        g.provider.native_grid = native
+        frame = Frame(jpeg(1280, 800), 1280, 800, 0.0)
+        return asyncio.run(g.locate("Press me", frame)), g.provider.prompt
+
+    # The native action, already mapped to pixels by the adapter.
+    point, prompt = locate("click 500 404")
+    assert point == (500, 404) and "0-1000 grid" in prompt and "1280x800" not in prompt
+    # The text answer on the grid: 391/1000 of 1280 wide, 505/1000 of 800 high.
+    point, _ = locate('say "click 391 505"')
+    assert point is not None and abs(point[0] - 500) <= 2 and abs(point[1] - 404) <= 2
+    assert locate('say "not found"')[0] is None
+    assert locate('say "click the button"')[0] is None
+    # Any other provider's say line is never read as a point.
+    assert locate('say "click 391 505"', native=False)[0] is None
+
+
 def test_act_failed_ignores_words_inside_the_command():
     assert not act_failed('type "busy" (ok)')
     assert not act_failed('type "error log" (ok, simulated)')
