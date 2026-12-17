@@ -23,6 +23,7 @@ from websockets.asyncio.server import serve
 
 ROOT = Path(__file__).resolve().parents[1]
 IDLE_SECONDS = 7
+TASK = "fixture"
 # clients/core/src/session.rs MAX_CAPTURES_PER_MINUTE, MAX_FRAME_BYTES_PER_MINUTE
 CAP_FRAMES_PER_MINUTE = 240
 CAP_BYTES_PER_MINUTE = 2_048_000 * 60
@@ -102,7 +103,8 @@ async def measure(exe, fixture, hwnd, identity):
             assert ctypes.windll.user32.SendMessageW(hwnd, 0x8002, 0, 0)
             await asyncio.sleep(.18)
             assert not await press(frame), "stale element acted on"
-            await send("task.updated", task_id=1, state="done", title="test")
+            # RunEnd ignores completion for a different request on this session.
+            await send("task.updated", task_id=1, state="done", title=TASK)
             done.set_result({
                 "client": str(exe), "change_to_frame_ms": stats(delay), "frame_to_action_ms": stats(act),
                 "idle_frames_per_minute": round(media["frames"] * 60 / IDLE_SECONDS),
@@ -113,7 +115,7 @@ async def measure(exe, fixture, hwnd, identity):
     async with serve(mock, "127.0.0.1", 0, max_size=8 << 20, logger=ws_logger()) as server:
         port = server.sockets[0].getsockname()[1]
         proc = await asyncio.create_subprocess_exec(exe, "--brain", f"ws://127.0.0.1:{port}/v1/session",
-            "--mode", "background", "--private", "freefall-fixture", "--text", "fixture", "--seconds", "65",
+            "--mode", "background", "--private", "freefall-fixture", "--text", TASK, "--seconds", "65",
             env=dict(os.environ, FREEFALL_PC_TARGET=identity), creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             result = await asyncio.wait_for(done, 65)
