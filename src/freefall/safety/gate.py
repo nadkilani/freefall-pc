@@ -491,19 +491,91 @@ def windows_deny(text: str) -> bool:
     escapes, as the Unix check drops a backslash before a letter; then the
     same on the text with its cmd.exe variables expanded, and on the text
     with the PowerShell variables it calls (`& $c`) replaced by their
-    values (_ps_called_text; a value that is not a known literal denies)."""
+    values (_ps_called_text; a value that is not a known literal denies).
+    Each reading is also checked with an encoded-command switch's colon
+    read as a space (_windows_variants)."""
     expanded = _cmd_variable_text(text)
     if expanded is None:
         return True  # too long to expand: fail closed
     called = _ps_called_text(text)
     if called is None:
         return True  # calls a variable whose value is not known: fail closed
-    for t in dict.fromkeys((text, expanded, called)):
+    for t in _windows_variants((text, expanded, called)):
         if WINDOWS_DENY_TEXT.search(t):
             return True
         if "^" in t and WINDOWS_DENY_TEXT.search(_CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", t))):
             return True
         if any(ch in t for ch in "^`'\"") and WINDOWS_DENY_TEXT.search(_windows_unescaped(t)):
+            return True
+    return False
+
+
+# Invisible marks (the original project's 0.3.0 release): the format
+# characters decide/local.py drops (soft hyphen, zero-width characters,
+# direction marks, variation selectors) and combining marks. One before a
+# command ("\u200bdel C:\x") hides it from the patterns. windows_asks reads
+# text without them; windows_deny does not yet, because the Rust gate's
+# parity fixture (clients/brain/gate) pins the deny verdicts of such texts.
+_INVISIBLE_MARKS = (
+    "\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b-\u200f\u202a-\u202e"
+    "\u2060-\u206f\u3164\ufe00-\ufe0f\ufeff\uffa0\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f"
+)
+_MARKS = re.compile(f"[{_INVISIBLE_MARKS}]")
+# PowerShell takes a switch's value after a colon: -enc:X, -EncodedCommand:X,
+# -e:X and the quoted -"enc":X run an encoded command like -enc X.
+_PS_ENCODED_COLON = re.compile(
+    r"""([-/–—―]++['"]?e(?:c|n(?:c(?:o(?:d(?:ed?\w*+)?)?)?)?)?['"]?):""",
+    re.I,
+)
+
+
+def _windows_variants(texts, marks: bool = False) -> list[str]:
+    """Each text, then (with `marks`) the same without invisible marks, and
+    with an encoded command's colon read as a space, when that changes it.
+    More readings only add matches."""
+    out: dict[str, None] = {}
+    for t in texts:
+        out[t] = None
+        if marks and _MARKS.search(t):
+            t = _MARKS.sub("", t)
+            out[t] = None
+        if ":" in t:
+            out[_PS_ENCODED_COLON.sub(r"\1 ", t)] = None
+    return list(out)
+
+
+# Changes that lower Microsoft Defender's protection without turning it off
+# ask on a Windows client (the original project's 0.3.0 release): any
+# Set-MpPreference or Add-MpPreference not already denied above
+# (-MAPSReporting 0, -PUAProtection 0, -EnableControlledFolderAccess
+# Disabled, -SubmitSamplesConsent NeverSend, the ...ThreatDefaultAction Allow
+# switches, -AttackSurfaceReductionOnlyExclusions,
+# -ControlledFolderAccessAllowedApplications), its registry policy keys
+# through reg add, Set-ItemProperty or New-ItemProperty, its WMI or CIM class
+# MSFT_MpPreference, and stopping or reconfiguring its service WinDefend.
+WINDOWS_ASK_TEXT = re.compile(
+    r"\b(?:set|add)-mppreference\b"
+    r"|\breg(?:\.exe)?\s++add\b[^;&|\r\n]*windows\s*+defender"
+    r"|\b(?:set|new)-itemproperty\b[^;&|\r\n]*windows\s*+defender"
+    r"|\bmsft_mppreference\b"
+    r"|\bsc(?:\.exe)?\s++(?:stop|config|delete)\s++windefend\b"
+    r"|\b(?:stop|set|suspend)-service\b[^;&|\r\n]*\bwindefend\b"
+    r"|\bnet(?:\.exe)?\s++stop\s++windefend\b",
+    re.I,
+)
+DEFENDER_REASON = "changes Microsoft Defender's protection"
+
+
+def windows_asks(text: str) -> bool:
+    """WINDOWS_ASK_TEXT on the text and the readings windows_deny checks
+    (cmd.exe variables, carets, quotes and backticks, invisible marks)."""
+    expanded = _cmd_variable_text(text)
+    for t in _windows_variants((t for t in (text, expanded) if t is not None), marks=True):
+        if WINDOWS_ASK_TEXT.search(t):
+            return True
+        if "^" in t and WINDOWS_ASK_TEXT.search(_CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", t))):
+            return True
+        if any(ch in t for ch in "^`'\"") and WINDOWS_ASK_TEXT.search(_windows_unescaped(t)):
             return True
     return False
 
@@ -1681,6 +1753,10 @@ class SafetyGate:
         agent = starts_freefall_agent(text)
         if agent == "deny":
             return Verdict("deny", "starts another Freefall agent with its checks off")
+        # After the agent deny: "sc stop WinDefend && freefall run --yes-live
+        # x" is refused, not asked.
+        if self.platform == "windows" and (windows_asks(text) or (joined != text and windows_asks(joined))):
+            return Verdict("confirm", DEFENDER_REASON)
         if agent == "confirm":
             return Verdict("confirm", "starts another Freefall agent")
         # A $'...' anywhere whose escape spells a letter or digit, as in
