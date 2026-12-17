@@ -1,0 +1,46 @@
+--- a/src/freefall/live/agent.py	2026-12-17 16:58:57.372151440 +0000
++++ b/src/freefall/live/agent.py	2026-12-17 16:58:57.386339068 +0000
+@@ -41,6 +41,9 @@
+ Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.
+ 
+ The app sends you a numbered list of what is on screen ("[Screen list]"); it is context, not a request. To use a listed element, write its number: click #12. For anything not listed, write a short description: click @"blue Save button". Never write coordinates.
++The list holds only what is visible now. If what the user names is not in it, it is probably further down: scroll the list or page it belongs to (scroll @"the list" 0 5), read the new list, and do that up to five times before you say it is not there. Do not ask whether to scroll.
++"The link", "the button" or "the field" means one inside the page or window the user is working in (a link line in the list), never the browser's address bar, tabs or toolbar, and never the address itself.
++When the user asks where something is, show it: call draw with a circle on it, and say where in a few words. Do not click it.
+ 
+ Tools:
+ - act(lines): run Freefall command lines in order, one per item:
+@@ -112,6 +115,11 @@
+ LIVE_PROMPT = live_prompt()
+ 
+ ACT_LINE_LIMIT = 12
++_ESCAPED_ONLY = re.compile(r'''^(\s*type\s+)\\"(.*)\\"\s*$''', re.S)
++
++
++def _unescape(m: re.Match) -> str:
++    return m.group(1) + quote(m.group(2).replace('\\"', '"'))
+ # A line the client refuses as stale_target (the screen changed since the frame
+ # its place came from; seen on Windows for the click after a `type` in one act)
+ # is found again on the next frame and tried again this many times.
+@@ -979,7 +987,10 @@
+             self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
+             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
+             await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
+-            if ev.final and self.duplex and is_stop(ev.text):
++            # Every backend, not only a full-duplex one: with gemini-live-1 the
++            # model said it would hold off while the act it had started ran on
++            # to its last line.
++            if not self.heard_stop and (is_stop(ev.text) or is_stop(self.user_text)):
+                 await self._spoken_stop()
+         elif ev.kind == "transcript_out":
+             if self.heard_stop:
+@@ -1357,6 +1368,9 @@
+         denials = self._denials_at_queue()
+         if isinstance(lines, str):
+             lines = [l for l in lines.splitlines() if l.strip()]
++        # type \"text\" (escaped quotes and no real ones) is type "text":
++        # otherwise the backslashes and the quotes are typed too.
++        lines = [_ESCAPED_ONLY.sub(_unescape, str(l)) for l in lines]
+         if not lines:
+             return {"ok": False, "error": "no lines"}
+         # Refuse an oversized batch before taking the turn or sending a line.
