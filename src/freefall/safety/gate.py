@@ -1710,6 +1710,11 @@ class SafetyGate:
         self.confirm = confirm
         self.live = live
         self.confirmations = confirmations
+        # Confirmations open now, and answered so far: the brain's stale-plan
+        # watch looks away while one is open (the app's review window is on
+        # screen) and starts again from the screen after it closes.
+        self.asking = 0
+        self.answered = 0
         self.held: set[str] = set()
         # Typed since the last Return (TYPED_LINE_CAP); updated in finalize.
         # The server gives every gate of a session the session's record.
@@ -2191,10 +2196,14 @@ class SafetyGate:
         if v.action == "confirm" and self.live:
             ok = False
             if self.confirm is not None:
+                self.asking += 1
                 try:
                     ok = await self.confirm(cmd, v)
                 except Exception:
                     ok = False
+                finally:
+                    self.asking -= 1
+                    self.answered += 1
             if ok:
                 v.action, v.reason = "allow", v.reason + " (confirmed by user)"
             else:

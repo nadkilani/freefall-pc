@@ -2279,8 +2279,21 @@ class Brain:
         right after our own action) triggers a `needs_replan` question."""
         checked_seq = 0
         base = self.ring.newest()  # what the planner was shown
+        answered = getattr(self.gate, "answered", 0)
         while True:
             await asyncio.sleep(0.1)
+            if getattr(self.gate, "asking", 0):
+                # A confirmation is open: the screen shows the question (the
+                # app's review window may be in the capture), not a stale
+                # plan. Asking needs_replan here dropped the step the user
+                # then approved.
+                continue
+            if getattr(self.gate, "answered", 0) != answered:
+                # Just answered: start again from the screen as it is now.
+                answered = self.gate.answered
+                base = self.ring.newest()
+                checked_seq = base.seq if base is not None else checked_seq
+                continue
             f = self.ring.newest()
             if f is None or not f.changed or f.t <= request_t or f.seq <= checked_seq:
                 continue

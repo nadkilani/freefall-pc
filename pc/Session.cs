@@ -81,7 +81,10 @@ partial class Desktop {
             Topmost=true,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterScreen,UseLayoutRounding=true};
         Ui.Paint(w,Window.BackgroundProperty,Token.Ground);Ui.Paint(w,Window.ForegroundProperty,Token.Ink);
         w.SetResourceReference(Window.FontFamilyProperty,"FontSans");w.FontSize=Theme.SizeBody;
-        w.SourceInitialized+=delegate{Chrome(w);};
+        // Kept out of screen capture like the companion bubble: the brain's
+        // stale-plan check must not see the review as a change in the app.
+        // The self-test's -review.png is rendered from the visual tree, not captured.
+        w.SourceInitialized+=delegate{Chrome(w);SetWindowDisplayAffinity(new System.Windows.Interop.WindowInteropHelper(w).Handle,0x11);};
         var stack=new StackPanel{Margin=Theme.WindowPad};
         stack.Children.Add(Ui.Text("Review one action",Theme.SayLarge,Token.Ink));
         var where=Ui.Text(scope,Theme.Body,Token.Ink);where.TextWrapping=TextWrapping.Wrap;where.TextTrimming=TextTrimming.None;where.Margin=Theme.NoteGap;
