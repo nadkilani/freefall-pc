@@ -848,10 +848,28 @@ def normalize_for_deny(text: str) -> str:
     )
     done = []
     for r in readings:
-        r = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", r)
-        # The shell drops a backslash before a letter or digit: s\udo runs sudo.
-        done.append(re.sub(r"\\(?=[A-Za-z0-9])", "", r))
+        done.append(_unquoted(r))
+    # One more reading of each: what the shell expands away (_shell_expanded),
+    # before and after the quotes go ("rm$@" and {'rm',-rf} both run rm).
+    done += [x for r in readings for x in (_unquoted(_shell_expanded(r)), _shell_expanded(_unquoted(r)))]
     return READINGS_SEP.join(dict.fromkeys(done))
+
+
+def _unquoted(r: str) -> str:
+    r = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", r)
+    # The shell drops a backslash before a letter or digit: s\udo runs sudo.
+    return re.sub(r"\\(?=[A-Za-z0-9])", "", r)
+
+
+# $@ and $* (also ${@}, ${*}) expand to nothing when the shell has no
+# positional parameters, as in an interactive terminal: rm$@ -rf runs rm -rf.
+_EMPTY_PARAMS = re.compile(r"\$(?:[@*]|\{[@*]\})")
+
+
+def _shell_expanded(text: str) -> str:
+    """`text` with what an interactive shell expands away dropped. An extra
+    reading for normalize_for_deny: it never replaces one."""
+    return _EMPTY_PARAMS.sub("", text)
 
 
 def normalize_for_deny_v1(text: str) -> str:
