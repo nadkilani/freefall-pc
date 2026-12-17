@@ -24,6 +24,7 @@ partial class Desktop {
     TextBlock videoResult;
     Button videoBack, videoAgain;
     double videoStart=-1, videoFound=-1, videoBegan=-1;
+    string videoIdentity="";   // the app instance the result is about: its controls move only that video
 
     void Init_VideoSearch(){
         var find=Ui.Plain("Find a moment in this video","Find a moment in this video",delegate{VideoAsk();});
@@ -64,7 +65,7 @@ partial class Desktop {
         // usage limit, a problem) still offers to put it back.
         On("video_start",e=>{object start;e.Data.TryGetValue("start",out start);videoBegan=start==null?-1:Convert.ToDouble(start);});
         ScopeChanged+=VideoShow;
-        TaskStarting+=delegate{videoBegan=-1;if(videoPending==null || !videoPending.ContainsKey("seek")){videoStart=videoFound=-1;}VideoShow();};
+        TaskStarting+=delegate(RunPlan plan){videoBegan=-1;if(videoPending==null || !videoPending.ContainsKey("seek")){videoStart=videoFound=-1;}if(videoPending!=null)videoIdentity=plan.Identity??"";VideoShow();};
         TaskEnded+=r=>{
             if(videoBegan>=0 && videoStart<0){
                 videoStart=videoBegan;videoFound=-1;
@@ -85,14 +86,16 @@ partial class Desktop {
         return cut>0?scope.Substring(0,cut):scope;
     }
     bool VideoReady {get{return !Demo && cfg.Vendor!=7 && !Busy && !paused && VideoApp()!=null;}}
+    // The app chosen now is the instance the result came from (another app, or the player restarted: no).
+    bool VideoHere {get{int i=Scope.SelectedIndex;return (i>0 && i<identities.Count?identities[i]:"")==videoIdentity;}}
     void VideoShow(){
         if(videoOffer==null)return;
         string app=VideoApp();
         videoOffer.Visibility=Show(VideoReady && VideoPlayers.Any(p=>p.Equals(app,StringComparison.OrdinalIgnoreCase)) && videoStart<0);
-        videoResultCard.Visibility=Show(videoStart>=0 && !Busy);
+        videoResultCard.Visibility=Show(videoStart>=0 && !Busy && VideoHere);
         videoBack.Content="Back to "+VideoTimes.Say(Math.Max(0,videoStart));
         videoAgain.Content="Go to "+VideoTimes.Say(Math.Max(0,videoFound));
-        videoBack.IsEnabled=videoAgain.IsEnabled=VideoReady;
+        videoBack.IsEnabled=videoAgain.IsEnabled=VideoReady && VideoHere;
         videoAgain.Visibility=Show(videoFound>=0);
         if(Dashboard!=null)Dashboard.Visibility=Show(Dashboard.Children.OfType<UIElement>().Any(c=>c.Visibility==Visibility.Visible));
     }
@@ -141,23 +144,26 @@ partial class Desktop {
     }
     // Move the video (the result row's controls): another approved Background task.
     void VideoJump(double seconds){
-        if(seconds<0 || !VideoReady)return;
+        if(seconds<0 || !VideoReady || !VideoHere)return;
         VideoRun(new Dictionary<string,object>{{"seek",seconds}},"Move the video to "+VideoTimes.Say(seconds));
     }
     async void VideoRun(Dictionary<string,object> spec,string task){
         if(Busy)return;
+        int before=mode;
         SetMode(2);
         Prompt.Text=task;
         videoPending=spec;
         try{await Run();}
         catch(Exception ex){Add("Issue",ex.Message);}
-        finally{videoPending=null;VideoShow();}
+        // The person's own mode comes back, unless the search was paused and waits for Resume.
+        finally{videoPending=null;if(!Busy && !paused && mode==2)SetMode(before);VideoShow();}
     }
 
     async Task Check_VideoSearch(){
         Restore();Back();
         if(videoOffer.Visibility==Visibility.Visible || videoResultCard.Visibility==Visibility.Visible)throw new Exception("Video search shown on the first screen");
-        // A result as the worker sends it.
+        // A result as the worker sends it, about the app chosen now (none in the demo).
+        videoIdentity="";
         Dispatch(new Dictionary<string,object>{{"kind","video_moment"},{"text","Found at 0:25."},{"found",true},{"at",25.0},{"start",190.0},{"reason","the settings dialog is open"}});
         if(videoResultCard.Visibility!=Visibility.Visible || videoResult.Text!="Found at 0:25 · the settings dialog is open" ||
            (string)videoBack.Content!="Back to 3:10" || (string)videoAgain.Content!="Go to 0:25")
@@ -166,6 +172,10 @@ partial class Desktop {
         if(videoBack.IsEnabled)throw new Exception("Video controls enabled in the offline demo");
         Dispatch(new Dictionary<string,object>{{"kind","video_moment"},{"text","No reliable match."},{"found",false},{"at",null},{"start",10.0},{"reason",""}});
         if(videoResult.Text!="No reliable match · the video is back at 0:10" || videoAgain.Visibility==Visibility.Visible)throw new Exception("Bad no-match row: "+videoResult.Text);
+        // Another app, or the player started again: the result and its controls are not offered there.
+        videoIdentity="4312-1";VideoShow();
+        if(videoResultCard.Visibility==Visibility.Visible || videoBack.IsEnabled)throw new Exception("A video result is offered for another app");
+        videoIdentity="";VideoShow();
         Back();
         if(videoResultCard.Visibility==Visibility.Visible)throw new Exception("The video result outlived the cleared activity");
         // A search stopped part way still offers to put the video back.
@@ -173,6 +183,11 @@ partial class Desktop {
         Raise(TaskEnded,new TaskResult{Task="Find where x appears in the video",Mode=2,Answer="",Outcome="stopped"});
         if(videoResultCard.Visibility!=Visibility.Visible || (string)videoBack.Content!="Back to 0:42")throw new Exception("No way back after a stopped search");
         Back();
+        // A search that does not start (here: no app chosen) leaves the person's mode as it was.
+        int savedMode=mode;SetMode(0);
+        VideoRun(new Dictionary<string,object>{{"what","x"}},"Find where x appears in the video");
+        if(mode!=0 || videoPending!=null)throw new Exception("A video search left the mode at Background");
+        Prompt.Clear();SetMode(savedMode);Back();
         await Task.Yield();
     }
 }
