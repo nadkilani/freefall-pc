@@ -27,6 +27,8 @@ For [#36](https://github.com/nadkilani/freefall-pc/issues/36), the rows above co
 
 After building as described in [the Windows guide](README.md), run `./pc/verify.ps1 -Fixture -Voice` in PowerShell 7. The disposable fixture never sends mail or contacts an external service. For a delayed grant and a real review timeout, set `$env:PC_SLOW_REVIEW="1"` before running `pc/review_test.py` with the bundled Python. Do not run two fixture suites concurrently.
 
+To check worker shutdown, use a Windows developer Python with psutil installed and run `python pc/check_workers.py dist/FreefallPC` from the repository root. Supply the actual folder containing FreefallPC.exe for another build. This starts only the bundled worker in simulation or with intentionally rejected input. It checks completion, Unicode, consent, mode and length limits, disconnects at startup and during a session, and forced worker termination. It tracks native children of each test worker and fails if one is still running after two seconds.
+
 The screen benchmark uses twelve changes per build. It measures from the fixture acknowledging the field change to the accessibility observation, then to acknowledgement of the press. It excludes model latency. On this machine, neither client pressed the replacement button.
 
 | Measurement | Installed | Candidate |
