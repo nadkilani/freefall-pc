@@ -152,7 +152,7 @@ Your API keys and settings are stored encrypted on your PC. Jump Master keeps no
 
 The 0.4.0 download lacks everything in [What comes with the next release](#what-comes-with-the-next-release). These limits stay after that release.
 
-- Drive and Live voice have passed automated tests only. Nobody has tried them by hand on a real PC yet ([#10](https://github.com/nadkilani/jump-master/issues/10)).
+- Drive and Live voice have passed automated tests only. Nobody has tried them by hand on a real PC yet ([#65](https://github.com/nadkilani/jump-master/issues/65) lists what to try).
 - Hands-free requests and dictation work from the text Windows makes of your speech. Only Live voice sends your voice to a model.
 - The installer is not signed. The update check is built and stays switched off until releases are signed ([#35](https://github.com/nadkilani/jump-master/issues/35)).
 - It counts requests, tokens and screenshots and shows no cost ([#15](https://github.com/nadkilani/jump-master/issues/15)).
