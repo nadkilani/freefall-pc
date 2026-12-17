@@ -43,9 +43,10 @@ sealed partial class Notebook : IDisposable {
         }catch{lease.Dispose();throw;}
     }
     public void Dispose(){lease.Dispose();}
-    void Change(Action<Data> change){
+    void Change(Action<Data> change,bool keepNotes=false){
         var next=serializer.Deserialize<Data>(serializer.Serialize(current));
         change(next);
+        if(keepNotes)next.Notes=current.Notes;
         var bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(serializer.Serialize(next)),null,DataProtectionScope.CurrentUser);
         string temp=path+"."+Guid.NewGuid().ToString("N");
         try{

@@ -27,6 +27,7 @@ class Driver {
     exe = tmp_path / "Test.exe"
     subprocess.run([str(CSC), "/nologo", "/r:System.Security.dll", "/r:System.Web.Extensions.dll",
                     "/out:" + str(exe), str(driver), str(PC / "features/workspace/Notebook.cs"),
+                    str(PC / "features/workspace/Lessons.cs"),
                     *(str(PC / "features/workspace" / f) for f in sources)],
                    check=True, timeout=30, cwd=tmp_path)
     subprocess.run([str(exe)], check=True, cwd=tmp_path, timeout=15)
@@ -79,5 +80,35 @@ def test_restore_is_an_edit_and_stale_writes_are_rejected(tmp_path):
             Expect(n.Number==28 && n.History.Count==20 && n.History.First().Body=="23");
             b.Remove(n);
             Expect(!b.Find("").Any());
+        }
+    """)
+
+def test_demonstration_round_trip_and_safe_rehearsal(tmp_path):
+    run_checks(tmp_path, r"""
+        var l=new Notebook.Lesson{Name="Weekly"};
+        var original="Client pending\r\nReport";
+        var first="Client {{input}}\r\nReport";
+        l.Steps.Add(Notebook.Step.Learn(original,first));
+        l.Steps.Add(Notebook.Step.Learn(first,first+"\r\nFor review"));
+        l.Steps.Add(Notebook.Step.Learn("Report","Summary"));
+        using(var b=new Notebook(folder)){
+            var active=b.Save(null,"Brief",original);
+            b.RememberLesson(l);
+            b.Save(active,"Brief","Another client");
+        }
+        using(var b=new Notebook(folder)){
+            var saved=b.Recipes().Single();
+            foreach(string client in new[]{"A","B"})
+                Expect(saved.Rehearse(original,client)=="Client "+client+"\r\nSummary\r\nFor review");
+            foreach(string text in new[]{original+original,"Client pending","unrelated"}){
+                bool refused=false;
+                try{saved.Rehearse(text,"Test");}catch(ArgumentException){refused=true;}
+                Expect(refused);
+            }
+            bool missing=false;
+            try{saved.Rehearse(original,"");}catch(ArgumentException){missing=true;}
+            Expect(missing && b.Find("").Single().Body=="Another client");
+            b.ForgetLesson(saved.Name);
+            Expect(!b.Recipes().Any());
         }
     """)
