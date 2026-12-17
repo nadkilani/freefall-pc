@@ -50,6 +50,8 @@ partial class Desktop {
     [STAThread] static int Main(string[] args) {
         bool test = args.Contains("--check-session") || args.Contains("--check-live") || args.Contains("--check") || args.Contains("--check-voice");
         try {
+            int handed;
+            if(!test && FullAccessStart(args,out handed))return handed;
             if(!test) {
                 bool first;
                 string suffix=System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
