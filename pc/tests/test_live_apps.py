@@ -182,3 +182,89 @@ def test_a_live_session_runs_queued_acts_by_list_number(tmp_path):
     assert argv[argv.index("--mode") + 1] == "drive" and "--desktop" in argv and "--live" in argv
     sent = [c["line"] for s in seen if s.get("type") == "computer.commands" for c in s["data"]["cmds"]]
     assert sent == ["click 25 26", "click 30 6", 'type "hello"'], sent
+
+
+def test_any_name_and_page_rows():
+    text = listed([dict(role="document", title="", x=0, y=0, w=60, h=30), *ELEMENTS])
+    assert lat.find_number(text, "document/field", "*") == next(n for n, r, _ in lat.ldt.entries(text)
+                                                                 if r in ("document", "field"))
+    assert lat.find_number(text, "checkbox", "*") is None
+    rows = listed([dict(role="text", title=f"List entry {i}", x=0, y=i, w=9, h=1) for i in (12, 3, 40)])
+    assert lat.rows_listed(rows) == [3, 12, 40]
+
+
+def test_browser_command_lines(tmp_path):
+    chrome, firefox = lat.BROWSERS["chrome"], lat.BROWSERS["firefox"]
+    args = chrome.args("C:/chrome.exe", "file:///p.html", tmp_path / "c", force=True)
+    assert args[0] == "C:/chrome.exe" and args[-1] == "file:///p.html"
+    assert {"--no-first-run", "--no-default-browser-check", "--disable-sync", "--force-renderer-accessibility",
+            "--user-data-dir=" + str(tmp_path / "c")} <= set(args)
+    assert not any("msEdge" in a for a in args)
+    args = firefox.args("ff.exe", "file:///p.html", tmp_path / "f")
+    assert args == ["ff.exe", "-profile", str(tmp_path / "f"), "-no-remote", "-new-window", "file:///p.html"]
+    assert 'browser.shell.checkDefaultBrowser", false' in (tmp_path / "f" / "user.js").read_text()
+    assert not firefox.force_retry and chrome.force_retry
+    if sys.platform != "win32":
+        assert lat.find_exe("no-such-browser.exe", "Nowhere") is None
+
+
+class PageWorker(FakeWorker):
+    """A page whose rows move as scroll lines say: 10 rows on screen."""
+
+    def __init__(self):
+        super().__init__()
+        self.top, self.lists, self.acts = 1, [], []
+        self.lists.append(self.page())
+
+    def page(self):
+        rows = range(self.top, min(self.top + 10, lat.PAGE_ITEMS + 1))
+        return listed([dict(role="text", title=lat.LAST_ITEM if i == lat.PAGE_ITEMS else f"List entry {i}",
+                            x=0, y=i * 5, w=9, h=4) for i in rows])
+
+    def count(self):
+        return len(self.lists)
+
+    def newest_list(self, after=0):
+        return self.lists[-1]
+
+    def act(self, lines, wait_s=10.0, result_s=20.0):
+        self.acts.append(lines)
+        line = lines[0]
+        if line == "scroll down":
+            return dict(ok=False, lines=lines, ms=3, index=len(self.lists), result_t=time.monotonic(),
+                        reason="scroll needs X Y DX DY")
+        index = len(self.lists)
+        if line.endswith(" 0 120"):
+            self.top += 3
+        elif line.endswith(" 0 600"):
+            self.top += 12
+        elif line == "press end":
+            self.top = lat.PAGE_ITEMS - 9
+        self.lists.append(self.page())
+        return dict(ok=True, lines=lines, ms=5, index=index, result_t=time.monotonic(), reason="")
+
+    def wait_list(self, test, after=0, timeout=10.0):
+        for text in self.lists[after:]:
+            if test(text):
+                return len(self.lists) - 1, time.monotonic(), text
+        return None
+
+
+def test_scroll_steps_report_rows_moved(tmp_path):
+    out = []
+    report = lat.Report(out.append)
+    worker = PageWorker()
+    case = lat.Case("page", report, worker, timeout=30, lists_dir=tmp_path)
+    case.start = 0
+    lat.scroll_steps(case)
+    rows = {r[1]: r for r in report.rows}
+    assert rows["rows_before_scroll"][2] and "rows 1-10" in rows["rows_before_scroll"][4]
+    assert not rows["scroll_down_words"][2]
+    assert rows["scroll_1_notch_moved"][2] and "top row 1 -> 4 (3 rows, ~132 px)" in rows["scroll_1_notch_moved"][4]
+    assert "DY about 400" in rows["scroll_1_notch_moved"][4], rows["scroll_1_notch_moved"]
+    assert "top row 4 -> 16" in rows["scroll_600px_moved"][4]
+    assert rows["end_key_last_item"][2]
+    # The model fills the template with the top row's number (exact name first, not "List entry 10").
+    assert worker.acts[1] == ["scroll {row/text:List entry 1} 0 120"]
+    assert lat.fill(worker.acts[1], worker.lists[0]) == [
+        "scroll #%d 0 120" % next(n for n, _, nm in lat.ldt.entries(worker.lists[0]) if nm == "List entry 1")]

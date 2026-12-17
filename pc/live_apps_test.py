@@ -3,9 +3,9 @@
 Our stand-in for trying Live by hand on a real PC. It starts the packaged
 worker once, with the scripted Live service of pc/live_desktop_test.py (no
 key, no network), and drives real apps on this desktop through the real
-client: Microsoft Edge on a local page, Notepad, File Explorer, the Run
-dialog, Start and Settings. Each request is a tone sent as the microphone
-(one spoken request) and an act the scripted model answers with. The act's
+client: Chrome, Firefox and Edge on a local page, Start, Notepad, File
+Explorer, the Run dialog, Settings and Paint or Task Manager. Each request
+is a tone sent as the microphone (one spoken request) and an act the scripted model answers with. The act's
 lines are queued by this script as files; `{role:Name}` in a line becomes
 the number the newest screen list gives that element (`click {button:Press
 me}` -> `click #12`), as a real model writes it, and the model waits for a
@@ -20,7 +20,7 @@ shots/lists/<app>.txt (the workflow uploads shots/**).
 
 It gates nothing. Every app has its own time limit and closes what it
 opened, a failure in one app never stops the next, the whole run stops after
-six minutes with what it has, and it always exits 0.
+eight minutes with what it has, and it always exits 0.
 
 pc/tests/test_live_apps.py runs the parts that do not need Windows (the
 template filling, the act queue, the reporting) against a stand-in client.
@@ -46,7 +46,7 @@ import live_desktop_test as ldt  # noqa: E402
 ROOT = HERE.parent
 LISTS_DIR = ROOT / "shots" / "lists"
 APP_TIMEOUT_S = 60.0
-TOTAL_S = 360.0
+TOTAL_S = 480.0  # eight minutes: nine apps
 ACT_GAP_S = 1.5  # quiet between two requests, as a person leaves
 MAX_TURNS = 400
 NO_WINDOW = ldt.NO_WINDOW
@@ -63,10 +63,13 @@ def norm(text):
 
 def find_number(text, role, names):
     """The list number of the element with this role and one of these names:
-    an exact name first (in the order given), then a name that contains one."""
+    an exact name first (in the order given), then a name that contains one.
+    Names `*`: the first element with this role, whatever its name."""
     roles = None if role == "*" else set(role.split("/"))
     alts = [norm(a) for a in names.split("|") if a.strip()]
     items = [(n, norm(nm)) for n, r, nm in ldt.entries(text) if roles is None or r in roles]
+    if alts == ["*"]:
+        return items[0][0] if items else None
     for a in alts:
         for n, nm in items:
             if nm == a:
@@ -369,7 +372,7 @@ class Worker:
             out["reason"] = "the scripted model did not answer (worker alive=%s)" % self.alive()
             return out
         data = ldt.event(got[1][1])
-        out["lines"], out["index"] = data.get("lines"), got[0]
+        out["lines"], out["index"], out["act_t"] = data.get("lines"), got[0], got[1][0]
         if not out["lines"]:
             out["reason"] = str(data.get("reason"))
             return out
@@ -617,6 +620,7 @@ class Win:
         u.IsWindowVisible.argtypes = [wintypes.HWND]
         u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         u.GetForegroundWindow.restype = wintypes.HWND
+        u.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
         u.OpenClipboard.argtypes = [wintypes.HWND]
         u.GetClipboardData.restype = ctypes.c_void_p
         u.GetClipboardData.argtypes = [wintypes.UINT]
@@ -653,6 +657,14 @@ class Win:
         for hwnd, _ in hits:
             self.user32.PostMessageW(hwnd, 0x0010, 0, 0)
         return len(hits)
+
+    def class_name(self, hwnd):
+        buf = self.ct.create_unicode_buffer(256)
+        self.user32.GetClassNameW(hwnd, buf, 256)
+        return buf.value
+
+    def foreground_hwnd(self):
+        return self.user32.GetForegroundWindow()
 
     def foreground(self):
         h = self.user32.GetForegroundWindow()
@@ -737,50 +749,116 @@ def page_html():
     return PAGE % {"title": PAGE_TITLE, "items": items}
 
 
-def edge_exe():
-    for var in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
-        base = os.environ.get(var)
-        if base:
-            path = Path(base) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
-            if path.exists():
-                return path
+ROW_PX = 44  # li height on the page, in CSS pixels
+ROW = re.compile(r"\bList entry (\d+)\b")
+
+
+def rows_listed(text):
+    """The page's list rows named in a screen list, in order."""
+    return sorted({int(n) for _, _, nm in ldt.entries(text or "") for n in ROW.findall(nm)})
+
+
+def app_path(exe):
+    """An app's path from the registry's App Paths (HKLM, then HKCU), or None."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}") as key:
+                value = winreg.QueryValue(key, None)
+        except OSError:
+            continue
+        path = Path(value.strip().strip('"'))
+        if path.exists():
+            return path
     return None
 
 
-def start_edge(url, profile, force=False):
-    args = [
-        str(edge_exe()),
-        "--new-window",
-        "--no-first-run",
-        "--no-default-browser-check",
-        "--disable-sync",
-        "--disable-background-networking",
-        "--disable-features=msImplicitSignin,msEdgeWelcomePage,EdgeCollections,msUndersideButton",
-        "--user-data-dir=" + str(profile),
-    ]
-    if force:
-        args.append("--force-renderer-accessibility")
-    proc = subprocess.Popen(args + [url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, shell=False)
-    track(proc)
-    return proc
+def find_exe(exe, *folders):
+    """`exe` under Program Files (x86), Program Files or LocalAppData in one of
+    `folders`, else from App Paths, or None."""
+    for var in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        base = os.environ.get(var)
+        for folder in folders:
+            if base and (Path(base) / folder / exe).exists():
+                return Path(base) / folder / exe
+    return app_path(exe)
 
 
-def case_edge(case, temp):
-    exe = edge_exe()
+FIREFOX_PREFS = """user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("startup.homepage_welcome_url", "");
+user_pref("startup.homepage_welcome_url.additional", "");
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+user_pref("browser.startup.page", 0);
+user_pref("app.update.auto", false);
+user_pref("browser.tabs.warnOnClose", false);
+user_pref("browser.sessionstore.resume_from_crash", false);
+"""
+
+
+class Browser:
+    """How to start one browser on the test page, with a profile of its own."""
+
+    def __init__(self, name, image, folders, chromium=True, force_retry=True):
+        self.name, self.image, self.folders = name, image, folders
+        self.chromium, self.force_retry = chromium, force_retry
+
+    def exe(self):
+        return find_exe(self.image, *self.folders)
+
+    def args(self, exe, url, profile, force=False):
+        if not self.chromium:  # Firefox
+            profile.mkdir(parents=True, exist_ok=True)
+            (profile / "user.js").write_text(FIREFOX_PREFS, encoding="utf-8")
+            return [str(exe), "-profile", str(profile), "-no-remote", "-new-window", url]
+        args = [
+            str(exe),
+            "--new-window",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-sync",
+            "--disable-background-networking",
+            "--user-data-dir=" + str(profile),
+        ]
+        if self.image == "msedge.exe":
+            args.append("--disable-features=msImplicitSignin,msEdgeWelcomePage,EdgeCollections,msUndersideButton")
+        if force:
+            args.append("--force-renderer-accessibility")
+        return args + [url]
+
+
+BROWSERS = {
+    "chrome": Browser("chrome", "chrome.exe", [Path("Google") / "Chrome" / "Application"]),
+    "firefox": Browser("firefox", "firefox.exe", [Path("Mozilla Firefox")], chromium=False, force_retry=False),
+    "edge": Browser("edge", "msedge.exe", [Path("Microsoft") / "Edge" / "Application"]),
+}
+
+
+def case_browser(case, temp, browser):
+    exe = browser.exe()
     if exe is None:
-        case.step("launch", False, detail="msedge.exe not found under Program Files or LocalAppData")
+        case.step("present", False, detail=f"absent: {browser.image} not under Program Files, LocalAppData or App Paths")
         return
-    page = temp / "jm page.html"  # a space in the path, as real paths have
+    page = temp / f"jm {browser.name} page.html"  # a space in the path, as real paths have
     page.write_text(page_html(), encoding="utf-8")
     url = page.as_uri()
-    before = pids("msedge.exe")
+    before = pids(browser.image)
     listed = lambda t: has(t, "button", "Press me")  # noqa: E731
     try:
-        for force in (False, True):
+        for force in (False, True) if browser.force_retry else (False,):
             t0 = time.monotonic()
             after = case.worker.count()
-            start_edge(url, temp / ("edge-profile-forced" if force else "edge-profile"), force)
-            case.step("launch_forced" if force else "launch", True, detail=f"{exe.name} {url}")
+            profile = temp / f"{browser.name}-profile{'-forced' if force else ''}"
+            proc = subprocess.Popen(browser.args(exe, url, profile, force), stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, shell=False)
+            track(proc)
+            case.step("launch_forced" if force else "launch", True, detail=f"{exe} {url}")
             found = case.worker.wait_list(listed, after=after, timeout=case.left(20 if force else 30))
             step = "page_in_list_forced" if force else "page_in_list"
             if found is not None:
@@ -792,8 +870,8 @@ def case_edge(case, temp):
             case.save(newest, "(the page's button was in no list; this is the newest list)")
             front = win().foreground()
             case.step(step, False, detail=f"foreground={front!r}; newest list: " + describe_list(newest, 10))
-            kill_new("msedge.exe", before)
-            if force or case.left() < 15:
+            kill_new(browser.image, before)
+            if case.left() < 15:
                 return
         else:
             return
@@ -806,18 +884,49 @@ def case_edge(case, temp):
         tick = case.act("checkbox", ["click {checkbox:I agree}"])
         if tick["ok"]:
             case.seen("checkbox_seen", lambda t: "I agree (ticked)" in t, tick)
-        last = lambda t: LAST_ITEM.casefold() in t.casefold()  # noqa: E731
-        newest = case.worker.newest_list(case.start) or ""
-        case.step("last_item_before_scroll", not last(newest), detail="listed before scrolling" if last(newest)
-                  else "not listed before scrolling (off screen), as expected")
-        scroll = case.act("scroll", ["scroll {button/text/field:Pressed|Press me|Status|Your name} 0 1200"])
-        if scroll["ok"] and case.seen("scroll_last_item", last, scroll, timeout=6) is None:
-            end = case.act("press_end", ["press end"])
-            if end["ok"]:
-                case.seen("end_key_last_item", last, end, timeout=6)
+        scroll_steps(case)
     finally:
-        new = kill_new("msedge.exe", before)
-        case.step("closed", True, detail=f"killed {len(new)} new msedge processes")
+        new = kill_new(browser.image, before)
+        case.step("closed", True, detail=f"killed {len(new)} new {browser.image} processes")
+
+
+def scroll_steps(case):
+    """Scroll as a model would and report which page row is at the top after
+    each scroll. `scroll X Y DX DY` (the only scroll an act line takes): DY in
+    screenshot pixels, > 0 down; the Windows client turns 40 px into one wheel
+    line (WHEEL_DELTA 120 = 3 lines = 120 px)."""
+    last = lambda t: LAST_ITEM.casefold() in t.casefold()  # noqa: E731
+    newest = case.worker.newest_list(case.start) or ""
+    rows = rows_listed(newest)
+    case.step("rows_before_scroll", bool(rows) and not last(newest),
+              detail=f"rows {rows[0]}-{rows[-1]} listed ({len(rows)})" if rows else "no page rows listed")
+    if not rows:
+        return
+    visible = len(rows)
+    for step, line in (("scroll_down_words", "scroll down"), ("scroll_1_notch", "scroll {row/text:%s} 0 120"),
+                       ("scroll_600px", "scroll {row/text:%s} 0 600")):
+        top = rows_listed(case.worker.newest_list(case.start))
+        if not top or last(case.worker.newest_list(case.start) or ""):
+            break
+        r = case.act(step, [line % f"List entry {top[0]}" if "%s" in line else line])
+        if not r["ok"]:
+            continue
+        moved = case.worker.wait_list(lambda t, first=top[0]: rows_listed(t)[:1] not in ([], [first]),
+                                      after=r["index"], timeout=case.left(4))
+        if moved is None:
+            case.step(step + "_moved", False, detail=f"top row stayed {top[0]} (no new list with other rows in 4 s)")
+            continue
+        now = rows_listed(moved[2])
+        dy = 120 if "120" in line else 600 if "600" in line else None
+        px = (now[0] - top[0]) * ROW_PX
+        per = f"; page px per scroll px {px / dy:.2f}; one screen (~{visible * ROW_PX} px) needs DY about " \
+              f"{int(visible * ROW_PX * dy / px)}" if dy and px > 0 else ""
+        case.step(step + "_moved", now[0] > top[0], int((moved[1] - r["result_t"]) * 1000),
+                  f"top row {top[0]} -> {now[0]} ({now[0] - top[0]} rows, ~{px} px){per}")
+    if not last(case.worker.newest_list(case.start) or ""):
+        end = case.act("press_end", ["press end"])
+        if end["ok"]:
+            case.seen("end_key_last_item", last, end, timeout=6)
 
 
 def notepad_front(text):
@@ -844,7 +953,11 @@ def case_notepad(case, temp):
         if front is None:
             return
         case.save(front)
-        typed = case.act("type", [f"type {q(words)}"])
+        area = [(n, r, nm) for n, r, nm in ldt.entries(front) if r in ("document", "field")]
+        case.step("text_area_listed", bool(area), detail=f"#{area[0][0]} {area[0][1]} {area[0][2]!r}" if area
+                  else "no document or field line: " + describe_list(front, 8))
+        name = (area[0][2] or "*") if area else "*"
+        typed = case.act("type", ["click {document/field:%s}" % name, f"type {q(words)}"])
         if typed["ok"]:
             case.seen("text_in_list", lambda t: words in t, typed, timeout=6)
             copy = case.act("copy", ["press ctrl+a", "press ctrl+c"])
@@ -879,6 +992,54 @@ def wait_for(test, timeout):
 EXPLORER_FILES = ("alpha-report.txt", "beta-notes.txt", "gamma-data.csv")
 
 
+class ExplorerPoll:
+    """Polls, every 50 ms for 25 s from its start, for the Explorer window
+    (class CabinetWClass, the folder's name in its title) and for it being
+    the foreground window: Explorer's own start, apart from our list."""
+
+    def __init__(self, title):
+        self.title = title.casefold()
+        self.exists_t = self.front_t = None
+        self.front_title = ""
+        self.stop = threading.Event()
+        win()  # made here, on this thread
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        end = time.monotonic() + 25
+        w = win()
+        while time.monotonic() < end and not self.stop.is_set() and self.front_t is None:
+            try:
+                mine = {h for h, t in w.windows() if self.title in t.casefold() and w.class_name(h) == "CabinetWClass"}
+                if mine and self.exists_t is None:
+                    self.exists_t = time.monotonic()
+                front = w.foreground_hwnd()
+                if front in mine:
+                    self.front_t = time.monotonic()
+                elif front:
+                    self.front_title = f"{w.title(front)!r} ({w.class_name(front)})"
+            except Exception:  # noqa: BLE001 - polling only
+                pass
+            time.sleep(0.05)
+
+    def report(self, case, act, text):
+        """ms from the open act's line to: window exists, window in front, files listed."""
+        self.stop.set()
+        t0 = act.get("act_t")
+
+        def ms(t):
+            return int((t - t0) * 1000) if t and t0 else None
+
+        case.step("window_exists", self.exists_t is not None, ms(self.exists_t),
+                  "CabinetWClass window with the folder name" if self.exists_t else "no such window in 25 s")
+        case.step("window_in_front", self.front_t is not None, ms(self.front_t),
+                  "it became the foreground window" if self.front_t else
+                  f"never the foreground window: our open did not bring it to the front; foreground was {self.front_title}")
+        if text is not None and t0:
+            found = case.worker.wait_list(lambda t: t == text, after=act["index"], timeout=0.1)
+            case.step("files_listed_after_act", True, ms(found[1]) if found else None, "ms from the act line")
+
+
 def case_explorer(case, temp):
     folder = temp / f"jm-explorer-{uuid.uuid4().hex[:6]}"
     folder.mkdir()
@@ -891,9 +1052,11 @@ def case_explorer(case, temp):
         return [s for s in stems if s.casefold() in (text or "").casefold()]
 
     try:
+        poll = ExplorerPoll(folder.name)
         opened = case.act("open", [f"open {q(folder)}"])
         text = case.seen("files_listed", lambda t: len(names_found(t)) == len(stems), opened, timeout=20,
                          show=lambda t: "found " + ", ".join(names_found(t)) + "; " + describe_list(t, 3))
+        poll.report(case, opened, text)
         if text is None and not opened["ok"]:
             after = case.worker.count()
             run(["explorer.exe", str(folder)])  # returns at once (exit code 1 is normal)
@@ -981,34 +1144,77 @@ def case_run(case, temp):
 
 
 def case_start(case, temp):
-    search = "Search|Type here to search|Search box|Search Box"
+    """Start: press win, a list, type notepad, a list naming Notepad, Enter, a Notepad window."""
+    before = pids("notepad.exe")
+    opened_notepad = False
     try:
         opened = case.act("open", ["press win"])
-        text = case.seen("search_listed", lambda t: has(t, "field/combobox", search), opened, timeout=10,
-                         show=lambda t: describe_list(t, 8))
+        text = case.seen("list_not_empty", lambda t: bool(ldt.entries(t)), opened, timeout=10,
+                         show=lambda t: describe_list(t, 15))
         if text is None:
             return
         case.save(text)
+        print("LIST start (first 15 lines):\n" + "\n".join(text.splitlines()[:16]), flush=True)
         typed = case.act("type", ['type "notepad"'])
-        if typed["ok"]:
-            def results(t):
-                # Lines that name Notepad, other than the search field holding what was typed.
-                return [x.strip() for x in t.splitlines() if "notepad" in x.casefold() and '= "notepad"' not in x]
+        if not typed["ok"]:
+            return
 
-            case.seen("results_listed", results, typed, timeout=8, show=lambda t: "; ".join(results(t)[:6]))
+        def results(t):
+            # Lines that name Notepad, other than a search field holding what was typed.
+            return [x.strip() for x in t.splitlines() if "notepad" in x.casefold() and '= "notepad"' not in x]
+
+        found = case.seen("notepad_listed", results, typed, timeout=10, show=lambda t: "; ".join(results(t)[:6]))
+        if found is None:
+            return
+        enter = case.act("press_return", ["press return"])
+        if enter["ok"]:
+            t0 = enter.get("result_t") or time.monotonic()
+            late = wait_for(lambda: bool(pids("notepad.exe") - before), case.left(10))
+            opened_notepad = not late
+            case.step("notepad_opened", opened_notepad, int((time.monotonic() - t0) * 1000) if opened_notepad
+                      else None, "a new notepad.exe runs" if opened_notepad else "no new notepad.exe in 10 s")
     finally:
-        esc = case.act("escape", ["press escape"]) if case.left() > 3 else None
-        if esc is None:
-            case.step("escape", False, detail="no time left to press Escape")
+        if not opened_notepad and case.left() > 3:
+            case.act("escape", ["press escape"])
+        new = kill_new("notepad.exe", before)
+        if new:
+            case.step("closed", True, detail=f"killed {len(new)} Notepad processes")
+
+
+def case_extra(case, temp):
+    """Paint if it is there, else Task Manager: a list arrives and one click works."""
+    system = Path(os.environ.get("SystemRoot", "C:\\Windows")) / "System32"
+    if (system / "mspaint.exe").exists():
+        app, image, target = "Paint", "mspaint.exe", "{button/tab/menuitem:Pencil|View|Home|Brushes}"
+    else:
+        app, image, target = "Task Manager", "Taskmgr.exe", "{tab/menuitem/button/row/radio:Performance|More details}"
+    case.step("which", True, detail=app)
+    before = pids(image)
+    try:
+        opened = case.act("open", [f"open {q(app)}"])
+        text = case.seen("listed", lambda t: fill([target], t) is not None, opened, timeout=20,
+                         show=lambda t: describe_list(t, 6))
+        if text is None:
+            return
+        case.save(text)
+        click = case.act("click", [f"click {target}"])
+        if click["ok"]:
+            case.seen("click_seen", lambda t: t != text, click, timeout=6, show=lambda t: describe_list(t, 4))
+    finally:
+        new = kill_new(image, before)
+        case.step("closed", bool(new), detail=f"killed {len(new)} {image} processes")
 
 
 CASES = [
-    ("edge", case_edge),
+    ("chrome", lambda case, temp: case_browser(case, temp, BROWSERS["chrome"])),
+    ("start", case_start),
     ("notepad", case_notepad),
     ("explorer", case_explorer),
+    ("firefox", lambda case, temp: case_browser(case, temp, BROWSERS["firefox"])),
+    ("edge", lambda case, temp: case_browser(case, temp, BROWSERS["edge"])),
     ("run_dialog", case_run),
-    ("start", case_start),
     ("settings", case_settings),
+    ("extra_app", case_extra),
 ]
 
 
