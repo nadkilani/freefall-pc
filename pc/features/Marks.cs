@@ -286,11 +286,18 @@ partial class Desktop {
     }
 
     // ---- following the app: every Theme.MarkTrack while marks or pinned answers are up.
+    // Windows can briefly report no foreground window during an app switch.
+    // Do not leave an app's answers or instructions over an unknown window.
+    static bool CanShowOverApp(int frontPid,int appPid){
+        return frontPid>0 && (frontPid==appPid || frontPid==SelfPid);
+    }
     void TrackOverlays(){
+        IntPtr front=Overlay.GetForegroundWindow();
+        TrackForForeground(front==IntPtr.Zero?0:Overlay.ProcessOf(front));
+    }
+    void TrackForForeground(int frontPid){
         // Every display as it is now: a mark goes through the display under it (#23, MonitorMap.cs).
         var monitors=MonitorsNow();
-        IntPtr front=Overlay.GetForegroundWindow();
-        int frontPid=front==IntPtr.Zero?0:Overlay.ProcessOf(front);
         var now=DateTime.UtcNow;
         var drawn=new List<Tuple<ScreenMark,Box,Box,bool>>();
         bool moved=false;
@@ -306,7 +313,7 @@ partial class Desktop {
                 // Off every display for now: hidden, not removed.
                 if(window!=null && Double.IsNaN(MonitorMap.ScaleAt(monitors,window))){Conceal(m.View);continue;}
                 // Another app in front: the mark would sit on it.
-                if(frontPid!=0 && frontPid!=m.Pid && frontPid!=SelfPid)show=false;
+                if(!CanShowOverApp(frontPid,m.Pid))show=false;
             }
             var at=MarkGeometry.Follow(m.At,m.Window,m.Scale,window,MonitorMap.ScaleAt(monitors,window));
             var display=MonitorMap.Holding(monitors,at);
@@ -508,6 +515,15 @@ partial class Desktop {
             PinAnswer();
             await Pause();
             Expect(screenMarks.Count==5 && screenMarks.All(m=>m.View.IsVisible),"5 marks on screen, got "+screenMarks.Count(m=>m.View.IsVisible));
+            Expect(pinned.Count==1 && pinned[0].View.IsVisible,"missing pinned answer before the app switch");
+            foreach(int frontPid in new[]{0,SelfPid+1}){
+                TrackForForeground(frontPid);
+                Expect(screenMarks.All(m=>!m.View.IsVisible) && !pinned[0].View.IsVisible,
+                    "an overlay stayed visible during an app switch");
+                TrackOverlays();
+                Expect(screenMarks.Count==5 && screenMarks.All(m=>m.View.IsVisible) && pinned[0].View.IsVisible,
+                    "the overlays did not return with the practice app");
+            }
             foreach(var m in screenMarks){
                 var h=new WindowInteropHelper(m.View).Handle;
                 int ex=Overlay.GetWindowLong(h,-20);
