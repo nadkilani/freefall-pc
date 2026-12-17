@@ -1,0 +1,247 @@
+# Freefall PC design
+
+This file decides how Freefall PC looks and reads. It applies Nad's design brief
+("What good design is, to Nad", 16 December 2026) to a Windows desktop assistant.
+Where the two differ, this file wins. Where this file is silent, the brief applies.
+
+Read sections 1 to 3 before changing any screen. Record every looks decision in section 9.
+
+## 1. Direction
+
+**Checklist.** A pilot's checklist beside your work: plain ruled lines that say what
+will happen, in order, and one signal colour that only ever means Freefall can see or
+act on your screen right now.
+
+What that means on screen:
+
+- The person's own apps are the content. Freefall takes the least room that still tells
+  the truth about what it sees and does.
+- A task reads as a short list of lines: what Freefall will do, then what it did.
+  Ruled rows, no cards.
+- Colour is off until Freefall is live. When an app is shared or an action is running,
+  the signal colour appears on the status line, the edge of the shared window and the
+  Stop button. When nothing is shared there is no colour on screen at all.
+- Serif for what Freefall says to you (answers, the plan in words). Sans for what you
+  act on (buttons, fields, settings). Tabular figures for times, counts and coordinates.
+- It follows Windows: light or dark from the system setting, and High Contrast when it
+  is on.
+
+Status: recommended on 17 December 2026 and not yet picked by Nad. Two alternatives are
+rendered next to it for comparison (section 9).
+
+## 2. Never
+
+- Gradients as decoration, glass, blur, glow. The wave on the home screen and the
+  glowing orb go.
+- Purple, sparkle icons, emoji as icons.
+- A rounded box inside a rounded box.
+- Colour that means nothing. The signal colour is not a brand colour and is not used
+  for labels, chips, links or the logo.
+- Two filled buttons in one view.
+- "AI-powered", "smart", "magic", "seamless", "insights", "supercharge", "unlock".
+- Exclamation marks, em dashes, title case, ellipses used for mood.
+- Tours, coach marks, "how this works" notices, a heading over one item.
+- Fake progress: invented percentages, a spinner with no named work.
+- A fact shown twice on one screen. Shortcut hints are the usual offender.
+
+## 3. The system
+
+All of this lives in `pc/Theme.cs` (tokens) and `pc/Ui.cs` (components). No colour,
+size, radius, font or duration is written anywhere else. `pc/tests/test_tokens.py`
+counts the exceptions and the count may only go down.
+
+### Colour
+
+Neutrals plus one signal. Two palettes with the same token names.
+
+| Token | Dark | Light | Used for |
+|---|---|---|---|
+| `Ground` | `#111210` | `#FAFAF7` | Window background |
+| `Raised` | `#191A18` | `#FFFFFF` | The task field, menus, the companion |
+| `Line` | `#2B2D29` | `#DDDED7` | Hairlines, field borders, row rules |
+| `Ink` | `#ECEDE8` | `#171814` | Text, icons, the filled button |
+| `InkSoft` | `#A4A79F` | `#5B5E56` | Secondary text, labels |
+| `InkFaint` | `#70736B` | `#8B8E85` | Placeholder, disabled |
+| `Signal` | `#FF9F1A` | `#C2410C` | Live: sharing or acting. Nothing else |
+| `OnSignal` | `#111210` | `#FFFFFF` | Text on a signal fill |
+
+- The filled button is `Ink` on `Ground` reversed (ink fill, ground text). It is not
+  coloured. While a task is live the one filled button is Stop, in `Signal`.
+- An error is said in words on a ruled row with a plain "Problem" label. It is not red.
+- High Contrast: every token maps to a Windows system colour (`WindowColor`,
+  `WindowTextColor`, `HighlightColor`, `GrayTextColor`, `ControlTextColor`). No custom
+  colour survives.
+- Text contrast is at least 4.5 to 1 against its background in both palettes, checked
+  by a test, not by eye.
+
+### Type
+
+| Token | Family | Size | Used for |
+|---|---|---|---|
+| `Say` | Sitka Text, Georgia | 16 | What Freefall tells you: answers, the plan in words |
+| `SayLarge` | Sitka Text, Georgia | 22 | The one line at the top of the home screen |
+| `Body` | Segoe UI Variable Text, Segoe UI | 14 | Controls, rows, settings |
+| `Small` | Segoe UI Variable Text, Segoe UI | 12 | Labels, the status line |
+| `Figure` | same as `Body`, tabular figures | 14 | Times, counts, coordinates |
+
+Two weights: regular and semibold. No italics, no all caps, no letter spacing tricks.
+
+### Space, shape, motion
+
+- Spacing: 4, 8, 12, 16, 24, 32. Label to field 8. Row to row 12. Section to section 32.
+- Radius: 4 on controls, 8 on the window-level surfaces (the task field, the companion,
+  menus). Nothing with a radius sits inside something with a radius.
+- Borders: 1 px `Line`. No shadows except the system shadow on floating windows.
+- Motion: 120 ms for state changes, none for decoration. Nothing loops except the live
+  indicator, which is a steady dot, not a pulse. Windows "show animations" off means none.
+- Controls keep their size and place between screens.
+
+### Components
+
+One per job. If a job has no component, add it to `Ui.cs` first.
+
+| Job | Component |
+|---|---|
+| The one main action in view | `Ui.Primary` |
+| Any other action | `Ui.Secondary` (bordered) or `Ui.Plain` (text) |
+| Typing | `Ui.TextField` |
+| On or off | `Ui.Toggle` |
+| One of a few | `Ui.Choice` |
+| A group of settings | `Ui.Section` (a heading and ruled rows, no box) |
+| Facts about one thing | `Ui.FactLine` (values joined by " · ") |
+| Something the person must know to choose | `Ui.Note` (one sentence, no box) |
+| A step in a task | `Ui.Row` (label, text, optional figure) |
+
+Scroll bars, check marks, menus and focus rings are styled once in the theme. A default
+grey Windows scroll bar on a dark window is a defect.
+
+## 4. Words
+
+The voice is an organized friend who is good with computers. Sentence case. Numerals
+for counts. No em dashes. A line stays only if it changes a choice the person makes.
+
+One word per thing:
+
+| Say | Not |
+|---|---|
+| task | request, job, session, prompt |
+| app | window, target, program, application |
+| share | capture, grant, attach |
+| model | provider, vendor, engine, vision model ID |
+| key | API key, token, credential (in the interface) |
+| step | action, command, line |
+| Try it | Dry run, preview, demo run |
+| Show me | Guide |
+| Do it | Background |
+| Practice screen | Simulated screen, offline demo |
+
+(The three modes keep their code names in code and tests. The last four rows are a
+recommendation and wait on Nad's wording, see section 9.)
+
+- Buttons say what they do: "Share Notepad", "Stop", "Delete history". Never "OK",
+  "Submit", "Continue".
+- Labels say what the value is: "Shortcut to talk", not "Hold to dictate".
+- The status line is one line of facts: `Sharing Notepad · Try it · 0:42`.
+- A shortcut is shown once, next to the thing it triggers.
+- Errors say what happened and what to do, in that order, in one or two sentences.
+- First screen budget: 40 words on the home screen, 12 in the companion, not counting
+  what the person typed.
+
+## 5. Honesty
+
+These are rules, not style.
+
+- What is shared is always visible, in words, while it is shared: the app's name on the
+  status line and a signal-coloured edge on the shared window. Nothing shared means the
+  line says "Nothing shared".
+- A plan looks like a plan and a done step looks done. Planned steps are `InkSoft`;
+  a step that ran is `Ink` with its time.
+- The practice screen is marked as practice on every line it produces. It never reads
+  as a real app.
+- An estimate looks like one: "about 20 s", never "20 s". Unknown is "not known", never
+  0 and never a tick.
+- Waiting names the real work: "Reading the screen", "Waiting for the model". No
+  percentages unless something is counted.
+- A step Freefall could not check is "not checked", never "done".
+- Cost and usage figures say where they come from (the model's own count, or an estimate
+  from text length) and when.
+
+## 6. Surfaces
+
+- **Home.** One serif line, the task field, the mode and app on one fact line, the
+  activity as ruled rows. One filled button: Run, or Stop while live. No hero art.
+- **Companion.** A single bar at the screen edge: the live dot, the field, send. No orb.
+  Light or dark with the system, the same as the main window.
+- **On-screen marks** (pointer, labels, boxes). The signature mark: one thin `Signal`
+  ring and a small label in `Raised`. Used only for what Freefall is pointing at.
+- **Settings.** Sections with ruled rows. Every row is a label, a control and at most
+  one sentence. Fields and menus share one height and one radius.
+- **Approval.** What will be done, to which app, as a fact line. Two buttons that say
+  what they do. The safe choice is the default and is the bordered one.
+- **Teaching.** Inside the product's own states: the empty activity list says what a
+  first task looks like; the first shared app explains the edge colour once. No tour.
+
+## 7. Checks
+
+| Check | Where |
+|---|---|
+| No colour, size or font outside tokens; count only goes down | `pc/tests/test_tokens.py` |
+| Contrast of every text token pair in both palettes | `pc/tests/test_tokens.py` |
+| No banned word, exclamation mark, em dash or title case in interface strings | `pc/tests/test_words.py` |
+| First screen word budgets | `--check` self-test, written to `check.log` |
+| One filled button in each snapshot state | `--check` self-test |
+| Every screen rendered on a real Windows runner, light, dark and High Contrast | `windows` workflow, `shots/` in the build artifact |
+
+A passing check is not a look. Every change to a screen ends with someone opening the
+new snapshot from the Windows runner and reading it cold.
+
+## 8. Before you call a screen done
+
+- [ ] Opened the Windows runner's snapshot of it in light and dark, at 100% and 150% scale.
+- [ ] The main action is visible without scrolling at the smallest window size.
+- [ ] One filled button. No colour unless Freefall is live.
+- [ ] No fact twice. No shortcut twice. No row with one item.
+- [ ] No word alone on a last line. No clipped or wrapped label.
+- [ ] Every slot filled for every row, or for none.
+- [ ] Practice, plans, estimates and unknowns each look like what they are.
+- [ ] The words pass section 4 and still say why the thing is worth doing.
+- [ ] Keyboard only: every control reachable, focus visible, Esc does what the screen says.
+- [ ] Narrator reads the status line and each new row.
+- [ ] Said what could not be verified on a real PC.
+
+## 9. Decisions
+
+Newest first. Each entry: what was recommended, what was picked, what was rejected and why.
+
+**17 December 2026. Direction.** Recommended: Checklist (section 1), with an amber
+signal. Rendered beside it for Nad to compare, on the real app with token overrides only:
+
+- A. Checklist, amber signal. Colour appears only when live. Cost: the teal mark goes
+  to ink, so the brand colour is given up for a colour with a meaning.
+- B. Margin note. Warm paper and ink, serif leads, the existing teal kept as the one
+  pen colour for the pointer ring and the live state. Cost: reads softer and less like
+  a tool; teal says "brand" more than "live".
+- C. Windows native. System fonts only, the person's own Windows accent colour as the
+  signal. Cost: recedes the most and has the least identity; the signal changes meaning
+  with the person's accent choice.
+
+Picked: not yet. Built on A until Nad says otherwise; switching is a token change.
+
+**17 December 2026. Mode names.** Recommended: "Try it", "Show me", "Do it" for Dry run,
+Guide and Background, and "Practice screen" for the simulated screen, because the
+current names describe the mechanism and not what the person gets. Picked: not yet. The
+interface keeps the current names until Nad picks, since he keeps his own wording.
+
+**17 December 2026. What the first look found** (Windows runner snapshots of 0.3.0):
+decorative gradient wave and glowing orb; teal used for six unrelated things (mark,
+chip, mode, button, row labels, status dot); a dark main window with a light companion;
+default grey scroll bars and check boxes; square fields beside rounded menus; shortcut
+hints in four places; "Simulated screen" and "Offline demo" each shown twice; a label
+that reads as a field name ("Vision model ID").
+
+## 10. Not verified
+
+Nobody has looked at this on a physical Windows 11 PC. Snapshots come from a Windows
+Server runner, which may lack Segoe UI Variable and render Segoe UI instead. Display
+scaling above 100%, multiple monitors, Narrator output and real microphone use have no
+human check yet.
