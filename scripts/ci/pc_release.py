@@ -116,8 +116,8 @@ def public_raw(key) -> bytes:
 
 # -------------------------------------------------------------- versions
 def installer_version() -> str:
-    m = re.search(r'Version="(\d+\.\d+\.\d+)"', (ROOT / "pc" / "installer.py").read_text(encoding="utf-8"))
-    return m.group(1) if m else ""
+    version = (ROOT / "pc" / "VERSION").read_text(encoding="ascii").strip()
+    return version if re.fullmatch(r"\d+\.\d+\.\d+", version) else ""
 
 
 def app_version() -> str:

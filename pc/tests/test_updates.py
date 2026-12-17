@@ -304,9 +304,12 @@ def test_a_check_sends_only_the_feed_requests(gh, feed_dir, key, tmp_path, monke
 
 # --------------------------------------------------------------- pinning
 def test_versions_agree():
+    version = (ROOT / "pc" / "VERSION").read_text(encoding="ascii").strip()
     installer = (ROOT / "pc" / "installer.py").read_text(encoding="utf-8")
+    bind = (ROOT / "pc" / "bind.py").read_text(encoding="utf-8")
     cs = (ROOT / "pc" / "features" / "Updates.cs").read_text(encoding="utf-8")
-    assert re.search(r'Version="([\d.]+)"', installer)[1] == updates.VERSION
+    assert version == updates.VERSION
+    assert '"VERSION"' in installer and '"VERSION"' in bind
     assert re.search(r'const string AppVersion="([\d.]+)"', cs)[1] == updates.VERSION
     assert f'UpdateInstaller="{updates.INSTALLER}"' in cs
 

@@ -6,10 +6,16 @@ param([switch]$Fixture,[string]$Look='',[ValidatePattern("^[a-zA-Z0-9_-]+$")][st
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot "..")
 $outDir=if($Channel -eq "main"){"$PWD\dist"}else{"$PWD\dist\$Channel"}
+$version=(Get-Content pc/VERSION -Raw).Trim()
 # Runs FreefallPC.exe --check with $dir as the working folder: snapshots and check.log land there.
 function Test-App($dir,$what){
     $exe=@(Get-ChildItem $dir -Recurse -Filter FreefallPC.exe)
     if($exe.Count -ne 1){throw "Missing $what executable"}
+    $info=$exe[0].VersionInfo
+    if($info.ProductName -ne "Freefall PC" -or $info.FileDescription -ne "Freefall PC" -or
+       $info.FileVersion -ne "$version.0" -or $info.ProductVersion -ne $version){
+        throw "Wrong $what desktop metadata for version $version"
+    }
     $process=Start-Process -FilePath $exe[0].FullName -WorkingDirectory $dir -ArgumentList '--check' -WindowStyle Hidden -PassThru
     if(!$process.WaitForExit(120000)){$process.Kill();throw "$what app test timed out"}
     if($process.ExitCode){throw "$what smoke test failed"}
@@ -54,6 +60,10 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $msi="$outDir\FreefallPC-Setup-x64.msi"
 $pkg=New-Object -ComObject WindowsInstaller.Installer
 $db=$pkg.OpenDatabase($msi,0)
+$product=$db.OpenView('SELECT `Value` FROM `Property` WHERE `Property`=''ProductVersion''')
+$product.Execute()
+if ($product.Fetch().StringData(1) -ne $version){throw "Expected MSI version $version"}
+$product.Close()
 $query=$db.OpenView('SELECT `Target` FROM `Shortcut` WHERE `Directory_`=''ProgramMenuFolder''')
 $query.Execute()
 if ($query.Fetch().StringData(1) -ne '[INSTALLDIR]FreefallPC.exe'){throw 'Missing shortcut'}
