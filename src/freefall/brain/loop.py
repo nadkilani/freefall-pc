@@ -212,6 +212,10 @@ class BrainConfig:
     # The model sees its own drawings in the screenshots (the client lets
     # the drawing layer into capture). The prompt says which marks are its own.
     draw_visible: bool = False
+    # Capability `draw.marks`: the client draws only draw.MARK_VERBS at a
+    # place, in one colour (the Windows app's Guide overlay). Other draw
+    # lines are refused here with feedback. Needs draw on.
+    draw_marks: bool = False
     # The Freefall app client runs the lines: it can `open "Name"` (prompt.py).
     app_client: bool = False
     # Background mode: input goes to one app's pid, so global shortcuts
@@ -886,6 +890,8 @@ class Brain:
                 "this client cannot draw that; use say, point, or plain circle, arrow and highlight "
                 "lines without labels, ids or options"
             )
+        if self.cfg.draw_marks and (why := draw.mark_refusal(cmd)) is not None:
+            return why
         return self.draw_budget.check(cmd, self.clock.now())
 
     def draw_event(self, kind: str, ids: list[str] | None = None, by: str = "user") -> None:
@@ -1886,6 +1892,7 @@ class Brain:
             app_client=self.cfg.app_client,
             draw=self.cfg.draw,
             draw_visible=self.cfg.draw_visible,
+            draw_marks=self.cfg.draw_marks,
         )
         messages = [Message("system", prompt), Message("user", context)]
         self.print(

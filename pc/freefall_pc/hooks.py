@@ -11,6 +11,7 @@ so each works as a decorator:
     @hooks.memory_lines                                 # fn(ctx) -> str, list of str or None
     @hooks.on_start                                     # fn(ctx), before the client starts
     @hooks.on_end                                       # fn(ctx, outcome)
+    @hooks.client_args                                  # fn(ctx) -> flags for the native client
 
 A message hook gets the decoded event (`{"type": ..., "data": {...}}`) and returns:
 - None: pass it on unchanged (observe only);
@@ -36,6 +37,9 @@ CORE_FIELDS = frozenset({"vendor", "model", "key", "task", "context", "instructi
 # Control ops the worker handles itself (control.BUILTIN).
 RESERVED_OPS = frozenset({"stop"})
 
+# Flags a client_args hook may add to the native client's command line.
+CLIENT_FLAGS = frozenset({"--marks"})
+
 # Lifecycle outcomes passed to on_end hooks.
 OUTCOMES = ("done", "stopped", "error")
 
@@ -50,6 +54,9 @@ class Registry:
         self.memory = []          # fn(ctx)
         self.start = []           # fn(ctx)
         self.end = []             # fn(ctx, outcome)
+        self.client_args = []     # fn(ctx) -> list of CLIENT_FLAGS
+        self.core = []            # fn(cfg, req): owns a guarded setting (on_core_config)
+        self.queries = {}         # name -> fn(args) for `bridge.py --query` (settings_query)
 
     def refuse_unknown(self, req):
         """Refuse fields nobody declared."""
@@ -142,6 +149,46 @@ def on_end(fn):
     """`fn(ctx, outcome)` runs when the task ends; outcome is "done", "stopped" or "error"."""
     _registry.end.append(fn)
     return fn
+
+
+def client_args(fn):
+    """`fn(ctx)` returns flags (from CLIENT_FLAGS) for the native client's command line."""
+    _registry.client_args.append(fn)
+    return fn
+
+
+def extra_client_args(ctx):
+    """The flags the client_args hooks ask for, once each. A flag outside
+    CLIENT_FLAGS refuses the task: the client's arguments are not a free channel."""
+    out = []
+    for fn in _registry.client_args:
+        for flag in fn(ctx) or []:
+            if flag not in CLIENT_FLAGS:
+                raise ValueError("A feature asked for an unknown client option.")
+            if flag not in out:
+                out.append(flag)
+    return out
+
+
+def on_core_config(fn):
+    """`fn(cfg, req)` sets a guarded setting this feature owns and validates itself
+    (the decision model), as part of the core checks, before the guarded settings
+    are fixed. It may return a new Config. It must fail closed: raise ValueError to
+    refuse the request. Not for anything an on_config hook can do."""
+    _registry.core.append(fn)
+    return fn
+
+
+def settings_query(name):
+    """`fn(args)` answers `bridge.py --query <name> [args]` for the settings page
+    (a model list, a sign-in check) with one JSON object. No task, no request and no
+    key: the worker environment is scrubbed first."""
+    def register(fn):
+        if name in _registry.queries:
+            raise ValueError("settings query already registered: " + name)
+        _registry.queries[name] = fn
+        return fn
+    return register
 
 
 async def call(fn, *args):

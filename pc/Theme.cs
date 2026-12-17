@@ -198,6 +198,7 @@ static class Theme {
     public static readonly TextStyle BodyStrong=new TextStyle(Sans,SizeBody,FontWeights.SemiBold);
     public static readonly TextStyle Small=new TextStyle(Sans,SizeSmall,FontWeights.Normal);
     public static readonly TextStyle Figure=new TextStyle(Sans,SizeBody,FontWeights.Normal,true);
+    public static readonly TextStyle StepNumber=new TextStyle(Sans,SizeSmall,FontWeights.SemiBold,true);
 
     // ---- spacing scale, shape, motion
     public const double S1=4, S2=8, S3=12, S4=16, S6=24, S8=32;
@@ -205,6 +206,9 @@ static class Theme {
     public static readonly Thickness Hairline=new Thickness(1), NoBorder=new Thickness(0), Rule=new Thickness(0,0,0,1),
         FocusLine=new Thickness(2), FocusGap=new Thickness(-3);
     public static readonly TimeSpan Motion=TimeSpan.FromMilliseconds(120);
+    // Guide marks without `keep` stay this long; overlays follow their app this often.
+    public static readonly TimeSpan MarkLinger=TimeSpan.FromSeconds(20), MarkTrack=TimeSpan.FromMilliseconds(50),
+        SecureWait=TimeSpan.FromSeconds(2);   // the longest a password field read may take before marks hide
 
     // ---- named layout values, all from the scale
     public static readonly Thickness
@@ -221,7 +225,8 @@ static class Theme {
     public const double ControlHeight=36, PromptHeight=72, AreaHeight=72, MenuMax=270, CheckSize=16, ScrollWidth=S2+S1/2,
         DotSize=8, RowLabelWidth=88, PageWidth=630, CompanionWidth=480, ReplyMax=104, DraftMax=104, TaskMax=96,
         DialogWidth=460, MarkRing=28, MarkStroke=1.5, MarkLabelMax=220, MarkWidth=340, MarkHeight=96,
-        ReviewWidth=398, ReviewMax=210;
+        ReviewWidth=398, ReviewMax=210,
+        StepBadge=20, MarkEdge=1, MarkPad=32, CardWidth=320, CardMaxHeight=280, PracticeWidth=560, PracticeHeight=320;
 
     // Every token as an application resource: brushes by token name, every
     // public double, Thickness and CornerRadius by field name, fonts as FontSans,

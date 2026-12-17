@@ -136,10 +136,11 @@ class Activity:
         elif kind == "computer.commands":
             for cmd in data["cmds"]:
                 line = cmd["line"]
-                if line.split(" ", 1)[0] not in ("say", "done", "wait"):
+                if line.split(" ", 1)[0] not in ("say", "done", "wait", "answer"):
                     events.report("step", line)
                 point, frame = cmd.get("target"), self.frames.get(cmd.get("frame_seq"))
-                if point and frame and frame["display"] == 1:
+                # Verbs a feature draws in the UI itself (ctx.state["ui_draws"]) get no pointer too.
+                if point and frame and frame["display"] == 1 and line.split(" ", 1)[0] not in self.ctx.state.get("ui_draws", ()):
                     x, y = point.get("x"), point.get("y")
                     if isinstance(x, (int, float)) and isinstance(y, (int, float)):
                         region = frame.get("region") or [0, 0, frame["width"]/frame["scale"], frame["height"]/frame["scale"]]

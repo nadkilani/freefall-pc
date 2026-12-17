@@ -430,7 +430,7 @@ def test_tool_lines_are_cleaned_and_capped():
     assert chatgpt.split_lines({"lines": 'done "x"'}) == ['done "x"']
     assert chatgpt.split_lines({"nope": 1}) == [] and chatgpt.split_lines(None) == []
     assert len(chatgpt.split_lines({"lines": ["wait 1"] * 100})) == chatgpt.MAX_LINES_PER_CALL
-    assert len(chatgpt.split_lines({"lines": ["x" * 5000]})[0]) == chatgpt.MAX_LINE_CHARS
+    assert chatgpt.split_lines({"lines": ["x" * 5000, "wait 1"]}) == ["wait 1"]  # dropped, never cut
 
 
 def test_input_keeps_images_in_memory_and_prompt_in_instructions():

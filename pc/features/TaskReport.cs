@@ -35,6 +35,9 @@ partial class Desktop {
         TaskStarting+=delegate{reportText=reportDetailed=null;ShowReportCard(false);};
         TaskEnded+=r=>ShowReportCard(r.Outcome!="stopped" && reportText!=null);
         SettingsSaved+=delegate{ShowReportCard(false);};
+        // The report belongs to the activity above it: when that is cleared, so is the offer.
+        ConversationCleared+=delegate{reportText=reportDetailed=null;ShowReportCard(false);};
+        HomeReset+=delegate{reportText=reportDetailed=null;ShowReportCard(false);};
         ShowReportCard(false);
     }
     void ShowReportCard(bool on){
@@ -131,6 +134,9 @@ partial class Desktop {
         if(reportCard.Visibility==Visibility.Visible)throw new Exception("The old report is still offered during a new task");
         Stop();await pending;
         if(reportCard.Visibility==Visibility.Visible)throw new Exception("A stopped task offers a report");
+        await Run();
+        if(reportCard.Visibility!=Visibility.Visible)throw new Exception("No report after the second finished task");
         Back();
+        if(reportCard.Visibility==Visibility.Visible || reportText!=null)throw new Exception("The report outlived the cleared activity");
     }
 }

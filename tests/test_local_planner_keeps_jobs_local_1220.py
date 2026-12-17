@@ -131,6 +131,7 @@ def test_off_speech_refuses_before_sending():
         asyncio.run(stt.transcribe(b"\x00\x10" * 100, 24000))
 
 
+@pytest.mark.usefixtures("mac_wording")
 def test_push_to_talk_with_voice_off_says_where_to_pick_a_model(monkeypatch):
     cfg = Config(provider="ollama:m", stt="off", decider="local")
     err, detail = _listen(cfg, monkeypatch)

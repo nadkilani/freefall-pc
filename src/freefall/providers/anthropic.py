@@ -10,6 +10,37 @@ from .cutoff import ReplyCutOff
 
 API_VERSION = "2023-06-01"
 
+# `output_config.effort` values each model accepts, from Anthropic's API docs
+# (Thinking & Effort, checked 2026-12). A value a model does not take is a 400 on
+# every request, so a model not listed here gets no effort field at all (Haiku
+# 4.5 refuses it). Config.effort is sent only when it is in the model's set.
+_ALL_EFFORTS = frozenset({"low", "medium", "high", "xhigh", "max"})
+EFFORT_LEVELS: dict[str, frozenset[str]] = {
+    **{
+        m: _ALL_EFFORTS
+        for m in (
+            "claude-fable-5-2",
+            "claude-fable-5-1",
+            "claude-fable-5",
+            "claude-opus-5-5",
+            "claude-opus-5",
+            "claude-opus-4-8",
+            "claude-opus-4-7",
+            "claude-sonnet-5-5",
+            "claude-sonnet-5",
+            "claude-haiku-5-5",
+        )
+    },
+    "claude-opus-4-6": frozenset({"low", "medium", "high", "max"}),
+    "claude-sonnet-4-6": frozenset({"low", "medium", "high", "max"}),
+}
+
+
+def effort_for(model: str, effort: str) -> str | None:
+    """The effort to send for `model`, or None to send none."""
+    effort = (effort or "").strip().lower()
+    return effort if effort and effort in EFFORT_LEVELS.get(model, ()) else None
+
 
 def build_payload(model: str, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
     system = "\n\n".join(m.content for m in messages if m.role == "system")
@@ -36,8 +67,9 @@ class AnthropicProvider:
     supports_images = True
     supports_audio_in = False
 
-    def __init__(self, model: str, api_key: str | None, base_url: str):
+    def __init__(self, model: str, api_key: str | None, base_url: str, effort: str = ""):
         self.model = model
+        self.effort = effort_for(model, effort)
         self.name = f"anthropic:{model}"
         self._key = api_key
         self.base_url = base_url
@@ -56,6 +88,8 @@ class AnthropicProvider:
         self.timing = StreamTiming()
         headers = {"x-api-key": self._key, "anthropic-version": API_VERSION, "content-type": "application/json"}
         payload = build_payload(self.model, messages, images, max_tokens)
+        if self.effort:
+            payload["output_config"] = {"effort": self.effort}
         events = sse_json(
             f"{self.base_url}/messages", headers=headers, payload=payload, timing=self.timing, base_url=self.base_url
         )
@@ -95,4 +129,6 @@ class AnthropicProvider:
 
 
 def create(model: str, config) -> AnthropicProvider:
-    return AnthropicProvider(model, config.api_key("anthropic"), config.base_url("anthropic"))
+    return AnthropicProvider(
+        model, config.api_key("anthropic"), config.base_url("anthropic"), getattr(config, "effort", "")
+    )

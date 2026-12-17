@@ -31,9 +31,11 @@ partial class Desktop {
     string LiveCaption {
         get{return muted?"Muted":Busy?"Working":"Listening";}
     }
+    // The session's app is the one approved and the ten minutes have not run out.
     bool ScopeAlive(){
+        if(DateTime.UtcNow>=expires)return false;
         if(testing && Demo)return true;
-        if(Scope.SelectedIndex<=0 || identities[Scope.SelectedIndex]!=bound || DateTime.UtcNow>=expires)return false;
+        if(Scope.SelectedIndex<=0 || identities[Scope.SelectedIndex]!=bound)return false;
         try{
             using(var p=Process.GetProcessById(Int32.Parse(bound.Split('-')[0]))){
                 return p.MainWindowHandle!=IntPtr.Zero && p.Id+"-"+p.StartTime.ToFileTimeUtc()==bound;
@@ -45,12 +47,13 @@ partial class Desktop {
         connect=Ui.Plain("Hands-free","Start or end a hands-free session",ToggleLive);
         mute=Ui.Plain("Mute","Mute or unmute local recognition",ToggleMute);
         audioGuard.Tick+=delegate{CheckPlayback();};
-        health.Tick+=delegate{if(live && !ScopeAlive())Disconnect("App unavailable or session expired.");};
+        health.Tick+=delegate{CheckHealth();};
         if(!testing){
             SystemEvents.SessionSwitch+=OnSession;
             SystemEvents.PowerModeChanged+=OnPower;
         }
     }
+    void CheckHealth(){if(live && !ScopeAlive())Disconnect("App unavailable or session expired.");}
     void OnSession(object sender,SessionSwitchEventArgs e){
         if(e.Reason==SessionSwitchReason.SessionLock || e.Reason==SessionSwitchReason.RemoteDisconnect ||
            e.Reason==SessionSwitchReason.ConsoleDisconnect || e.Reason==SessionSwitchReason.SessionLogoff)
@@ -66,6 +69,11 @@ partial class Desktop {
         mute.Content=muted?"Unmute":"Mute";
         if(live){
             Caption(LiveCaption);
+            // The signal colour while the microphone is open or a task runs: it follows the
+            // recognizer itself, so it cannot show listening after Mute or End closed it.
+            bool on=Busy || stream!=null;
+            Ui.Paint(liveDot,System.Windows.Shapes.Shape.FillProperty,on?Token.Signal:Token.InkFaint);
+            Ui.Paint(caption,TextBlock.ForegroundProperty,on?Token.Signal:Token.InkSoft);
             watermark.Text=Ui.Facts("Say “Freefall” before each request",Current);
             actionMode.IsEnabled=target.IsEnabled=false;
             listen.IsEnabled=false;
@@ -133,7 +141,7 @@ partial class Desktop {
                 if(stream==s){StartPhrase();overlap=DateTime.UtcNow<quietAfter;CheckPlayback();}
             }));
             engine.SpeechHypothesized+=(s,e)=>win.Dispatcher.BeginInvoke(new Action(async delegate{
-                if(stream==s)await Prepare(e.Result.Text);
+                if(stream==s)await HearPartial(e.Result.Text,e.Result.Confidence);
             }));
             engine.SpeechRecognitionRejected+=(s,e)=>win.Dispatcher.BeginInvoke(new Action(delegate{
                 if(stream==s)CancelPreview();
@@ -148,7 +156,7 @@ partial class Desktop {
         }catch(Exception e){Disconnect(e.Message);}
     }
     async Task CheckLive(){
-        Compact();live=true;UpdateFloat();Snapshot("live",bubble);
+        Compact();live=true;expires=DateTime.UtcNow.AddMinutes(10);UpdateFloat();Snapshot("live",bubble);
         using(var meter=new Playback())meter.Active();
         int missed=0, falseStarts=0;
         var clips=new[]{
@@ -194,37 +202,39 @@ partial class Desktop {
         live=true;disconnected=false;await CheckPreview();Disconnect("");
         if(missed+falseStarts!=0)throw new Exception("Speech regression. See live-check.txt.");
     }
-    enum Address { Unrelated, Uncertain, Directed, Mute, Stop }
+    // The rules are in features/HandsFreeRules.cs (Spoken). This is the self-test's form.
     static Address Classify(string words,float confidence,bool playback,out string request){
-        request="";
-        var match=Regex.Match(words.Trim(),@"^free\s?fall\b[\s,.:!?-]*(.*)$",RegexOptions.IgnoreCase);
-        if(!match.Success)return Address.Unrelated;
-        string body=match.Groups[1].Value.Trim().TrimEnd('.','!','?');
-        if(confidence>=.5f && body.Equals("mute",StringComparison.OrdinalIgnoreCase))return Address.Mute;
-        if(confidence>=.5f && body.Equals("stop",StringComparison.OrdinalIgnoreCase))return Address.Stop;
-        if(playback)return Address.Unrelated;
-        if(confidence<.55f || body.Length==0 || body.Length>3000 ||
-           Regex.IsMatch(body,@"^(approve|allow|confirm|yes|okay|send it|go ahead|said|says|told|quote)\b|[""“”]",RegexOptions.IgnoreCase))
-            return Address.Uncertain;
-        request=body;
-        return Address.Directed;
+        return Spoken.Classify(words,confidence,playback,false,out request);
+    }
+    // A feature whose running task can wait on a clarifying question sets this. It is given a
+    // directed request heard while that task runs and returns true when it was delivered as
+    // the answer. It is never called during a review, and an approval word is never directed.
+    Func<string,bool> liveAnswer=null;
+    // A partial result: a stop ends a running task at once; anything else only prepares a
+    // local preview (Preparation.cs). Nothing is sent from a partial.
+    async Task HearPartial(string words,float confidence){
+        if(!live || muted)return;
+        if(Spoken.StopOnPartial(words,confidence,Busy || reviewing)){Disconnect("");return;}
+        await Prepare(words);
     }
     async Task Hear(string words,float confidence){
         CancelPreview();
-        if(!live || muted || !ScopeAlive())return;
+        if(!live || muted)return;
+        bool listening=ScopeAlive();
         CheckPlayback();
         if(!live)return;
         string request;
-        var intent=Classify(words,confidence,overlap || DateTime.UtcNow<quietAfter,out request);
-        if(intent==Address.Mute){ToggleMute();return;}
-        if(intent==Address.Stop){Disconnect("");return;}
-        if(intent==Address.Directed && AnswerByVoice(request))return; // the answer to an open question (pc/features/Question.cs)
-        if(Busy || reviewing || Prompt.Text.Length>0 || intent==Address.Unrelated)return;
-        if(intent==Address.Uncertain){
-            response="Please repeat your request after “Freefall”, or type it here.";
-            Expand(true);return;
+        var intent=Spoken.Classify(words,confidence,overlap || DateTime.UtcNow<quietAfter,Busy || reviewing,out request);
+        switch(Spoken.Decide(intent,listening,Busy,reviewing,Prompt.Text.Length>0,liveAnswer!=null)){
+            case Heard.Mute: ToggleMute();return;
+            case Heard.End: Disconnect("");return;
+            case Heard.Ask:
+                response="Please repeat your request after “Freefall”, or type it here.";
+                Expand(true);return;
+            case Heard.Answer: liveAnswer(request);return;
+            case Heard.Submit:
+                Prompt.Text=request;
+                await Run();return;
         }
-        Prompt.Text=request;
-        await Run();
     }
 }

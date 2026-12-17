@@ -935,8 +935,10 @@ class Session:
                 private_drive=self.mode == "drive" and self.capture_mode == "app" and bool(self.target_app),
                 # Drawing is a client feature: only a client that says it
                 # draws (capability `draw`) gets shapes, cards and ink.
-                draw="draw" in self.capabilities and not self.local,
+                draw=bool({"draw", "draw.marks"} & self.capabilities) and not self.local,
                 draw_visible="draw.visible" in self.capabilities and not self.local,
+                # `draw.marks` alone: a subset (draw.MARK_VERBS), see BrainConfig.
+                draw_marks="draw.marks" in self.capabilities and "draw" not in self.capabilities,
             ),
         )
         if planning and not self.local and self.mode == "background":

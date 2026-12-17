@@ -13,7 +13,8 @@ using System.Windows.Threading;
 // detail; the question itself is Freefall's reply, shown as a reply row in the Say
 // type and in the companion, and read aloud when that is on. This block says the
 // task is waiting, keeps the goal in view, shows the time to answer and takes the
-// answer: typed here, or the next request after "Freefall" in a hands-free session.
+// answer: typed here, or the next request after "Freefall" in a hands-free session
+// (HandsFree.cs liveAnswer).
 // The answer goes back on the worker's stdin as text for the same task and the
 // same approval. It approves nothing: sensitive steps still get their own review.
 // Stop cancels. New task stops this one and clears the field. A change of app or
@@ -25,9 +26,12 @@ partial class Desktop {
     TextBox answerBox, answerBar;
     TextBlock questionFacts, questionTime, questionBarFacts, questionBarTime;
     bool promptAfterStop;
+    Func<string,bool> questionVoice;
     readonly DispatcherTimer questionClock=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(500)};
 
     void Init_Question(){
+        questionVoice=AnswerQuestion;
+        HomeReset+=delegate{CloseQuestion();};
         questionCard=BuildQuestion(out answerBox,out questionFacts,out questionTime);
         AddDashboardCard(470,delegate{return questionCard;});
         AddCompanionCard(470,delegate{
@@ -87,12 +91,15 @@ partial class Desktop {
         ShowQuestion(true);
         questionClock.Start();
         SetState("question","Waiting for your answer",StateBusy+50);
+        // Hands-free (HandsFree.cs, Hear): the next request after "Freefall" is the answer.
+        liveAnswer=questionVoice;
         if(Floating){Expand(true);if(answerBar!=null)answerBar.Focus();}
         else answerBox.Focus();
     }
     void CloseQuestion(){
         if(questionId==null && !questionClock.IsEnabled)return;
         questionId=null;questionClock.Stop();
+        if(liveAnswer==questionVoice)liveAnswer=null;
         ClearState("question");
         ShowQuestion(false);
     }
@@ -109,19 +116,19 @@ partial class Desktop {
     }
     // The time to answer, as a fact: "1:58 to answer".
     void ShowQuestionTime(){
-        string text=questionId==null?"":Clock((questionEnds-DateTime.UtcNow).TotalSeconds)+" to answer";
+        string text=questionId==null?"":TaskClock((questionEnds-DateTime.UtcNow).TotalSeconds)+" to answer";
         foreach(var t in new[]{questionTime,questionBarTime})if(t!=null)t.Text=text;
     }
-    static string Clock(double seconds){
+    static string TaskClock(double seconds){
         int t=(int)Math.Max(0,Math.Ceiling(seconds));
         return (t/60)+":"+(t%60).ToString("00");
     }
     // The shared app is still the one this task was approved for. No app (primary screen): true.
     bool TargetStillThere(){
-        if(String.IsNullOrEmpty(runIdentity))return true;
+        if(String.IsNullOrEmpty(taskIdentity))return true;
         try{
-            using(var p=Process.GetProcessById(Int32.Parse(runIdentity.Split('-')[0])))
-                return !p.HasExited && p.Id+"-"+p.StartTime.ToFileTimeUtc()==runIdentity;
+            using(var p=Process.GetProcessById(Int32.Parse(taskIdentity.Split('-')[0])))
+                return !p.HasExited && p.Id+"-"+p.StartTime.ToFileTimeUtc()==taskIdentity;
         }catch(Exception){return false;}
     }
     // Send the answer to the open question. True when a question was open (handled).
@@ -136,12 +143,6 @@ partial class Desktop {
         // One control line on the worker's own stdin pipe: {"op":"answer","id":...,"text":...}.
         if(!Send("answer",new Dictionary<string,object>{{"id",id},{"text",text.Length>500?text.Substring(0,500):text}})){Stop();return true;}
         Add("Answer",text);
-        return true;
-    }
-    // Hands-free (HandsFree.cs, Hear): the next request after "Freefall" answers an open question.
-    bool AnswerByVoice(string request){
-        if(questionId==null)return false;
-        AnswerQuestion(request);
         return true;
     }
     void QuestionNewTask(){
@@ -162,6 +163,7 @@ partial class Desktop {
             throw new Exception("The question block does not keep the goal: "+questionFacts.Text);
         if(questionTime.Text!="2:00 to answer" && questionTime.Text!="1:59 to answer")throw new Exception("Bad answer time: "+questionTime.Text);
         if(Captioned("",StateBusy)!="Waiting for your answer")throw new Exception("The caption does not say it waits");
+        if(liveAnswer!=questionVoice)throw new Exception("Hands-free does not take the answer");
         int filled=FindAll<Button>(win).Count(b=>b.IsVisible && Ui.Filled(b));
         if(filled!=1)throw new Exception("Question: "+filled+" filled buttons in view, want 1");
         // A late or unknown end leaves it; its own end closes it.
@@ -172,8 +174,8 @@ partial class Desktop {
         OpenQuestion("q2","Draft",120);
         Dispatch(new Dictionary<string,object>{{"kind","question_end"},{"text","No answer in 2 minutes, so the task stopped."},{"id","q2"}});
         if(questionId!=null || questionCard.Visibility==Visibility.Visible)throw new Exception("question_end did not close the question");
-        if(AnswerByVoice("anything"))throw new Exception("A spoken request was taken as an answer with no question open");
-        if(Clock(61.2)!="1:02" || Clock(-3)!="0:00")throw new Exception("Bad clock");
+        if(liveAnswer==questionVoice)throw new Exception("Hands-free still answers a closed question");
+        if(TaskClock(61.2)!="1:02" || TaskClock(-3)!="0:00")throw new Exception("Bad clock");
         Back();
     }
 }

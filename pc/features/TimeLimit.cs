@@ -54,6 +54,7 @@ partial class Desktop {
         timeClock.Tick+=delegate{TimeTick();};
         TaskStarting+=delegate{timeShown=false;timeState=null;ShowTime();};
         TaskEnded+=delegate{timeShown=false;timeClock.Stop();ShowTime();};
+        HomeReset+=delegate{timeShown=false;timeState=null;timeClock.Stop();ShowTime();};
         if(!testing){
             SystemEvents.SessionSwitch+=OnTimeLock;
             AppClosing+=delegate{SystemEvents.SessionSwitch-=OnTimeLock;};
@@ -96,7 +97,7 @@ partial class Desktop {
     void ShowTime(){
         string facts=timeState=="holding"?Ui.Facts("Time is up","Steps paused until you add time"):
             timeState=="warning"?Ui.Facts("Time left","Add time or the task stops"):"Time left";
-        string figure=Clock((timeEnds-DateTime.UtcNow).TotalSeconds);
+        string figure=TaskClock((timeEnds-DateTime.UtcNow).TotalSeconds);
         bool offer=timeCanContinue && (timeState=="warning" || timeState=="holding");
         string add="Add "+TimeLimitMinutes()+" minutes";
         if(timeCard!=null){
@@ -116,7 +117,7 @@ partial class Desktop {
         if(!Busy){timeClock.Stop();return;}
         // A closed or replaced app ends the task at once, however much time is left.
         if(!TargetStillThere()){Add("Issue","The app closed, so the task stopped.");Stop();return;}
-        if(timeCard!=null){timeFigure.Text=Clock((timeEnds-DateTime.UtcNow).TotalSeconds);}
+        if(timeCard!=null){timeFigure.Text=TaskClock((timeEnds-DateTime.UtcNow).TotalSeconds);}
         if(timeBarCard!=null){timeBarFigure.Text=timeFigure.Text;}
     }
     // Add time: the same task, the same model, mode and app (none of them can change while

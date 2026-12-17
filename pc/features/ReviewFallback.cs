@@ -18,10 +18,10 @@ using System.Windows.Controls;
 // when the worker could tell it; secret field values never reach the UI.
 partial class Desktop {
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr w);
-    string runIdentity="";
+    string taskIdentity="";
 
     void Init_ReviewFallback(){
-        TaskStarting+=p=>{runIdentity=p.Identity??"";};
+        TaskStarting+=p=>{taskIdentity=p.Identity??"";};
     }
     // The review event's destination line ("To · sam@example.com"), or null.
     static string ReviewDestination(Dictionary<string,object> data){
@@ -30,10 +30,10 @@ partial class Desktop {
     }
     // The shared app's main window is minimized or gone. Not known counts as not visible.
     bool TargetHidden(){
-        if(String.IsNullOrEmpty(runIdentity))return false;
+        if(String.IsNullOrEmpty(taskIdentity))return false;
         try{
-            using(var p=Process.GetProcessById(Int32.Parse(runIdentity.Split('-')[0]))){
-                if(p.Id+"-"+p.StartTime.ToFileTimeUtc()!=runIdentity)return true;
+            using(var p=Process.GetProcessById(Int32.Parse(taskIdentity.Split('-')[0]))){
+                if(p.Id+"-"+p.StartTime.ToFileTimeUtc()!=taskIdentity)return true;
                 var h=p.MainWindowHandle;
                 return h==IntPtr.Zero || IsIconic(h);
             }
@@ -85,7 +85,7 @@ partial class Desktop {
     // declining closes it, and the destination is its own line.
     async Task Check_ReviewFallback(){
         Restore();Back();
-        runIdentity="";
+        taskIdentity="";
         ReviewAction("Fixture   ·   1","press #2 (button \"send\")","fallback",null,"To · sam@example.test");
         await Task.Yield();
         await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);

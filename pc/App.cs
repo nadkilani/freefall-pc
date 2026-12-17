@@ -22,9 +22,9 @@ partial class Desktop {
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
     static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FreefallPC");
     static readonly string FileName = Path.Combine(Folder,"settings.dat");
-    static readonly string[] Vendors = {"fake","openai","anthropic","gemini","openrouter","ollama","lmstudio","controls"};
-    static readonly string[] Names = {"Offline demo","OpenAI","Anthropic","Google Gemini","OpenRouter","Ollama","LM Studio","Local commands"};
-    static readonly string[] Models = {"demo","gpt-4.1-mini","claude-sonnet-4-6","gemini-2.5-flash","google/gemini-2.5-flash","qwen3-vl:8b","","controls"};
+    static readonly string[] Vendors = {"fake","openai","anthropic","gemini","openrouter","ollama","lmstudio","controls","deepseek","vercel","openai-compatible","chatgpt"};
+    static readonly string[] Names = {"Offline demo","OpenAI","Anthropic","Google Gemini","OpenRouter","Ollama","LM Studio","Local commands","DeepSeek","Vercel AI Gateway","Custom server","ChatGPT plan (Codex CLI)"};
+    static readonly string[] Models = {"demo","gpt-4.1-mini","claude-sonnet-5-5","gemini-2.5-flash","google/gemini-2.5-flash","qwen3-vl:8b","","controls","deepseek-flash","","","default"};
     static readonly string[] Modes = {"dry-run","guide","background"};
     static readonly string LoginLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),"Freefall PC.lnk");
     bool closing;
@@ -194,7 +194,7 @@ partial class Desktop {
         Provider.Content=Current;
         ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo; Refresh.Visibility=Show(!Demo);
         Apps(); SetMode(0);
-        Forget(); Feed.Children.Clear(); activity=false;
+        Forget(); Feed.Children.Clear(); activity=false; Raise(HomeReset);
         Add("Ready",Demo?"Plans one click and one line of typing. Nothing is sent.":"Describe a task above. You see what is shared before it starts.");
         SetLive(false);
         Status.Text=Demo?Ui.Facts("Nothing shared","No network"):"Nothing shared";
@@ -274,6 +274,7 @@ partial class Desktop {
     void NewChat(){
         if(Busy || paused)return;
         Forget(); Prompt.Clear(); Feed.Children.Clear();activity=false;ShowClear();Silence();UpdateFloat();
+        Raise(ConversationCleared);
     }
     // The approval dialog: what will be done and to which app as a fact line, the
     // task, what is shared, and two buttons that say what they do. The safe one is
@@ -374,7 +375,7 @@ partial class Desktop {
         }
         // A hands-free request in Guide or Dry run was approved when the session started.
         if(!Demo && (!live || mode==2 || resume)){
-            if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
+            if(NeedsKey(cfg.Vendor) && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
             string shown=scope.Replace("   ·   "," · ");
             // The fact line names the mode, the app (with its process number) and the model; the sentences do not repeat them.
             string message=Current+" will receive your task and "+(index==0?"screenshots of your whole primary screen.":"the visible windows and controls of this app.")+

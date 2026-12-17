@@ -76,6 +76,7 @@ def _closed_port():
         return s.getsockname()[1]
 
 
+@pytest.mark.usefixtures("mac_wording")
 def test_no_local_whisper_server_fits_and_logs_the_detail(offline, monkeypatch, capsys):  # noqa: F811
     port = _closed_port()
     monkeypatch.setenv("FREEFALL_WHISPER_LOCAL_BASE_URL", f"http://127.0.0.1:{port}/v1")

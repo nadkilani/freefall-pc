@@ -62,7 +62,9 @@ async def check():
                         decision = dict(op="review", id=packet["id"], approve=case=="approved")
                         proc.stdin.write(json.dumps(decision).encode()+b"\n")
                     status=await asyncio.wait_for(proc.wait(), 10)
-                    assert (status == 0) == (case == "approved"), (case,status)
+                    # On a failure, the worker's own event lines say how the task ended.
+                    rest = (await proc.stdout.read()).decode(errors="replace")[-3000:] if case != "closed" else ""
+                    assert (status == 0) == (case == "approved"), (case,status,rest)
                 finally:
                     if proc.returncode is None:
                         proc.kill()

@@ -9,7 +9,10 @@ What Freefall does and does not do here:
 - It finds `codex` in the usual install folders, then absolute PATH folders
   (never empty, relative or current-folder entries), or takes an absolute
   `codex_bin` / FREEFALL_CODEX_BIN. The file and its folder must be owned by
-  root or the user and not writable by others. It never installs or downloads
+  root or the user and not writable by others. On Windows only `codex.exe` is
+  run (never a `.cmd` wrapper), and the file, its folder and every folder above
+  must be owned by and changeable only by SYSTEM, Administrators,
+  TrustedInstaller or the user (codex_trust_win.py). It never installs or downloads
   it, and every Codex command runs with that one path, a trimmed environment
   (no API keys) and the home or an empty folder as working folder.
 - It never reads, copies or forwards the user's Codex credentials. It only
@@ -47,6 +50,7 @@ from pathlib import Path
 from typing import Any, AsyncIterator, Callable, Sequence
 
 from .. import __version__
+from . import codex_trust_win
 from .base import Delta, Frame, Message, ProviderError, StreamTiming, ToolSpec
 
 TOOL_NAME = "freefall_commands"
@@ -132,10 +136,41 @@ INSTALL_HINT = (
 _TRUSTED_GIDS = {0, 80}  # wheel, admin
 _SYSTEM_PATH = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
 
+# Windows: trust comes from owners and ACLs (codex_trust_win.py). Tests set
+# _WINDOWS and the two readers to run the Windows decisions on any OS.
+_WINDOWS = os.name == "nt"
+_win_read: Callable[[str], bytes] = codex_trust_win.read_descriptor
+_win_user: Callable[[], str] = codex_trust_win.current_user_sid
+_WIN_TRIPLES = ("x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc")
+CREATE_NO_WINDOW = 0x08000000
+
+
+def _exe_name() -> str:
+    return "codex.exe" if _WINDOWS else "codex"
+
+
+def _user_sid() -> str | None:
+    try:
+        sid = _win_user()
+    except OSError:
+        return None
+    return sid if isinstance(sid, str) and sid.startswith("S-1-") else None
+
+
+def _no_window() -> dict[str, Any]:
+    return {"creationflags": CREATE_NO_WINDOW} if os.name == "nt" else {}
+
 
 def _candidate_dirs(home: Path) -> list[str]:
     """Where `codex` usually lives. Searched before PATH, so an earlier PATH
     folder cannot shadow a normal install."""
+    if _WINDOWS:
+        # The standalone installer's folder, then the native binary inside an
+        # npm install (never npm's codex.cmd, which runs through cmd.exe).
+        vendor = home / "AppData" / "Roaming" / "npm" / "node_modules" / "@openai" / "codex" / "vendor"
+        return [str(home / "AppData" / "Local" / "OpenAI" / "Codex" / "bin")] + [
+            str(vendor / t / "codex") for t in _WIN_TRIPLES
+        ]
     dirs = [
         str(home / ".local/bin"),
         "/opt/homebrew/bin",
@@ -150,7 +185,14 @@ def _candidate_dirs(home: Path) -> list[str]:
 
 
 def ownership_issue() -> str | None:
-    """Windows needs a native ownership check before we can trust a CLI."""
+    """Why no CLI can be trusted on this machine, or None."""
+    if _WINDOWS:
+        if _user_sid() is None:
+            return (
+                "Freefall could not read this Windows account, so it cannot check the Codex CLI. "
+                "Choose another provider."
+            )
+        return None
     if not hasattr(os, "getuid"):
         return (
             "Freefall could not find a trusted Codex CLI because file ownership checks "
@@ -163,6 +205,9 @@ def _safe_owner(path: Path) -> bool:
     """Owned by root or this user, not writable by others (or by a group that is not wheel/admin)."""
     if ownership_issue():
         return False
+    if _WINDOWS:
+        sid = _user_sid()
+        return sid is not None and codex_trust_win.path_issue(path, _win_read, sid) is None
     try:
         st = path.stat()
     except OSError:
@@ -183,7 +228,14 @@ def trusted_executable(path: str | Path) -> str | None:
         real = p.resolve(strict=True)
     except (OSError, RuntimeError):
         return None
-    if not real.is_file() or not os.access(real, os.X_OK):
+    if not real.is_file():
+        return None
+    if _WINDOWS:
+        # Only the native binary: a .cmd or .bat runs through cmd.exe, which
+        # re-parses its arguments.
+        if p.suffix.lower() != ".exe" or real.suffix.lower() != ".exe":
+            return None
+    elif not os.access(real, os.X_OK):
         return None
     if all(_safe_owner(x) for x in {p.parent, real, real.parent}):
         return str(p)
@@ -225,7 +277,7 @@ def find_codex(config: Any = None, env: dict[str, str] | None = None, home: Path
         if folder in seen or not _safe_owner(Path(folder)):
             continue
         seen.add(folder)
-        found = trusted_executable(os.path.join(folder, "codex"))
+        found = trusted_executable(os.path.join(folder, _exe_name()))
         if found:
             return found
     return None
@@ -254,6 +306,33 @@ _ENV_KEEP = {
     "all_proxy",
     "__CF_USER_TEXT_ENCODING",
 }
+# Windows: what a native program needs to start, find the user's profile
+# (where Codex keeps its own sign-in) and reach the network. Never COMSPEC.
+_ENV_KEEP_WIN = {
+    "SYSTEMROOT",
+    "WINDIR",
+    "SYSTEMDRIVE",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMDATA",
+    "TEMP",
+    "TMP",
+    "USERNAME",
+    "USERDOMAIN",
+    "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE",
+    "OS",
+}
+
+
+def _system_path(env: dict[str, str]) -> list[str]:
+    if not _WINDOWS:
+        return _SYSTEM_PATH
+    root = env.get("SYSTEMROOT") or env.get("SystemRoot") or "C:\\Windows"
+    return [os.path.join(root, "System32"), root]
 
 
 def child_env(codex: str, env: dict[str, str] | None = None, home: Path | None = None) -> dict[str, str]:
@@ -261,12 +340,16 @@ def child_env(codex: str, env: dict[str, str] | None = None, home: Path | None =
     `codex` was found, where it really lives (an npm install runs
     `#!/usr/bin/env node`), the usual install folders and the system ones."""
     env = os.environ if env is None else env
-    out = {k: v for k, v in env.items() if k in _ENV_KEEP or k.startswith("LC_")}
+    out = {
+        k: v
+        for k, v in env.items()
+        if k in _ENV_KEEP or k.startswith("LC_") or (_WINDOWS and k.upper() in _ENV_KEEP_WIN)
+    }
     folders = [
         os.path.dirname(codex),
         os.path.dirname(os.path.realpath(codex)),
         *_candidate_dirs(home or Path.home()),
-        *_SYSTEM_PATH,
+        *_system_path(env),
     ]
     path: list[str] = []
     for f in folders:
@@ -278,16 +361,20 @@ def child_env(codex: str, env: dict[str, str] | None = None, home: Path | None =
 
 def _run(argv: list[str], timeout: float = 15) -> subprocess.CompletedProcess | None:
     """Run a Codex CLI command: trimmed environment, home folder as the working
-    folder (no project config from wherever the brain was started)."""
+    folder (no project config from wherever the brain was started). Output is
+    read as UTF-8 with replacement, so a Windows code-page byte cannot crash
+    the caller (upstream pull request 1373)."""
     try:
         return subprocess.run(
             argv,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             stdin=subprocess.DEVNULL,
             env=child_env(argv[0]),
             cwd=str(Path.home()),
+            **_no_window(),
         )
     except (OSError, subprocess.SubprocessError):
         return None
@@ -456,6 +543,7 @@ class ProcessTransport(Transport):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 limit=32 * 1024 * 1024,
+                **_no_window(),
             )
         except OSError as exc:
             raise ProviderError(f"could not start the Codex CLI ({exc.strerror or exc})") from exc
@@ -583,15 +671,18 @@ class CodexClient:
         rid = self._next
         fut = asyncio.get_running_loop().create_future()
         self._pending[rid] = fut
-        await self.t.send({"method": method, "id": rid, "params": params})
         try:
-            # asyncio.timeout, not wait_for: on Python 3.11 wait_for drops a
-            # cancel that lands as the reply arrives (see stream()).
+            # One deadline for the write and the reply, and the pending entry
+            # always goes, also on a send error or a cancel (upstream pull
+            # request 446). asyncio.timeout, not wait_for: on Python 3.11
+            # wait_for drops a cancel that lands as the reply arrives (see stream()).
             async with asyncio.timeout(timeout):
+                await self.t.send({"method": method, "id": rid, "params": params})
                 msg = await fut
         except TimeoutError as exc:
-            self._pending.pop(rid, None)
             raise ProviderError(f"the Codex CLI did not answer {method} in {timeout:.0f} s") from exc
+        finally:
+            self._pending.pop(rid, None)
         if "error" in msg:
             err = msg["error"] if isinstance(msg["error"], dict) else {}
             raise ProviderError(f"Codex {method} failed: {str(err.get('message') or 'error')[:200]}")
@@ -665,7 +756,9 @@ async def close_all() -> None:
 
 # ------------------------------------------------------------------------ provider
 def split_lines(raw: Any) -> list[str]:
-    """Tool arguments -> clean command lines (strings only, no blank lines, capped)."""
+    """Tool arguments -> clean command lines (strings only, no blank lines, capped).
+    A line over MAX_LINE_CHARS is dropped, never cut: a cut `type` line could
+    still parse and type different text (upstream pull request 946)."""
     items = raw.get("lines") if isinstance(raw, dict) else raw
     if isinstance(items, str):
         items = [items]
@@ -677,8 +770,8 @@ def split_lines(raw: Any) -> list[str]:
             continue
         for line in item.replace("\r", "\n").split("\n"):
             line = line.strip()
-            if line:
-                out.append(line[:MAX_LINE_CHARS])
+            if line and len(line) <= MAX_LINE_CHARS:
+                out.append(line)
     return out[:MAX_LINES_PER_CALL]
 
 
@@ -875,9 +968,14 @@ class ChatGPTProvider:
                 elif method == "turn/completed":
                     finished = True
                     t = params.get("turn") or {}
-                    if t.get("status") == "failed":
+                    status = t.get("status")
+                    if status == "failed":
                         err = t.get("error") or {}
                         raise ProviderError(f"Codex turn failed: {str(err.get('message') or 'unknown')[:200]}")
+                    if status != "completed":
+                        # Interrupted or unknown: its chat text is not a plan
+                        # (upstream pull request 693).
+                        raise ProviderError(f"the Codex turn ended as {str(status or 'unknown')[:40]}; the step was stopped")
                     break
             if not sent_lines and "".join(text).strip():
                 # The model wrote its lines as chat text: the parser and the

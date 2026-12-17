@@ -8,12 +8,12 @@ using System.Windows.Automation;
 partial class Desktop {
     // Results are hints for the user only. The worker gets no cached element,
     // coordinates, permission or text from a speculative lookup.
-    int revision, lookups;
-    string hypothesis="";
+    readonly Partials partials=new Partials();   // features/HandsFreeRules.cs
+    int lookups;
     readonly Stopwatch speechClock=new Stopwatch();
     long stableAt=-1,previewAt=-1,dispatchAt=-1;
     void CancelPreview(){
-        revision++;hypothesis="";
+        partials.Cancel();
         if(live && caption!=null)Caption(LiveCaption);
     }
     void StartPhrase(){
@@ -36,19 +36,18 @@ partial class Desktop {
         }
     }
     bool CanPreview(int version){
-        return version==revision && live && !muted && !Busy && !reviewing && !overlap &&
+        return partials.Current(version) && live && !muted && !Busy && !reviewing && !overlap &&
             DateTime.UtcNow>=quietAfter && Prompt.Text.Length==0 && ScopeAlive();
     }
     async Task Prepare(string words,Func<string,Task<bool>> fake=null){
-        if(hypothesis==words)return;
+        if(partials.Holding(words))return;
         CancelPreview();
-        int version=revision;
+        int version=partials.Revision;
         if(!CanPreview(version))return;
-        var match=Regex.Match(words.Trim(),@"^free\s?fall[\s,]+(?:find|show me|where is|click|select|open)\s+(?:the\s+)?(.{2,60})$",RegexOptions.IgnoreCase);
-        if(!match.Success)return;
-        hypothesis=words;
-        string name=match.Groups[1].Value.Trim();
-        await Task.Delay(275);
+        string name=Spoken.PreviewName(words);
+        if(name==null)return;
+        partials.Hold(words);
+        await Task.Delay(Partials.SettleMs);
         if(!CanPreview(version) || lookups>=2)return;
         if(stableAt<0)stableAt=speechClock.ElapsedMilliseconds;
         string identity=bound;

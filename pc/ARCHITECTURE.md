@@ -54,8 +54,11 @@ Add a row when you add an op or a kind.
 | worker to UI | `question_end` | `id`, `text`, `answered` | The question closed: answered, or `text` says why (no answer in time) | question (issue 8) |
 | worker to UI | `time_left` | `seconds`, `state`, `can_continue`, `limit`, `text`, `steps` | The task's time: `state` running, warning (30 s left), holding (steps wait `seconds` for more time) or ended (`text` and `steps`: what ran) | time_limit (issue 28) |
 | UI to worker | `time_continue` | | Add the task's allowance again, never past 30 minutes from the start | time_limit (issue 28) |
+| worker to UI | `mark_frame` | `seq`, `width`, `height`, `region`, `display` | A frame the client captured, in physical pixels; marks name it by `seq` | marks |
+| worker to UI | `mark` | `text` (label), `op` add/erase/clear, `shape` circle/box/step, `x`, `y`, `w`, `h`, `n`, `id`, `keep`, `seq` | A Guide mark in frame pixels | marks |
+| UI to worker | `marks` | `event` cleared/dismissed, `ids` | The person removed marks; told to the brain as a `draw.event` | marks |
 
-Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (core) and `time_limit` (seconds: 120, 300, 600, 900 or 1800; features/time_limit.py) (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
+Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Features add `decider decider_key model_speed pointer_url` (decisions.py), `base_url key_for` (endpoints.py), `setup_ping`, `app_notes`, `marks` and `time_limit` (seconds: 120, 300, 600, 900 or 1800; time_limit.py). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
 
 ## Where the 0.4.0 features live
 
@@ -63,12 +66,12 @@ Request fields today: `vendor model key task context instructions desktop mode a
 |---|---|---|---|
 | 1 single-use review | `Session.cs` (`ReviewAction`, `Decide`) | `features/review.py` | `core/src/session.rs` `Client::recheck` (`reviewed_seq`); `protocol` `WireCommand.reviewed_seq` |
 | 2 pause on takeover | `Session.cs` (`PauseOrResume`, `PauseState`), `App.cs` `Run(resume)`, `Native.cs` Esc twice while paused | `features/pause.py` | `session.rs` `scoped_takeover`, `windows/src/win/monitor.rs` `Monitor::scoped` |
-| 3 hands-free | `HandsFree.cs` | (a normal task per request) | |
-| 4 directed speech, playback guard | `HandsFree.cs` (`Classify`, `CheckPlayback`), `Playback.cs` | | |
-| 5 early preparation | `Preparation.cs` | | |
+| 3 hands-free | `HandsFree.cs`; rules in `features/HandsFreeRules.cs` (`Spoken.Decide`), self-test `features/HandsFreeChecks.cs` | (a normal task per request) | |
+| 4 directed speech, playback guard | `features/HandsFreeRules.cs` (`Spoken.Classify`, `Clean`, `IsStop`), `HandsFree.cs` (`Hear`, `HearPartial`, `CheckPlayback`), `Playback.cs` | | |
+| 5 early preparation | `Preparation.cs`, `features/HandsFreeRules.cs` (`Spoken.PreviewName`, `Partials`) | | |
 | 6 adaptive refresh, stale recheck | `App.cs` (`stale_target` message) | `activity.py` (`stale`: no summary) | `runner.rs` `wait_for_task`, `session.rs` `refresh_interval`, `before_post`, `recheck` |
 | 10 fixture-only gestures | `App.cs` (`#if GESTURE_TEST`, `ui.ps1 -GestureTest`) | `request.py`, `worker.py`, `features/gesture.py` | `windows` feature `fixture-gestures`, `runner.rs`, `win/input.rs` `drive` |
-| 8 clarifying questions | `features/Question.cs`, `HandsFree.cs` (`Hear`: `AnswerByVoice`) | `features/question.py` | |
+| 8 clarifying questions | `features/Question.cs` (hands-free answers through `HandsFree.cs` `liveAnswer`) | `features/question.py` | |
 | 28 time limit per task | `features/TimeLimit.cs` | `features/time_limit.py`; `context.py` `client_seconds`, `worker_seconds` used by `worker.py` | |
 | 1 review fallback and destination | `features/ReviewFallback.cs` (`PlaceReview`, `ReviewDestination`) | `features/review.py` (`destination`, `_region`, `decline_all`) | |
 
@@ -92,10 +95,13 @@ One feature is one Python file and one C# file, both new:
 | `@memory_lines` | `fn(ctx)` returns `str`, a list or `None` | Extra lines for the brain's memory text (not for Local commands) |
 | `@on_start` | `fn(ctx)` | The request is accepted, before the client starts |
 | `@on_end` | `fn(ctx, outcome)` | `"done"`, `"stopped"` or `"error"` |
+| `@client_args` | `fn(ctx)` returns a list of flags or `None` | Extra client flags, only those in `hooks.CLIENT_FLAGS` (today `--marks`) |
+| `@on_core_config` | `fn(cfg, req)`, may return a new `Config` | Runs before `@on_config` and may set guarded fields. Only for a feature that owns one (decisions.py: `decider`; endpoints.py: base URLs). Fail closed with `ValueError` |
+| `@settings_query("name")` | `fn(args)` returns a dict, raises `ValueError` | Answer `bridge.py --query name args...` with one JSON line (`{"ok": true, ...}`). No task, no client; the environment is scrubbed first |
 
 A message hook returns `None` to pass the event on, `hooks.DROP` (or `[]`) to drop it, a dict to replace it, or a list of dicts to replace it with several (inject before or after). To hold a message, drop it, keep it in `ctx.state`, and send it later. Binary frames and the first `session.create` are never hooked. A hook that raises is logged and the message goes on unchanged, so a safety hook must not raise: catch and return `DROP`.
 
-The context (`freefall_pc.context.TaskContext`): `ctx.request`, `ctx.config`, `ctx.state` (a dict; use your feature name as the key), `ctx.task_id`, `ctx.stopping`, `ctx.emit(kind, text, **fields)`, `ctx.send_to_brain(type, data)`, `ctx.send_to_client(type, data)` (returns an awaitable) and `ctx.stop()`.
+The context (`freefall_pc.context.TaskContext`): `ctx.request`, `ctx.config`, `ctx.state` (a dict; use your feature name as the key; `ctx.state["brain_keys"]` set in `on_start` adds provider key variables for the brain only, never the native client), `ctx.task_id`, `ctx.stopping`, `ctx.emit(kind, text, **fields)`, `ctx.send_to_brain(type, data)`, `ctx.send_to_client(type, data)` (returns an awaitable) and `ctx.stop()`.
 
 Worked example, `pc/freefall_pc/features/step_limit.py`:
 
@@ -154,8 +160,9 @@ All in `pc/Extensions.cs` unless noted. Call the `Add*` methods from your `Init_
 | Tray | `AddTrayItem(string text, Action click)` | Above Exit. No tray in `--check` |
 | Setup check | `AddSetupCheck(name, order, Func<SetupResult>)` (pc/features/SetupCheck.cs) | A line in Settings, Check setup. Runs on a background thread; return `SetupResult.Ready/Problem/NotChecked(text)` or null when it does not apply. A throw shows as not checked |
 | App list | `AddAppTag(Func<Process,string>)` (pc/features/SetupCheck.cs) | A word after an app in the app list ("notepad · 4312 · administrator"), or null |
-| Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing` | C# events: `TaskEnded += r => ...` |
+| Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing`, `MarksCleared` (Esc, "clear drawings", a new task), `ConversationCleared` (the plus button), `HomeReset` (Back: the home screen is at its first state again) | C# events: `TaskEnded += r => ...` |
 | Dictation | `voiceBegin` (`Func<bool,bool>`), `voiceEnd` (`Func<bool>`), `voiceDrop` (`Action`) | Take over push to talk from Windows speech (Native.cs asks these first). Used by offline speech (`pc/features/OfflineSpeech.cs`) |
+| Hands-free answer | `liveAnswer` (`Func<string,bool>`, HandsFree.cs) | Set by a feature whose running task waits on a clarifying question: gets a directed request heard while that task runs, returns true when delivered as the answer. Never called during a review. Approval words are never directed (`Spoken.Classify`) |
 
 Worked example, `pc/features/StepLimit.cs` (pairs with the Python file above):
 

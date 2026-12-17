@@ -88,8 +88,8 @@ partial class Desktop {
         updateWorking=true;updateOffered=null;updateStatus="Checking for updates";ShowUpdate();
         try{
             var r=await RunUpdates("check",TimeSpan.FromMinutes(2));
-            string status=Field(r,"status");
-            string version=Field(r,"version");
+            string status=UpdateField(r,"status");
+            string version=UpdateField(r,"version");
             if(status=="available" && UpdateNewer(version)){
                 updateOffered=version;updateStatus=version+" is available";
                 if(daily && !Busy)Add("Update","Version "+version+" is available. Install it from Settings.");
@@ -98,7 +98,7 @@ partial class Desktop {
             else if(status=="up_to_date")updateStatus="Up to date";
             else if(status=="not_set_up")updateStatus="Updates are not set up in this build";
             else if(status=="no_build")updateStatus=version+" has no Windows build";
-            else updateStatus=Field(r,"error")??"The update check failed";
+            else updateStatus=UpdateField(r,"error")??"The update check failed";
         }catch(Exception e){updateStatus=e.Message;}
         finally{updateWorking=false;ShowUpdate();}
     }
@@ -112,13 +112,13 @@ partial class Desktop {
         try{
             string dir=NewUpdateFolder();
             var r=await RunUpdates("download --to \""+dir+"\"",TimeSpan.FromMinutes(30));
-            if(Field(r,"status")!="downloaded")throw new Exception(Field(r,"error")??"The download failed");
-            if(Field(r,"version")!=version)throw new Exception("The download is not version "+version+", so it was refused");
+            if(UpdateField(r,"status")!="downloaded")throw new Exception(UpdateField(r,"error")??"The download failed");
+            if(UpdateField(r,"version")!=version)throw new Exception("The download is not version "+version+", so it was refused");
             long size;
             if(!Int64.TryParse(Convert.ToString(r.ContainsKey("size")?r["size"]:null,System.Globalization.CultureInfo.InvariantCulture),out size))
                 throw new Exception("The download has no size, so it was refused");
             updateStatus="Checking "+version;ShowUpdate();
-            var held=OpenVerifiedInstaller(Field(r,"path"),dir,Field(r,"sha256"),size);
+            var held=OpenVerifiedInstaller(UpdateField(r,"path"),dir,UpdateField(r,"sha256"),size);
             // Held open with read sharing only until Freefall closes: the file cannot change
             // between this check and Windows Installer reading it.
             var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe"),"/i \""+held.Name+"\""){UseShellExecute=false};
@@ -155,11 +155,11 @@ partial class Desktop {
             await errors;p.WaitForExit();
             string[] lines=output.Result.Trim().Split('\n');
             var r=json.Deserialize<Dictionary<string,object>>(lines[lines.Length-1]);
-            if(r==null || Field(r,"status")==null)throw new Exception("The update check gave no answer");
+            if(r==null || UpdateField(r,"status")==null)throw new Exception("The update check gave no answer");
             return r;
         }
     }
-    static string Field(Dictionary<string,object> r,string key){
+    static string UpdateField(Dictionary<string,object> r,string key){
         object v;
         return r!=null && r.TryGetValue(key,out v)?v as string:null;
     }
@@ -278,7 +278,7 @@ partial class Desktop {
         // says updates are not set up, offers nothing and asks nothing of the network.
         var keys=await RunUpdates("keys",TimeSpan.FromMinutes(1));
         object n;
-        if(Field(keys,"status")!="keys" || !keys.TryGetValue("keys",out n))throw new Exception("Update keys could not be read: "+Field(keys,"error"));
+        if(UpdateField(keys,"status")!="keys" || !keys.TryGetValue("keys",out n))throw new Exception("Update keys could not be read: "+UpdateField(keys,"error"));
         if(Convert.ToInt32(n)==0){
             await CheckForUpdates(false);
             if(updateFacts.Text!=Ui.Facts("Version "+AppVersion,"Updates are not set up in this build") || updateOffered!=null || updateInstall.Visibility==Visibility.Visible)
