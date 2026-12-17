@@ -174,6 +174,16 @@ _STOP_WORDS = {
     "الغاء",
     "ألغ",
     "الغ",
+    # Persian (توقف above is shared with Arabic)
+    "ایست",
+    "بایست",
+    "توقف کن",
+    "متوقف کن",
+    "لغو",
+    "لغو کن",
+    "بس کن",
+    "نگه دار",
+    "نگه‌دار",
     # Hindi, Chinese, Japanese, Korean, Russian
     "रुको",
     "बंद करो",
@@ -181,7 +191,18 @@ _STOP_WORDS = {
     "停",
     "停止",
     "停下",
+    "停一下",
+    "停一停",
+    "先停一下",
+    "停下来",
+    "停下來",
+    # Mandarin usually joins “please” to the verb without a space.
+    "请停止",
+    "請停止",
+    "请停一下",
+    "請停一下",
     "别动",
+    "別動",
     "取消",
     "止めて",
     "やめて",
@@ -197,7 +218,7 @@ _STOP_WORDS = {
 }
 _STOP_WORDS = {_norm(w) for w in _STOP_WORDS}
 _STOP_MAX_WORDS = max(len(w.split()) for w in _STOP_WORDS)
-_POLITE = r"hey|ok|okay|please|freefall|s'il te plait|por favor|bitte|من فضلك"
+_POLITE = r"hey|ok|okay|please|freefall|s'il te plait|por favor|bitte|من فضلك|لطفا"
 _LEAD = re.compile(rf"^(?:(?:{_POLITE})\s+)+")
 _TRAIL = re.compile(rf"(?:\s+(?:{_POLITE}))+$")
 
