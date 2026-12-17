@@ -226,6 +226,14 @@ DENY_TEXT = re.compile(
 # are possessive: what follows never starts with whitespace, so `cmd` plus
 # 1,996 spaces, or `cmd/c` repeated, cannot try every split (they once took
 # about 0.5 s).
+# The Windows side of `curl ... | sh` and of turning protection off: built-in
+# tools that run or install code straight from the web (mshta, regsvr32 /i:,
+# msiexec /i URL, rundll32), the ones used to fetch it (certutil -urlcache,
+# bitsadmin /transfer), and firewall, event log and backup commands that take
+# protection or evidence away (also `wmic /node:x shadowcopy delete`). Each
+# names the dangerous use, not the tool: `msiexec /i setup.msi` and
+# `certutil -hashfile` pass. A scan stops at the next of its tools, which
+# gets its own, so a text full of them stays linear.
 # Invoke-Expression may take its argument in parentheses (`iex(iwr x)`,
 # `IEX(New-Object Net.WebClient).DownloadString(x)`) or follow an assignment
 # (`$x = iex (irm x)`), and a script block made from text runs it
@@ -321,6 +329,18 @@ WINDOWS_DENY_TEXT = re.compile(
           | reg(?:\.exe)?\s+(?:delete|import|restore)\b
           | vssadmin(?:\.exe)?\s+delete\b
           | wmic(?:\.exe)?\s++shadowcopy\b[^;&|\r\n]*?\bdelete\b
+          | mshta(?:\.exe)?(?=[\s/;"']|$)
+          | (?:msiexec|regsvr32|rundll32|certutil|bitsadmin)(?:\.exe)?\s
+            (?:(?!\b(?:msiexec|regsvr32|rundll32|certutil|bitsadmin)\b)[^;&|\r\n])*?(?:https?|ftp)://
+          | certutil(?:\.exe)?\s(?:(?!\bcertutil\b)[^;&|\r\n])*?[-/](?:urlcache|verifyctl)\b
+          | bitsadmin(?:\.exe)?\s(?:(?!\bbitsadmin\b)[^;&|\r\n])*?/(?:transfer|addfile)\b
+          | netsh(?:\.exe)?\s+(?:advfirewall\s+set\s+(?:all|current|domain|private|public)profiles?\s+state\s+off
+                                |firewall\s+set\s+opmode\s+(?:mode=)?disable)
+          | set-netfirewallprofile\b[^;&|\r\n]*?-enabled\s*+:?\s*+\$?(?:false|0)\b
+          | wevtutil(?:\.exe)?\s+(?:cl|clear-log)\b
+          | clear-eventlog\b
+          | wbadmin(?:\.exe)?\s+delete\b
+          | wmic(?:\.exe)?(?:\s++/[^\s;&|]++)++\s++shadowcopy[ \t]++delete\b
           | """
     + _PS_RUNS_ENCODED
     + r"""
