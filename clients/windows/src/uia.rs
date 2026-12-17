@@ -119,6 +119,30 @@ pub fn clip_value(v: &str) -> String {
     v.chars().take(MAX_VALUE_CHARS).collect()
 }
 
+/// Is the on or off state of this element read for the table (issue 9)?
+/// Checkboxes (TogglePattern) and radio buttons (SelectionItemPattern) only,
+/// never a password field, never anything under one. Guide's pointer keeps
+/// the state it saw, and a follow-up step acts only when it differs.
+pub fn reads_state(control_type: i32, is_password: bool, under_password: bool) -> bool {
+    !is_password && !under_password && matches!(control_type, control::CHECK_BOX | control::RADIO_BUTTON)
+}
+
+/// TogglePattern.ToggleState (Off 0, On 1, Indeterminate 2) as the table's
+/// value; None for anything else, so an unknown state is never shown as off.
+pub fn toggle_value(state: i32) -> Option<String> {
+    match state {
+        0 => Some("off".into()),
+        1 => Some("on".into()),
+        2 => Some("mixed".into()),
+        _ => None,
+    }
+}
+
+/// SelectionItemPattern.IsSelected of a radio button as the table's value.
+pub fn selected_value(selected: bool) -> String {
+    if selected { "on" } else { "off" }.into()
+}
+
 /// Each top-level window of the target is read as its own root, and UI
 /// Automation may list an owned window (a dialog) below its owner as well,
 /// so its controls would be read twice. Take out the copy below another
@@ -1172,6 +1196,21 @@ mod tests {
         };
         other.patterns.default_action = true;
         assert!(plan_act(&other, &AxAction::Insert("x".into()), None, false).is_err());
+    }
+
+    #[test]
+    fn states_are_read_for_checkboxes_and_radio_buttons_only() {
+        assert!(reads_state(control::CHECK_BOX, false, false));
+        assert!(reads_state(control::RADIO_BUTTON, false, false));
+        assert!(!reads_state(control::CHECK_BOX, false, true), "under a password field");
+        assert!(!reads_state(control::CHECK_BOX, true, false), "a password field");
+        assert!(!reads_state(control::BUTTON, false, false));
+        assert!(!reads_state(control::EDIT, false, false));
+        assert_eq!(toggle_value(0).as_deref(), Some("off"));
+        assert_eq!(toggle_value(1).as_deref(), Some("on"));
+        assert_eq!(toggle_value(2).as_deref(), Some("mixed"));
+        assert_eq!(toggle_value(7), None, "an unknown state is left out, never shown as off");
+        assert_eq!((selected_value(true).as_str(), selected_value(false).as_str()), ("on", "off"));
     }
 
     #[test]
