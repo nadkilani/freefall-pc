@@ -138,6 +138,12 @@ pub struct Focus {
     pub role: String,
     pub title: String,
     pub context: String,
+    /// The platform's id for the element (Windows: its AutomationId; ""
+    /// when it has none). Never read for a password field.
+    pub id: String,
+    /// Whether it is a multi-line text area; None when the backend cannot
+    /// tell. Never read for a password field.
+    pub multiline: Option<bool>,
 }
 
 pub trait Input {

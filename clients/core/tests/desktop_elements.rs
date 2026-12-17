@@ -300,7 +300,7 @@ fn the_whole_desktop_reports_the_app_in_front_and_its_focus() {
         focus: Some(Focus {
             role: "document".into(),
             title: "Text editor".into(),
-            context: String::new(),
+            ..Default::default()
         }),
     };
     c.pump(T).unwrap();
@@ -319,13 +319,18 @@ fn the_whole_desktop_reports_the_app_in_front_and_its_focus() {
         focus: Some(Focus {
             role: "field".into(),
             title: "Search box".into(),
-            context: String::new(),
+            id: " SearchTextBox ".into(),
+            multiline: Some(false),
+            ..Default::default()
         }),
     };
     c.pump(T).unwrap();
     let s = state(&mut brain);
     assert_eq!(s["frontmost_bundle"], json!("startmenuexperiencehost"));
-    assert_eq!(s["ax_focus"], json!({"role": "field", "title": "Search box"}));
+    assert_eq!(
+        s["ax_focus"],
+        json!({"role": "field", "title": "Search box", "id": "SearchTextBox", "multiline": false})
+    );
     // An excluded app or this app's own window in front: the reader gives
     // nothing, and nothing is named.
     *h.front_focus.borrow_mut() = FrontFocus::default();

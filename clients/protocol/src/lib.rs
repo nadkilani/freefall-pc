@@ -300,6 +300,15 @@ pub struct AxFocus {
     /// cmd_id of the last command the client had run when it read this focus.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_cmd: Option<String>,
+    /// Windows: the element's AutomationId (a search box's SearchTextBox,
+    /// File Explorer's address box 41477), trimmed, at most 200 characters.
+    /// Absent when it has none, and for a password field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// Whether it is a multi-line text area. Absent when the client cannot
+    /// tell, and for a password field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multiline: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]

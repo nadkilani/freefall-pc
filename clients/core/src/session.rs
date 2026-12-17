@@ -82,6 +82,8 @@ const KEEP_FRAMES: usize = 64;
 /// may have moved focus (its FOCUS_REPORT_LAG_S), and the app needs the time
 /// to move focus anyway.
 pub const STATE_LAG: Duration = Duration::from_millis(1200);
+/// `ax_focus.id` is at most this many characters.
+const FOCUS_ID_LIMIT: usize = 200;
 /// The pointer is compared this coarsely, to keep traffic low (as on macOS).
 const POINTER_STEP: f64 = 50.0;
 const KEEP_TABLES: usize = 8;
@@ -201,6 +203,9 @@ pub struct Client<T: Transport> {
     last_ran: Option<(String, Instant)>,
     /// The last `client.state` sent, its pointer rounded to POINTER_STEP.
     last_state: Option<ClientState>,
+    /// `after_cmd` of the last `client.state` sent: each command that ran
+    /// gets one report after [`STATE_LAG`], even an unchanged one.
+    reported_after: Option<String>,
     /// See [`STATE_LAG`]; tests shorten it.
     pub state_lag: Duration,
     /// Local-only notes (never sent to the brain or a model).
@@ -262,6 +267,7 @@ impl<T: Transport> Client<T> {
             monitor: None,
             last_ran: None,
             last_state: None,
+            reported_after: None,
             state_lag: STATE_LAG,
             log: Vec::new(),
             ink_hints: Vec::new(),
@@ -1447,6 +1453,9 @@ impl<T: Transport> Client<T> {
     /// the last one ran, or from a backend that cannot tell where the
     /// pointer is. A report without `ax_focus` tells the brain nothing is
     /// focused, so the brain asks before Space or Return as it does today.
+    /// A report goes out when it changed, and once after each command that
+    /// ran even when it did not: the brain waits for a report after a line
+    /// that may have moved focus, and an unchanged one is its answer too.
     pub fn publish_state(&mut self) -> Result<(), String> {
         if self.session.is_none() || self.stopped || !self.queue.is_empty() {
             return Ok(());
@@ -1470,14 +1479,18 @@ impl<T: Transport> Client<T> {
             }
             None => (None, None),
         };
-        let ax_focus = focus
-            .filter(|f| !f.role.is_empty())
-            .map(|f| AxFocus {
+        let ax_focus = focus.filter(|f| !f.role.is_empty()).map(|f| {
+            let secret = f.role == "securefield";
+            let id: String = f.id.trim().chars().take(FOCUS_ID_LIMIT).collect();
+            AxFocus {
+                id: (!secret && !id.is_empty()).then_some(id),
+                multiline: f.multiline.filter(|_| !secret),
                 role: f.role,
                 title: f.title,
                 context: (!f.context.trim().is_empty()).then_some(f.context),
-                after_cmd,
-            });
+                after_cmd: after_cmd.clone(),
+            }
+        });
         let front_app = front_app.filter(|a| !a.is_empty()).map(|a| a.chars().take(255).collect());
         let state = self.state(self.b.input.held(), pointer, self.b.probe.frontmost(), front_app, ax_focus);
         let mut coarse = state.clone();
@@ -1485,10 +1498,11 @@ impl<T: Transport> Client<T> {
             x: (pointer.x / POINTER_STEP).round() * POINTER_STEP,
             y: (pointer.y / POINTER_STEP).round() * POINTER_STEP,
         };
-        if self.last_state.as_ref() == Some(&coarse) {
+        if self.last_state.as_ref() == Some(&coarse) && self.reported_after == after_cmd {
             return Ok(());
         }
         self.last_state = Some(coarse);
+        self.reported_after = after_cmd;
         self.send(ev::CLIENT_STATE, &state)
     }
 
