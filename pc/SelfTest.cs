@@ -67,7 +67,7 @@ partial class Desktop {
         Restore();
 
         Button accept;
-        var review=Approval("Open the File menu and find Save as",Ui.Facts("Background","notepad · 4312","OpenAI gpt-4.1-mini"),
+        var review=Approval("Find where this document is saved",Ui.Facts("Background","notepad · 4312","OpenAI gpt-4.1-mini"),
             "OpenAI (gpt-4.1-mini) will receive your task and the visible windows and controls of notepad · 4312.\n\n"+
             "Freefall will click and type in this app for this task only. Steps that need a separate approval are blocked.\n\n"+
             "To stop, press Esc twice or use Stop. Esc may not work while an administrator window is in front.","Share and act in notepad",out accept);

@@ -112,7 +112,7 @@ partial class Desktop {
                 Array.Resize(ref profile.Models,Vendors.Length);Array.Resize(ref profile.Keys,Vendors.Length);
                 profile.Models[7]="controls";cfg=profile;
             }
-        } catch {MessageBox.Show("Could not unlock the saved settings, so Freefall starts with the offline demo.","Freefall PC");}
+        } catch {MessageBox.Show("Could not read the saved settings, so Freefall starts with the offline demo.","Freefall PC");}
         CoreSettings();
         CoreEvents();
         Settings.Click += delegate { if(Home.IsVisible) Edit(); else Back(); };
