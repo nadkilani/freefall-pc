@@ -1857,15 +1857,25 @@ def named_click(case, step, target, name):
               + (how or "no result"))
     if not r["ok"]:
         return
-    selected = lambda t: in_view(t, name) and "selected" in t.casefold()  # noqa: E731
+    # File Explorer hides extensions by default: the row is "jm-file-140".
+    names = {name, name.rsplit(".", 1)[0]}
+    shown = lambda t: any(in_view(t, n) for n in names)  # noqa: E731
+    selected = lambda t: shown(t) and "selected" in t.casefold()  # noqa: E731
     got = case.worker.wait_list(selected, after=r["index"], timeout=case.left(8))
+    # Keep the list that followed, to read what the click did.
+    after = (got[2] if got is not None else case.worker.newest_list(case.start)) or ""
+    try:
+        case.lists_dir.mkdir(parents=True, exist_ok=True)
+        (case.lists_dir / f"{case.name}-{step}.txt").write_text(f"{target}\n{how}\n{after}", encoding="utf-8")
+    except OSError:
+        pass
     if got is not None:
         base = r.get("result_t")
         ms = int((got[1] - base) * 1000) if base else None
         case.step(step + "_seen", True, ms, f"{name!r} in view and selected; " + describe_list(got[2], 3))
         return
     newest = case.worker.newest_list(case.start) or ""
-    case.step(step + "_seen", True, None, f"in_view={in_view(newest, name)} selected={'selected' in newest.casefold()}; "
+    case.step(step + "_seen", True, None, f"in_view={shown(newest)} selected={'selected' in newest.casefold()}; "
               + describe_list(newest, 3))
 
 
