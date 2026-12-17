@@ -194,8 +194,22 @@ def test_provider_conventions():
         ("lmstudio:Qwen/Qwen3-VL-8B-Instruct-GGUF", NORM1000),
         ("openrouter:qwen/qwen3-vl-32b-instruct", NORM1000),
         ("ollama:qwen2.5vl:7b", PIXELS),
+        ("ollama:qwen3.5:9b", NORM1000),
+        ("vllm:Qwen/Qwen3.5-35B-A3B", NORM1000),
+        ("openrouter:qwen/qwen3.5-flash", NORM1000),
         ("ollama:qwen3:4b", PIXELS),
+        ("ollama:qwen3-coder:30b", PIXELS),
+        ("openrouter:qwen/qwen3.5-omni-flash", PIXELS),
+        ("vllm:Qwen/Qwen3.6-35B-A3B", PIXELS),  # not matched until tested
+        ("ollama:qwen3.50", PIXELS),
         ("vllm:Qwen3-VL/custom-pixel-model", PIXELS),
+        ("vllm:qwen3.5-lab/custom-pixel-model", PIXELS),
+        ("openrouter:deepseek/deepseek-v4.1-flash", NORM1000),
+        ("vllm:deepseek-ai/DeepSeek-V4-Flash", NORM1000),
+        ("ollama:deepseek-r1:7b", NORM1000),
+        ("vllm:deepseek-lab/custom-pixel-model", PIXELS),
+        ("ollama:mistral-deepseek-merge", PIXELS),
+        ("openrouter:anthropic/claude-haiku-5-5", PIXELS),
     ],
 )
 def test_qwen_coordinate_space_follows_the_model(spec, space):

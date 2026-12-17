@@ -670,7 +670,7 @@ def parse_line(
 # --------------------------------------------------------------- coordinates
 # How a model writes X and Y. "pixels": screenshot pixels (the grammar's
 # native space). "norm1000": a 0-1000 grid over the screenshot, x then y,
-# used by Gemini and Qwen3-VL. Lines in "norm1000" are
+# used by Gemini, Qwen3-VL, Qwen3.5 and DeepSeek. Lines in "norm1000" are
 # validated on the grid, then converted to the frame's pixels (the whole
 # display or the app crop, whichever the frame is) and rewritten, so the
 # safety gate, the logs and the client only ever see pixels.
@@ -858,8 +858,14 @@ def coordinate_space(provider, override: str | None = None) -> str:
 def model_space(model: str) -> str:
     """Convention by model id, for adapters that serve many vendors' models."""
     model = model.lower()
-    # Qwen3-VL uses relative coordinates. Qwen2.5-VL uses pixels.
+    # Qwen3-VL and Qwen3.5 (not Omni) use relative coordinates. Qwen2.5-VL
+    # and the text Qwen3 models use pixels. Later Qwen versions are not
+    # matched until one is tested.
     name = model.rsplit("/", 1)[-1]
-    if re.match(r"qwen3-vl(?:$|[:-])", name):
+    if re.match(r"qwen3(?:-vl|\.5(?!-omni))(?:$|[:-])", name):
+        return NORM1000
+    # DeepSeek misses vertically in pixels and lands on the 0-1000 grid, as
+    # its own provider plans (providers/deepseek.py); routed ids do the same.
+    if re.match(r"deepseek(?:$|[-:.])", name):
         return NORM1000
     return NORM1000 if "gemini" in model else PIXELS
