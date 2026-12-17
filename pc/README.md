@@ -13,10 +13,10 @@ This is a local Windows build based on Freefall 4ddb9ab. It is unsigned. Use the
 
 ## The floating companion
 
-Click **Open companion** or press **Ctrl + Space** to bring up the orb. Hover over the button to see the active shortcut. If another program has claimed it, Freefall tries Ctrl + Shift + Space and then Alt + Shift + Space. The tray menu works even if all three are in use.
+Click **Open companion** or press **Ctrl + Space** to bring up the companion. Hover over the button to see the active shortcut. If another program has claimed Ctrl + Space, Freefall tries Ctrl + Shift + Space and then Alt + Shift + Space. To pick another one, go to Settings, **Shortcut to open the companion**: choose a preset, record your own, or choose tray and button only. Freefall refuses a shortcut that uses Esc, Ctrl + Enter, Ctrl + D, the talk shortcut or a common Windows shortcut such as Ctrl + C, and says why. If another program already owns the one you chose, the home screen says so; the tray menu always works.
 
 - Drag the orb toward a top corner to dock it. Click it or the chevron to collapse and expand. Use the square to stop, X to minimize when idle and the pop-out icon to return to the main window.
-- Press Enter to submit. Ctrl + D or the microphone button toggles local dictation. The microphone stops after 45 seconds at most. Review the draft before submitting.
+- Press Enter to submit. Ctrl + D or the microphone button toggles local dictation, in the companion and the main window. The microphone stops after 45 seconds at most. Review the draft before submitting.
 - Expand a running task to type a correction. Enter stops the old task before requesting fresh approval. A stopped task may already have made changes. Freefall never rolls those changes back automatically.
 - Model sessions can include recent requests and short results for up to ten minutes on the same provider, model and target. Scope changes, Settings, the plus button and Clear reset this in-memory context. The model may receive these notes and your optional custom instructions. Keep secrets out of both.
 - Say or type “clear drawings” and submit to dismiss arrows. Guide can display several named pointers at once on the primary display. Labels expire after 12 seconds.
@@ -35,7 +35,7 @@ Choose Local commands, save, and pick one running app. This mode requires no mod
 
 ## Controls
 
-- Ctrl + Enter runs your request. Press Stop, use the tray menu, or press Esc twice during a real task. The Esc shortcut can fail while an elevated window has focus. Use Stop in that case.
+- Ctrl + Enter runs your request. Press Stop, use the tray menu, or press Esc twice within a second during a real task, in any app or in Freefall's own windows. One Esc in a text box that holds text closes nothing and clears nothing: press Esc again to close. The Esc shortcut can fail while an elevated window has focus. Use Stop in that case.
 - Hold the shortcut shown by the mic (Ctrl + Alt + Space, with V or F as fallback keys) or hold the dashboard mic button to dictate using the installed Windows desktop speech recognizer. Release, check the text, then run it. Windows needs a supported speech language and microphone access. Change the shortcut, enable local spoken replies, or opt into sign-in launch in Settings.
 - Minimize hides the window in the tray. Double-click the tray icon to reopen. Close the main window or choose Exit to quit.
 - Settings and keys are encrypted with Windows user data protection in %LOCALAPPDATA%\FreefallPC\settings.dat. To forget a provider key, clear it and save. To reset all settings, turn off sign-in launch, exit, and remove that file. The installer leaves preferences in place. Each task starts a new session and the activity feed is held in memory.
