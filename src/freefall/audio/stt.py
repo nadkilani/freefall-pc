@@ -322,7 +322,9 @@ class LocalWhisper(OpenAITranscription):
         try:
             async with self._client() as c:
                 resp = await c.post(url, data=data, files={"file": ("audio.wav", wav, "audio/wav")})
-        except httpx.TransportError as exc:
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            # Only a refused or unanswered connection means no server runs:
+            # a read timeout from a running one takes the generic path.
             # The message is the whole hint the app's 40-character overlay
             # shows; brain.log gets the detail. Only the loopback host and
             # port are named, never the URL's path or query.
