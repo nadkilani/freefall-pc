@@ -1,26 +1,28 @@
-# Freefall PC · Voice and screen assistant for Windows 11
+# Jump Master · Voice and screen assistant for Windows 11
 
 **Ask where a button is. Get an arrow. Decide whether to click it yourself.**
 
-Freefall PC is an open-source alternative to OpenAI Skydive for Windows 11 x64. Type or speak a request from a floating companion. Use **Local commands** without an API key, or connect a vision model for questions about what you see. This independent Windows edition builds on [Freefall](https://github.com/walidboulanouar/freefall/tree/4ddb9ab5ba59b7576f63ae4d8a7423344bd25bee). It has no affiliation with OpenAI.
+Jump Master (formerly Freefall PC) is an open-source alternative to OpenAI Skydive for Windows 11 x64. Type or speak a request from a floating companion. Use **Local commands** without an API key, or connect a vision model for questions about what you see. This independent Windows edition builds on [Freefall](https://github.com/walidboulanouar/freefall/tree/4ddb9ab5ba59b7576f63ae4d8a7423344bd25bee). It has no affiliation with OpenAI.
 
-[**Windows installer · MSI**](https://github.com/nadkilani/freefall-pc/releases/latest/download/FreefallPC-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/freefall-pc/releases/latest/download/FreefallPC-Portable-x64.zip) · [Checksums](https://github.com/nadkilani/freefall-pc/releases/latest/download/SHA256SUMS.txt) · [Release notes](https://github.com/nadkilani/freefall-pc/releases/latest)
+The public Windows preview still uses the Freefall PC name. The download links below are for v0.4.0.
+
+[**Windows installer · MSI**](https://github.com/nadkilani/jump-master/releases/download/v0.4.0/FreefallPC-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.4.0/FreefallPC-Portable-x64.zip) · [Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.4.0/SHA256SUMS.txt) · [Release notes](https://github.com/nadkilani/jump-master/releases/latest)
 
 > [!WARNING]
-> **Using the unsigned v0.4.0 preview? Stay in Dry run or Guide.** An interrupted or invalid model reply can cause an unintended click in Background. [PR #58](https://github.com/nadkilani/freefall-pc/pull/58) includes the fixes and [Windows test results](https://github.com/nadkilani/freefall-pc/blob/d770c316c5e0bbc89369df89fede119872f3a43d/pc/QA-0.4.2.md). Check the release notes before using Background. Keep Windows protections enabled.
+> **Using the unsigned v0.4.0 preview? Stay in Dry run or Guide.** An interrupted or invalid model reply can cause an unintended click in Background. [PR #58](https://github.com/nadkilani/jump-master/pull/58) includes the fixes and [Windows test results](https://github.com/nadkilani/jump-master/blob/d770c316c5e0bbc89369df89fede119872f3a43d/pc/QA-0.4.2.md). Check the release notes before using Background. Keep Windows protections enabled.
 
 ![Freefall PC companion in Offline demo, showing its task field, microphone and simulated screen](pc/screenshots/companion.png)
 
 [Setup and controls](pc/README.md) · [Compare Windows assistants](docs/windows-assistants.md) · [Build from source](pc/README.md#developer-rebuild) · [MIT license](LICENSE)
 
-## Try it without an account
+## Try the public preview without an account
 
 1. **Open the app.** Install the MSI for your Windows account and launch **Freefall PC** from Start. For the portable build, extract the entire ZIP and open **FreefallPC.exe** inside the folder.
 2. **Run the offline demo.** The scripted example simulates typing and clicking. It needs no network, microphone, model or desktop capture. Your own requests come next.
 3. **Find a real control.** Open a nonsensitive app with a clearly labeled button. In Freefall PC choose **Offline demo → Local commands**, save, refresh the app list and choose that app. Select **Guide**. If the button says Cancel, type `Show me Cancel`, then review the sharing prompt. Freefall looks for one enabled control with that exact label. Keep the window visible on your primary display.
 4. **Try voice when ready.** Open the companion with **Ctrl + Space** or **Open companion**. Use **Ctrl + D** for local Windows dictation and check the words before pressing Enter. [Hands-free mode](pc/README.md#hands-free-requests) requires separate approval.
 
-Want a disposable window for that third step? [The practice window in PR #59](https://github.com/nadkilani/freefall-pc/pull/59) lets you find a button, add a star and decline a simulated Send request. It is separate from the v0.4.0 download.
+Want a disposable window for that third step? [The practice window in PR #59](https://github.com/nadkilani/jump-master/pull/59) lets you find a button, add a star and decline a simulated Send request. It is separate from the v0.4.0 download.
 
 <details>
 <summary>Check the downloaded file before opening it</summary>
@@ -57,6 +59,6 @@ The [WPF app](pc) starts a short-lived Python worker that connects to the [nativ
 
 - [Build and test on Windows](pc/README.md#developer-rebuild) with a disposable window, synthetic speech and an offline demo.
 - [Compare Windows projects and their release formats](docs/windows-assistants.md) or read the [development plan](PLAN.md).
-- [Report a reproducible bug](https://github.com/nadkilani/freefall-pc/issues/new). Include the app version, Windows build, mode and expected result. Use sample data and omit keys, unredacted screenshots and personal text.
+- [Report a reproducible bug](https://github.com/nadkilani/jump-master/issues/new). Include the app version, Windows build, mode and expected result. Use sample data and omit keys, unredacted screenshots and personal text.
 
 The [upstream documentation](README.upstream.md) covers the original Mac and command-line clients. This repository retains the upstream history and license. Upstream publishing workflows are archived in `upstream-github`.
