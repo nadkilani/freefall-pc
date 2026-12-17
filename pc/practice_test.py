@@ -33,7 +33,7 @@ async def check():
             )
         finally:
             ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(handle))
-        req = dict(approved=True, vendor="controls", model="controls", app="JumpMasterPractice",
+        req = dict(approved=True, vendor="controls", model="controls", app="JumpMasterPractice", desktop=True,
                    identity=f"{child.pid}-{times[0]}")
         for mode, task, approval in [
             ("guide", "Show me Add star", None),
