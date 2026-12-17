@@ -6,6 +6,8 @@ It sends session.create with the owner proof, a frame every 0.3 s, answers
 every command as done, and ends when the brain turns Live off (as `--live`
 does). Everything it sees goes to the JSON lines file STANDIN_LOG.
 STANDIN_ESC=1: press Esc twice after the first command.
+STANDIN_ELEMENTS: a JSON list of elements (n, role, title, x, y, w, h in the
+64 x 40 frame) pushed as an `ax.elements` table with every frame.
 """
 import io
 import json
@@ -20,6 +22,7 @@ from websockets.sync.client import connect
 HEADER = struct.Struct(">BdI")
 args = sys.argv[1:]
 log = open(os.environ["STANDIN_LOG"], "a", encoding="utf-8", buffering=1)
+elements = json.loads(os.environ.get("STANDIN_ELEMENTS") or "null")
 
 
 def note(**item):
@@ -53,7 +56,9 @@ with connect(flag("--brain"), max_size=8 << 20, proxy=None) as ws:
         if time.monotonic() - last_frame > 0.3:
             seq += 1
             ws.send(HEADER.pack(1, time.time(), seq) + jpeg(seq))
-            send(ws, "media.frame.meta", seq=seq, display=1, scale=1.0)
+            send(ws, "media.frame.meta", seq=seq, display=1, scale=1.0, width=64, height=40)
+            if elements is not None:  # the window in front's elements, as --desktop pushes them
+                send(ws, "ax.elements", table="stand-in", frame_seq=seq, frame=[64, 40], elements=elements)
             last_frame = time.monotonic()
         try:
             msg = ws.recv(timeout=0.1)
