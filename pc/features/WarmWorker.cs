@@ -5,7 +5,8 @@ using System.Windows.Threading;
 // A worker started ahead of the next request, so pressing Live does not wait for
 // Python to start and load the brain (pc/freefall_pc/worker.py main, --warm).
 //
-// In Local commands or with a Live key saved, never in the offline demo. It starts when the
+// In Local commands or with a Live key saved (a Live key alone starts Live, even from
+// the offline demo, features/Live.cs LivePlanner). It starts when the
 // app starts, when the companion opens, after settings are saved and after each
 // run. It loads the features and the brain's Live modules and then waits on its
 // stdin for a request: until then it holds no key, no microphone and no screen,
@@ -25,7 +26,7 @@ partial class Desktop {
         if(!testing)win.Dispatcher.BeginInvoke(new Action(WarmSoon),DispatcherPriority.ApplicationIdle);
     }
     static bool NeedsSpare(int vendor,bool ready){
-        return vendor!=0 && (vendor==7 || ready);
+        return vendor==7 || ready;
     }
     // A local task and Live share the same one-shot worker.
     void WarmSoon(){
@@ -53,7 +54,7 @@ partial class Desktop {
         p.Dispose();
     }
     System.Threading.Tasks.Task Check_WarmWorker(){
-        if(!NeedsSpare(7,false) || !NeedsSpare(3,true) || NeedsSpare(0,true) || NeedsSpare(3,false))
+        if(!NeedsSpare(7,false) || !NeedsSpare(3,true) || !NeedsSpare(0,true) || NeedsSpare(0,false) || NeedsSpare(3,false))
             throw new Exception("Unexpected preloading policy");
         return System.Threading.Tasks.Task.FromResult(0);
     }
