@@ -51,7 +51,9 @@ def test_split_utf8_and_crlf_deliver_lines_without_read_ahead():
         raise AssertionError("read past [DONE]")
 
     async def stream():
-        async with aclosing(httpx.Response(200, content=chunks())) as response:
+        # A local server: nothing after [DONE] is read to keep the connection.
+        request = httpx.Request("POST", "http://127.0.0.1:11434/v1/chat/completions")
+        async with aclosing(httpx.Response(200, content=chunks(), request=request)) as response:
             async for data in _http._sse_data(response):
                 seen.append(data)
 
