@@ -352,8 +352,9 @@ def test_return_with_no_known_app_still_asks(monkeypatch):
     assert verdict(monkeypatch, "press return", BODY, app=None).action == "confirm"
 
 
-@pytest.mark.parametrize("app", ["com.apple.Notes", "notepad.exe", "Notepad", "code", "winword"])
-def test_windows_has_no_exemption(monkeypatch, app):
+@pytest.mark.parametrize("app", ["com.apple.Notes", "com.microsoft.Word", "outlook.exe", "teams", "", None])
+def test_windows_takes_no_mac_bundle_id_or_unknown_app(monkeypatch, app):
+    """Windows editors are named by process (tests/test_gate_windows.py); a Mac bundle id is none of them."""
     assert verdict(monkeypatch, "press return", DOC, platform="windows", app=app).action == "confirm"
 
 
