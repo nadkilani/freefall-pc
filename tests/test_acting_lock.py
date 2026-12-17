@@ -6,6 +6,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -161,3 +162,55 @@ def test_the_cli_says_why_it_refused(monkeypatch, capsys):
     args = cli.build_parser().parse_args(["run", "--text", "x", "--provider", "fake:s"])
     assert cli.cmd_run(args) == 2
     assert "Another Freefall agent is acting" in capsys.readouterr().err
+
+
+def test_a_holder_that_lets_go_within_the_release_wait_is_waited_for(monkeypatch):
+    # Windows lets go of a killed holder's lock a moment after it ends: the
+    # next run retries instead of calling the lock held.
+    real, refusals = acting._try_lock, []
+
+    def lets_go_on_the_third_try(fd):
+        if len(refusals) < 2:
+            refusals.append(fd)
+            return False
+        return real(fd)
+
+    monkeypatch.setattr(acting, "RELEASE_WAIT_S", 0.25)
+    monkeypatch.setattr(acting, "_try_lock", lets_go_on_the_third_try)
+    with acting.acting():
+        pass
+    assert len(refusals) == 2
+
+
+def test_a_holder_that_keeps_the_lock_is_refused_once_the_wait_is_over(monkeypatch):
+    monkeypatch.setattr(acting, "RELEASE_WAIT_S", 0.05)
+    monkeypatch.setattr(acting, "_try_lock", lambda fd: False)
+    t0 = time.monotonic()
+    with pytest.raises(AgentActing):
+        with acting.acting():
+            pass
+    assert 0.05 <= time.monotonic() - t0 < 1.0
+
+
+def test_only_windows_waits_for_a_dead_holder():
+    # flock is released with the process: macOS and Linux refuse at once.
+    assert (acting.RELEASE_WAIT_S > 0) == (acting.fcntl is None and acting.msvcrt is not None)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="runs only on the Windows runner: msvcrt locks")
+def test_a_run_right_after_a_killed_holder_takes_the_lock_on_windows():
+    # Windows lets go of a killed process's byte lock a moment after it ends;
+    # Stop kills the worker and the next task takes the lock at once.
+    for _ in range(5):
+        holder = subprocess.Popen(
+            [sys.executable, "-c", HOLDER, str(acting.lock_path())],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
+        )
+        assert holder.stdout.readline().strip() == "held"
+        holder.kill()
+        holder.wait(10)
+        with acting.acting():
+            pass
