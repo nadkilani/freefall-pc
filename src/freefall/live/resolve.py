@@ -599,7 +599,9 @@ class Resolver:
 
     async def find(self, target: str, *, wait_s: float = 1.5) -> Found | None:
         """AX first (retrying briefly: the element may be about to appear),
-        then the grounder."""
+        then the grounder. A client that cannot give elements (None), or not
+        those of the window in front (`final`: a game, an excluded app), is
+        not asked again: the grounder looks at once."""
         t0 = time.perf_counter()
         deadline = t0 + wait_s
         if self.screen.sent:
@@ -625,11 +627,15 @@ class Resolver:
                 c, s = m
                 self.stats["ax"] += 1
                 return self._found(c, "ax", t0, s)
+            if getattr(cands, "final", False):
+                break
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
                 break
             await self._wait_for_retry(target, previous, min(AX_POLL_S, remaining), seq)
-        if cands and self.chooser is not None:
+        # The choice question is over the window's elements; a final answer
+        # holds none of them (only the taskbar's, already matched by name).
+        if cands and self.chooser is not None and not getattr(cands, "final", False):
             c = await self._choose(target, cands)
             if c is not None:
                 self.stats["ax_choice"] += 1
