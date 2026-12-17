@@ -1813,6 +1813,11 @@ def page_marked(text):
     return len(marked), detail
 
 
+def row_clicked(own):
+    """A list that shows the test page reacted to a click on the row `own`."""
+    return lambda t: f"JM Row {own}" in t or f"Status: {own}" in t
+
+
 def far_click(case, text, keep, seen):
     """`click #N` on the entry furthest below the fold, then the first list
     that shows it clicked (`seen(name)`)."""
@@ -1849,7 +1854,9 @@ def case_browser_out_of_view(case, temp, browser):
             case.seen("click_seen", lambda t: has(t, "button", "Pressed") or "Status: clicked" in t, click)
         text = case.worker.newest_list(case.start) or text
         far_click(case, text, lambda nm: bool(ROW.search(nm)),
-                  lambda name: lambda t: f"JM Row {name}" in t or f"Status: {name}" in t)
+                  # Firefox names a row with its bullet ("• List entry 40"); the page's
+                  # title and status carry the row's own text.
+                  lambda name: row_clicked(name.lstrip("•·*- ").strip()))
     finally:
         new = kill_new(browser.image, before)
         case.step("closed", True, detail=f"killed {len(new)} new {browser.image} processes")
