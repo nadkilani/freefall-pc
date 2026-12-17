@@ -40,6 +40,8 @@ pub struct ClientConfig {
     pub pace: Pace,
     /// `open` may start what the person approved (#18). Off: dry-run only.
     pub open: bool,
+    /// Advertise `routines` (runner::parse_args `--routines`, bound app only).
+    pub routines: bool,
 }
 
 impl ClientConfig {
@@ -54,6 +56,7 @@ impl ClientConfig {
             draw_marks: false,
             pace: Pace::Normal,
             open: false,
+            routines: false,
         }
     }
 }
@@ -287,6 +290,9 @@ impl<T: Transport> Client<T> {
         }
         if self.cfg.draw_marks {
             capabilities.push(DRAW_MARKS.to_string());
+        }
+        if self.cfg.routines && target_app.is_some() {
+            capabilities.push(ROUTINES.to_string());
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();

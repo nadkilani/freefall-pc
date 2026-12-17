@@ -19,5 +19,11 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["--query"]:  # the settings page asks: no task, no key
         from freefall_pc.query import main as query  # noqa: E402
         query(sys.argv[2:])
+    elif sys.argv[1:2] == ["--mcp-host"]:  # local MCP (#27): the app's gateway, loopback only
+        from freefall_pc.features.mcp import host_main  # noqa: E402
+        host_main()
+    elif sys.argv[1:2] == ["--mcp"]:  # local MCP (#27): the stdio server an MCP host starts
+        from freefall_pc.features.mcp import stdio_main  # noqa: E402
+        stdio_main(sys.argv[2:])
     else:
         main()

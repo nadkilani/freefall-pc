@@ -54,6 +54,20 @@ If a task is missing a detail, such as what an email should say, Freefall asks i
 
 A task runs for up to 2 minutes unless you choose 5, 10, 15 or 30 in Settings, **Time limit per task**. A longer limit means more screenshots sent to the model, and the review before the task says how long it may run. While a task runs, the home screen and companion show the time left. 30 seconds before the end they offer **Add 2 minutes** (your limit). At the end, the next step waits 20 seconds for it; then the task stops between steps, with no half-typed text or held keys, and lists the steps that ran. No task runs past 30 minutes in all. Stop, Esc twice, locking the PC or closing the shared app still end a task at once.
 
+## Routines
+
+After a Background task in one app finishes, the home screen offers **Save as routine**. It shows the steps first (for example `Press button "Export"`) and a name you can change; nothing is kept until you choose **Save routine**. A routine keeps each step as the kind of control and its name, never screen positions, screenshots, field values or what was typed. A task that typed into a password field or anywhere but a search box, or that needed a step Freefall cannot name, offers no routine. Routines are saved on this PC in `%LOCALAPPDATA%\FreefallPC\routines.dat`, encrypted for your Windows account.
+
+To run one, type `run` and its name ("run weekly report") on the home screen or in the companion. It is a new task: you approve it as usual, and the same step checks, confirmations, Stop and Esc twice apply. It runs only in the app it was saved for, in Background or as a dry run, never in Guide. Before each step Freefall checks the control again on a fresh screen; if one changed or is gone, the routine stops there and says which step, without guessing and without asking a model. Settings, **Routines**, lists them to rename or delete (then **Save settings**).
+
+## Local MCP client
+
+A coding agent or another program on this PC that speaks MCP can ask Freefall for tasks in one app. It is off until you turn on **Allow a local MCP client** in Settings. Add the command shown there to your MCP client (it starts `bridge.py --mcp` from Freefall's runtime folder). Then choose the app and mode, and click **Connect MCP client** in the companion. You approve that app and mode once, and the companion shows `MCP connected · <app>` while it lasts.
+
+The client has three tools: the status (app, mode and the last result, as text), run a task, and stop that task. Each task it asks for waits for your approval in Freefall, like a task you typed, and the approval says an MCP client asked. Steps that need a separate approval are asked in Freefall too; Guide and Dry run never click or type. The client cannot approve anything, change settings, read your keys, pick another app or mode, or see the screen; results are the outcome, the reply and any problem, with key-like text removed.
+
+Freefall listens only on this PC (127.0.0.1), with a new random key each time you connect, kept in `%LOCALAPPDATA%\FreefallPC\mcp-endpoint.json` while connected. Disconnect, Stop, Esc twice, hiding the companion, opening the main window, another app or mode, locking or suspending the PC, closing Freefall or turning the setting off disconnects it and removes the key. A program that sends a wrong key 5 times disconnects it too.
+
 ## Marks and pinned answers
 
 - In Guide, with pointers on in Settings, a vision model can circle a control, draw a box around an area or number the steps on the app you shared. Marks sit over that app only, follow it when it moves or its display scaling changes, hide while another app is in front and go when it changes size or closes. They never take a click: the app underneath works as usual. Freefall hides them over a password field.

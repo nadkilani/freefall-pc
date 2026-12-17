@@ -201,6 +201,9 @@ class Config:
     max_tokens: int = 600
     frames_per_turn: int = 1
     app_response_timeout_s: float = 1.5
+    # A saved routine whose next control no longer matches: False stops the
+    # task and names the step (Freefall PC); True hands the rest to the planner.
+    routine_handoff: bool = True
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
 
     # safety

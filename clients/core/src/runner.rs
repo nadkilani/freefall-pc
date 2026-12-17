@@ -39,6 +39,9 @@ pub struct Args {
     /// `--open`: `open` lines may start an app or show a folder or link the
     /// person approved (#18; the Freefall PC worker reviews each one first).
     pub open: bool,
+    /// `--routines`: advertise `routines` (the Freefall PC app saves and runs
+    /// routines of the bound app, issue 41). Needs `--private`.
+    pub routines: bool,
 }
 
 const CLIENT_FLAGS: &[&str] = &[
@@ -52,6 +55,7 @@ const CLIENT_FLAGS: &[&str] = &[
     "--exclude-app",
     "--pace-slow",
     "--open",
+    "--routines",
     "--help",
     "-h",
 ];
@@ -68,6 +72,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         exclude_apps: Vec::new(),
         pace: Pace::Normal,
         open: false,
+        routines: false,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -100,6 +105,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             }
             "--pace-slow" => a.pace = Pace::Slow,
             "--open" => a.open = true,
+            "--routines" => a.routines = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
@@ -128,6 +134,10 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if a.open && a.mode != Mode::Background {
         return Err("--open needs --mode background".into());
     }
+    // A routine is tied to the one app it was recorded in.
+    if a.routines && a.private.is_none() {
+        return Err("--routines needs --private APP".into());
+    }
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
         return Err("--text needs a non-empty request".into());
     }
@@ -135,7 +145,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
 }
 
 pub const USAGE: &str =
-    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--marks] [--exclude-app NAME]... [--pace-slow] [--open]";
+    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--marks] [--exclude-app NAME]... [--pace-slow] [--open] [--routines]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -241,6 +251,7 @@ pub fn run_with_output(
         cfg.drive_consent = true;
     }
     cfg.draw_marks = a.marks;
+    cfg.routines = a.routines;
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
         let display = if cfg.platform.as_deref() == Some("windows") {
@@ -1070,6 +1081,44 @@ mod tests {
             end(&[real[0], real[1], lost[0], lost[1]]),
             (Some("stopped: Esc pressed twice".into()), Ok(()))
         );
+    }
+
+    #[test]
+    fn routines_need_a_bound_app_and_are_advertised_only_then() {
+        use crate::protocol::{ROUTINES, encode, ev};
+        use crate::transport::{Incoming, Transport, mem_pair};
+        use serde_json::{Value, json};
+
+        let a = parse_args(&s(&["--fake", "--mode", "background", "--private", "notepad", "--routines"])).unwrap();
+        assert!(a.routines);
+        assert!(parse_args(&s(&["--fake", "--routines"])).is_err(), "a routine is tied to one app");
+        assert!(!parse_args(&s(&["--fake", "--private", "notepad"])).unwrap().routines);
+        for (routines, private) in [(false, true), (true, false), (true, true)] {
+            let (transport, mut brain) = mem_pair();
+            let target = private.then_some(FAKE_TARGET);
+            let (backends, _h) = fakes::backends(target);
+            let mut cfg = ClientConfig::new("freefall-windows/test");
+            cfg.routines = routines;
+            if private {
+                cfg.scope = CaptureScope::Private {
+                    display: 1,
+                    binding: FAKE_TARGET,
+                    name: "notepad".into(),
+                };
+            }
+            let mut c = Client::new(cfg, transport, backends);
+            let created = json!({"session": "s_1", "brain": "test"});
+            brain
+                .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+                .unwrap();
+            c.start(Duration::from_secs(1)).unwrap();
+            let Some(Incoming::Text(create)) = brain.recv(Duration::from_secs(1)).unwrap() else {
+                panic!("no session.create");
+            };
+            let create: Value = serde_json::from_str(&create).unwrap();
+            let caps = create["data"]["capabilities"].as_array().unwrap();
+            assert_eq!(caps.contains(&json!(ROUTINES)), routines && private);
+        }
     }
 
     #[test]
