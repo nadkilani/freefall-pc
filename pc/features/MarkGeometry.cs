@@ -143,10 +143,12 @@ static class MarkGeometry {
 
     // Where a mark's label of w x h goes (all device independent pixels). It
     // never covers its own target, anything in `avoid` (other marks' targets,
-    // rings and labels already placed) or leaves `screen`. Below the target
-    // first, then above, right, left; on each side it slides along the edge
-    // past what is in the way, nearest first. Null when no place is free: the
-    // mark is then drawn without its label rather than over something.
+    // rings and labels already placed) or leaves `screen`. Each side (below,
+    // above, right, left) offers its first free place, sliding along the edge
+    // past what is in the way; the place nearest the target (its gap plus the
+    // slide) wins, and on a tie the side earlier in that order. A long slide below (say past a chart to
+    // the left of the whole app) loses to a free place just above. Null when no
+    // place is free: the mark is then drawn without its label rather than over something.
     public static Box Label(Box target,double w,double h,double gap,Box screen,IList<Box> avoid){
         if(target==null || screen==null || !target.Valid || !screen.Valid || !(w>0) || !(h>0))return null;
         if(w>screen.W || h>screen.H)return null;
@@ -157,6 +159,8 @@ static class MarkGeometry {
             new{Along=false,Fixed=target.Right+gap,Start=target.CenterY-h/2},
             new{Along=false,Fixed=target.X-gap-w,Start=target.CenterY-h/2}};
         double reach=Math.Max(w,h)*2+Math.Max(target.W,target.H);
+        Box best=null;
+        double bestCost=Double.PositiveInfinity;
         foreach(var side in sides){
             double lo=side.Along?screen.X:screen.Y, hi=side.Along?screen.Right-w:screen.Bottom-h;
             double fixLo=side.Along?screen.Y:screen.X, fixHi=side.Along?screen.Bottom-h:screen.Right-w;
@@ -169,9 +173,19 @@ static class MarkGeometry {
             }
             foreach(var at in tries.Where(t=>t>=lo && t<=hi && Math.Abs(t-start)<=reach).OrderBy(t=>Math.Abs(t-start)).ThenBy(t=>t)){
                 var box=side.Along?new Box(at,side.Fixed,w,h):new Box(side.Fixed,at,w,h);
-                if(!box.Intersects(target) && !others.Any(o=>o.Intersects(box)))return box;
+                if(box.Intersects(target) || others.Any(o=>o.Intersects(box)))continue;
+                // How far from where it belongs: the gap to the target plus how far it slid
+                // along the edge. Strictly nearer only (to a hundredth): a tie keeps the earlier side.
+                double cost=Math.Round(Distance(box,target)+Math.Abs(at-side.Start),2);
+                if(cost<bestCost){best=box;bestCost=cost;}
+                break;
             }
         }
-        return null;
+        return best;
+    }
+    // The shortest distance between two rectangles, 0 when they touch or overlap.
+    public static double Distance(Box a,Box b){
+        double dx=Math.Max(0,Math.Max(a.X-b.Right,b.X-a.Right)), dy=Math.Max(0,Math.Max(a.Y-b.Bottom,b.Y-a.Bottom));
+        return Math.Sqrt(dx*dx+dy*dy);
     }
 }

@@ -234,16 +234,17 @@ def test_labels_of_three_adjacent_steps_never_cover_a_target_ring_or_label(geome
             assert not overlaps(got, other), (k, got, other)
         assert 0 <= got[0] and got[0] + got[2] <= 1920 and 0 <= got[1] and got[1] + got[3] <= 1080
         placed.append(got)
-    # The chart is below, so the labels go above the toolbar, side by side.
-    assert all(p[1] + p[3] <= 120 for p in placed)
+    # The chart is below, so no label goes under the toolbar.
+    assert all(p[1] + p[3] <= 120 or p[0] >= 294 for p in placed)
 
 
 def test_a_label_goes_below_when_free_and_stays_on_screen_at_the_edges(geometry):
     screen = [0, 0, 1920, 1080]
     near(label(geometry, [400, 400, 40, 40], 100, 28, screen, []), [400, 448, 100, 28])
-    # Bottom right corner: no room below or right, so above, slid left into the screen.
+    # Bottom right corner: no room below or right. Left fits without a slide,
+    # above only slid 60 px left into the screen, so left.
     got = label(geometry, [1880, 1040, 40, 40], 100, 28, screen, [])
-    near(got, [1820, 1004, 100, 28])
+    near(got, [1772, 1046, 100, 28])
     # Top edge with the target filling the height: right of it.
     got = label(geometry, [0, 0, 40, 1080], 100, 28, screen, [])
     assert got[0] == 48 and 0 <= got[1] <= 1052
@@ -253,3 +254,19 @@ def test_a_label_with_no_free_place_is_left_out(geometry):
     screen = [0, 0, 200, 100]
     assert label(geometry, [50, 30, 100, 40], 100, 28, screen, [[0, 0, 200, 30], [0, 70, 200, 30]]) is None
     assert label(geometry, [0, 0, 10, 10], 300, 28, screen, []) is None
+
+
+def test_a_free_place_just_above_beats_a_long_slide_below(geometry):
+    # The practice scene's first step: the Format button (outline and badge)
+    # with the boxed chart right under the toolbar. Below is free only after
+    # sliding left past the chart's edge, outside the whole app; just above
+    # the button is free, so the label goes there.
+    screen = [0, 0, 1920, 1080]
+    target = [102, 140, 70, 40]
+    chart = [112, 196, 500, 200]
+    got = label(geometry, target, 90, 24, screen, [chart])
+    near(got, [102, 108, 90, 24])
+    # With the space above taken, the nearest free place is to the right.
+    heading = [0, 60, 600, 72]
+    got = label(geometry, target, 90, 24, screen, [chart, heading])
+    near(got, [180, 148, 90, 24])

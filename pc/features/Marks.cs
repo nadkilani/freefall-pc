@@ -221,20 +221,31 @@ partial class Desktop {
         return s;
     }
     static void Put(Canvas c,UIElement e,double x,double y){Canvas.SetLeft(e,x);Canvas.SetTop(e,y);c.Children.Add(e);}
-    // What a mark covers on screen (device independent pixels): its ring with
-    // the number badge for a step, else the marked rectangle.
+    // A step given as a point (no rectangle) is a small ring on it. A step with
+    // its control's rectangle is outlined around the whole control instead, so no
+    // stroke crosses the control's text.
+    static bool Ring(ScreenMark m,Box dip){return m.Shape=="step" && !(dip.W>0 && dip.H>0);}
+    // What a mark covers on screen (device independent pixels): its ring or
+    // outline with the number badge for a step, else the marked rectangle.
     static Box MarkTarget(ScreenMark m,Box dip){
         if(m.Shape!="step")return dip;
-        double r=Theme.MarkRing/2, b=Theme.StepBadge/2;
-        return new Box(dip.X-r-b,dip.Y-r-b,Theme.MarkRing+b,Theme.MarkRing+b);
+        double b=Theme.StepBadge/2;
+        if(Ring(m,dip)){
+            double r=Theme.MarkRing/2;
+            return new Box(dip.X-r-b,dip.Y-r-b,Theme.MarkRing+b,Theme.MarkRing+b);
+        }
+        double o=Theme.MarkOutset;
+        return new Box(dip.X-o-b,dip.Y-o-b,dip.W+2*o+b,dip.H+2*o+b);
     }
     // `avoid` is every other mark's target and the labels placed before this one.
     void DrawMark(ScreenMark m,Box dip,Box screen,IList<Box> avoid){
         var c=m.Canvas;c.Children.Clear();
         double pad=Theme.MarkPad, edge=Theme.MarkStroke+2*Theme.MarkEdge;
+        bool ring=Ring(m,dip);
         double w=dip.W, h=dip.H;
-        if(m.Shape=="step"){w=h=Theme.MarkRing;}
-        double cx=m.Shape=="step"?dip.X:dip.CenterX, cy=m.Shape=="step"?dip.Y:dip.CenterY;
+        if(ring){w=h=Theme.MarkRing;}
+        else if(m.Shape=="step"){w=dip.W+2*Theme.MarkOutset;h=dip.H+2*Theme.MarkOutset;}
+        double cx=ring?dip.X:dip.CenterX, cy=ring?dip.Y:dip.CenterY;
         FrameworkElement note=null;
         Box noteAt=null;
         if(m.Label.Length>0){
@@ -253,11 +264,12 @@ partial class Desktop {
             right=Math.Max(right,noteAt.Right);bottom=Math.Max(bottom,noteAt.Bottom);
         }
         double ox=cx-originX, oy=cy-originY;   // the mark's centre inside the canvas
-        var under=Outline(m.Shape!="box",w,h,Token.Ground,edge);
-        var line=Outline(m.Shape!="box",w,h,Token.Signal,Theme.MarkStroke);
+        bool round=m.Shape=="circle" || ring;
+        var under=Outline(round,w,h,Token.Ground,edge);
+        var line=Outline(round,w,h,Token.Signal,Theme.MarkStroke);
         Put(c,under,ox-w/2,oy-h/2);Put(c,line,ox-w/2,oy-h/2);
         if(m.Shape=="step"){
-            // On the ring's top-left edge, off the middle where the control's text is.
+            // On the top-left corner of the ring or outline, off the control's text.
             var badge=new Grid{Width=Theme.StepBadge,Height=Theme.StepBadge};
             var dot=new Ellipse();Ui.Paint(dot,Shape.FillProperty,Token.Signal);Ui.Paint(dot,Shape.StrokeProperty,Token.Ground);dot.StrokeThickness=Theme.MarkEdge;
             var number=Ui.Text(m.N.ToString(System.Globalization.CultureInfo.InvariantCulture),Theme.StepNumber,Token.OnSignal);
@@ -488,9 +500,10 @@ partial class Desktop {
             SendMark("box",InFrame(practiceChart,region),0,"This chart","chart");
             SendMark("circle",InFrame(practiceStyle,region),0,"","style");
             var f=InFrame(practiceFormat,region);var s=InFrame(practiceStyle,region);var i=InFrame(practiceInsert,region);
-            SendMark("step",new Box(f.CenterX,f.CenterY,0,0),1,"Select the chart",null);
-            SendMark("step",new Box(s.CenterX,s.CenterY,0,0),2,"Open the styles","s2");
-            SendMark("step",new Box(i.CenterX,i.CenterY,0,0),3,"Pick one",null);
+            // Steps on the buttons' rectangles: outlined around each button, not through its text.
+            SendMark("step",f,1,"Select the chart",null);
+            SendMark("step",s,2,"Open the styles","s2");
+            SendMark("step",i,3,"Pick one",null);
             answer="1. Select the chart.\n2. Click the chart style button.\n3. Pick a style from the list.";
             PinAnswer();
             await Pause();
