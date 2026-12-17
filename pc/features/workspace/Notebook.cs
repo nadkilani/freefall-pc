@@ -60,10 +60,25 @@ sealed partial class Notebook : IDisposable {
             current=next;
         }finally{if(File.Exists(temp))File.Delete(temp);}
     }
+    static bool Matches(string[] words,string title,string body){
+        return words.All(w=>title.IndexOf(w,StringComparison.OrdinalIgnoreCase)>=0 ||
+            body.IndexOf(w,StringComparison.OrdinalIgnoreCase)>=0);
+    }
     public IEnumerable<Note> Find(string query){
         var words=query.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
-        return current.Notes.Where(n=>words.All(w=>n.Title.IndexOf(w,StringComparison.OrdinalIgnoreCase)>=0 ||
-            n.Body.IndexOf(w,StringComparison.OrdinalIgnoreCase)>=0));
+        return current.Notes.Where(n=>Matches(words,n.Title,n.Body));
+    }
+    public sealed class PastMatch {
+        public Note Current;
+        public Revision Earlier;
+    }
+    public IEnumerable<PastMatch> FindPast(string query){
+        var words=query.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+        if(words.Length==0)return Enumerable.Empty<PastMatch>();
+        return current.Notes.SelectMany(n=>n.History
+            .Where(r=>Matches(words,r.Title,r.Body))
+            .Select(r=>new PastMatch{Current=n,Earlier=r}))
+            .OrderByDescending(m=>m.Earlier.Updated,StringComparer.Ordinal);
     }
     public Note Save(Note original,string title,string body,string source="Editor"){
         title=title.Trim();
