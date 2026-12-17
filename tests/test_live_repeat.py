@@ -3,7 +3,7 @@ real Live models: click @"Send", the result, then click @"Send button" half a
 second later) does not run it twice. The same act runs again once the model has
 been sent a new frame or the user has said or typed something since.
 
-One rule: the same act within REPEAT_WINDOW_S (2 s) of its success, with no new
+One rule: the same act within REPEAT_WINDOW_S (8 s; 2 s for scrolling and arrow keys) of its success, with no new
 user input since, is skipped. After the window it runs, also when no new frame
 went out (the person waits for the model to press Next again)."""
 
@@ -123,7 +123,7 @@ def test_a_repeat_inside_the_window_is_skipped_even_after_a_new_frame():
 
     assert asyncio.run(run())["repeated"] is True
     assert act.await_count == 1
-    assert LiveAgent.REPEAT_WINDOW_S == 2.0
+    assert LiveAgent.REPEAT_WINDOW_S == 8.0 and LiveAgent.NAV_REPEAT_WINDOW_S == 2.0
 
 
 def test_a_repeat_after_new_user_input_inside_the_window_runs():
@@ -208,3 +208,44 @@ def test_the_live_session_gets_the_clients_platform():
 
     asyncio.run(run())
     assert "press win" in a.backend.system
+
+
+def test_a_chain_of_repeats_never_gets_through_because_each_skip_restarts_the_window():
+    """Seen against the real service: the model retried every few seconds
+    after saying the button was not changing, and one retry landed just past
+    the window. A skipped repeat now counts as the start of a new window."""
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(['click @"Send"'])
+        results = []
+        for _ in range(4):
+            key, frames, inputs, t = a._last_act
+            a._last_act = (key, frames, inputs, t - (a.REPEAT_WINDOW_S - 1.0))  # 7 s later, each time
+            results.append(await a.tool_act(['click @"Send"']))
+        return results
+
+    assert all(r.get("repeated") is True for r in asyncio.run(run()))
+    assert act.await_count == 1 and a.repeats_skipped == 4
+
+
+def test_scrolling_again_keeps_the_short_window_and_is_not_held_back_by_skips():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(["scroll 400 300 0 5"])
+        first = await a.tool_act(["scroll 400 300 0 5"])  # at once: skipped
+        key, frames, inputs, t = a._last_act
+        a._last_act = (key, frames, inputs, t - a.NAV_REPEAT_WINDOW_S - 0.1)
+        return first, await a.tool_act(["scroll 400 300 0 5"])
+
+    first, second = asyncio.run(run())
+    assert first.get("repeated") is True and second["note"] == ACT_DONE
+    assert act.await_count == 2
+
+
+def test_the_model_is_told_a_spoken_request_is_new_even_in_the_same_words():
+    from freefall.live.agent import ACT_REPEATED
+
+    assert "that is a new request" in ACT_DONE and "even if the screen looks the same" in ACT_DONE
+    assert "separate lines of one act" in ACT_REPEATED

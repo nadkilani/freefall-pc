@@ -49,6 +49,7 @@ Tools:
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works.
   To fill a field: click it (#12 or @"the field"), then type "text", then press enter if it should submit.
   A step meant to happen twice goes twice in one act; the same act sent again is not run.
+  Every request the user speaks is new, even in the same words as an earlier one: do it again, never answer that it was already done. After act returns ok the step has run: do not run it a second time for the same request unless the user asked for it more than once.
 - find(target): check whether an element exists and where; returns a ref like t1.
 {check}- say(text): show a short message on screen (for things the user must read).
 - draw(lines): draw on the user's screen to show where, never acting, one line per item:
@@ -111,7 +112,10 @@ def live_tools(checks: bool = True) -> list[ToolSpec]:
 LIVE_PROMPT = live_prompt()
 
 ACT_LINE_LIMIT = 12
-ACT_DONE = "Done: these steps ran. Do not run them again; the next frame shows the result."
+ACT_DONE = (
+    "Done: these steps ran and the app received them. Do not run them again for this request, "
+    "even if the screen looks the same. When the user asks again, that is a new request: do it again."
+)
 ACT_PLANNED = (
     "Planned, not run: Dry run. Nothing on the screen changed. Tell the user what these steps would do; "
     "do not send them again."
@@ -125,7 +129,14 @@ MODE_NOTES = {
 }
 ACT_REPEATED = (
     "Not run again: this step already ran and succeeded. The screen is being refreshed; "
-    "look at the new frame before acting."
+    "look at the new frame before acting. If the user asked for the step more than once, "
+    "send the repeats as separate lines of one act."
+)
+# An act made only of these lines moves around without changing anything, and
+# people do ask for it again and again without speaking (scrolling a page while
+# they read): it keeps the short repeat window.
+_NAV_LINE = re.compile(
+    r"^(scroll\b.*|wait\b.*|press (up|down|left|right|page ?up|page ?down|pgup|pgdn|home|end|tab|shift\+tab))$"
 )
 # A trailing word the model adds or drops between two wordings of one target
 # (click @"Send" and click @"Send button").
@@ -500,10 +511,16 @@ def act_failed(status: str) -> bool:
 
 class LiveAgent:
     # The same act within this many seconds of its success, with no new user
-    # input since, is the model repeating a step it was told is done (seen
-    # 0.35 to 1.0 s later, when a new frame may already have gone out). After
-    # it, the same act runs again.
-    REPEAT_WINDOW_S = 2.0
+    # input since, is the model repeating a step it was told is done. Against
+    # the real service the second call came 0.3 to 4.3 s after the first, often
+    # after the model said "it isn't changing", and in chains: a skipped repeat
+    # restarts the window, so a chain never gets through, while the same act
+    # after this many quiet seconds, or after anything the user says, runs
+    # (measured 17 December 2026: 30 of 30 repeated requests pressed exactly
+    # once; "three times" and "again" still worked 5 of 5).
+    REPEAT_WINDOW_S = 8.0
+    # Scrolling and arrow keys (_NAV_LINE): the short window, never restarted.
+    NAV_REPEAT_WINDOW_S = 2.0
     # Screen lists: at most one per this many seconds (a number that cannot
     # be found sends a fresh one at once).
     LIST_GAP_S = 1.0
@@ -1057,7 +1074,12 @@ class LiveAgent:
         done = self.s.clock.now()
         self.last_tool_t = done
         request = _REQUEST.get()
-        if request is not None and (ev.name in ("act", "draw") or not request.acted):
+        # A repeat that was skipped did nothing: the request was done when its
+        # first act finished, and that time stays.
+        skipped = isinstance(result, dict) and result.get("repeated") is True and request is not None
+        if skipped and request.done_t is not None:
+            pass
+        elif request is not None and (ev.name in ("act", "draw") or not request.acted):
             request.done_t, request.ok = done, bool(result.get("ok", True))
         self.metrics.tool_calls.append(
             {"t": t0, "done_t": done, "name": ev.name, "args": ev.args, "ok": bool(result.get("ok", True))}
@@ -1349,6 +1371,7 @@ class LiveAgent:
             if self.denials != denials:
                 return {"ok": False, "done": done, "error": QUEUED_AFTER_DENY}
             last = self._last_act
+            nav = all(_NAV_LINE.match(line) for line in key)
             if (
                 last is not None
                 and last[0] == key
@@ -1356,8 +1379,10 @@ class LiveAgent:
                 # One rule: within the window. After it the same act runs
                 # again, also when no new frame went out (the person waits
                 # for the model to press Next again, saying nothing).
-                and self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S
+                and self.s.clock.now() - last[3] < (self.NAV_REPEAT_WINDOW_S if nav else self.REPEAT_WINDOW_S)
             ):
+                if not nav:
+                    self._last_act = (last[0], last[1], last[2], self.s.clock.now())
                 return await self._repeated(batch)
             self._last_act = None
             # One turn for the whole batch: a typed request, an instant
