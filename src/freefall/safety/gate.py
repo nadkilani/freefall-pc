@@ -202,10 +202,13 @@ _REMOTE_SCRIPT = (
 # if=/dev/zero of=/dev/sda`, `dd of=/dev/sda`). The scan stops at the next dd,
 # which gets its own, so `dd ` repeated stays linear.
 _DD = r"\bdd\b(?=(?:(?!\bdd\b)[^;&|\r\n])*?\s(?:if|of)=)"
+# eval of a substitution that decodes base64: the command it runs is hidden
+# (`eval "$(echo cm0gLXJm... | base64 -d)"`), the shell's -EncodedCommand.
+_EVAL_DECODED = r"\beval\s+[\"']?(?:\$\s*\(|`)[^)`]*\bbase64\b"
 DENY_TEXT = re.compile(
     r"(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|"
     rf"{_DD}|:\(\)\s*\{{|"
-    rf"{_REMOTE_SCRIPT}|\bdiskutil\s+erase|csrutil\s+disable)",
+    rf"{_REMOTE_SCRIPT}|{_EVAL_DECODED}|\bdiskutil\s+erase|csrutil\s+disable)",
     re.I | re.M,
 )
 # Match command positions (including shell wrappers and pipelines) instead
