@@ -54,6 +54,11 @@ pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 // minute's worth like the macOS app (64). A mapping is a few numbers.
 const KEEP_FRAMES: usize = 64;
 const KEEP_TABLES: usize = 8;
+/// Captures in a row the OS failed (the display went away, the grab failed)
+/// before the run ends with the reason. A failed capture sends the brain
+/// nothing and the next refresh, a second later, tries again: about half a
+/// minute of failures.
+pub const MAX_CAPTURE_FAILURES: u32 = 30;
 
 const POINTER_REFUSAL_HINT: &str =
     "Background pointer input refused. Check that the requested point is inside the target window and unobstructed.";
@@ -95,6 +100,8 @@ pub struct Client<T: Transport> {
     pub session: Option<String>,
     seq: u32,
     frames: VecDeque<(u32, Mapping)>,
+    /// Captures in a row the OS failed; a frame sent resets it.
+    capture_failures: u32,
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
     last_table: Option<(Vec<AxElement>, [u32; 2])>,
@@ -134,6 +141,7 @@ impl<T: Transport> Client<T> {
             session: None,
             seq: 0,
             frames: VecDeque::new(),
+            capture_failures: 0,
             guard,
             tables: VecDeque::new(),
             last_table: None,
@@ -232,7 +240,11 @@ impl<T: Transport> Client<T> {
         // with the OS right now, not with startup coordinates.
         self.b.capture.refresh();
         let display = self.cfg.scope.display();
-        let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
+        // A display can go away between captures (lid closed, monitor
+        // unplugged, a resolution change): no frame this time.
+        let Some(bounds) = self.b.capture.display_bounds(display) else {
+            return self.capture_failed(format!("UnknownDisplay {display}"));
+        };
         let windows = self.b.capture.windows();
         let plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
             Ok(p) => p,
@@ -244,7 +256,24 @@ impl<T: Transport> Client<T> {
         // Commands run in this same loop, so every input acknowledged so far
         // was posted before this instant and none during the grab.
         let captured = self.now();
-        let frame = self.b.capture.grab(display, &plan)?;
+        // A grab can fail for a moment (a window closed or moved between the
+        // window list and the read, a device reset): no frame this time.
+        let frame = match self.b.capture.grab(display, &plan) {
+            Ok(frame) => frame,
+            Err(why) => {
+                // A target that exited, or whose pid was reused, stops
+                // capture for good, as a frame from it would.
+                if let Some(target) = self.binding()
+                    && !self.guard.allow(Some(target), self.b.probe.as_ref())
+                {
+                    self.log
+                        .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
+                    return Ok(false);
+                }
+                return self.capture_failed(why);
+            }
+        };
+        self.capture_failures = 0;
         if !self.guard.allow(frame.owner, self.b.probe.as_ref()) {
             self.log
                 .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
@@ -284,8 +313,25 @@ impl<T: Transport> Client<T> {
         Ok(true)
     }
 
+    /// A capture the OS failed: nothing goes to the brain and the next
+    /// refresh tries again; [`MAX_CAPTURE_FAILURES`] in a row end the run.
+    fn capture_failed(&mut self, why: String) -> Result<bool, String> {
+        self.capture_failures += 1;
+        if self.capture_failures >= MAX_CAPTURE_FAILURES {
+            return Err(format!("capture failed {MAX_CAPTURE_FAILURES} times in a row: {why}"));
+        }
+        self.log.push(format!("no frame: {why}"));
+        Ok(false)
+    }
+
     fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
-        let tree = self.b.ax.tree(target, region, size)?;
+        // A failed accessibility read (a busy or hung target app) sends an
+        // empty table for this frame: the planner uses coordinates, and an
+        // element line naming it is refused as stale_target.
+        let tree = self.b.ax.tree(target, region, size).unwrap_or_else(|why| {
+            self.log.push(format!("no table: {why}"));
+            Vec::new()
+        });
         let (elements, truncated) = privacy::element_table(&tree, target, size);
         if self.last_table.as_ref() == Some(&(elements.clone(), size))
             && let Some((table, _)) = self.tables.back()
@@ -335,7 +381,15 @@ impl<T: Transport> Client<T> {
             Some(Incoming::Closed) => return Err("brain closed the session".into()),
             Some(Incoming::Text(t)) => t,
         };
-        let event = BrainEvent::parse(&text)?;
+        // A message this client cannot read is logged and dropped, as the
+        // macOS client does, instead of ending the session: nothing in it runs.
+        let event = match BrainEvent::parse(&text) {
+            Ok(event) => event,
+            Err(why) => {
+                self.log.push(format!("bad event: {why}"));
+                return Ok(None);
+            }
+        };
         self.handle(&event)?;
         Ok(Some(event))
     }
@@ -374,7 +428,11 @@ impl<T: Transport> Client<T> {
                 // Only the bound target's elements; without one, nothing (no other app is read).
                 let (elements, frame) = match (self.binding(), self.frames.back().map(|(_, m)| *m)) {
                     (Some(target), Some(m)) => {
-                        let tree = self.b.ax.tree(target, m.region, m.frame)?;
+                        // A failed read answers with no elements, not the end of the session.
+                        let tree = self.b.ax.tree(target, m.region, m.frame).unwrap_or_else(|why| {
+                            self.log.push(format!("no elements: {why}"));
+                            Vec::new()
+                        });
                         (privacy::element_table(&tree, target, m.frame).0, Some(m.frame))
                     }
                     _ => (Vec::new(), None),
