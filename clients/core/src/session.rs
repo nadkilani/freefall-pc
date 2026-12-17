@@ -901,6 +901,13 @@ impl<T: Transport> Client<T> {
             .find(|(s, _)| *s == seq)
             .map(|(_, m)| *m)
             .ok_or("no_frame_mapping")?;
+        // A reviewed step was rechecked on the screen the person reviewed:
+        // its coordinates must mean the same place there.
+        if let Some(reviewed) = c.reviewed_seq
+            && self.frames.iter().find(|(s, _)| *s == reviewed).map(|(_, m)| *m) != Some(mapping)
+        {
+            return Err("stale_target".into());
+        }
         let events = plan::plan(&line, &mapping)?;
         if self.cfg.mode == Mode::DryRun {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
