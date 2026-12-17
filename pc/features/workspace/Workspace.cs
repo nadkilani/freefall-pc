@@ -7,18 +7,32 @@ using System.Windows.Controls;
 
 partial class Desktop {
     void Init_Workspace(){
+        string lastReply=null;
+        On("reply",e=>lastReply=e.Text);
+        TaskStarting+=delegate{lastReply=null;};
+        HomeReset+=delegate{lastReply=null;};
+        ConversationCleared+=delegate{lastReply=null;};
+        ScopeChanged+=delegate{lastReply=null;};
+        win.Closing+=(s,e)=>{
+            if(!workspaceOpen)return;
+            e.Cancel=true;
+            foreach(Window w in win.OwnedWindows)if(w is Workspace)w.Activate();
+        };
         Ui.Role(WorkspaceButton,Ui.RolePlain);
         WorkspaceButton.Click+=delegate{
-            if(Busy || live || reviewing || paused){Add("Issue","Finish the current task before opening the workspace.");return;}
+            if(workspaceOpen || Busy || live || reviewing || paused){Add("Issue","Finish the current task before opening the workspace.");return;}
             try{
+                workspaceOpen=true;
                 using(var book=new Notebook(Folder)){
-                    var room=new Workspace(this,book);
+                    var room=new Workspace(this,book,lastReply);
                     room.ShowDialog();
                 }
             }catch(Exception){Add("Issue","Could not open the workspace. Close other copies and check the data folder.");}
+            finally{workspaceOpen=false;}
         };
     }
 
+    bool workspaceOpen;
     sealed partial class Workspace : Window {
         readonly Desktop host;
         readonly Notebook book;
@@ -30,7 +44,7 @@ partial class Desktop {
         Notebook.Note active;
         string editSource="Editor";
 
-        public Workspace(Desktop parent,Notebook store){
+        public Workspace(Desktop parent,Notebook store,string lastReply=null){
             book=store;host=parent;Owner=parent.win;
             Title="Jump Master workspace";
             Width=Math.Min(Theme.PageWidth+Theme.CardWidth,SystemParameters.WorkArea.Width);
@@ -46,6 +60,7 @@ partial class Desktop {
             DockTop(sidebar,Ui.Note("Only saved notes are kept, encrypted for this Windows account."));
             DockTop(sidebar,Ui.Field("Search notes",search));
             DockTop(sidebar,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
+            DockTop(sidebar,Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief));
             var clear=Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);});
             DockPanel.SetDock(clear,Dock.Bottom);sidebar.Children.Add(clear);
             sidebar.Children.Add(ScrollArea(results));
@@ -63,8 +78,8 @@ partial class Desktop {
             editor.Height=Double.NaN;editor.VerticalAlignment=VerticalAlignment.Stretch;
             main.Children.Add(editor);
             ActionButton("Last answer",delegate{
-                if(String.IsNullOrWhiteSpace(host.answer)){Tell("No answer to bring in yet.");return;}
-                Draft("Last answer",host.answer);
+                if(String.IsNullOrWhiteSpace(lastReply)){Tell("No answer to bring in yet.");return;}
+                Draft("Last answer",lastReply);
             });
             search.TextChanged+=delegate{RefreshNotes();};
             Closing+=(s,e)=>{if(!Discard())e.Cancel=true;};
@@ -91,6 +106,11 @@ partial class Desktop {
             var b=Ui.Secondary(label,label,action);b.Margin=Theme.After;actions.Children.Add(b);
         }
         void Tell(string text){status.Text=text;}
+        void SampleBrief(){
+            Draft("Monday briefing","# Launch plan\r\nAction due Monday. Maya will review the budget.\r\n"+
+                "Risk. Venue approval is pending.\r\n\r\n# Budget\r\n120 + 80 = 210\r\n"+
+                "Owner needed for travel.\r\nWhich team will confirm the venue?");
+        }
         bool Ask(string text){
             return MessageBox.Show(this,text,Title,MessageBoxButton.YesNo,MessageBoxImage.Question,
                 MessageBoxResult.No)==MessageBoxResult.Yes;
@@ -102,7 +122,7 @@ partial class Desktop {
             }
         }
         bool Dirty(){
-            return title.Text!=(active==null?"":active.Title) || editor.Text!=(active==null?"":active.Body);
+            return title.Text.Trim()!=(active==null?"":active.Title) || editor.Text!=(active==null?"":active.Body);
         }
         bool Discard(){return !Dirty() || Ask("Discard your unsaved edits?");}
         void RefreshNotes(){
@@ -150,11 +170,15 @@ partial class Desktop {
         partial void PreviewChange(ref bool allow);
         void Delete(bool all){
             if(!all && active==null){Tell("Open a saved note first.");return;}
-            if(!Ask(all?"Permanently delete all notes and their history?":"Permanently delete this note and its history?"))return;
+            if(!Ask(all?"Permanently delete all saved notes and history? Recipes and unsaved edits stay here.":
+                "Permanently delete this saved note and its history? Unsaved edits stay in a new draft."))return;
             try{
+                bool keep=Dirty();
                 book.Remove(all?null:active);
-                active=null;editSource="Editor";title.Clear();editor.Clear();ResetUndo();
-                search.Clear();RefreshNotes();Tell("Deleted from the workspace.");
+                active=null;editSource="Editor";
+                if(!keep){title.Clear();editor.Clear();}
+                ResetUndo();
+                search.Clear();RefreshNotes();Tell(keep?"Deleted. Your unsaved draft is still open.":"Deleted from the workspace.");
             }catch(Exception){Tell("Could not delete. Check storage and try again.");}
         }
     }
@@ -169,9 +193,9 @@ partial class Desktop {
             using(var book=new Notebook(folder)){
                 var note=book.Find("MONday phrase").Single();
                 var room=new Workspace(this,book);
-                try{room.Show();await Task.Delay(180);Snapshot("workspace",room);}
+                try{room.Show();await Task.Delay(180);Snapshot("workspace",room);room.CheckWalkthrough();}
                 finally{room.Close();}
-                book.Remove(note);
+                book.Remove(null);
                 if(book.Find("").Any())throw new Exception("Deleted note remained");
             }
         }finally{

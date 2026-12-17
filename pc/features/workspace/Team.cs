@@ -84,6 +84,8 @@ partial class Desktop {
                 var parts=lanes.Where(l=>!String.IsNullOrWhiteSpace(l.Output.Text)).Select(l=>l.Role+"\r\n"+l.Output.Text).ToArray();
                 var combined=String.Join("\r\n\r\n",parts);
                 if(combined.Length==0 || combined.Length>32000){feedback.Text="Keep one to 32,000 characters across the results.";return;}
+                if((editor.Text.Length>0 || title.Text.Length>0) &&
+                   !Compare("Collect results",title.Text,editor.Text,title.Text,combined,"Replace draft",view))return;
                 carry=combined;taken=true;view.Close();
             });
             take.IsEnabled=stop.IsEnabled=false;
@@ -123,11 +125,9 @@ partial class Desktop {
                 closing=true;
                 foreach(var l in lanes)if(l.Worker!=null)l.Worker.Stop();
             };
+            if(teamTest!=null)teamTest(view,source,start,take);
             view.ShowDialog();
             if(carry!=null){
-                if(editor.Text.Length>0 || title.Text.Length>0){
-                    if(!Compare("Collect results",title.Text,editor.Text,title.Text,carry,"Replace draft"))return;
-                }
                 editor.SelectAll();editor.SelectedText=carry;
                 if(title.Text.Length==0)title.Text="Team brief";
                 editSource="Team";Tell("Results are in your draft. Review before saving.");

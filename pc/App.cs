@@ -388,6 +388,7 @@ partial class Desktop {
         On("done",e=>{finished=true;});
     }
     async Task Run(bool resume=false){
+        if(workspaceOpen)return;
         if(paused && !resume)return;
         bool inSession=live;
         // A Live session (features/Live.cs) is a run with no task text.

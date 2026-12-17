@@ -8,6 +8,7 @@ sealed partial class Notebook {
     }
     public sealed class Step {
         public string Before, After;
+        public bool WholeLine;
         public static Step Learn(string before,string after){
             if(before==after)throw new ArgumentException("Edit the sample first.");
             // Match whole changed lines, so a shared letter at either end of
@@ -16,33 +17,44 @@ sealed partial class Notebook {
                 return new Step{Before="",After=after.Substring(before.Length)};
             if(after.EndsWith(before,StringComparison.Ordinal) && before.Length>0)
                 return new Step{Before=null,After=after.Substring(0,after.Length-before.Length)};
-            int start=0,last=0;
-            while(start<before.Length && start<after.Length && before[start]==after[start]){
-                if(before[start++]=='\n')last=start;
+            var left=before.Replace("\r\n","\n").Split('\n');
+            var right=after.Replace("\r\n","\n").Split('\n');
+            int head=0,tail=0,common=Math.Min(left.Length,right.Length);
+            while(head<common && left[head]==right[head])head++;
+            while(tail+head<common && left[left.Length-tail-1]==right[right.Length-tail-1])tail++;
+            if(head+tail==left.Length || head+tail==right.Length){
+                if(head>0)head--;
+                else if(tail>0)tail--;
             }
-            int end=0,tail=0;
-            while(end<before.Length-last && end<after.Length-last &&
-                  before[before.Length-end-1]==after[after.Length-end-1]){
-                end++;
-                if(before[before.Length-end]=='\n')tail=end;
-            }
-            string match=before.Substring(last,before.Length-last-tail);
-            if(match.Length==0)throw new ArgumentException("Change an existing line or add text at the start or end.");
-            var step=new Step{Before=match,After=after.Substring(last,after.Length-last-tail)};
+            string sep=before.Contains("\r\n")?"\r\n":"\n";
+            var step=new Step{WholeLine=true,Before=String.Join(sep,left,head,left.Length-head-tail),
+                After=String.Join(sep,right,head,right.Length-head-tail)};
             if(step.Apply(before,"{{input}}")!=after)throw new ArgumentException("Try a smaller edit.");
             return step;
         }
         public string Apply(string text,string value){
             string replacement=After.Replace("{{input}}",value);
             if(Before==null)return replacement+text;
-            if(Before=="")return text+replacement;
-            int i=text.IndexOf(Before,StringComparison.Ordinal);
-            if(i<0 || text.IndexOf(Before,i+1,StringComparison.Ordinal)>=0)
-                throw new ArgumentException("The original text must occur exactly once.");
-            return text.Substring(0,i)+replacement+text.Substring(i+Before.Length);
+            if(!WholeLine && Before=="")return text+replacement;
+            string target=Before.Replace("{{input}}",value);
+            if(target!=Before && text.Contains(Before))target=Before;
+            int found=-1;
+            for(int pos=0;pos<=text.Length;){
+                int i=text.IndexOf(target,pos,StringComparison.Ordinal);
+                if(i<0)break;
+                int end=i+target.Length;
+                if((i==0 || text[i-1]=='\n') && (end==text.Length || text[end]=='\r' || text[end]=='\n')){
+                    if(found>=0)throw new ArgumentException("The original line occurs more than once.");
+                    found=i;
+                }
+                pos=i+1;
+            }
+            if(found<0)throw new ArgumentException("The original line is missing.");
+            return text.Substring(0,found)+replacement+text.Substring(found+target.Length);
         }
         public override string ToString(){
             if(Before==null)return "Add at the start\n"+After;
+            if(WholeLine && Before=="")return "Fill the empty line\n"+After;
             if(Before=="")return "Add at the end\n"+After;
             return "Replace\n"+Before+"\nWith\n"+After;
         }

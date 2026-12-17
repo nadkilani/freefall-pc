@@ -52,6 +52,7 @@ partial class Desktop {
         }
         partial void InitCoach(){
             var check=Ui.Toggle("Check draft");
+            check.Margin=Theme.After;
             check.ToolTip="Check this note on this PC until the workspace closes";
             check.VerticalAlignment=VerticalAlignment.Center;
             actions.Children.Add(check);

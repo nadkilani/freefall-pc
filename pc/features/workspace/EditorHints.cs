@@ -8,30 +8,31 @@ using System.Text.RegularExpressions;
 sealed class EditorHint {
     public int Start,Length;
     public string Reason,Replacement;
-    static readonly Regex Sum=new Regex(@"^(-?\d{1,12}(?:\.\d{1,4})?(?:\s*\+\s*-?\d{1,12}(?:\.\d{1,4})?){1,30})\s*=\s*(-?\d{1,16}(?:\.\d{1,4})?)$",
+    static readonly Regex Sum=new Regex(@"^(-?[0-9]{1,12}(?:\.[0-9]{1,4})?(?:[ \t]*\+[ \t]*-?[0-9]{1,12}(?:\.[0-9]{1,4})?){1,30})[ \t]*=[ \t]*(-?[0-9]{1,16}(?:\.[0-9]{1,4})?)$",
         RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(50));
-    static readonly Regex Day=new Regex(@"^(\d{4}-\d{2}-\d{2})\s+(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b",
+    static readonly Regex Day=new Regex(@"^([0-9]{4}-[0-9]{2}-[0-9]{2})\s+(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\b",
         RegexOptions.CultureInvariant|RegexOptions.IgnoreCase);
     public static EditorHint Check(string body,int skip){
         string previous="";
         for(int start=0;start<body.Length;){
             int end=body.IndexOf('\n',start);
             if(end<0)end=body.Length;
-            var line=body.Substring(start,end-start).Trim();
+            var raw=body.Substring(start,end-start).TrimEnd('\r');
+            var line=raw.Trim();
             int offset=body.IndexOf(line,start,end-start,StringComparison.Ordinal);
-            if(line.Length>0 && start>=skip){
-                int token=line.IndexOf("{{input}}",StringComparison.Ordinal);
+            if(line.Length>0 && end>=skip){
+                int token=line.IndexOf("{{input}}",Math.Min(line.Length,Math.Max(0,skip-offset)),StringComparison.Ordinal);
                 if(token>=0)return new EditorHint{Start=offset+token,Length=9,Reason="This draft still has an unfilled value."};
-                if(line.Length>=4 && previous==line)
+                if(start>=skip && line.Length>=4 && previous==raw)
                     return new EditorHint{Start=start,Length=Math.Min(body.Length,end+1)-start,
                         Reason="This line repeats the one above it.",Replacement=""};
                 var d=Day.Match(line);
                 DateTime date;
-                if(d.Success && DateTime.TryParseExact(d.Groups[1].Value,"yyyy-MM-dd",CultureInfo.InvariantCulture,
+                if(start>=skip && d.Success && DateTime.TryParseExact(d.Groups[1].Value,"yyyy-MM-dd",CultureInfo.InvariantCulture,
                     DateTimeStyles.None,out date) && !String.Equals(date.DayOfWeek.ToString(),d.Groups[2].Value,StringComparison.OrdinalIgnoreCase))
                     return new EditorHint{Start=offset+d.Groups[2].Index,Length=d.Groups[2].Length,
                         Reason="That date falls on "+date.DayOfWeek+".",Replacement=date.DayOfWeek.ToString()};
-                if(line.Length<=600 && line.Contains("=")){
+                if(start>=skip && line.Length<=600 && line.Contains("=")){
                     var s=Sum.Match(line);
                     if(s.Success){
                         decimal total=0;
@@ -44,7 +45,7 @@ sealed class EditorHint {
                     }
                 }
             }
-            previous=line;start=end+1;
+            previous=raw;start=end+1;
         }
         return null;
     }

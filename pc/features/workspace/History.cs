@@ -20,8 +20,9 @@ partial class Desktop {
             return b;
         }
         // Both columns show the complete text, including an empty replacement.
-        bool Compare(string heading,string oldTitle,string before,string newTitle,string after,string commit){
+        bool Compare(string heading,string oldTitle,string before,string newTitle,string after,string commit,Window parent=null){
             var view=Sheet(heading);
+            if(parent!=null)view.Owner=parent;
             var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
             DockTop(pane,Ui.Text(heading,Theme.SayLarge,Token.Ink));
             var bottom=new WrapPanel{Margin=Theme.Above};

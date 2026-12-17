@@ -100,7 +100,7 @@ def test_demonstration_round_trip_and_safe_rehearsal(tmp_path):
             var saved=b.Recipes().Single();
             foreach(string client in new[]{"A","B"})
                 Expect(saved.Rehearse(original,client)=="Client "+client+"\r\nSummary\r\nFor review");
-            foreach(string text in new[]{original+original,"Client pending","unrelated"}){
+            foreach(string text in new[]{original+"\r\n"+original,"Client pending","unrelated","Client pending\r\nReport overdue"}){
                 bool refused=false;
                 try{saved.Rehearse(text,"Test");}catch(ArgumentException){refused=true;}
                 Expect(refused);
@@ -127,4 +127,15 @@ def test_coach_reasons_and_exact_replacement_spans(tmp_path):
         Expect(EditorHint.Check("1.2 + 3 = 4.2\r\n2026-12-17 Thursday\r\n",0)==null);
         Expect(EditorHint.Check("1,200 + 1 = 100\r\n1++2=4\r\n=SUM(A1:A3)\r\n",0)==null);
         Expect(EditorHint.Check("\n\néééé\néééé",0).Start==7);
+        Expect(EditorHint.Check("١ + ٣ = 5\n1\u00a0+ 3 = 7\nTitle\n  Title",0)==null);
+        Expect(EditorHint.Check("{{input}} {{input}}",9).Start==10);
     ""","EditorHints.cs")
+
+
+def test_blank_lines_and_later_edits_of_substituted_text(tmp_path):
+    run_checks(tmp_path, r"""
+        var steps=new Notebook.Lesson();
+        steps.Steps.Add(Notebook.Step.Learn("A\r\n\r\nB","A\r\nHello {{input}}\r\nB"));
+        steps.Steps.Add(Notebook.Step.Learn("Hello {{input}}","Dear {{input}}"));
+        Expect(steps.Rehearse("A\r\n\r\nB","Ana")=="A\r\nDear Ana\r\nB");
+    """)
