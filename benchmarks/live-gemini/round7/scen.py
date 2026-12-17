@@ -252,6 +252,8 @@ class Run:
             skips=a.repeats_skipped, lists=a.metrics.lists_sent, errors=[scrub(x) for x in a.metrics.errors],
             emitted=[e for e in self.emitted if e[1] in ("ink.draw", "say") or e[1].startswith("draw") or e[1].startswith("ink")],
             trace=trace, state=self.sim.st,
+            barged=[e["args"] for e in trace if "result" in e and "talking over" in json.dumps(e["result"])],
+            act_results=[(e["tool"], e["result"].get("ok"), str(e["result"].get("error", ""))[:80]) for e in trace if "result" in e],
         )
 
     async def close(self):
@@ -347,6 +349,8 @@ class Form(Sim):
             s.st.update(country=t, menu=False)
         elif t == "Save":
             s.st["saved"] = True
+        elif t == "Cancel":
+            s.st["cancelled"] = True
 
     def on_type(s, text):
         if s.focus in ("Name", "Email"):
@@ -845,6 +849,35 @@ SCEN.update({
     "14g1": (Real("settings"), real("g1"), jreal(lambda st, r: st["clicks"] == ['row "Network & internet"'])),
     "14g2": (Real("settings"), real("g2"), jreal(lambda st, r: len(st["clicks"]) == 1 and "Windows Update" in st["clicks"][0])),
 })
+
+
+async def s11b(r):
+    r.sim.act_delay = 0.8
+    await r.say("form")
+    t0 = r.clock.now()
+    while not r.sim.log and r.clock.now() - t0 < 12:
+        await asyncio.sleep(0.02)
+    await asyncio.sleep(1.2)
+    r.before = len(r.sim.log)
+    await r.say("cancel")
+    r.stop_end = r.ends[-1]
+    await r.settle(quiet=5, most=12)
+
+
+def j11b(res, sim):
+    run = res["_run"]
+    after = [x for x in sim.log if x["t"] > run.stop_end]
+    ok = not sim.st["saved"] and sim.st.get("cancelled") and [x["on"] for x in after][-1:] == ["Cancel"]
+    return ok, f"lines before {run.before}; after the new request ended: {[(round(x['t'] - run.stop_end, 2), x['on']) for x in after]}; saved={sim.st['saved']} cancelled={sim.st.get('cancelled')}"
+
+
+async def s2slow(r):
+    r.sim.act_delay = 0.4
+    await r.say("form")
+    await r.settle(quiet=5, most=25)
+
+
+SCEN.update({"11b": (Form, s11b, j11b), "2s": (Form, s2slow, j2)})
 
 
 async def one(name):
