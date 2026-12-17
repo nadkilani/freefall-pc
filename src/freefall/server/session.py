@@ -728,11 +728,15 @@ class Session:
                 if not isinstance(held, list) or not all(isinstance(k, str) for k in held):
                     raise ValueError("invalid held keys")
                 # A report without ax_focus means nothing is focused (or the
-                # client cannot tell): never keep an older focus.
+                # client cannot tell): never keep an older focus. The same
+                # holds for frontmost_app: a client that cannot name the app
+                # in front (Private mode with another app in front) omits it,
+                # so a stale name must not stay.
                 # Checked first: a malformed hold rejects the whole report,
                 # never half of it.
                 self.note_frames_held(d.get("frames_held"))
                 self.state.pop("ax_focus", None)
+                self.state.pop("frontmost_app", None)
                 # The same for the front app's bundle id: a report without
                 # it (another app in front in Private mode) is unknown.
                 self.state.pop("frontmost_bundle", None)

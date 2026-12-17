@@ -212,6 +212,21 @@ def test_drive_consent_omitted_from_planner_hints():
     asyncio.run(run())
 
 
+def test_a_report_without_frontmost_app_drops_the_old_name():
+    # The Windows client leaves frontmost_app out when the target is not in
+    # front: the name from an earlier report must not stay.
+    async def run():
+        async with client() as (ws, s):
+            await send(ws, "client.state", frontmost_app="Notes")
+            await asyncio.sleep(0.05)
+            assert s.brain().frontmost_app() == "Notes"
+            await send(ws, "client.state", held=[])
+            await asyncio.sleep(0.05)
+            assert "frontmost_app" not in s.state and s.brain().frontmost_app() is None
+
+    asyncio.run(run())
+
+
 def test_stale_replans(monkeypatch):
     planner = FakeProvider(script=["click 2 3\npress space\n", 'done "new"'])
     monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
