@@ -286,7 +286,9 @@ fn private_background_session_types_and_presses_through_ui_automation() {
         .map(|r| r.observed.as_ref().map(|o| o["via"].to_string()).unwrap_or_default())
         .collect();
     assert!(c.results.iter().all(|r| r.ok), "{:?}", c.results);
-    assert!(via.iter().any(|v| v.contains("ax-value")), "{via:?}");
+    // The Name field is a classic Edit: in Background mode its text goes in
+    // as messages to the field's own window (ax-insert), not SetValue.
+    assert!(via.iter().any(|v| v.contains("ax-insert")), "{via:?}");
     assert!(via.iter().any(|v| v.contains("ax-press")), "{via:?}");
     let pressed = fx
         .out
@@ -757,4 +759,231 @@ fn background_mouse_and_wheel_reach_occluded_target_window() {
             .unwrap_err()
             .contains("off_target_window")
     );
+}
+
+/// A window of this test process, shown without taking the foreground, with
+/// the text controls a Background typing test needs. Closed on drop.
+struct OwnWindow {
+    main: windows::Win32::Foundation::HWND,
+    /// RICHEDIT50W, multi-line, writable.
+    rich: windows::Win32::Foundation::HWND,
+    /// EDIT, password and read-only.
+    password: windows::Win32::Foundation::HWND,
+    /// EDIT, read-only.
+    read_only: windows::Win32::Foundation::HWND,
+    /// EDIT, writable, hidden until a test shows it.
+    extra: windows::Win32::Foundation::HWND,
+    ui: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for OwnWindow {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+        // SAFETY: closes our own test window.
+        unsafe {
+            let _ = PostMessageW(Some(self.main), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        if let Some(h) = self.ui.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+fn own_window() -> OwnWindow {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_MULTILINE, ES_PASSWORD,
+        ES_READONLY, GetMessageW, MSG, PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow,
+        TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WNDCLASSW, WS_BORDER, WS_CHILD,
+        WS_EX_NOACTIVATE, WS_POPUP, WS_VISIBLE,
+    };
+    use windows::core::{PCWSTR, w};
+
+    extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        match msg {
+            WM_CLOSE => {
+                // SAFETY: closes our own test window.
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                // SAFETY: stops this test UI thread's message loop.
+                unsafe { PostQuitMessage(0) };
+                LRESULT(0)
+            }
+            // SAFETY: default handling for all other messages.
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    let (tx, rx) = channel();
+    let ui = std::thread::spawn(move || {
+        // SAFETY: a self-contained Win32 window on this thread with its message loop.
+        unsafe {
+            let _ = LoadLibraryW(w!("Msftedit.dll"));
+            let inst = GetModuleHandleW(None).unwrap();
+            let class = w!("FreefallBgTypeTest");
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(wndproc),
+                hInstance: inst.into(),
+                lpszClassName: class,
+                hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as isize as *mut _),
+                ..Default::default()
+            };
+            RegisterClassW(&wc);
+            let main = CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                class,
+                w!("Freefall Background Type Test"),
+                WS_POPUP | WS_BORDER,
+                160,
+                160,
+                420,
+                240,
+                None,
+                None,
+                Some(inst.into()),
+                None,
+            )
+            .unwrap();
+            let child = |cls: PCWSTR, init: PCWSTR, style: u32, y: i32| {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    cls,
+                    init,
+                    WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style),
+                    12,
+                    y,
+                    380,
+                    28,
+                    Some(main),
+                    None,
+                    Some(inst.into()),
+                    None,
+                )
+                .unwrap()
+            };
+            let rich = child(w!("RICHEDIT50W"), w!(""), WS_BORDER.0 | ES_MULTILINE as u32, 12);
+            let password = child(
+                w!("EDIT"),
+                w!("secret-val"),
+                WS_BORDER.0 | (ES_PASSWORD | ES_READONLY | ES_AUTOHSCROLL) as u32,
+                52,
+            );
+            let read_only = child(
+                w!("EDIT"),
+                w!("fixed"),
+                WS_BORDER.0 | (ES_READONLY | ES_AUTOHSCROLL) as u32,
+                92,
+            );
+            let extra = child(w!("EDIT"), w!(""), WS_BORDER.0 | ES_AUTOHSCROLL as u32, 132);
+            let _ = ShowWindow(extra, SW_HIDE);
+            let _ = ShowWindow(main, SW_SHOWNOACTIVATE);
+            tx.send([main, rich, password, read_only, extra].map(|h| h.0 as isize))
+                .unwrap();
+            let mut msg = MSG::default();
+            while freefall_windows::hooks::pumped(GetMessageW(&mut msg, None, 0, 0).0)
+                == freefall_windows::hooks::Pumped::Message
+            {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    });
+    let h = rx.recv_timeout(Duration::from_secs(5)).expect("the test window");
+    let [main, rich, password, read_only, extra] = h.map(|h| HWND(h as *mut _));
+    OwnWindow {
+        main,
+        rich,
+        password,
+        read_only,
+        extra,
+        ui: Some(ui),
+    }
+}
+
+/// This test process as the bound target.
+fn this_process() -> TargetBinding {
+    let me = std::process::id();
+    TargetBinding {
+        pid: me,
+        start_time: win::probe::start_time(me).unwrap(),
+    }
+}
+
+fn text_of(h: windows::Win32::Foundation::HWND) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+    let mut buf = [0u16; 512];
+    // SAFETY: a plain text read of our own control.
+    let n = unsafe { GetWindowTextW(h, &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// The control's text once it equals `want` (posted messages arrive a moment
+/// later), else what it holds after two seconds.
+fn text_becomes(h: windows::Win32::Foundation::HWND, want: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while text_of(h) != want && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    text_of(h)
+}
+
+fn foreground() -> isize {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    // SAFETY: a plain read.
+    unsafe { GetForegroundWindow() }.0 as isize
+}
+
+/// Background `type #N` into a classic edit control sends its characters to
+/// the control's own window, which leaves the foreground where it was;
+/// ValuePattern.SetValue would bring the app to the front.
+#[test]
+fn background_type_into_an_edit_element_leaves_the_foreground_alone() {
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    let w = own_window();
+    let before = foreground();
+    assert_ne!(
+        before, w.main.0 as isize,
+        "the test window was shown without activation"
+    );
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWNOACTIVATE, SetWindowTextW, ShowWindow};
+        use windows::core::w;
+        // SAFETY: our own controls.
+        unsafe {
+            let _ = ShowWindow(w.extra, SW_SHOWNOACTIVATE);
+            SetWindowTextW(w.extra, w!("edit me")).unwrap();
+        }
+    }
+    let target = this_process();
+    let mut b = win::backends(Some(target), true).unwrap();
+    let bounds = b.capture.display_bounds(1).unwrap();
+    let frame = [bounds[2].round() as u32, bounds[3].round() as u32];
+    let tree = b.ax.tree(target, bounds, frame).unwrap();
+    let (table, _) = privacy::element_table(&tree, target, frame);
+    let field = table
+        .iter()
+        .find(|e| e.value.as_deref() == Some("edit me"))
+        .unwrap_or_else(|| panic!("no Edit field in {table:?}"));
+    let via =
+        b.ax.act(
+            target,
+            field,
+            &freefall_client_core::backend::AxAction::Insert(" now".into()),
+        )
+        .unwrap();
+    assert_eq!(via, "ax-insert", "messages to the control, not SetValue");
+    assert_eq!(text_becomes(w.extra, "edit me now"), "edit me now");
+    assert_eq!(foreground(), before, "typing by element did not take the foreground");
+    assert_eq!(text_of(w.read_only), "fixed");
+    let _ = (w.password, w.rich);
 }
