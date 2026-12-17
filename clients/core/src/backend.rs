@@ -125,8 +125,10 @@ pub struct DesktopTree {
     /// apps): no element whose centre is in one is listed.
     pub hidden: Vec<[i64; 4]>,
     /// Why the window in front gave nothing (no window, an excluded app,
-    /// this app's own window, not on the frame, not responding). Local
-    /// only: it can name nothing, and it never goes to the brain.
+    /// this app's own window, not on the frame, not responding), or why one
+    /// of its windows that is still open could not be read this time (UI
+    /// Automation ran out of time on a busy app). Local only: it can name
+    /// nothing, and it never goes to the brain.
     pub front_refused: Option<String>,
 }
 

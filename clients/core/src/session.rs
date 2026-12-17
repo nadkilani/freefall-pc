@@ -100,6 +100,12 @@ const KEEP_TABLES: usize = 8;
 /// element table with each) go out at the fastest rate for this long: an
 /// app that just opened fills in its window over the next moments.
 pub const FRONT_SETTLE: Duration = Duration::from_secs(2);
+/// Past [`FRONT_SETTLE`], frames stay at the fastest rate up to this long
+/// after the window in front changed while its part of the table is still
+/// filling in: it gave no element, or differs from the read before. A
+/// folder, Settings or Paint fills in over several seconds, and at the
+/// idle second-long gap each step of that reached the list late.
+pub const FRONT_FILL: Duration = Duration::from_secs(10);
 /// Captures in a row the OS failed (the display went away, the grab failed)
 /// before the run ends with the reason. A failed capture sends the brain
 /// nothing and the next refresh, a second later, tries again: about half a
@@ -250,6 +256,9 @@ pub struct Client<T: Transport> {
     /// ([`Client::watch_front`]), and when it last changed.
     front_seen: Option<Option<u64>>,
     front_moved: Option<Instant>,
+    /// The last whole-desktop read: the window in front gave no element, or
+    /// the table differs from the one before ([`FRONT_FILL`]).
+    front_filling: bool,
 }
 
 impl<T: Transport> Client<T> {
@@ -301,6 +310,7 @@ impl<T: Transport> Client<T> {
             brain_closed: false,
             front_seen: None,
             front_moved: None,
+            front_filling: false,
         }
     }
 
@@ -699,8 +709,12 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn refresh_interval(&self, idle: &mut u32) -> Duration {
-        // The window in front just changed: its table follows promptly.
-        if self.front_moved.is_some_and(|at| at.elapsed() < FRONT_SETTLE) {
+        // The window in front just changed: its table follows promptly, and
+        // keeps following while that window is still filling in.
+        if self.front_moved.is_some_and(|at| {
+            let since = at.elapsed();
+            since < FRONT_SETTLE || (self.front_filling && since < FRONT_FILL)
+        }) {
             *idle = 0;
             return self.fastest_refresh();
         }
@@ -758,7 +772,9 @@ impl<T: Transport> Client<T> {
     }
 
     fn send_desktop_table(&mut self, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
-        let (elements, truncated, _) = self.read_desktop(region, size);
+        let (elements, truncated, front) = self.read_desktop(region, size);
+        let same = self.last_table.as_ref().is_some_and(|(e, s)| *e == elements && *s == size);
+        self.front_filling = !(front && same);
         self.publish_table(seq, size, elements, truncated)
     }
 
@@ -1770,6 +1786,62 @@ mod tests {
         *h.front_window.borrow_mut() = Some(4);
         c.pump(Duration::ZERO).unwrap();
         assert!(c.refresh_due);
+    }
+
+    #[test]
+    fn a_window_still_filling_in_is_read_at_the_fastest_rate_for_a_bounded_time() {
+        use crate::backend::{DesktopRoot, DesktopTree};
+        use crate::privacy::{AxNode, TargetBinding};
+        let owner = TargetBinding { pid: 50, start_time: 5 };
+        let tree = |titles: &[&str]| DesktopTree {
+            roots: vec![DesktopRoot {
+                owner,
+                front: true,
+                nodes: titles
+                    .iter()
+                    .enumerate()
+                    .map(|(i, t)| AxNode {
+                        role: "button".into(),
+                        title: Some((*t).into()),
+                        enabled: true,
+                        owner: Some(owner),
+                        rect: [100, 100 + 40 * i as i64, 80, 30],
+                        ..Default::default()
+                    })
+                    .collect(),
+            }],
+            ..Default::default()
+        };
+        let (transport, _peer) = crate::transport::mem_pair();
+        let (b, h) = crate::fakes::backends(None);
+        *h.desktop.borrow_mut() = Some(Ok(tree(&[])));
+        let mut c = Client::new(ClientConfig::new("windows"), transport, b);
+        let mut idle = 0;
+        // A folder opened 3 s ago: past FRONT_SETTLE.
+        c.front_moved = Some(Instant::now() - Duration::from_secs(3));
+        // Its window gave nothing yet: read again soon.
+        assert!(c.capture_once().unwrap());
+        assert_eq!(c.refresh_interval(&mut idle), MIN_REFRESH);
+        // The navigation pane came, then the files: still filling in.
+        *h.desktop.borrow_mut() = Some(Ok(tree(&["Back"])));
+        assert!(c.capture_once().unwrap());
+        assert_eq!(c.refresh_interval(&mut idle), MIN_REFRESH);
+        *h.desktop.borrow_mut() = Some(Ok(tree(&["Back", "alpha-report.txt"])));
+        assert!(c.capture_once().unwrap());
+        assert_eq!(c.refresh_interval(&mut idle), MIN_REFRESH);
+        // The same read twice: it has filled in, back to the usual gap.
+        assert!(c.capture_once().unwrap());
+        assert_eq!(c.refresh_interval(&mut idle), Duration::from_secs(1));
+        // Never past FRONT_FILL, even for a window that keeps changing or
+        // never gives an element.
+        *h.desktop.borrow_mut() = Some(Ok(tree(&[])));
+        assert!(c.capture_once().unwrap());
+        assert_eq!(c.refresh_interval(&mut idle), MIN_REFRESH);
+        c.front_moved = Some(Instant::now() - FRONT_FILL);
+        assert_eq!(c.refresh_interval(&mut idle), Duration::from_secs(1));
+        // Nothing changed in front for a while: no faster than before.
+        c.front_moved = None;
+        assert_eq!(c.refresh_interval(&mut idle), Duration::from_secs(1));
     }
 
     #[test]
