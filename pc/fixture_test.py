@@ -24,7 +24,8 @@ class FakeEndpoint(BaseHTTPRequestHandler):
         assert b"image_url" in packet
         assert b"prefer brief answers" in packet and b"previous fixture task" in packet
         text = "\n".join(item.get("text","") for item in json.loads(packet)["messages"][-1]["content"])
-        targets = [line for line in text.splitlines() if re.search(r"#\d+", line)]
+        # Element lines only (`#1 field "Name" @259,34`): the task line also starts with a number sign and its id.
+        targets = [line for line in text.splitlines() if re.match(r'#\d+ \w+ "', line.strip())]
         print("Target controls", [x[:120] for x in targets][:10])
         seen.append(True)
         field = next((re.search(r"#\d+", x)[0] for x in targets if "field" in x.lower() and "password" not in x.lower()),None)
