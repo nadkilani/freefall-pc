@@ -127,7 +127,7 @@ def test_anything_but_one_yes_declines(emitted, decision, monkeypatch):
     assert review._pending == {}
 
 
-def test_no_fresh_screen_or_region_declines_without_asking(emitted, monkeypatch):
+def test_no_fresh_screen_declines_without_asking(emitted, monkeypatch):
     monkeypatch.setattr(review, "FRESH_S", 0.05)
     ctx = make_ctx()
     assert asyncio.run(review.review(ctx, confirm())) is hooks.DROP
@@ -197,3 +197,133 @@ def test_the_gesture_preview(emitted, monkeypatch):
     assert emitted == [] and slept == []
     assert asyncio.run(gesture.preview(make_ctx(DESKTOP | {"gesture": 42}), cmds)) is None
     assert [(e["kind"], e["text"]) for e in emitted] == [("preview", "click 10 10")] and slept == [.8]
+
+
+# ---- Every path through the review fails closed, and the review is shown even
+# when it cannot sit beside the app (issue 1, the gaps after 0.4.0).
+
+class FramesElsewhere:
+    """The reviewed table's frame: on display 2, or with no region (minimized)."""
+    def __init__(self, frame):
+        self.frames = {7: frame}
+
+
+@pytest.mark.parametrize("frame", [{"seq": 7, "display": 2, "region": REGION}, {"seq": 7}, None])
+def test_a_review_that_cannot_sit_beside_the_app_is_still_shown(emitted, frame):
+    ctx = make_ctx()
+    ctx.activity = FramesElsewhere(frame) if frame is not None else FramesElsewhere(None)
+
+    async def go():
+        result = await answer_when_asked(ctx, emitted, lambda token: review.reply({"id": token, "approve": True}))
+        assert result is hooks.DROP
+    asyncio.run(go())
+    asked = next(e for e in emitted if e["kind"] == "review")
+    assert asked["region"] is None  # the UI shows it by its own window instead
+    (session,) = ctx.hub.sessions
+    assert session.resolved == [("k1", True)]
+    # Same rules as beside the app: bound to the reviewed screen, used once.
+    bound = review.bind(ctx, {"type": "computer.commands", "data": {"cmds": [{"cmd_id": "c1", "line": "press #2"}]}})
+    assert bound["data"]["cmds"][0]["reviewed_seq"] == 7
+
+
+def test_the_destination_is_its_own_line_and_secrets_stay_hidden(emitted):
+    ctx = make_ctx()
+    fields = [{"n": 1, "role": "field", "label": "Password", "value": "hunter2"},
+              {"n": 2, "role": "field", "label": "PIN", "value": "4321"},
+              {"n": 3, "role": "field", "label": "To", "value": "sam@example.test", "secure": True},
+              {"n": 4, "role": "field", "label": "To", "value": "bob@example.test"},
+              {"n": 5, "role": "field", "label": "Subject", "value": "Lunch"}]
+
+    async def go():
+        await answer_when_asked(ctx, emitted, lambda token: review.reply({"id": token, "approve": False}), fields)
+    asyncio.run(go())
+    asked = next(e for e in emitted if e["kind"] == "review")
+    assert asked["destination"] == "To · bob@example.test"
+    for secret in ("hunter2", "4321", "sam@example.test"):
+        assert secret not in asked["text"] and secret not in asked["destination"]
+    assert "Lunch" in asked["text"]
+
+
+def test_destinations():
+    assert review.destination([], 'open "mailto:sam@example.test"') == "Opens · mailto:sam@example.test"
+    assert review.destination([{"role": "field", "placeholder": "File name", "value": "C:\\notes.txt"}]) == \
+        "File name · C:\\notes.txt"
+    assert review.destination([{"role": "field", "label": "Subject", "value": "x"}], "press #2") is None
+    assert review.destination([{"role": "field", "label": "Recipient token", "value": "x"}]) is None
+
+
+def test_stop_during_a_review_declines_at_once(emitted):
+    ctx = make_ctx()
+    review.start(ctx)
+
+    async def go():
+        task = asyncio.ensure_future(review.review(ctx, confirm()))
+        await asyncio.sleep(0)
+        review.observe(ctx, table(elements=[]))
+        for _ in range(100):
+            if any(e["kind"] == "review" for e in emitted):
+                break
+            await asyncio.sleep(0.01)
+        ctx.stop()
+        return await asyncio.wait_for(task, 1)  # not after the 45 s expiry
+    assert asyncio.run(go()) is hooks.DROP
+    (session,) = ctx.hub.sessions
+    assert session.resolved == [("k1", False)]
+    assert review._pending == {} and [e["kind"] for e in emitted][-1] in ("dismiss", "error")
+
+
+def test_an_unreadable_app_declines_and_says_why(emitted, monkeypatch):
+    monkeypatch.setattr(review, "FRESH_S", 0.05)
+    ctx = make_ctx()
+    assert asyncio.run(review.review(ctx, confirm())) is hooks.DROP
+    assert [e["text"] for e in emitted if e["kind"] == "error"] == [
+        "Freefall could not read the app to show this step for review, so the step was declined."]
+
+
+@pytest.mark.parametrize("change", ["no cmd_id", "too long"])
+def test_a_review_that_cannot_be_bound_declines_without_asking(emitted, change):
+    ctx = make_ctx()
+    event = confirm(cmd_id=None if change == "no cmd_id" else "c1")
+    if change == "too long":
+        event["data"]["summary"] = "x" * 4001
+
+    async def go():
+        task = asyncio.ensure_future(review.review(ctx, event))
+        await asyncio.sleep(0)
+        review.observe(ctx, table(elements=[]))
+        return await task
+    assert asyncio.run(go()) is hooks.DROP
+    (session,) = ctx.hub.sessions
+    assert session.resolved == [("k1", False)]
+    assert not any(e["kind"] == "review" for e in emitted)
+
+
+def test_a_malformed_confirmation_stops_the_task(emitted):
+    ctx = make_ctx()
+    bad = {"type": "confirm.request", "data": {"cmd_id": "c1", "summary": "press #2"}}  # no confirm_id
+    assert asyncio.run(review.review(ctx, bad)) is hooks.DROP
+    assert ctx.stopping
+    (session,) = ctx.hub.sessions
+    assert session.resolved == []  # never approved; the brain's own wait declines it
+
+
+def test_a_model_line_cannot_answer_a_review(emitted):
+    # Only the UI's control op answers. A say line or a typed answer naming the
+    # token is text, and a question's answer op is a different op.
+    ctx = make_ctx()
+
+    async def go():
+        def decide(token):
+            from freefall_pc.features import question
+            question.answer(ctx, {"op": "answer", "id": token, "text": "approve"})
+            review.observe(ctx, {"type": "ax.elements", "data": {"frame_seq": 7, "elements": [
+                {"role": "field", "value": token}]}})
+        return await answer_when_asked(ctx, emitted, decide)
+    original = review.ANSWER_S
+    review.ANSWER_S = 0.3
+    try:
+        assert asyncio.run(go()) is hooks.DROP
+    finally:
+        review.ANSWER_S = original
+    (session,) = ctx.hub.sessions
+    assert session.resolved == [("k1", False)]

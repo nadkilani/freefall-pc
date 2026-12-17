@@ -10,7 +10,7 @@ partial class Desktop {
         Ui.Role(PauseTask,Ui.RoleSecondary);
         On("completed",e=>{completed=(e.Text+"\n"+completed);completed=completed.Substring(0,Math.Min(750,completed.Length));});
         On("paused",e=>{paused=true;StopWorker();});
-        On("review",e=>ReviewAction(runScope,e.Text,(string)e.Data["id"],(System.Collections.IList)e.Data["region"]));
+        On("review",e=>ReviewAction(runScope,e.Text,(string)e.Data["id"],(System.Collections.IList)e.Data["region"],ReviewDestination(e.Data)));
         On("dismiss",e=>{if(challenge==(string)e.Data["id"])DismissReview();});
         On("preview",e=>{Status.Text=Ui.Facts("Pointer preview",e.Text);Caption(e.Text);});
         PauseTask.Click+=delegate{PauseOrResume();};
@@ -74,7 +74,7 @@ partial class Desktop {
         // One control line on the worker's own stdin pipe: {"op":"review","id":...,"approve":...}.
         if(!Send("review",new Dictionary<string,object>{{"id",id},{"approve",allow}}))Stop();
     }
-    void ReviewAction(string scope,string description,string id,System.Collections.IList region){
+    void ReviewAction(string scope,string description,string id,System.Collections.IList region,string destination=null){
         if(actionReview!=null){Stop();return;}
         Silence();ClearMark();reviewing=true;challenge=id;
         var w=actionReview=new Window{Title="Review one action",Width=Theme.ReviewWidth,SizeToContent=SizeToContent.Height,
@@ -86,11 +86,16 @@ partial class Desktop {
         stack.Children.Add(Ui.Text("Review one action",Theme.SayLarge,Token.Ink));
         var where=Ui.Text(scope,Theme.Body,Token.Ink);where.TextWrapping=TextWrapping.Wrap;where.TextTrimming=TextTrimming.None;where.Margin=Theme.NoteGap;
         stack.Children.Add(where);
+        if(!String.IsNullOrEmpty(destination)){
+            var to=Ui.Text(destination,Theme.BodyStrong,Token.Ink);to.TextWrapping=TextWrapping.Wrap;to.TextTrimming=TextTrimming.None;to.Margin=Theme.NoteGap;
+            stack.Children.Add(to);
+        }
         var what=Ui.Text(description,Theme.Body,Token.Ink);what.TextWrapping=TextWrapping.Wrap;what.TextTrimming=TextTrimming.None;
         stack.Children.Add(new ScrollViewer{MaxHeight=Theme.ReviewMax,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=what,Margin=Theme.Above});
         var note=Ui.Text("Check the destination and contents in the app. This request expires in 45 seconds.",Theme.Body,Token.InkSoft);
         note.TextWrapping=TextWrapping.Wrap;note.TextTrimming=TextTrimming.None;note.Margin=Theme.Above;
         stack.Children.Add(note);
+        var why=Ui.Note("");why.Visibility=Visibility.Collapsed;stack.Children.Add(why);
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=Theme.ActionsRow};
         var stop=Ui.Secondary("Stop task","Stop task",Stop);Ui.Paint(stop,Control.ForegroundProperty,Token.Signal);stop.Margin=Theme.After;
         var no=Ui.Secondary("Decline","Decline",delegate{Decide(false);});no.Margin=Theme.After;
@@ -99,14 +104,8 @@ partial class Desktop {
         stack.Children.Add(buttons);w.Content=stack;
         w.Loaded+=delegate{
             no.Focus();
-            var area=SystemParameters.WorkArea;
-            var transform=PresentationSource.FromVisual(w).CompositionTarget.TransformFromDevice;
-            Point left=transform.Transform(new Point(Convert.ToDouble(region[0]),Convert.ToDouble(region[1])));
-            Point right=transform.Transform(new Point(Convert.ToDouble(region[0])+Convert.ToDouble(region[2]),0));
-            if(left.X>=area.Left && right.X<=area.Right){
-                w.Left=right.X+10+w.Width<area.Right?right.X+10:Math.Max(area.Left,left.X-w.Width-10);
-                w.Top=Math.Max(area.Top,Math.Min(left.Y,area.Bottom-w.ActualHeight));
-            }
+            // Beside the app, or beside Freefall's own window when it cannot be (pc/features/ReviewFallback.cs).
+            PlaceReview(w,region,why,scope);
         };
         w.PreviewKeyDown+=(s,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;Decide(false);}};
         w.Closed+=delegate{if(actionReview==w){actionReview=null;Decide(false);}};

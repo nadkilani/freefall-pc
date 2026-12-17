@@ -9,7 +9,6 @@ import sys
 
 import pytest
 
-from freefall.config import Config
 from freefall_pc import hooks, request, worker
 from harness import script_client
 from mock_model import MockModel
@@ -81,8 +80,9 @@ def test_model_speed_is_its_own_setting():
     assert configure(model_speed="default").effort == ""
     fast = configure(model_speed="fast")
     assert fast.effort == "low"
-    # Speed changes how the model thinks, not how Freefall acts.
-    base = Config(dry_run=fast.dry_run)
+    # Speed changes how the model thinks, not how Freefall acts (the time limit
+    # feature sets the turn and time budget the same way for both).
+    base = configure()
     for name in ("max_turns", "max_seconds", "app_response_timeout_s", "fps", "confirmations", "risk_threshold"):
         assert getattr(fast, name) == getattr(base, name), name
     with pytest.raises(ValueError):

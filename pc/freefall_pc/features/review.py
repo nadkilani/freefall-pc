@@ -4,8 +4,10 @@ When the safety gate asks to confirm a step in Background, this worker does not
 pass `confirm.request` to the native client (which declines every one). It
 waits for the next accessibility table (at most 4 s), sends the UI a `review`
 event with the step, up to five visible non-secret field values and the
-screen region, and waits up to 45 s for the answer. Only the UI's own stdin
-pipe can answer: a control line `{"op": "review", "id": <challenge>,
+screen region (none when the app is minimized, off screen or on another
+display: the UI then shows the review by its own window) and the destination
+when the step or a visible field names one, and waits up to 45 s for the
+answer. Only the UI's own stdin pipe can answer: a control line `{"op": "review", "id": <challenge>,
 "approve": true|false}`. A challenge is a fresh random token, used once;
 unknown, repeated and late answers are ignored, and no answer is a decline.
 `dismiss` tells the UI to close the window.
@@ -17,6 +19,7 @@ the step (`stale_target`) if the layout, a form value or the process changed.
 Anything else stops the task: the step is never sent unbound.
 """
 import asyncio
+import re
 import secrets
 
 from freefall_pc import events, hooks
@@ -26,6 +29,12 @@ FRESH_S = 4     # wait for a table of the screen as it is now
 
 # Open challenges of this worker: token -> future. One task per worker.
 _pending = {}
+
+# A field whose name says where the step goes: a recipient, an address or a path.
+DESTINATION = re.compile(r"^\s*(to|recipients?|send to|cc|bcc|address|e-?mail( address)?|phone( number)?|number|"
+                         r"url|web address|link|file ?name|save as|path|folder|location|destination)\b", re.I)
+# A field whose name says its value is secret: never shown, even when the app does not mark it secure.
+SECRET = re.compile(r"pass(word|code|phrase)?|\bpin\b|secret|token|\bkey\b|cvv|cvc|security code|card number|one-time", re.I)
 
 
 def reply(packet):
@@ -42,10 +51,23 @@ def answer(ctx, msg):
     reply(msg)
 
 
-async def ask(ctx, summary, region):
+@hooks.on_start
+def start(ctx):
+    ctx.on_stop(decline_all)
+
+
+def decline_all():
+    """Stop: every open challenge is answered no at once, not after its expiry."""
+    for token in list(_pending):
+        future = _pending.pop(token, None)
+        if future and not future.done():
+            future.set_result(False)
+
+
+async def ask(ctx, summary, region, where=None):
     token = secrets.token_hex(24)
     future = _pending[token] = asyncio.get_running_loop().create_future()
-    ctx.emit("review", summary, id=token, region=region)
+    ctx.emit("review", summary, id=token, region=region, destination=where)
     try:
         return await asyncio.wait_for(future, ANSWER_S)
     except asyncio.TimeoutError:
@@ -58,6 +80,40 @@ async def ask(ctx, summary, region):
 def _state(ctx):
     return ctx.state.setdefault("review", {"latest": None, "elements": [], "reviewed": {},
                                            "fresh": asyncio.Event()})
+
+
+def _name(el):
+    return " ".join(str(el.get(k) or "") for k in ("label", "title", "placeholder")).strip()
+
+
+def _shown(el):
+    """A field whose value the review may show: not secure, not named like a secret."""
+    return (el.get("role") == "field" and el.get("value") and not el.get("secure")
+            and not SECRET.search(_name(el)))
+
+
+def destination(elements, summary=""):
+    """Where the step goes, when the step or a visible field names it ("To · bob@example.com"), else None."""
+    opened = re.match(r'open "([^"]{1,200})"', summary)
+    if opened:
+        return "Opens · " + opened[1]
+    for el in elements:
+        name = _name(el)
+        if _shown(el) and DESTINATION.match(name):
+            return (name[:40] + " · " + str(el["value"])[:140]).strip()
+    return None
+
+
+def _region(frame):
+    """The app's screen region for placing the review beside it, or None (then the UI
+    shows the review by Freefall's own window): only frames of display 1 are in
+    desktop pixels."""
+    if not isinstance(frame, dict) or frame.get("display", 1) != 1:
+        return None
+    region = frame.get("region")
+    if isinstance(region, list) and len(region) == 4 and all(isinstance(v, (int, float)) for v in region):
+        return region
+    return None
 
 
 def _enabled(ctx):
@@ -89,26 +145,29 @@ async def review(ctx, event):
             ctx.stop()
             return hooks.DROP
         s = _state(ctx)
-        approved = False
+        approved = unreadable = False
         try:
             s["fresh"].clear()
             await asyncio.wait_for(s["fresh"].wait(), FRESH_S)
             seq = s["latest"]
             frames = ctx.activity.frames if ctx.activity is not None else {}
-            region = frames.get(seq, {}).get("region")
-            fields = [str(el["value"])[:140] for el in s["elements"] if el.get("role") == "field"
-                      and el.get("value") and not el.get("secure")]
+            # No region (minimized, off screen, another display): the UI shows the
+            # review by its own window instead. Same token, expiry and recheck.
+            region = _region(frames.get(seq))
+            fields = [str(el["value"])[:140] for el in s["elements"] if _shown(el)]
             summary = data["summary"]
             if fields:
                 summary += "\n\nVisible fields\n" + "\n".join(fields[:5])
-            if region and len(summary) <= 4000 and data.get("cmd_id"):
-                approved = await ask(ctx, summary, region)
+            if len(summary) <= 4000 and data.get("cmd_id"):
+                approved = await ask(ctx, summary, region, destination(s["elements"], data["summary"]))
                 if approved:
                     s["reviewed"][data["cmd_id"]] = seq
         except asyncio.TimeoutError:
-            pass
+            unreadable = True
         session.resolve(key, approved)
-        if not approved:
+        if unreadable:
+            ctx.emit("error", "Freefall could not read the app to show this step for review, so the step was declined.")
+        elif not approved:
             ctx.emit("error", "Review cancelled or expired. The action was declined.")
         return hooks.DROP
     except Exception as exc:  # noqa: BLE001 - a safety hook never passes the request on by failing

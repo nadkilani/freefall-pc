@@ -27,6 +27,8 @@ class TaskContext:
         self.outcome = None
         self.activity = None  # the Activity of the client's connection, once it connected
         self.hub = None       # the brain (freefall.server.Hub) of this task, once it started
+        self.client_seconds = 125  # the native client's --seconds (features/time_limit.py sets it)
+        self.worker_seconds = 140  # then the worker ends the client
         self._stop_handlers = []
         self._pending = []    # messages for the brain sent before the client connected
 
