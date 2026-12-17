@@ -48,7 +48,101 @@ def _scrub_url_credentials(match: re.Match[str]) -> str:
     return token[:start] + "://" + MARK + token[at:]
 
 
+# Quoted values, header tuples and id:secret tokens (Python reprs of headers,
+# JSON, httpx header lists). These run before the patterns below, which stay
+# as they were: each only scrubs more.
+_ALL_AUTH_SCHEMES = r"(?:Bearer|Basic|" + _AUTH_SCHEMES + r")"
+_AUTH_KEY = r"(?:proxy[_-])?authorization"
+_SECRET_KEYS = (
+    r"(?:x[_-]goog[_-]api[_-]key|x[_-]api[_-]key|x[_-]auth[_-]token"
+    r"|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|id[_-]?token"
+    r"|client[_-]?secret|api[_-]?secret)"
+)
+# A clock time after Bearer or Basic ("Basic 09:15:00") is not a token.
+_CLOCK_TIME = (
+    r"(?:[01]?\d|2[0-3]):[0-5]\d:[0-5]\d"
+    r"(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
+    r"(?=$|[\s\"',;&}]|\)(?=$|[\s\"',;&}]))"
+)
+# The rest of a quoted value up to its closing quote (group `q`), escapes included.
+_QUOTED_REST = r"(?=\S)(?:\\[^\r\n]|(?!\{q})[^\\\r\n])"
+_QUOTED_FIRST: list[tuple[re.Pattern[str], str]] = [
+    # 'Authorization': 'Token ...', "Authorization": " Bearer ...": keep the scheme.
+    (
+        re.compile(
+            r"(\b" + _AUTH_KEY + r"[\"']?[ \t]*[:=](?:\s*(?=b?[\"'])|[ \t]*)b?([\"'])[ \t]*"
+            + _ALL_AUTH_SCHEMES + r"[ \t]+)" + _QUOTED_REST.format(q=2) + r"{6,}(?=\2|$|\r|\n)",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    # ('Authorization', 'Token ...'), (b'authorization', b'Bearer ...')
+    (
+        re.compile(
+            r"(\(\s*b?([\"'])" + _AUTH_KEY + r"\2\s*,\s*b?([\"'])[ \t]*" + _ALL_AUTH_SCHEMES + r"[ \t]+)"
+            + _QUOTED_REST.format(q=3) + r"{6,}(?=\3\s*,?\s*\))",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    # A quoted Authorization with an unknown scheme or a raw token: all of it.
+    (
+        re.compile(
+            r"(\b" + _AUTH_KEY + r"[\"']?[ \t]*[:=](?:\s*(?=b?[\"'])|[ \t]*)b?([\"'])[ \t]*)"
+            r"(?!" + _ALL_AUTH_SCHEMES + r"\b)" + _QUOTED_REST.format(q=2) + r"+(?=\2|$|\r|\n)",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    (
+        re.compile(
+            r"(\(\s*b?([\"'])" + _AUTH_KEY + r"\2\s*,\s*b?([\"'])[ \t]*)"
+            r"(?!" + _ALL_AUTH_SCHEMES + r"\b)" + _QUOTED_REST.format(q=3) + r"+(?=\3\s*,?\s*\))",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    # Bearer v1:secret, Basic alice:password: the whole token, colons included,
+    # not a clock time, a URL or a label ("Basic usage: run").
+    (
+        re.compile(
+            r"\b(Bearer|Basic)[ \t]+(?!https?://)(?!" + _CLOCK_TIME + r")[^\s\"',;&}]{5,}[^\s\"',;&}:?!]",
+            re.I,
+        ),
+        r"\1 " + MARK,
+    ),
+]
+_QUOTED_LAST: list[tuple[re.Pattern[str], str]] = [
+    # {'x-api-key': '...'}, {"secret": "..."}, secret="..."
+    (
+        re.compile(
+            r"((?<![?&;#])\b(?:(?:" + _SECRET_KEYS + r"|secret)[\"']?[ \t]*[:=]|token[ \t]*=)"
+            r"(?:\s*(?=b?[\"'])|[ \t]*)b?([\"'])[ \t]*)" + _QUOTED_REST.format(q=2) + r"{6,}(?=\2|$|\r|\n)",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    # ('x-api-key', '...'), (b'x-api-key', b'...')
+    (
+        re.compile(
+            r"(\(\s*b?([\"'])(?:" + _SECRET_KEYS + r"|secret)\2\s*,\s*b?([\"'])[ \t]*)"
+            + _QUOTED_REST.format(q=3) + r"{6,}(?=\3\s*,?\s*\))",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    # Unquoted outside a URL: x-auth-token: ..., client_secret=..., secret=..., token=...
+    (
+        re.compile(
+            r"((?<![?&;#])\b(?:" + _SECRET_KEYS + r"[\"']?[ \t]*[:=]|(?:secret|token)[\"']?[ \t]*=)[ \t]*)"
+            r"(?!b?[\"'])[^\s\"',;&}]{6,}",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+]
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    *_QUOTED_FIRST,
     # Authorization: Bearer <token>, Basic <token>
     (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=\-]{6,}", re.I), r"\1 " + MARK),
     # Authorization: <scheme> <token> — scrub the token, keep the scheme word, so
@@ -65,12 +159,12 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
         ),
         r"\1" + MARK,
     ),
-    # ?key=... &api_key=... &access_token=..., and the signature of a signed
+    # ?key=... &api_key=... #access_token=..., and the signature of a signed
     # URL (?sig=... in Azure SAS, X-Amz-Signature / X-Goog-Signature): anyone
     # holding a signed URL can use it until it expires.
     (
         re.compile(
-            r"([?&;](?:key|api[_-]?key|apikey|access[_-]?token|token|secret|sig|signature"
+            r"([?&;#](?:key|api[_-]?key|apikey|access[_-]?token|token|secret|sig|signature"
             r"|x-amz-signature|x-amz-security-token|x-amz-credential|x-goog-signature|x-goog-credential)=)"
             r"[^&\s\"'<>]+",
             re.I,
@@ -128,6 +222,7 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{30,}"), MARK),
     # JWTs: three base64url segments, the first carrying the {"alg"... header (eyJ...)
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}"), MARK),
+    *_QUOTED_LAST,
 ]
 
 
