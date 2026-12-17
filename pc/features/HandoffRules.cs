@@ -13,7 +13,9 @@ sealed class CarryItem {
 }
 
 static class HandoffRules {
-    public const int MaxItems=6, MaxLabel=40, MaxValue=200, MaxGoal=1000;
+    // No count limit on items and no goal limit of its own: the one limit is the worker's task
+    // length (request.py, 3,000 characters), which the composed task must fit.
+    public const int MaxLabel=40, MaxValue=200, MaxTask=3000;
     static readonly Regex Control=new Regex(@"[\x00-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]");
 
     // One line of text, no control or direction characters, at most `limit` characters.
@@ -46,15 +48,14 @@ static class HandoffRules {
 
     // Why the handoff cannot start, or null. destination: the chosen app instance (pid-starttime, "" for none);
     // alive: it is still running as that instance.
-    public static string Problem(string goal,IList<CarryItem> items,string destination,string destinationName,string source,bool alive){
+    public static string Problem(string goal,IList<CarryItem> items,string destination,string destinationName,string source,bool alive,string sourceName){
         if(String.IsNullOrEmpty(destination))return "Choose the app to carry the items to.";
         if(destination==source)return "Choose another app. The items come from this one.";
         if(!alive)return destinationName+" closed. Nothing was carried.";
         if(items==null || items.Count==0)return "Keep at least one item to carry.";
-        if(items.Count>MaxItems)return "Carry up to "+MaxItems+" items.";
         var g=(goal??"").Trim();
         if(g.Length==0)return "Say what to do with the items in "+destinationName+".";
-        if(g.Length>MaxGoal)return "Keep what to do to 1,000 characters.";
+        if(Compose(g,sourceName??"",items).Length>MaxTask)return "The task with these items is over 3,000 characters. Shorten what to do or keep fewer items.";
         return null;
     }
 }

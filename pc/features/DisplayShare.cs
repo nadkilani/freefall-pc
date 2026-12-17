@@ -9,10 +9,11 @@ using System.Windows.Interop;
 // Sharing one whole display, and Guide pointers, marks and pinned answers on
 // any display (#23).
 //
-// On a desk with more than one display the app list offers each display after
-// the primary screen ("Display 2 · 2560 × 1440", physical pixels as Windows
-// Settings shows them). A display is shared like the primary screen: Dry run
-// or Guide, never Background or local commands, which need one app. The
+// The scope list starts with the whole desktop (request field `whole`: each
+// frame is the display that holds the window in front). On a desk with more
+// than one display it then offers each display ("Display 2 · 2560 × 1440",
+// physical pixels as Windows Settings shows them), in every mode; local
+// commands need one app. The
 // approval, the status line and the native client's own disclosure name the
 // display. The request field `display` carries its number and where it was
 // when it was chosen (pc/freefall_pc/features/displays.py); the client
@@ -51,16 +52,12 @@ partial class Desktop {
         if(Demo || cfg.Vendor==7)return;   // local commands read one app
         var all=MonitorsNow();
         if(all.Length<2)return;
-        int selected=Scope.SelectedIndex;
-        Scope.Items[0]=Scope.Items[0]+"   \u00B7   display 1   \u00B7   "+MonitorMap.Resolution(all[0].Physical);
-        if(Scope.SelectedIndex!=selected)Scope.SelectedIndex=selected;
-        ShowScope();
-        for(int i=1;i<all.Length;i++){
+        for(int i=0;i<all.Length;i++){
             Scope.Items.Add(MonitorMap.Entry(i+1,all[i].Physical));
             identities.Add(MonitorMap.Identity(i+1,all[i].Physical));
         }
     }
-    // The primary screen or a whole display: no app is bound.
+    // The whole desktop or one display: no app is bound.
     bool ScreenAt(int index){
         return index==0 || (index>0 && index<identities.Count && identities[index].StartsWith(MonitorMap.Prefix,StringComparison.Ordinal));
     }
@@ -70,10 +67,10 @@ partial class Desktop {
         int n;Box chosen;
         if(index<=0 || index>=identities.Count || !MonitorMap.ParseIdentity(identities[index],out n,out chosen)){
             switch(form){
-                case 0:return "Primary screen";
-                case 1:return "screenshots of your whole primary screen.";
-                case 2:return "Share screen";
-                default:return "the primary screen";
+                case 0:return "Whole desktop";
+                case 1:return "screenshots of the display with the window in front, on any of your displays.";
+                case 2:return "Share the desktop";
+                default:return "the whole desktop";
             }
         }
         string size=MonitorMap.Resolution(chosen);
@@ -86,6 +83,7 @@ partial class Desktop {
     }
     void DisplayRequest(RunPlan plan,Dictionary<string,object> request){
         int n;Box chosen;
+        LiveRules.AddScope(request,plan.Identity,plan.Vendor==0,plan.Vendor==7);
         if(!MonitorMap.ParseIdentity(plan.Identity,out n,out chosen))return;
         request["display"]=new Dictionary<string,object>{{"number",n},
             {"bounds",new[]{(long)chosen.X,(long)chosen.Y,(long)chosen.W,(long)chosen.H}}};
@@ -179,7 +177,13 @@ partial class Desktop {
             DisplayExpect(why!=null && why.Contains("no longer connected"),"a display that is gone was not refused");
             DisplayExpect(DisplayStillThere(new RunPlan{Identity=identities[i]})==null,"display 1 was refused");
         }finally{identities.RemoveRange(before,identities.Count-before);}
-        DisplayExpect(ScreenAt(0) && ShareWords(0,0)=="Primary screen","the primary screen lost its name");
+        DisplayExpect(ScreenAt(0) && ShareWords(0,0)=="Whole desktop","the whole desktop lost its name");
+        var whole=new Dictionary<string,object>();
+        DisplayRequest(new RunPlan{Identity="",Vendor=1},whole);
+        DisplayExpect(whole.ContainsKey("whole") && !whole.ContainsKey("display"),"the whole desktop did not send whole");
+        var demo=new Dictionary<string,object>();
+        DisplayRequest(new RunPlan{Identity="",Vendor=0},demo);
+        DisplayExpect(demo.Count==0,"the offline demo sent a scope");
     }
 }
 

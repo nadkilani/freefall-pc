@@ -332,9 +332,10 @@ partial class Desktop {
             "). To act in them, turn on run as administrator in Settings, under full access.");
     }
 
-    // ---- the run check: no Background task in an app that runs as administrator
+    // ---- the run check: no Background or Drive task in an app known to run as administrator.
+    // When Windows will not say, the task runs (as the original does).
     string ElevatedTarget(RunPlan plan){
-        if(plan.Mode!=2 || String.IsNullOrEmpty(plan.Identity) || SelfElevated)return null;
+        if(!Acting(plan.Mode) || String.IsNullOrEmpty(plan.Identity) || SelfElevated)return null;
         string[] parts=plan.Identity.Split('-');
         int pid;long started;
         if(parts.Length!=2 || !Int32.TryParse(parts[0],out pid) || !Int64.TryParse(parts[1],out started))return null;
@@ -343,9 +344,8 @@ partial class Desktop {
                 if(p.StartTime.ToFileTimeUtc()!=started)return plan.App+" is no longer running. Refresh the app list and choose it again.";
         }catch(Exception){return plan.App+" is no longer running. Refresh the app list and choose it again.";}
         bool? elevated=SetupNative.Elevated(pid);
-        if(elevated==true)return plan.App+" runs as administrator. Turn on run as administrator in Settings, under full access, to work in this app.";
-        if(elevated==null)return "Freefall could not check whether "+plan.App+" runs as administrator, so it will not act in it. Use "+ModeNames[0]+" or "+ModeNames[1]+".";
-        return null;
+        if(elevated!=true)return null;
+        return plan.App+" runs as administrator. Turn on run as administrator in Settings, under full access, to work in this app.";
     }
 
     async Task Check_SetupCheck(){
@@ -383,6 +383,14 @@ partial class Desktop {
         // Freefall itself running as administrator (this self-test on the runner) judges no app.
         if(!SelfElevated && ElevatedTarget(new RunPlan{Mode=2,Identity="999999-1",App="gone"})==null)throw new Exception("A gone app was not refused");
         if(SelfElevated && ElevatedTarget(new RunPlan{Mode=2,Identity="999999-1",App="gone"})!=null)throw new Exception("An elevated Freefall judged an app");
+        if(!SelfElevated && ElevatedTarget(new RunPlan{Mode=3,Identity="999999-1",App="gone"})==null)throw new Exception("A gone app was not refused when acting");
+        // The whole desktop is not judged: no app is bound.
+        if(ElevatedTarget(new RunPlan{Mode=3,Identity="",App=""})!=null)throw new Exception("The whole desktop was judged for elevation");
+        // This app itself: not elevated or unknown runs; only a known administrator app is refused.
+        using(var self=Process.GetCurrentProcess()){
+            var mine=new RunPlan{Mode=3,Identity=self.Id+"-"+self.StartTime.ToFileTimeUtc(),App=self.ProcessName};
+            if(SetupNative.Elevated(self.Id)!=true && ElevatedTarget(mine)!=null)throw new Exception("An app that is not known to be elevated was refused: "+ElevatedTarget(mine));
+        }
         Back();
     }
 }

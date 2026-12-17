@@ -26,8 +26,6 @@ sealed class FollowUpAsk {
 
 static class GuideActRules {
     public const int MaxTargets=5;
-    public static readonly TimeSpan Lifetime=TimeSpan.FromMinutes(10);
-    public const double MovePx=4;
 
     static readonly string[] Lead={"please ","ok ","okay ","yes ","yes, ","now ","and ","then ","can you ","could you ","go ahead and "};
     static readonly string[] Tail={" please"," for me"," now"," then"," too"};
@@ -121,13 +119,12 @@ static class GuideActRules {
 
     // Why a target no longer stands for the control Guide pointed at, or null while it does.
     // selected: the app chosen now. alive: that process is still the same instance.
-    // window: the app's main window now, or null when it cannot be read.
+    // No age limit and no window rule: the worker finds the control again on a fresh screen
+    // before it acts (guide_act.py), so a moved window or an old pointer is still fine.
+    // `window` and `now` are kept for callers; they no longer decide anything.
     public static string Expired(GuideTarget t,string selected,bool alive,double[] window,DateTime now){
         string again=", so nothing was done. Ask Guide again.";
-        if(now-t.At>Lifetime)return "Guide pointed at "+t.Name+" more than 10 minutes ago"+again;
         if(selected!=t.Identity || !alive)return "The app changed since Guide pointed at "+t.Name+again;
-        if(t.Window==null || window==null || window.Length!=4 || t.Window.Length!=4)return "Freefall cannot check the window of "+t.App+again;
-        for(int i=0;i<4;i++)if(Math.Abs(window[i]-t.Window[i])>MovePx)return "The window moved since Guide pointed at "+t.Name+again;
         return null;
     }
 

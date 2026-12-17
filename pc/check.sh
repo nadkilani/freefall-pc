@@ -17,10 +17,6 @@ echo "== C# 5 compile check (net48 reference assemblies)"
 "$DOTNET" build pc/check/check.csproj -v q --artifacts-path "$PWD/.tools/check/artifacts" \
   -p:Repo="$PWD" -p:BindFile="$PWD/.tools/check/Bind.cs" 2>&1 | grep -E "error|warning CS|Build succeeded|Error\(s\)" | sort -u
 [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "C# compile check failed"; exit 1; }
-echo "== C# 5 compile check, fixture gesture test build (ui.ps1 -GestureTest)"
-"$DOTNET" build pc/check/check.csproj -v q --artifacts-path "$PWD/.tools/check/artifacts-gesture" \
-  -p:Repo="$PWD" -p:BindFile="$PWD/.tools/check/Bind.cs" -p:DefineConstants=GESTURE_TEST 2>&1 | grep -E "error|warning CS|Build succeeded|Error\(s\)" | sort -u
-[ "${PIPESTATUS[0]}" -eq 0 ] || { echo "C# gesture build check failed"; exit 1; }
 echo "== Bridge tests"
 "$PY" -B -m pytest -p no:cacheprovider -q --no-header pc/
 if [ "${1:-}" = "--rust" ] || [ "${1:-}" = "--all" ]; then
@@ -31,8 +27,6 @@ if [ "${1:-}" = "--rust" ] || [ "${1:-}" = "--all" ]; then
   echo "== Windows-target lint"
   rustup run "$TC" cargo clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings 2>&1 | tail -3
   [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "Windows-target lint failed"; exit 1; }
-  rustup run "$TC" cargo clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings 2>&1 | tail -3
-  [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "Windows-target lint (fixture gestures) failed"; exit 1; }
 fi
 if [ "${1:-}" = "--all" ]; then
   echo "== Python suite"

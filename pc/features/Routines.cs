@@ -26,7 +26,7 @@ partial class Desktop {
         public string[] Steps;           // one readable line each
     }
 
-    const int RoutineMaxName=80, RoutineMax=32;
+    const int RoutineMaxName=80;   // no count limit: routines.dat holds what the serializer can (about 2 MB)
     static readonly string RoutinesFile=Path.Combine(Folder,"routines.dat");
     const string RoutinesWhere="Saved on this PC in your FreefallPC app data folder (routines.dat), encrypted for your Windows account.";
 
@@ -155,8 +155,13 @@ partial class Desktop {
             var data=ProtectedData.Unprotect(File.ReadAllBytes(RoutinesFile),null,DataProtectionScope.CurrentUser);
             var list=json.Deserialize<List<RoutineEntry>>(Encoding.UTF8.GetString(data))??new List<RoutineEntry>();
             routineList=list.Where(r=>r!=null && RoutineNameProblem(r.Name)==null && !String.IsNullOrEmpty(r.App) &&
-                !String.IsNullOrEmpty(r.Plan) && r.Steps!=null).Take(RoutineMax).ToList();
+                !String.IsNullOrEmpty(r.Plan) && r.Steps!=null).ToList();
         }catch(Exception){initErrors.Add("Routines: could not read routines.dat, so no routines are listed.");}
+    }
+    // The one limit: the file is read back with the same serializer, so the list must fit its size limit.
+    bool RoutinesTooLarge(List<RoutineEntry> list){
+        try{return json.Serialize(list).Length>json.MaxJsonLength;}
+        catch(InvalidOperationException){return true;}
     }
     void WriteRoutines(){
         if(testing)return;
@@ -209,7 +214,7 @@ partial class Desktop {
         list.Add(entry);
         var problem=RoutineNamesProblem(list);
         if(problem!=null)return problem;
-        if(list.Count>RoutineMax)return "Keep up to "+RoutineMax+" routines. Delete one in Settings first.";
+        if(RoutinesTooLarge(list))return "Your routines no longer fit in one file. Delete one in Settings first.";
         routineList=list;
         try{WriteRoutines();}
         catch(Exception e){routineList.Remove(entry);return "Could not save the routine. "+e.Message;}
@@ -262,6 +267,10 @@ partial class Desktop {
             if(AddRoutine(new string('a',RoutineMaxName+1))==null)throw new Exception("A long routine name was accepted");
             if(AddRoutine("weekly report")!=null || routineList.Count!=1)throw new Exception("A routine was not saved");
             if(AddRoutine("weekly  REPORT")==null)throw new Exception("A duplicate routine name was accepted");
+            // No count limit: many routines are kept, and only a list too large for one file is refused.
+            for(int i=0;i<40;i++)if(AddRoutine("report "+i)!=null)throw new Exception("Routine "+(i+2)+" was refused");
+            var huge=Enumerable.Range(0,5).Select(i=>new RoutineEntry{Name="r"+i,App="notepad",Plan=new string('x',json.MaxJsonLength/4),Steps=new string[0]}).ToList();
+            if(!RoutinesTooLarge(huge) || RoutinesTooLarge(routineList))throw new Exception("The routines file size is not judged");
             // run <name> finds it; Guide and another app are refused before any approval.
             if(FindRoutine("Run weekly report.")!=routineList[0] || FindRoutine("weekly report")!=null)throw new Exception("Routine names do not match");
             var plan=new RunPlan{Task="run weekly report",App="notepad",Mode=1,Vendor=1};

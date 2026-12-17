@@ -13,7 +13,8 @@ using System.Windows.Threading;
 // pointer came from (`guide_target`): role, name, UI Automation id and the state it
 // was in. The newest pointers are the suggestion, tied to that app instance and to
 // where its window was. A newer Guide task, another task, Back, Clear activity, a
-// change of app, a closed or replaced app, a moved window or 10 minutes end it.
+// change of app or a closed or replaced app ends it (the worker checks the control again
+// on a fresh screen, so a moved window or an old pointer does not).
 //
 // A short follow-up in Guide ("turn that on", "enable it", "turn on dark mode") is
 // read here (GuideActRules). Several controls that fit: Freefall asks which one, as a

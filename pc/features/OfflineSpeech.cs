@@ -80,7 +80,7 @@ partial class Desktop {
     }
 
     void MicTip(){
-        Mic.ToolTip="Hold to talk. "+(cfg.OfflineSpeech?SpeechModelName:"Windows")+" turns speech into text on this PC; check it before you run the task.";
+        Mic.ToolTip="Hold to talk. "+(cfg.OfflineSpeech?SpeechModelName:"Windows")+" turns speech into text on this PC and the task runs when you let go.";
     }
 
     // ---- the helper process
@@ -154,7 +154,8 @@ partial class Desktop {
             if(message.Length>0){Prompt.Text=(Prompt.Text+" "+message).Trim();Prompt.CaretIndex=Prompt.Text.Length;}
             if(Floating){Expand(true);draft.Focus();}
             UpdateFloat();
-            Status.Text=message.Length>0?Ui.Facts("Microphone off","Check the words, then run the task"):Ui.Facts("Microphone off","No speech heard");
+            Status.Text=message.Length>0?Ui.Facts("Microphone off","Running what you said"):Ui.Facts("Microphone off","No speech heard");
+            DictationDone(message.Length>0);
             break;
         case "speech.error":
             object op;e.TryGetValue("op",out op);

@@ -65,8 +65,8 @@ partial class Desktop {
         listen=Ui.Glyph("\uE720","Talk (Ctrl + D)",ToggleTalk);
         halt=Ui.Role(Ui.Primary("Stop","Stop task",delegate{Stop();}),Ui.RoleLive);
         barPause=Ui.Plain("Pause","Pause or resume task",PauseOrResume);
-        VoiceSetup();
-        foreach(var b in new[]{hideBar,chevron,connect,mute,halt,barPause,submit,listen}){DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;bar.Children.Add(b);}
+        VoiceSetup();LiveBarSetup();
+        foreach(var b in new[]{hideBar,chevron,connect,mute,liveBar,liveMuteBar,halt,barPause,submit,listen}){DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;bar.Children.Add(b);}
         var input=new Grid();bar.Children.Add(input);
         draft=new TextBox{Background=Brushes.Transparent,BorderThickness=Theme.NoBorder,Padding=Theme.NoBorder,
             TextWrapping=TextWrapping.Wrap,MaxHeight=Theme.DraftMax,MaxLength=3000,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
@@ -125,7 +125,7 @@ partial class Desktop {
     void ChooseMode(UIElement at){
         if(Demo){Restore();Edit();return;}
         var menu=new ContextMenu();
-        foreach(int i in Enumerable.Range(0,3)){
+        foreach(int i in Enumerable.Range(0,Modes.Length)){
             var item=new MenuItem{Header=ModeNames[i],IsChecked=i==mode};
             item.Click+=delegate{SetMode(i);UpdateFloat();};menu.Items.Add(item);
         }
@@ -163,8 +163,8 @@ partial class Desktop {
         if(bubble==null)CreateCompanion();
         PositionBar();bubble.Show();SetWindowDisplayAffinity(new WindowInteropHelper(bubble).Handle,Demo?0u:0x11u);win.Hide();bubble.Activate();Expand(true);
     }
+    // Hiding the companion keeps a hands-free session going; Esc, End and Stop end it.
     void HideCompanion(){
-        Disconnect("");
         EndVoice();Silence();ClearMark();
         if(Busy){Expand(false);return;}
         bubble.Hide();
@@ -201,7 +201,7 @@ partial class Desktop {
         result.Text=lastError!=""?lastError:response;result.Visibility=Show(result.Text.Length>0);
         watermark.Text=Busy?"Change the task":finished?"Ask a follow-up":"Ask Freefall";
         if(recording)Ui.Paint(listen,Control.BackgroundProperty,Token.Line);else listen.Background=Brushes.Transparent;
-        LiveControls();
+        LiveControls();LiveBarShow();
         submit.ToolTip=Busy?"Change the steps still to come (Enter)":"Send (Enter)";
     }
 }

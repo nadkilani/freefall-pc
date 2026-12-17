@@ -84,11 +84,21 @@ partial class Desktop {
         // Every other way a session ends.
         StartCheckSession();ToggleLive();ExpectEnded("End");
         StartCheckSession();Stop();ExpectEnded("Stop");
-        StartCheckSession();HideCompanion();ExpectEnded("hiding the companion");Compact();
+        // Hiding the companion or opening the main window keeps the session; it has no time limit.
+        StartCheckSession();HideCompanion();
+        if(!live || expires!=DateTime.MaxValue)throw new Exception("Hiding the companion ended hands-free, or the session has an end time");
+        Restore();
+        if(!live)throw new Exception("Opening the main window ended hands-free");
+        Compact();Disconnect("");ExpectEnded("End after hiding the companion");
+        // Changing the mode or the scope during a session keeps it; the whole desktop is a scope too.
+        StartCheckSession();SetMode(1);UpdateFloat();
+        if(!live || !ScopeAlive())throw new Exception("Changing the mode ended hands-free");
+        SetMode(0);Disconnect("");ExpectEnded("End after a mode change");
+        // The expiry path still ends a session cleanly (nothing sets an end time now).
         StartCheckSession();health.Start();expires=DateTime.UtcNow.AddMilliseconds(-1);
         await Task.Delay(800);
-        if(lastError!="App unavailable or session expired.")throw new Exception("The ten-minute limit gave: "+lastError);
-        ExpectEnded("the ten-minute limit");
+        if(lastError!="App unavailable or session expired.")throw new Exception("An expired session gave: "+lastError);
+        ExpectEnded("an expired session");
         foreach(var reason in new[]{SessionSwitchReason.SessionLock,SessionSwitchReason.RemoteDisconnect,SessionSwitchReason.ConsoleDisconnect,SessionSwitchReason.SessionLogoff}){
             StartCheckSession();OnSession(null,new SessionSwitchEventArgs(reason));ExpectEnded(reason.ToString());
         }
@@ -119,7 +129,7 @@ partial class Desktop {
     void StartCheckSession(){
         live=true;muted=disconnected=overlap=false;
         lastError=response=currentTask="";Prompt.Clear();
-        expires=DateTime.UtcNow.AddMinutes(10);quietAfter=DateTime.MinValue;
+        expires=DateTime.MaxValue;quietAfter=DateTime.MinValue;
         UpdateFloat();
     }
     void ExpectEnded(string cause){
