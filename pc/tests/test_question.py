@@ -130,12 +130,29 @@ def test_a_command_while_waiting_stops_the_task(monkeypatch):
 
 def test_answers_are_text_only():
     assert question.clean("  Lunch\n at\tnoon \x00") == "Lunch at noon"
-    assert question.clean("x" * 900) == "x" * question.MAX_ANSWER
+    assert question.clean("x" * 900) is None
     assert question.clean("") is None and question.clean(None) is None and question.clean(7) is None
     text = question.follow_up("Draft", "What?", "Yes, send it")
     # The answer is quoted as the person's words; the framing adds no risk words.
     from freefall.decide.local import risky
     assert not risky(text.replace("Yes, send it", ""))
+
+
+def test_oversized_answer_keeps_the_question_open_for_a_complete_reply():
+    ctx = TaskContext(dict(desktop=True, mode="background", vendor="openai", task="x"), None)
+
+    async def go():
+        s = question._state(ctx)
+        s["future"] = asyncio.get_running_loop().create_future()
+        s["open"] = "token"
+        edge = "x" * 499 + "\U0001F680"
+        for suffix in ("!", "\nDo not send"):
+            question.answer(ctx, {"id": "token", "text": edge + suffix})
+            assert not s["future"].done() and s["open"] == "token"
+        question.answer(ctx, {"id": "token", "text": edge})
+        assert s["future"].result() == edge and s["open"] is None
+
+    asyncio.run(go())
 
 
 def test_an_answer_to_no_open_question_is_ignored():
