@@ -290,6 +290,8 @@ The preview uses its own instance and stores desktop settings in `%LOCALAPPDATA%
 
 Open **Workspace** at the top of the window while no task is running. The preview is for local documents. It never starts a model, watches another window or opens a microphone on its own.
 
+Press **Ctrl + S** to save a note or **Ctrl + N** for a new one. **Unsaved edits** appears beside the save button as you type. When you switch drafts or close the workspace, choose **Save note**, **Discard edits** or **Keep editing**. If you cancel a version review or saving fails, your draft stays open.
+
 ### A Monday briefing without a key
 
 1. Select **Try a sample brief**. Turn on **Check draft**. The sum is wrong. Choose **Locate** to see where, then **Review fix**. Compare the two versions and apply the correction. **Save note** keeps the draft.

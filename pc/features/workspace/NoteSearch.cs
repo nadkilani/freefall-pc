@@ -17,7 +17,7 @@ partial class Desktop {
         int noteCursor=-1;
 
         void InitNoteSearch(DockPanel sidebar){
-            search.ToolTip="Ctrl + F to search, Enter to open the first result";
+            search.ToolTip="Ctrl + F to search. Enter to open the first result.";
             var nav=new WrapPanel{Visibility=Visibility.Collapsed};
             nav.Children.Add(Ui.Plain("Previous","Previous match in this draft (Shift + F3)",delegate{FindInDraft(true);}));
             nav.Children.Add(Ui.Plain("Next","Next match in this draft (F3)",delegate{FindInDraft(false);}));
@@ -95,7 +95,7 @@ partial class Desktop {
             if(String.IsNullOrWhiteSpace(search.Text)){OpenNote(note);return;}
             // Searching the active note must not reload over unsaved edits.
             if(active!=note)OpenNote(note);
-            if(active!=note)return;
+            if(active==null || active.Id!=note.Id)return;
             noteCursor=-1;
             FindInDraft(false);
         }
