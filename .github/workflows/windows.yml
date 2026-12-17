@@ -52,6 +52,9 @@ jobs:
         run: |
           try { ./pc/package.ps1 } catch { Write-Host "::error title=package::$($_.Exception.Message)"; throw }
       - name: Verify with the fixture window
+        env:
+          # Only pc/live_real_test.py reads this: a real Live voice session, timed.
+          LIVE_TEST_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           try { ./pc/verify.ps1 -Fixture 2>&1 | Tee-Object -FilePath verify.log }
           catch {

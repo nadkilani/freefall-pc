@@ -50,6 +50,9 @@ if ($Fixture) {
     if($LASTEXITCODE){throw 'Same-name process selection failed'}
     & $runtime -I -B -u pc/qa_test.py
     if($LASTEXITCODE){throw 'Planner safety regression'}
+    # A real Live voice session against the real service, timed. It runs only
+    # when LIVE_TEST_GEMINI_KEY is set and never fails the build (pc/live_real_test.py).
+    if($env:LIVE_TEST_GEMINI_KEY){ & $runtime -I -B -u pc/live_real_test.py }
 }
 $test="$PWD\.tools\verify-$([guid]::NewGuid().ToString('N').Substring(0,6))"
 New-Item -Path $test -ItemType Directory | Out-Null
