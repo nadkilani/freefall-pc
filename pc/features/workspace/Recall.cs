@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -31,6 +32,8 @@ partial class Desktop {
             var hits=new List<Tuple<CheckBox,SourceLine>>();
             string draftText=null;
             bool busy=false;
+            CancellationTokenSource currentSearch=null;
+            view.Closed+=delegate{if(currentSearch!=null)currentSearch.Cancel();};
             Action reset=delegate{resultsPanel.Children.Clear();hits.Clear();};
             Action refresh=delegate{
                 reset();sources.Items.Clear();
@@ -68,10 +71,11 @@ partial class Desktop {
                 busy=true;links.IsEnabled=tools.IsEnabled=query.IsEnabled=false;reset();
                 string terms=query.Text;
                 info.Text="Reading the selected files on this PC.";
+                var searchJob=currentSearch=new CancellationTokenSource();
                 try{
                     var files=paths.ToArray();int missed=0;
-                    var rows=await Task.Run(()=>SourceLine.Search(files,terms,agenda,out missed));
-                    if(!view.IsVisible)return;
+                    var rows=await Task.Run(()=>SourceLine.Search(files,terms,agenda,out missed,searchJob.Token));
+                    if(searchJob.IsCancellationRequested || !view.IsVisible)return;
                     foreach(var hit in rows){
                         var check=Ui.Toggle(hit.Caption);
                         check.Content=Ui.FactLine(hit.Caption);check.ToolTip=hit.File;
@@ -80,9 +84,13 @@ partial class Desktop {
                         resultsPanel.Children.Add(check);resultsPanel.Children.Add(detail);
                     }
                     info.Text=Ui.Facts(rows.Length+" matches shown",missed+" files skipped","Up to 20 per file and 60 total");
-                }catch(ArgumentException){info.Text="Enter up to twelve words or choose follow ups.";}
+                }catch(OperationCanceledException){}
+                catch(ArgumentException){info.Text="Enter up to twelve words or choose follow ups.";}
                 catch(Exception){info.Text="Could not finish the search.";}
-                finally{busy=false;links.IsEnabled=tools.IsEnabled=query.IsEnabled=true;}
+                finally{currentSearch=null;searchJob.Dispose();busy=false;links.IsEnabled=tools.IsEnabled=query.IsEnabled=true;}
+            };
+            query.PreviewKeyDown+=(sender,e)=>{
+                if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;run(false);}
             };
             tools.Children.Add(Ui.Secondary("Search","Search files",delegate{run(false);}));
             tools.Children.Add(Ui.Secondary("Follow ups","Find lines about actions and meetings",delegate{run(true);}));

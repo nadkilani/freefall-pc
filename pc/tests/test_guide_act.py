@@ -104,8 +104,9 @@ def point(n, table="t1"):
         {"line": f'point #{n} "here"', "frame_seq": 7, "element": {"table": table, "n": n}}]}}
 
 
-def test_a_pointer_reaches_the_ui_as_the_table_entry_it_came_from():
-    ctx = Ctx()
+@pytest.mark.parametrize("vendor", ["openai", "controls"])
+def test_a_pointer_reaches_the_ui_as_the_table_entry_it_came_from(vendor):
+    ctx = Ctx(vendor=vendor)
     guide_act.start(ctx)
     guide_act.tables(ctx, table_event())
     assert guide_act.pointed(ctx, point(3)) is None  # passes unchanged
@@ -131,7 +132,7 @@ def test_a_pointer_into_another_table_or_outside_guide_is_not_kept():
     guide_act.tables(ctx, table_event())
     guide_act.pointed(ctx, point(3, table="t0"))
     assert ctx.events == []
-    for req in (dict(mode="background"), dict(app=""), dict(vendor="controls")):
+    for req in (dict(mode="background"), dict(app=""), dict(vendor="fake")):
         ctx = Ctx(**req)
         guide_act.start(ctx)
         guide_act.tables(ctx, table_event())

@@ -56,6 +56,10 @@ partial class Desktop {
         RegisterTalk();
     }
     void RegisterTalk(){
+        if(DesktopPreview){
+            talkKeys="";ShowHome();
+            return;
+        }
         UnregisterHotKey(handle,102);
         hot=new[]{32,86,70,0}[cfg.Shortcut];
         bool ok=false;
@@ -105,7 +109,7 @@ partial class Desktop {
         }
     }
     void BeginVoice(bool key,System.IO.Stream testAudio=null){
-        if(recording || speech!=null || reviewing)return;
+        if(workspaceOpen || recording || speech!=null || reviewing)return;
         if(testAudio==null && voiceBegin!=null && voiceBegin(key))return;
         try{
             Silence();

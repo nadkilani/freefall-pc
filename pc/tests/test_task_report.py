@@ -32,6 +32,20 @@ def test_the_default_report_leaves_out_typed_text(bridge):
     assert isinstance(event["screen_ms"], float) and isinstance(event["model_ms"], float)
 
 
+def test_unchecked_results_are_bound_to_the_local_session_and_task():
+    from types import SimpleNamespace
+    from freefall_pc.features.task_report import result_unchecked
+    session = SimpleNamespace(id="owned", unchecked={3})
+    ctx = SimpleNamespace(request={"mode": "background"}, hub=SimpleNamespace(sessions=[session]))
+    event = {"session": "owned", "data": {"task_id": 3, "state": "done"}}
+    assert result_unchecked(ctx, event)
+    assert not result_unchecked(ctx, dict(event, session="other"))
+    assert not result_unchecked(ctx, dict(event, data=dict(event["data"], task_id=4)))
+    assert not result_unchecked(ctx, dict(event, data=dict(event["data"], state="stopped")))
+    ctx.request["mode"] = "guide"
+    assert not result_unchecked(ctx, event)
+
+
 def test_the_report_is_the_same_text_every_time_it_is_read(bridge):
     w = bridge.start()
     assert w.finish() == 0

@@ -17,7 +17,7 @@ freefall-windows.exe                     one per task (clients/windows, clients/
      screen capture, UI Automation, input; Esc twice stops it
 ```
 
-- The UI starts a new worker for every task and writes one JSON request line. With a Live key saved it starts the next one ahead (`bridge.py --warm`, features/WarmWorker.cs): that worker loads the features and the brain's Live modules and waits for its request. It holds no key, no microphone and no screen until then, and exits without a word when the UI closes its stdin. The worker validates it (`freefall_pc/request.py`), builds the brain `Config`, starts the brain and the client, and prints event lines until the task ends.
+- The UI starts a new worker for every task and writes one JSON request line. In Local commands or with a Live key saved it starts the next one ahead (`bridge.py --warm`, features/WarmWorker.cs): that worker loads the features and the brain's Live modules and waits for its request. It holds no key, no microphone and no screen until then, and exits without a word when the UI closes its stdin. The worker validates it (`freefall_pc/request.py`), builds the brain `Config`, starts the brain and the client, and prints event lines until the task ends.
 - Only the worker gets the selected provider's key. It removes every `FREEFALL_*` variable and every provider key from its environment first. The client gets the task and the owner proofs, never a key.
 - End of stdin means the UI is gone: the worker ends its client and exits at once. On Windows the worker also sits in a job object that kills the client with it.
 - The worker sees every message between brain and client (`freefall_pc/activity.py`). Feature hooks run there.

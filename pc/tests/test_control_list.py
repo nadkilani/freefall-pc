@@ -1,9 +1,21 @@
 from freefall_pc.discovery import discover
-from freefall_pc.request import control_script
+from freefall_pc.request import control_plan, control_script
 
 
 def button(n, title, **fields):
     return dict(n=n, title=title, role="button", **fields)
+
+
+def test_misheard_names_can_only_offer_a_temporary_choice():
+    rows = [button(1, "Remove star"), button(2, "Add star"), button(3, "Add start", secure=True)]
+    for task in ("click add tsar", "tap the Add star button", "show me add str", "select ad sta"):
+        for mode in ("background", "drive", "guide", "dry-run"):
+            script, picks = control_plan(task, rows, mode)
+            assert picks == [(2, "Add star", "button")]
+            assert "press #" not in script and "point #" not in script and "Add star" not in script
+    assert control_plan("click star", rows, "drive")[1] == [(1, "Remove star", "button"), (2, "Add star", "button")]
+    assert control_plan("click Add star", rows + [button(4, "Add star")], "drive")[1] is None
+    assert control_plan("click Add star", rows, "drive")[0].startswith("press #2")
 
 
 def test_partial_matches_only_point_and_exact_match_is_first():

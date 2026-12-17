@@ -182,6 +182,8 @@ def render(ctx, outcome, detailed):
            "",
            "Timing (median): screen to model " + ms(sums["screen_ms"]) + ", model to first step " + ms(sums["model_ms"]) +
            ", step to app response " + ms(sums["app_ms"])]
+    if s.get("unchecked"):
+        out.insert(3, "The model reported completion. The final state was not independently checked.")
     if detailed:
         out.insert(2, "Task: " + full_text(req.get("task", "")))
     live = live_lines(ctx)
@@ -210,7 +212,17 @@ def emit(ctx, outcome):
     s["ended"] = time.perf_counter()
     sums = summary(s["steps"])
     ctx.emit("task_report", "", report=render(ctx, outcome, False), detailed=render(ctx, outcome, True),
-             steps=len(s["steps"]), **sums)
+             steps=len(s["steps"]), result_unchecked=s.get("unchecked", False), **sums)
+
+
+def result_unchecked(ctx, event):
+    """Use the local session verdict, never model text or a field from the client."""
+    data = event.get("data", {})
+    if data.get("state") != "done" or ctx.request.get("mode") not in ("background", "drive"):
+        return False
+    hub = getattr(ctx, "hub", None)
+    return any(session.id == event.get("session") and data.get("task_id") in getattr(session, "unchecked", ())
+               for session in getattr(hub, "sessions", ()))
 
 
 @hooks.on_brain_message("task.updated")
@@ -219,6 +231,7 @@ def finished(ctx, event):
     # report goes out then, so `done` stays the task's last event.
     state = event.get("data", {}).get("state")
     if isinstance(state, str) and state not in ("active", "stopped"):
+        _state(ctx)["unchecked"] = result_unchecked(ctx, event)
         emit(ctx, state[:20])
 
 

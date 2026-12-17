@@ -41,7 +41,7 @@ partial class Desktop {
     System.Windows.Forms.ToolStripMenuItem trayOpenItem;   // App.cs tray menu; RegisterTalk sets its shortcut text
 
     void Init_Shortcuts(){
-        AddSettingsSection("Shortcut to open the companion",210,delegate{
+        if(!DesktopPreview)AddSettingsSection("Shortcut to open the companion",210,delegate{
             openChoice=Ui.Choice("Shortcut to open the companion",OpenChoices);
             openRecorder=Ui.TextField("Your own shortcut",40);
             openRecorder.IsReadOnly=true;openRecorder.IsReadOnlyCaretVisible=true;openRecorder.Margin=Theme.NoteGap;
