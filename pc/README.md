@@ -33,6 +33,10 @@ An app that runs as administrator is marked "administrator" in the app list. Fre
 
 Settings, **Notes for one app**, keeps up to 5 short lines for each of up to 10 apps, such as "Save as plain text" for notepad. Pick the app as the app list names it, or choose **Another app** and type its name. The notes go to the model only with a task shared with that app, matched by its program name, never by a window title, and the review before the task says they are sent. They go to model services only, not to the offline demo or local commands. They guide the model and nothing else: a note cannot approve a step, skip a confirmation or change what is shared. They are saved with your other settings, encrypted for your Windows account. Leave out passwords and keys.
 
+## Task report
+
+After a task finishes or fails, the home screen shows how long it took on one line: screen to model, model to first step, and app response ("not known" when nothing measured it). **Save report** shows the report first, then saves one text file where you choose. It lists the steps, problems, mode, model service, model name, versions and the timing of each step. By default it leaves out the task, typed text, key names, labels and window titles; tick the box to include the task and the steps in full. Screenshots are never in it. Nothing is written until you save, and nothing is uploaded. A stopped task has no report.
+
 ## Local commands
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Freefall’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.
