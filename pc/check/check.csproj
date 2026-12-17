@@ -30,7 +30,7 @@
     <Reference Include="UIAutomationTypes" />
     <Reference Include="UIAutomationProvider" />
     <Reference Include="UIAutomationClient" />
-    <Compile Include="$(MSBuildProjectDirectory)/../**/*.cs" Exclude="$(MSBuildProjectDirectory)/**" />
+    <Compile Include="$(Repo)/pc/**/*.cs" Exclude="$(Repo)/pc/check/**" />
     <Compile Include="$(BindFile)" />
   </ItemGroup>
 </Project>

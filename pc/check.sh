@@ -15,7 +15,7 @@ echo "== XAML and bindings"
 python3 pc/bind.py pc/Main.xaml .tools/check/Bind.cs
 echo "== C# 5 compile check (net48 reference assemblies)"
 "$DOTNET" build pc/check/check.csproj -v q --artifacts-path "$PWD/.tools/check/artifacts" \
-  -p:BindFile="$PWD/.tools/check/Bind.cs" 2>&1 | grep -E "error|warning CS|Build succeeded|Error\(s\)" | sort -u
+  -p:Repo="$PWD" -p:BindFile="$PWD/.tools/check/Bind.cs" 2>&1 | grep -E "error|warning CS|Build succeeded|Error\(s\)" | sort -u
 [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "C# compile check failed"; exit 1; }
 echo "== Bridge tests"
 "$PY" -B -m pytest -p no:cacheprovider -q --no-header pc/
