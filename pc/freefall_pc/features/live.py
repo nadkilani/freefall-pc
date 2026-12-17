@@ -26,7 +26,9 @@ worker to UI  `voice`  {"pcm", "seq"}: the model's voice (kind-3 frames from the
               `live_activity` {"who", "active", "interrupted"}: on interrupted
                        the UI drops the voice it has queued.
               `usage` phase "live": what the session used so far (seconds of
-                       audio heard, frames sent, tokens, an estimated cost).
+                       audio heard, frames sent, tokens, an estimated cost,
+                       screen lists sent, median request timings in ms and
+                       the newest plain timing lines).
 """
 import asyncio
 import base64
@@ -247,11 +249,14 @@ def _usage(ctx):
     try:
         summary = agent.summary()
         usage = summary.get("usage") or {}
+        timings = summary.get("timings") or {}
         ctx.emit("usage", "", call=s["id"] + "-live", phase="live", provider=summary.get("provider"),
                  audio_seconds=summary.get("audio_s"), frames=summary.get("frames_sent"),
                  input_tokens=sum(usage.get(k, 0) for k in ("in_text", "in_audio", "in_image")) or None,
                  output_tokens=sum(usage.get(k, 0) for k in ("out_text", "out_audio")) or None,
                  cost_usd=summary.get("cost_usd"), tool_calls=summary.get("tool_calls"),
+                 lists=summary.get("lists_sent"), timing=timings.get("median_ms"),
+                 timing_lines=(timings.get("lines") or [])[-5:],
                  seconds=round(time.monotonic() - s["started"], 1) if s["started"] else None)
     except Exception as exc:  # noqa: BLE001 - usage is a report, never a reason to end Live
         events.log("live usage failed: " + repr(exc)[:200])
