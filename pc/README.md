@@ -8,7 +8,7 @@ This is a local Windows build based on Freefall 4ddb9ab. It is unsigned; signed 
 2. Click **Run demo**. The example uses a simulated screen, simulated input and scripted output. It does not need an API key. Entering an arbitrary task in demo mode can still return the same example.
 3. Click **Offline demo** or the gear. For simple offline tasks, choose **Local commands**. For flexible language and visual reasoning, choose OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, a custom server or your ChatGPT plan (see Models and services). Replace the suggested ID with a vision-capable model that your account or server actually serves. Hosted models need their own API key and may incur charges. Local servers use localhost on port 11434 for Ollama or 1234 for LM Studio.
 4. Open a nonsensitive app, click refresh, and select its process. The number is the process ID. Private sharing can include all visible windows belonging to that process. If another instance is in front, bring the selected instance forward and refresh. Windows Terminal is excluded. Primary screen shares the entire main display including other applications.
-5. Start with **Dry run** and a request like “Find the Name field and show me the steps to fill it.” Review the sharing dialog. Real sessions can send screen images, accessible text and your prompt to your chosen provider even during preview. Avoid sensitive windows. Password values are filtered from accessibility data, but visible secrets can still appear in pixels.
+5. Start with **Dry run** and a request like “Find the Name field and show me the steps to fill it.” Review the sharing dialog. Real sessions can send screen images, accessible text and your prompt to your chosen provider even during preview. Avoid sensitive windows. Password values are filtered from accessibility data, and password fields are blacked out in every screen image, but only in apps that mark them as password fields. Other secrets on screen can still be sent (see Hidden apps and password fields).
 6. **Guide** explains without input. Suggested points on the primary display can show temporary arrows. **Background** can type and activate controls without moving your mouse. It requires one selected app and explicit permission for each task. When the safety gate requests confirmation, check the action and visible fields against the app. Choose Allow once, Decline or Stop task. A changed screen or an expired review requires a fresh request. Test in disposable documents. The gate cannot guarantee every model action is safe.
 
 ## Models and services
@@ -53,6 +53,22 @@ After a task finishes or fails, the home screen shows how long it took on one li
 - Click **Pin answer** to keep the last answer as a card beside the shared app. Pin several to compare them. Drag a card to move it and use its close button or **Close all** to remove it. Cards hide while the app is minimized or behind another app and while Windows is locked. A scope change, the plus button and closing Freefall remove them. Settings has larger text and higher contrast for cards.
 - Marks and cards stay in memory, are left out of every screen capture and never reach the model.
 
+## Hidden apps and password fields
+
+Before a screen image leaves the client, Freefall paints every password field it can find solid black, with a small margin, at any display scale. It finds them through Windows UI Automation, so it only knows about fields an app marks as password fields; most Windows apps and browsers do, some do not. If the focused field might be a password field but cannot be checked, or a field moves while the image is taken, the image is not sent. After 2 seconds of holding images, the activity list says "The screen is paused" with the reason, and no step runs until images flow again.
+
+Freefall cannot recognise a password, a code or an account number anywhere else. For apps that show those, use Settings, **Apps Freefall never shares**: one program name per line. It starts with common password managers and authenticators, which you can edit. When you share the primary screen, the windows of those apps are blacked out in every image (the taskbar and desktop are never treated as one of them). None of them can be chosen as the one shared app; the app list marks them "never shared". The review before each task says what is hidden. The names stay on this PC and are never sent to the model.
+
+When you share one app, Freefall binds that exact process, by its process ID, not by name. For File Explorer that means its own windows only: never the taskbar or the desktop.
+
+## More than one display
+
+When you share one app and move its window to another display, the next image comes from that display, at that display's scale. A step planned before the move is refused, never clicked at the old position. If the window sits across two displays, images pause with "the shared app is split across displays" until you move it onto one. Sharing the primary screen always shares display 1 only.
+
+The app list shows each app's window title and, with more than one display, which display it is on ("notepad · 4312 · Untitled - Notepad · display 2"), so two windows of the same program are easy to tell apart. The title is only shown in the list: the task is still bound to the process you picked, and titles are never sent to the model or written to a log.
+
+Drag the companion to the top-left, top-centre or top-right of any display to dock it there. Until you drag it, it docks on the display of the app you share. If its display is unplugged it moves to the primary display, and it docks again when the layout or scaling changes. Guide pointers still appear on display 1 only.
+
 ## Local commands
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Freefall’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.
@@ -90,7 +106,7 @@ Windows speech is the default and needs no download. For dictation that does not
 
 ## Limits
 
-This edition keeps unrestricted Drive disabled. It supports brief pointer highlights on display 1. Full drawing tools, persistent conversations and provider streaming audio are outside this build. App compatibility depends on Windows capture, permissions, UI Automation and monitor layout. Never run as administrator just to control another window. Hosted models, physical microphone input and mixed-DPI layouts require separate verification.
+This edition keeps unrestricted Drive disabled. It supports brief pointer highlights on display 1. Full drawing tools, persistent conversations and provider streaming audio are outside this build. App compatibility depends on Windows capture, permissions, UI Automation and monitor layout. Password fields are found only where an app exposes them through UI Automation. Never run as administrator just to control another window. Hosted models, physical microphone input and mixed-DPI layouts require separate verification.
 
 ## Developer rebuild
 

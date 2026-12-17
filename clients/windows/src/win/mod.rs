@@ -40,8 +40,18 @@ pub fn find_target(spec: &str) -> Result<TargetBinding, String> {
 /// Capture, UI Automation, input and the process probe. `target` is the
 /// bound instance in Private mode; None for full screen.
 pub fn backends(target: Option<TargetBinding>, background: bool) -> Result<Backends, String> {
+    backends_excluding(target, background, &[])
+}
+
+/// [`backends`] whose full-screen frames black out the windows of these
+/// programs (`--exclude-app`, see `crate::mask`).
+pub fn backends_excluding(
+    target: Option<TargetBinding>,
+    background: bool,
+    excluded: &[String],
+) -> Result<Backends, String> {
     Ok(Backends {
-        capture: Box::new(capture::WinCapture::new(target)?),
+        capture: Box::new(capture::WinCapture::new(target, excluded.to_vec())?),
         ax: Box::new(ax::WinAx::new(background)?),
         input: Box::new(input::WinInput::default()),
         probe: Box::new(probe::WinProbe),

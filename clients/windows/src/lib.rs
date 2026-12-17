@@ -25,6 +25,7 @@ pub mod brain;
 pub mod frame;
 pub mod hooks;
 pub mod keys;
+pub mod mask;
 pub mod reuse;
 pub mod staging;
 pub mod uia;
@@ -47,6 +48,10 @@ pub const CLIENT_NAME: &str = concat!(
 pub fn disclosure(a: &Args) -> String {
     let what = match &a.private {
         Some(name) => format!("only the windows of {name} (Private mode)"),
+        None if !a.exclude_apps.is_empty() => format!(
+            "your full screen (display 1), with the windows of {} blacked out",
+            a.exclude_apps.join(", ")
+        ),
         None => "your full screen (display 1)".into(),
     };
     format!(
@@ -150,13 +155,24 @@ fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         }
         _ => a,
     };
+    // An app on the exclusion list is never shared, by name or by pid.
+    if let Some(t) = target
+        && !a.exclude_apps.is_empty()
+        && win::probe::image_path(t.pid).is_none_or(|path| mask::is_excluded(&path, &a.exclude_apps))
+    {
+        return Err("This app is on your list of apps Freefall never shares.".into());
+    }
     if let Ok(expected) = std::env::var("FREEFALL_PC_TARGET") {
         let actual = target.map(|t| format!("{}-{}", t.pid, t.start_time));
         if actual.as_deref() != Some(expected.as_str()) {
             return Err("The selected app changed. Bring it to the front and select it again.".into());
         }
     }
-    let backends = win::backends(target, a.mode == freefall_client_core::protocol::Mode::Background)?;
+    let backends = win::backends_excluding(
+        target,
+        a.mode == freefall_client_core::protocol::Mode::Background,
+        &a.exclude_apps,
+    )?;
     let monitor = if a.mode == freefall_client_core::protocol::Mode::Background {
         win::monitor::Monitor::scoped(target.ok_or("no_target_app")?.pid)?
     } else {

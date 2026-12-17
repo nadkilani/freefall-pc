@@ -51,6 +51,7 @@ Add a row when you add an op or a kind.
 | worker to UI | `mark_frame` | `seq`, `width`, `height`, `region`, `display` | A frame the client captured, in physical pixels; marks name it by `seq` | marks |
 | worker to UI | `mark` | `text` (label), `op` add/erase/clear, `shape` circle/box/step, `x`, `y`, `w`, `h`, `n`, `id`, `keep`, `seq` | A Guide mark in frame pixels | marks |
 | UI to worker | `marks` | `event` cleared/dismissed, `ids` | The person removed marks; told to the brain as a `draw.event` | marks |
+| worker to UI | `frames_held` | `text` | The client holds frames (a password field it cannot place, the shared app split across displays): a plain sentence; `text` empty once frames flow again | frame_mask (issue 17) |
 
 Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Features add `decider decider_key model_speed pointer_url` (decisions.py), `base_url key_for` (endpoints.py), `setup_ping`, `app_notes` and `marks`. Any other field is refused unless a Python feature declares it with `hooks.request_field`.
 
@@ -64,6 +65,9 @@ Request fields today: `vendor model key task context instructions desktop mode a
 | 4 directed speech, playback guard | `features/HandsFreeRules.cs` (`Spoken.Classify`, `Clean`, `IsStop`), `HandsFree.cs` (`Hear`, `HearPartial`, `CheckPlayback`), `Playback.cs` | | |
 | 5 early preparation | `Preparation.cs`, `features/HandsFreeRules.cs` (`Spoken.PreviewName`, `Partials`) | | |
 | 6 adaptive refresh, stale recheck | `App.cs` (`stale_target` message) | `activity.py` (`stale`: no summary) | `runner.rs` `wait_for_task`, `session.rs` `refresh_interval`, `before_post`, `recheck` |
+| 17 password fields, hidden apps | `features/HiddenApps.cs` (`exclude_apps`, review line, `frames_held` row) | `features/frame_mask.py`, `worker.py` (`--private pid:N`), `hooks.client_options` | `windows/src/mask.rs`, `win/ax.rs` `secure_fields`, `win/capture.rs`; `core/src/session.rs` `frame_plan`, `hold_frames`; `protocol` `ClientState.frames_held` |
+| 31 follow the app across displays | | | `core/src/geometry.rs` `placement`; `session.rs` `follow_app`, `geometry_from` |
+| 23 displays: app titles, companion docking | `features/Displays.cs`, `features/DisplayLayout.cs` (pure, tested on Linux), `Companion.cs` `PositionBar` | | |
 | 10 fixture-only gestures | `App.cs` (`#if GESTURE_TEST`, `ui.ps1 -GestureTest`) | `request.py`, `worker.py`, `features/gesture.py` | `windows` feature `fixture-gestures`, `runner.rs`, `win/input.rs` `drive` |
 
 ## Adding a feature
@@ -89,6 +93,7 @@ One feature is one Python file and one C# file, both new:
 | `@client_args` | `fn(ctx)` returns a list of flags or `None` | Extra client flags, only those in `hooks.CLIENT_FLAGS` (today `--marks`) |
 | `@on_core_config` | `fn(cfg, req)`, may return a new `Config` | Runs before `@on_config` and may set guarded fields. Only for a feature that owns one (decisions.py: `decider`; endpoints.py: base URLs). Fail closed with `ValueError` |
 | `@settings_query("name")` | `fn(args)` returns a dict, raises `ValueError` | Answer `bridge.py --query name args...` with one JSON line (`{"ok": true, ...}`). No task, no client; the environment is scrubbed first |
+| `@client_options` | `fn(ctx)` returns a list of flag, value strings | Flags for the native client. Only flags in `hooks.OPTION_FLAGS` (`--exclude-app`); anything else stops the task |
 
 A message hook returns `None` to pass the event on, `hooks.DROP` (or `[]`) to drop it, a dict to replace it, or a list of dicts to replace it with several (inject before or after). To hold a message, drop it, keep it in `ctx.state`, and send it later. Binary frames and the first `session.create` are never hooked. A hook that raises is logged and the message goes on unchanged, so a safety hook must not raise: catch and return `DROP`.
 

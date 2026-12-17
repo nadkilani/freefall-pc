@@ -54,6 +54,15 @@ pub trait Accessibility {
     fn focus(&mut self, _target: TargetBinding) -> Option<Focus> {
         None
     }
+    /// Password fields on screen now, `[x, y, w, h]` in global points, to
+    /// black out of the next frame: their bounds only, never a value.
+    /// `target` is the bound app in Private mode, None for full screen.
+    /// Err holds the frame (nothing is sent): the backend could not tell
+    /// whether a password field is showing, or where. Default: none, for a
+    /// backend that does not mask.
+    fn secure_fields(&mut self, _target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
+        Ok(Vec::new())
+    }
 }
 
 /// The focused element as `client.state` reports it (`ax_focus`): its role,

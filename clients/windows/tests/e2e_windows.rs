@@ -1624,3 +1624,74 @@ fn rows_scrolled_out_of_view_are_not_read() {
         "the scrolled-out rows used none of the read: {nodes} nodes"
     );
 }
+
+/// Issue 17 on a real desktop: UI Automation finds the fixture's password
+/// field, and the pixels over it in the encoded Private frame are black. The
+/// same grab without the mask shows the field, so the check means something.
+#[test]
+fn the_fixtures_password_field_is_black_in_the_sent_frame() {
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    let fx = fixture();
+    let target = target_of(&fx);
+    let mut b = win::backends(Some(target), false).unwrap();
+    let scope = CaptureScope::Private {
+        display: 1,
+        binding: target,
+        name: "freefall-fixture".into(),
+    };
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let (plan, fields) = loop {
+        let bounds = b.capture.display_bounds(1).unwrap();
+        if let Ok(plan) = privacy::plan_capture(&scope, bounds, &b.capture.windows())
+            && let Ok(fields) = b.ax.secure_fields(Some(target))
+            && !fields.is_empty()
+        {
+            break (plan, fields);
+        }
+        assert!(Instant::now() < deadline, "the fixture's password field was never found");
+        // Past the scan's 500 ms reuse, so the next read is fresh.
+        std::thread::sleep(Duration::from_millis(600));
+    };
+    eprintln!("mask e2e: region {:?}, fields {fields:?}", plan.region);
+    let jpeg = win::jpeg::Jpeg::new().unwrap();
+    let luma = |img: &freefall_windows::frame::Bgra, x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        (img.data[i] as u32 + img.data[i + 1] as u32 + img.data[i + 2] as u32) / 3
+    };
+    // Interior points of each field, in frame pixels.
+    let points = |img: &freefall_windows::frame::Bgra| -> Vec<(u32, u32)> {
+        let sx = img.width as f64 / plan.region[2];
+        let sy = img.height as f64 / plan.region[3];
+        let mut out = Vec::new();
+        for f in &fields {
+            for fx_ in [0.2, 0.5, 0.8] {
+                for fy in [0.3, 0.5, 0.7] {
+                    let x = ((f[0] + f[2] * fx_ - plan.region[0]) * sx) as i64;
+                    let y = ((f[1] + f[3] * fy - plan.region[1]) * sy) as i64;
+                    if x >= 0 && y >= 0 && (x as u32) < img.width && (y as u32) < img.height {
+                        out.push((x as u32, y as u32));
+                    }
+                }
+            }
+        }
+        out
+    };
+    let open = b.capture.grab(1, &plan).unwrap();
+    let open = jpeg.decode(&open.jpeg).unwrap();
+    let shown = points(&open);
+    assert!(!shown.is_empty(), "the field is not inside the frame");
+    assert!(
+        shown.iter().any(|&(x, y)| luma(&open, x, y) > 100),
+        "the unmasked field is already dark, so this test proves nothing"
+    );
+    let mut masked_plan = plan.clone();
+    masked_plan.mask = fields.clone();
+    let sent = b.capture.grab(1, &masked_plan).unwrap();
+    let sent = jpeg.decode(&sent.jpeg).unwrap();
+    for (x, y) in points(&sent) {
+        assert!(luma(&sent, x, y) < 24, "pixel {x},{y} over the password field is not black");
+    }
+}

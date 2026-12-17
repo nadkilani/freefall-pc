@@ -30,6 +30,9 @@ pub struct Args {
     pub seconds: u64,
     /// `--marks`: advertise `draw.marks` (the Freefall PC app draws Guide marks).
     pub marks: bool,
+    /// `--exclude-app NAME`, repeatable: programs whose windows are blacked
+    /// out of full-screen frames and that Private mode never binds (Windows).
+    pub exclude_apps: Vec<String>,
 }
 
 const CLIENT_FLAGS: &[&str] = &[
@@ -40,6 +43,7 @@ const CLIENT_FLAGS: &[&str] = &[
     "--seconds",
     "--fake",
     "--marks",
+    "--exclude-app",
     "--help",
     "-h",
 ];
@@ -53,6 +57,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         fake: false,
         seconds: 30,
         marks: false,
+        exclude_apps: Vec::new(),
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -71,6 +76,18 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
             "--marks" => a.marks = true,
+            "--exclude-app" => {
+                let name = value()?;
+                let name = name.trim();
+                if name.is_empty() || name.len() > 64 || name.chars().any(|c| c.is_control()) {
+                    return Err("--exclude-app needs a program name".into());
+                }
+                // A repeated name is a mistake upstream, never silently merged.
+                if a.exclude_apps.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+                    return Err(format!("--exclude-app {name} is given twice"));
+                }
+                a.exclude_apps.push(name.to_string());
+            }
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
@@ -102,7 +119,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
 }
 
 pub const USAGE: &str =
-    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--marks]";
+    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--marks] [--exclude-app NAME]...";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -1046,6 +1063,17 @@ mod tests {
         assert!(parse_args(&s(&["--mode", "background", "--private", "notepad", "--marks"])).is_err());
         // A flag is never taken as a missing value.
         assert!(parse_args(&s(&["--private", "--marks"])).is_err());
+    }
+
+    #[test]
+    fn excluded_apps_are_named_once_each() {
+        let a = parse_args(&s(&["--fake", "--exclude-app", "1Password", "--exclude-app", "Authy Desktop"])).unwrap();
+        assert_eq!(a.exclude_apps, ["1Password", "Authy Desktop"]);
+        assert!(parse_args(&s(&["--fake"])).unwrap().exclude_apps.is_empty());
+        assert!(parse_args(&s(&["--exclude-app", "KeePass", "--exclude-app", "keepass"])).is_err());
+        assert!(parse_args(&s(&["--exclude-app", " "])).is_err());
+        assert!(parse_args(&s(&["--exclude-app", "--fake"])).is_err(), "a flag is never a name");
+        assert!(parse_args(&s(&["--exclude-app"])).is_err());
     }
 
     #[test]

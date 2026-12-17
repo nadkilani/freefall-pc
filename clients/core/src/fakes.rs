@@ -3,7 +3,7 @@
 //! keyboard, so the whole client is testable on a Mac.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use crate::backend::{Accessibility, AxAction, Backends, Capture, Focus, Frame, Input};
@@ -15,6 +15,9 @@ use crate::protocol::{AxElement, DisplayInfo, Mode, Point};
 pub const FIXTURE_JPEG: &[u8] = include_bytes!("../fixtures/frame.jpg");
 pub const FIXTURE_SIZE: [u32; 2] = [1280, 800];
 
+/// One answer of `secure_fields`: password field rects, or why it failed.
+pub type SecureRead = Result<Vec<[f64; 4]>, String>;
+
 pub struct FakeCapture {
     pub display: DisplayInfo,
     pub windows: Vec<WindowInfo>,
@@ -24,6 +27,14 @@ pub struct FakeCapture {
     /// How many of the next grabs fail, like a window that closed between
     /// the window list and the read.
     pub fail_grabs: Rc<RefCell<u32>>,
+    /// `plan.mask` of every grab.
+    pub masks: Rc<RefCell<Vec<Vec<[f64; 4]>>>>,
+    /// Displays after `display` (a second monitor), primary first.
+    pub more_displays: Rc<RefCell<Vec<DisplayInfo>>>,
+    /// When set, the windows the OS lists now (the app moved), instead of `windows`.
+    pub moved: Rc<RefCell<Option<Vec<WindowInfo>>>>,
+    /// When set, the next grab moves the windows to these while it captures.
+    pub move_during_grab: Rc<RefCell<Option<Vec<WindowInfo>>>>,
 }
 
 impl FakeCapture {
@@ -40,6 +51,10 @@ impl FakeCapture {
             owner: None,
             grabs: Rc::new(RefCell::new(0)),
             fail_grabs: Rc::new(RefCell::new(0)),
+            masks: Rc::default(),
+            more_displays: Rc::default(),
+            moved: Rc::default(),
+            move_during_grab: Rc::default(),
         }
     }
 }
@@ -52,21 +67,23 @@ impl Default for FakeCapture {
 
 impl Capture for FakeCapture {
     fn displays(&self) -> Vec<DisplayInfo> {
-        vec![self.display.clone()]
+        let mut all = vec![self.display.clone()];
+        all.extend(self.more_displays.borrow().iter().cloned());
+        all
     }
     fn display_bounds(&self, display: u32) -> Option<[f64; 4]> {
-        (display == self.display.id).then_some([
-            self.display.origin[0],
-            self.display.origin[1],
-            self.display.width_pt,
-            self.display.height_pt,
-        ])
+        let d = self.displays().into_iter().find(|d| d.id == display)?;
+        Some([d.origin[0], d.origin[1], d.width_pt, d.height_pt])
     }
     fn windows(&self) -> Vec<WindowInfo> {
-        self.windows.clone()
+        self.moved.borrow().clone().unwrap_or_else(|| self.windows.clone())
     }
     fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Frame, String> {
         *self.grabs.borrow_mut() += 1;
+        self.masks.borrow_mut().push(plan.mask.clone());
+        if let Some(moved) = self.move_during_grab.borrow_mut().take() {
+            *self.moved.borrow_mut() = Some(moved);
+        }
         let mut fail = self.fail_grabs.borrow_mut();
         if *fail > 0 {
             *fail -= 1;
@@ -92,6 +109,13 @@ pub struct FakeAccessibility {
     /// What `focus` answers, and for which target it was asked.
     pub focus: Rc<RefCell<Option<Focus>>>,
     pub focus_reads: Rc<RefCell<Vec<TargetBinding>>>,
+    /// What `secure_fields` answers: these rects, or `secure_fail` as its
+    /// error. `secure_next` answers first, one read each, when not empty.
+    pub secure: Rc<RefCell<Vec<[f64; 4]>>>,
+    pub secure_fail: Rc<RefCell<Option<String>>>,
+    pub secure_next: Rc<RefCell<VecDeque<SecureRead>>>,
+    /// The target each `secure_fields` read was for.
+    pub secure_reads: Rc<RefCell<Vec<Option<TargetBinding>>>>,
 }
 
 impl Accessibility for FakeAccessibility {
@@ -111,6 +135,16 @@ impl Accessibility for FakeAccessibility {
     fn focus(&mut self, target: TargetBinding) -> Option<Focus> {
         self.focus_reads.borrow_mut().push(target);
         self.focus.borrow().clone()
+    }
+    fn secure_fields(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
+        self.secure_reads.borrow_mut().push(target);
+        if let Some(next) = self.secure_next.borrow_mut().pop_front() {
+            return next;
+        }
+        match self.secure_fail.borrow().clone() {
+            Some(why) => Err(why),
+            None => Ok(self.secure.borrow().clone()),
+        }
     }
 }
 
@@ -203,6 +237,14 @@ impl ProcessProbe for FakeProbe {
 pub struct FakeHandles {
     pub grabs: Rc<RefCell<u32>>,
     pub fail_grabs: Rc<RefCell<u32>>,
+    pub masks: Rc<RefCell<Vec<Vec<[f64; 4]>>>>,
+    pub more_displays: Rc<RefCell<Vec<DisplayInfo>>>,
+    pub moved: Rc<RefCell<Option<Vec<WindowInfo>>>>,
+    pub move_during_grab: Rc<RefCell<Option<Vec<WindowInfo>>>>,
+    pub secure: Rc<RefCell<Vec<[f64; 4]>>>,
+    pub secure_fail: Rc<RefCell<Option<String>>>,
+    pub secure_next: Rc<RefCell<VecDeque<SecureRead>>>,
+    pub secure_reads: Rc<RefCell<Vec<Option<TargetBinding>>>>,
     pub tree: Rc<RefCell<Vec<AxNode>>>,
     pub acted: Rc<RefCell<Vec<(String, AxAction)>>>,
     pub ax_reads: Rc<RefCell<Vec<TargetBinding>>>,
@@ -236,6 +278,14 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
     let handles = FakeHandles {
         grabs: capture.grabs.clone(),
         fail_grabs: capture.fail_grabs.clone(),
+        masks: capture.masks.clone(),
+        more_displays: capture.more_displays.clone(),
+        moved: capture.moved.clone(),
+        move_during_grab: capture.move_during_grab.clone(),
+        secure: ax.secure.clone(),
+        secure_fail: ax.secure_fail.clone(),
+        secure_next: ax.secure_next.clone(),
+        secure_reads: ax.secure_reads.clone(),
         tree: ax.tree.clone(),
         acted: ax.acted.clone(),
         ax_reads: ax.reads.clone(),

@@ -32,12 +32,14 @@ use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::System::WinRT::Direct3D11::{CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess};
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 use windows::core::{BOOL, Interface};
 
 use super::jpeg::Jpeg;
 use super::probe;
 use crate::frame::{self, Bgra, Layer};
+use crate::mask;
 use crate::reuse::FrameCache;
 use crate::staging::StagingKey;
 use crate::winlist;
@@ -248,11 +250,13 @@ impl Drop for Stream {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq)]
 struct Monitor {
     handle: HMONITOR,
     /// `[left, top, right, bottom]`, physical pixels.
     rect: [i32; 4],
+    /// Its scaling (1.0 at 100%, 1.5 at 150%); NaN when Windows would not say.
+    scale: f64,
 }
 
 unsafe extern "system" fn collect_monitor(m: HMONITOR, _: HDC, _: *mut RECT, lparam: LPARAM) -> BOOL {
@@ -269,6 +273,16 @@ unsafe extern "system" fn collect_monitor(m: HMONITOR, _: HDC, _: *mut RECT, lpa
     BOOL(1)
 }
 
+/// A monitor's effective scaling, for the margin around a masked field.
+fn monitor_scale(m: HMONITOR) -> f64 {
+    let (mut x, mut y) = (0u32, 0u32);
+    // SAFETY: a monitor handle from the enumeration and two out pointers.
+    match unsafe { GetDpiForMonitor(m, MDT_EFFECTIVE_DPI, &mut x, &mut y) } {
+        Ok(()) if x > 0 => x as f64 / 96.0,
+        _ => f64::NAN,
+    }
+}
+
 /// Monitors, the primary first: display 1 is the primary monitor.
 fn monitors() -> Vec<Monitor> {
     let mut found: Vec<(HMONITOR, bool, RECT)> = Vec::new();
@@ -280,6 +294,7 @@ fn monitors() -> Vec<Monitor> {
         .map(|(handle, _, r)| Monitor {
             handle,
             rect: [r.left, r.top, r.right, r.bottom],
+            scale: monitor_scale(handle),
         })
         .collect()
 }
@@ -296,6 +311,8 @@ pub struct WinCapture {
     target: Option<TargetBinding>,
     /// The last encoded frame and what it was encoded for.
     last: FrameCache<GrabKey>,
+    /// Programs whose windows full-screen frames black out (`--exclude-app`).
+    excluded: Vec<String>,
 }
 
 /// Everything a frame's pixels depend on besides whether a source stream
@@ -306,10 +323,16 @@ enum GrabKey {
     Full {
         display: u32,
         region: [f64; 4],
+        /// Password fields and excluded windows blacked out, and the scale
+        /// their margin was drawn at.
+        mask: Vec<[f64; 4]>,
+        scale: u64,
     },
     Private {
         target: TargetBinding,
         region: [f64; 4],
+        mask: Vec<[f64; 4]>,
+        scale: u64,
         /// One entry per composited layer: window, its rect and the kept
         /// part, bottom first.
         layers: Vec<(isize, [f64; 4], [f64; 4])>,
@@ -317,7 +340,7 @@ enum GrabKey {
 }
 
 impl WinCapture {
-    pub fn new(target: Option<TargetBinding>) -> Result<WinCapture, String> {
+    pub fn new(target: Option<TargetBinding>, excluded: Vec<String>) -> Result<WinCapture, String> {
         let mut session = 0u32;
         // SAFETY: plain out-parameter call on this process's own id.
         let session = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) }
@@ -340,7 +363,15 @@ impl WinCapture {
             streams: HashMap::new(),
             target,
             last: FrameCache::new(),
+            excluded,
         })
+    }
+
+    /// The scale of the monitor that is `display` in this session.
+    fn display_scale(&self, display: u32) -> f64 {
+        self.session_monitors()
+            .find(|(id, _)| *id == display)
+            .map_or(f64::NAN, |(_, m)| m.scale)
     }
 
     fn interop() -> Result<IGraphicsCaptureItemInterop, String> {
@@ -364,6 +395,17 @@ impl WinCapture {
         }
         if old_pairs != new_pairs {
             self.last.clear();
+        }
+        // Private mode: a monitor connected during the run gets the next
+        // unused id, so the session can follow the app onto it (#31). An id
+        // is never given to another monitor.
+        if let Some(handles) = &mut self.private_handles {
+            for m in &fresh {
+                let h = m.handle.0 as isize;
+                if !handles.contains(&h) {
+                    handles.push(h);
+                }
+            }
         }
         self.monitors = fresh;
     }
@@ -487,9 +529,18 @@ impl WinCapture {
             // layout is fresh before the crop (Private mode crops nothing to
             // a monitor, so it relies on the session's refresh()).
             self.refresh_layout();
+            // Password fields, and every window of an excluded app: blacked
+            // out before the frame is downscaled or encoded.
+            let mut fields = plan.mask.clone();
+            let images = std::cell::RefCell::new(HashMap::new());
+            let image = |pid: u32| images.borrow_mut().entry(pid).or_insert_with(|| probe::image_path(pid)).clone();
+            fields.extend(mask::excluded_rects(&probe::raw_windows(), &image, &self.excluded));
+            let scale = self.display_scale(display);
             let key = GrabKey::Full {
                 display,
                 region: plan.region,
+                mask: fields.clone(),
+                scale: scale.to_bits(),
             };
             let Self {
                 d3d,
@@ -503,7 +554,8 @@ impl WinCapture {
             if let Some(frame) = last.reuse(&key, changed) {
                 return Ok(frame);
             }
-            let img = frame::crop(img, [rect[0] as f64, rect[1] as f64], plan.region)?;
+            let mut img = frame::crop(img, [rect[0] as f64, rect[1] as f64], plan.region)?;
+            mask::apply(&mut img, plan.region, &fields, scale);
             let frame = encode(jpeg, img, None)?;
             last.remember(key, &frame);
             return Ok(frame);
@@ -532,6 +584,7 @@ impl WinCapture {
         // Close streams of windows that are gone; the monitor streams stay.
         let live: Vec<isize> = wanted.iter().map(|(h, _, _)| *h).collect();
         self.streams.retain(|k, _| *k < 0 || live.contains(k));
+        let scale = self.display_scale(display);
         let Self {
             d3d,
             jpeg,
@@ -571,6 +624,8 @@ impl WinCapture {
         let key = GrabKey::Private {
             target,
             region: plan.region,
+            mask: plan.mask.clone(),
+            scale: scale.to_bits(),
             layers: layers_meta.clone(),
         };
         if let Some(frame) = last.reuse(&key, changed) {
@@ -590,7 +645,9 @@ impl WinCapture {
                 })
             })
             .collect::<Result<Vec<Layer>, String>>()?;
-        let img = frame::composite(plan.region, &layers);
+        let mut img = frame::composite(plan.region, &layers);
+        // The bound app's own password fields, before anything is encoded.
+        mask::apply(&mut img, plan.region, &plan.mask, scale);
         let frame = encode(jpeg, img, Some(target))?;
         last.remember(key, &frame);
         Ok(frame)
