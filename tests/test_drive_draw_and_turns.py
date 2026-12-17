@@ -22,6 +22,26 @@ from test_brain import _clicks, _live, _screen_moves_after_each_action
 # ---------------------------------------------------------------- the prompt
 
 
+def test_a_freehand_stroke_moves_to_its_start_before_it_holds_the_button():
+    """The brain refuses a hold mouse with no move or click before it, so a
+    prompt that starts a freehand stroke with hold mouse left asked for a
+    line that is always refused."""
+    start = DRAW_IN_APP.index("move X Y to the start point first")
+    assert start < DRAW_IN_APP.index("hold mouse left")
+
+
+@pytest.mark.parametrize("platform", ["macos", "windows", "linux"])
+def test_the_prompt_types_a_new_line_with_press_return(platform):
+    """A line break inside type is asked about by the gate on every line, so
+    the prompt says to press return; it also says how to type a backslash."""
+    prompt = system_prompt("pixels", platform=platform, elements=True)
+    assert "\\n for newline" not in prompt
+    assert "\\n is a new line" not in prompt
+    assert "for a new line, press return" in prompt
+    assert 'type "text"               (types into the focused field; \\\\ types a backslash' in prompt
+    assert 'type #N "text"            (focus field #N and type into it; \\\\ types a backslash)' in prompt
+
+
 @pytest.mark.parametrize("platform", ["macos", "windows", "linux"])
 @pytest.mark.parametrize("draw", [True, False])
 @pytest.mark.parametrize("space", ["pixels", "norm1000"])
