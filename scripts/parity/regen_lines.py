@@ -9,6 +9,10 @@ every expected value with the evaluation tests/test_lines_parity_fixture.py
 already uses, then prints each case whose result changed, so a reviewer can
 see that only intended cases moved.
 
+Cases for grammar changes ported after the fixture was written are listed in
+EXTRA_LINES and EXTRA_SESSIONS below; each is appended once, so the Rust
+parser is held to them too.
+
 Code points this Python reads with another Unicode category than the
 fixture's Python keep their recorded results, as the test skips them too.
 
@@ -36,6 +40,27 @@ from freefall.act import keys  # noqa: E402
 
 FIXTURE = t.FIXTURE
 
+# Lines appended to the fixture when missing: (line, windows key names).
+# Parsed at 1280 x 800, index 0, without an element table.
+EXTRA_LINES: list[tuple[str, bool]] = []
+
+# Streamed sessions appended when missing: the feeds (a None is a flush; a
+# flush always ends the session), parsed at 1280 x 800 in pixels unless the
+# first item is a dict of LineParser settings.
+EXTRA_SESSIONS: list[list] = [
+    # Inline thinking (<think> ... </think>) never runs, however it is cut.
+    ["<think>\npress enter\ndone\n</think>\nclick 10 20\n"],
+    ["<thi", "nk>\npress enter\ndo", 'ne "all saved"\n</th', "ink>\nclick 10 20\n"],
+    ["<think>One step.</think>click 10 20\n", "  <think>\r\nx\r\n  </think>  \r\nclick 30 40"],
+    ['click 10 20\n<think>\nNow:\ntype "hello"\n'],
+    ['<think>\nclick 10 20\ndone "finished"\npress enter'],
+    ["<think>again</think>" * 5 + "<think>and again"],
+    ["click 10 20 <think>\n", "</think>\n", "<Think>\n", "<thinker>\nclick 30 40\n"],
+    ['type "<think>"\nsay "wrap it in <think> and </think>"\n'],
+    ["The dialog is open.\npress enter\n</think>\nclick 10 20\n"],
+    [{"space": "norm1000"}, "<think>\nclick 900 900\n</think>\nclick 500 500\n"],
+]
+
 
 def dump(f: dict) -> str:
     return json.dumps(f, ensure_ascii=False, separators=(",", ":")) + "\n"
@@ -51,11 +76,36 @@ class Regen:
         self.f = f
         self.mp = pytest.MonkeyPatch()
         self.changes: dict[str, list[str]] = {}
+        self.added: set[int] = set()  # id() of the cases appended from EXTRA_*
 
     def host(self, windows: bool) -> None:
         t.host(self.mp, windows)
 
-    def changed(self, section: str, what: str, old, new) -> None:
+    def extras(self) -> None:
+        have = {(x["l"], x["k"]) for x in self.f["lines"]}
+        for line, windows in EXTRA_LINES:
+            if (line, windows) not in have:
+                case = {"l": line, "w": 1280, "h": 800, "i": 0, "k": windows, "o": None, "e": None}
+                self.f["lines"].append(case)
+                self.added.add(id(case))
+        have_s = {json.dumps([x["w"], x["h"], x["space"], x["k"], x["ops"]]) for x in self.f["sessions"]}
+        for extra in EXTRA_SESSIONS:
+            opts = extra[0] if extra and isinstance(extra[0], dict) else {}
+            feeds = extra[1:] if opts else extra
+            ops = [["feed", x] if x is not None else ["flush"] for x in feeds]
+            if not ops or ops[-1] != ["flush"]:
+                ops.append(["flush"])
+            case = {"w": 1280, "h": 800, "space": opts.get("space", c.PIXELS), "e": None, "k": False, "ops": ops}
+            if json.dumps([case["w"], case["h"], case["space"], case["k"], ops]) in have_s:
+                continue
+            case.update(results=None, prose=None, count=None)
+            self.f["sessions"].append(case)
+            self.added.add(id(case))
+
+    def changed(self, section: str, what: str, old, new, case=None) -> None:
+        if case is not None and id(case) in self.added:
+            self.changes.setdefault(section + " (added)", []).append(f"{what}\n    now {short(new)}")
+            return
         self.changes.setdefault(section, []).append(f"{what}\n    was {short(old)}\n    now {short(new)}")
 
     def checked(self) -> list[tuple[int, int, bool]]:
@@ -72,7 +122,7 @@ class Regen:
             p = c.parse_line(case["l"], width=case["w"], height=case["h"], index=case["i"], elements=t.elements_of(e))
             o = t.out(p, e)
             if o != case["o"]:
-                self.changed("lines", repr(case["l"]) + (" (windows)" if case["k"] else ""), case["o"], o)
+                self.changed("lines", repr(case["l"]) + (" (windows)" if case["k"] else ""), case["o"], o, case)
                 case["o"] = o
 
     def sessions(self) -> None:
@@ -83,6 +133,10 @@ class Regen:
             results = [[t.out(x, e) for x in (p.feed(op[1]) if op[0] == "feed" else p.flush())] for op in s["ops"]]
             new = {"results": results, "prose": p.prose, "count": p.count}
             new = json.loads(json.dumps(new, ensure_ascii=False))
+            if id(s) in self.added:
+                self.changed("sessions", short(s["ops"], 200), None, new, s)
+                s.update(new)
+                continue
             for k, v in new.items():
                 if s[k] != v:
                     self.changed("sessions", f"{k} of {short(s['ops'], 200)}", s[k], v)
@@ -137,7 +191,7 @@ class Regen:
                 old.append(s["outs"][idx])
             skip_all = t._link_template(s["template"]) and sys.version_info < (3, 13, 15)
             new = []
-            for (i, cp, same), was in zip(cps, old, strict=True):
+            for (_i, cp, same), was in zip(cps, old, strict=True):
                 if skip_all or not same:
                     new.append(was)
                     continue
@@ -199,7 +253,9 @@ class Regen:
                     tb = s.for_frame(op[1], op[2])
                     r = None if tb is None else tb.table
                 tb = s.latest
-                got.append([r, [None if tb is None else [tb.table, tb.frame_seq, tb.width, tb.height, len(tb)], s.received]])
+                got.append(
+                    [r, [None if tb is None else [tb.table, tb.frame_seq, tb.width, tb.height, len(tb)], s.received]]
+                )
             put("stores", case, got)
         fields = ("kind", "x", "y", "button", "click_state", "keycode", "key", "flags", "text", "dx", "dy", "ms")
         for case in act["plans"]:
@@ -269,6 +325,7 @@ class Regen:
 
     def run(self) -> None:
         try:
+            self.extras()
             self.lines()
             self.sessions()
             self.keys()

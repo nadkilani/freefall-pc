@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use freefall_pycompat::pattern::Flags;
 use freefall_pycompat::re::{PyRe, group};
-use freefall_pycompat::text::{self, is_printable, len, lower, prefix, repr, round, strip, suffix};
+use freefall_pycompat::text::{self, is_printable, len, lower, lstrip, prefix, repr, round, strip, suffix};
 use serde_json::{Map, Value, json};
 
 use crate::draw;
@@ -797,6 +797,12 @@ pub fn grid_to_frame(cmd: Command, width: i64, height: i64) -> Parsed {
     Parsed::Command(out)
 }
 
+/// A reasoning model's thinking, when the reply text carries it between
+/// these tags (a local server that does not split it out). Its lines never run.
+pub const THINK_OPEN: &str = "<think>";
+pub const THINK_CLOSE: &str = "</think>";
+pub const THINK_UNCLOSED: &str = "the reply ended inside this thinking block, so nothing after it ran. Keep the thinking short, close it with </think>, then write the command lines";
+
 /// Feed streamed text; get complete, validated commands back immediately.
 #[derive(Debug, Clone)]
 pub struct LineParser {
@@ -805,6 +811,8 @@ pub struct LineParser {
     pub buffer: String,
     pub count: i64,
     pub in_fence: bool,
+    /// Inside a thinking block (THINK_OPEN): not the reply.
+    pub thinking: bool,
     pub prose: Vec<String>,
     pub space: String,
     pub elements: Option<Elements>,
@@ -839,6 +847,7 @@ impl LineParser {
             buffer: String::new(),
             count: 0,
             in_fence: false,
+            thinking: false,
             prose: vec![],
             space: space.into(),
             elements,
@@ -859,16 +868,40 @@ impl LineParser {
 
     pub fn flush(&mut self) -> Vec<Parsed> {
         let line = std::mem::take(&mut self.buffer);
-        if strip(&line).is_empty() {
+        let mut out = if strip(&line).is_empty() {
             vec![]
         } else {
             self.line(&line)
+        };
+        if self.thinking {
+            // The reply ended inside its thinking: nothing of the block ran.
+            self.thinking = false;
+            out.push(Parsed::Rejected(Rejected {
+                raw: THINK_OPEN.into(),
+                reason: THINK_UNCLOSED.into(),
+                index: self.count,
+            }));
+            self.count += 1;
         }
+        out
     }
 
     fn line(&mut self, line: &str) -> Vec<Parsed> {
-        let stripped = strip(line).to_string();
         let mut line = line.to_string();
+        // Thinking is skipped whole; text after the closing tag is a line.
+        while self.thinking || lstrip(&line).starts_with(THINK_OPEN) {
+            match line.find(THINK_CLOSE) {
+                None => {
+                    self.thinking = true;
+                    return vec![];
+                }
+                Some(end) => {
+                    self.thinking = false;
+                    line = line[end + THINK_CLOSE.len()..].to_string();
+                }
+            }
+        }
+        let stripped = strip(&line).to_string();
         if stripped.starts_with("```") {
             self.in_fence = !self.in_fence;
             let rest = strip(stripped.trim_start_matches('`')).to_string();
