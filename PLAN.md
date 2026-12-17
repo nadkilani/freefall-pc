@@ -59,3 +59,36 @@ Launch from an ordinary Windows shortcut. Type or dictate a request, choose what
 - Check dictation on the user's installed language and microphone. Test mixed DPI, multi-monitor layouts, sleeping and resuming, Store apps and elevated-window boundaries.
 - Extend Guide to full shape/card rendering and drawing dismissal. For Drive, add per-session foreground consent, test interruption of dragging and modifiers, then audit recovery after a crash. Live continuous audio needs separate recording indicators and consent.
 - Before wider distribution, test upgrade/uninstall on clean Windows machines, review dependency licenses and sign the binaries. Keep startup opt-in and do not publish or enable automatic updates without release credentials.
+
+## Upstream reports checked (#36)
+
+Checked on this branch, by test, with the configuration the PC app sends (`decider="local"`). The local decider's completion check always returns 0.5, so when the model says a task is finished nothing independently confirms it. The app must never present a finished task as verified.
+
+| Upstream report | Status | Evidence |
+|---|---|---|
+| `1573` Direct commands press Send or Confirm without asking under the local decider | Was partly present: Send asked, but Confirm and Approve ran. Fixed: those names now ask, by click, by Return or Space on the focused control, and by direct command. Recheck after the 0.4.0 merge (confirmations shown in the app). | `tests/test_upstream_reports_36.py::test_1573_*` |
+| `1503` Lines after a rejected line still run | Fixed. Nothing after a parser-rejected, off-frame, gate-denied or declined line runs. | `test_1503_nothing_after_a_rejected_line_runs`, `tests/test_rejected_line_stops_turn.py`, `tests/test_rejected_plan.py` |
+| `1483` A cut-off reply's last line runs | Fixed. The half-written last line never runs, and the model gets another turn. | `test_1483_*`, `tests/test_reply_cut_off.py`, `tests/test_reply_cutoff.py` |
+| `1220` A local-model setup sends screenshots to OpenAI | Fixed for the PC app's Ollama and LM Studio settings. With OpenAI and Gemini keys set, a network-level test sees one connection only: to the local model, which receives the screenshot. | `test_1220_a_local_model_task_connects_to_nothing_but_the_local_model`, `tests/test_local_planner_keeps_jobs_local_1220.py` |
+| `1226` `KeyError 'cmd_id'` ends every task | Fixed. A refused line never gets a command ID, and the update report skips it. | `tests/test_refused_command_report.py::test_report_updates_skips_timings_without_cmd_id` (fails with the guard removed) |
+| `1260` `freefall run --live` posts macOS keycodes on Windows | Not applicable. The PC app sends input through the Rust client and never uses `run --live`. | `tests/test_windows_input.py` |
+| `1266` "Windows.Graphics.Capture is not supported here" at launch | Cannot be decided from Linux. The client's error names session 0 when it is the cause. To decide: run `freefall-windows` on Windows 11 from a signed-in desktop and over SSH, and record what capture support reports. | `clients/windows` `frame.rs` unit test (fakes only) |
+| `1240` A session bound to Notepad does not find its window | Cannot be decided from Linux. The lookup by executable name and by process ID passes with fakes. To decide: bind Notepad from the app picker on Windows 11 and run a Guide task. | `clients/windows` `winlist.rs` unit tests (fakes only) |
+
+A gate denial or a declined confirmation now reaches the person as the task's error, with the gate's reason redacted and without the typed text (`test_upstream_reports_36.py`). Recheck after the 0.4.0 merge.
+
+## Bundled Python (#43)
+
+python.org, checked on 17 December 2026: 3.13.17 (21 October 2026) is the last 3.13 release with Windows binaries; 3.13.18 and later are source only (PEP 719). 3.13 security fixes continue until October 2029, but not as a Windows package.
+
+The engine still bundles **Python 3.13.17**. A move to 3.14.11 was prepared and then held back, because two things have to change with it:
+
+- `onnxruntime` 1.23.2, which offline speech (#22) pins, has no wheel for Python 3.14 on Windows. PyPI's first version with one is 1.24.1. The pin has to move for Windows, and `onnx-asr` 0.13.0 has to be shown to work with the newer version, before the engine can install on 3.14.
+- On Python 3.14 two cases in `tests/test_lines_parity_fixture.py` differ between the Python brain and the Rust client. 3.14's Unicode 16 tables keep the new letter U+1C89 in an element name, where 3.13 and the Rust client drop it. 3.14's URL parser also rejects `open "https://[…1.x]/"`, which is stricter. The Windows brain-tests job should move to the bundled minor version in the same change, so the tests run on what ships.
+
+Facts for that change, checked on 17 December 2026:
+
+- `python-3.14.11-embed-amd64.zip` has SHA-256 `52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964` on python.org's release page. PEP 745 expects the last 3.14 release with Windows binaries (3.14.16) on 2027-10-05.
+- 3.15.3 also has Windows builds, and PEP 790 expects its last Windows binary release on 2028-10-03.
+- python.org signs the 3.14.11 binaries with new certificates (thumbprints `08A33A287CA01E05C03351222BA1A5DDCC7B6AD5` for python.exe and the core files, `B1162FD41DE9094EABD2F80ECB50283B374443C4` for OpenSSL). The upstream MSI build (`clients/windows/packaging/build-msi.ps1`) would need them.
+- Without the offline speech packages, every other pin in `scripts/brain-lock-windows.txt` has a hashed wheel for 3.14 on win_amd64. `websockets` 15.0.1 has no compiled 3.14 wheel, so its pure-Python wheel installs.

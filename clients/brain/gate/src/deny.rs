@@ -155,14 +155,124 @@ fn windows_unescaped(text: &str) -> String {
     kept
 }
 
-/// The texts [`windows_deny_text`] searches, in its order: for the text and
-/// its cmd.exe variable expansion, the text itself, without `^` escapes, and
-/// past all escapes (only the passes Python runs). None: the expansion is
-/// too long to check, which denies.
+/// Python `_PS_CALL_VAR`, `_PS_SET_VAR`, `_PS_LITERAL` and
+/// `_PS_SETS_OTHERWISE`, from the generated patterns.
+struct Ps {
+    call: Fancy,
+    set: Fancy,
+    literal: Fancy,
+    otherwise: Fancy,
+}
+
+fn ps() -> &'static Ps {
+    static P: OnceLock<Ps> = OnceLock::new();
+    P.get_or_init(|| {
+        let plain = Flags::default();
+        let nocase = Flags {
+            ignore_case: true,
+            ..plain
+        };
+        Ps {
+            call: build(&translate(pypatterns::PS_CALL_VAR, plain)),
+            set: build(&translate(pypatterns::PS_SET_VAR, plain)),
+            literal: build(&translate(pypatterns::PS_LITERAL, plain)),
+            otherwise: build(&translate(pypatterns::PS_SETS_OTHERWISE, nocase)),
+        }
+    })
+}
+
+const PS_SCOPES: [&str; 4] = ["global:", "script:", "local:", "private:"];
+
+/// Python `_ps_var_name`: `{name}` or `name`, lowercased, without a scope.
+fn ps_var_name(raw: &str) -> String {
+    let name = match raw.strip_prefix('{').and_then(|r| r.strip_suffix('}')) {
+        Some(inner) => inner,
+        None => raw,
+    };
+    let name = text::lower(name);
+    for scope in PS_SCOPES {
+        if let Some(rest) = name.strip_prefix(scope) {
+            return rest.to_string();
+        }
+    }
+    name
+}
+
+/// Python `_PS_LITERAL.match(text, at)`: the literal value an assignment
+/// ending at `at` gives, None when it is not one plain literal. Err: an
+/// engine error, which denies.
+fn ps_literal_at(text: &str, at: usize) -> Result<Option<String>, ()> {
+    let rest = &text[at..];
+    let Some(c) = ps().literal.captures(rest).map_err(|_| ())? else {
+        return Ok(None);
+    };
+    if c.get(0).map_or(1, |m| m.start()) != 0 {
+        return Ok(None);
+    }
+    Ok((1..=2).find_map(|i| c.get(i)).map(|m| m.as_str().to_string()))
+}
+
+/// Python `_ps_called_text`: `text` with each `& $name` call replaced by
+/// `& value` when every variable called this way has one known literal
+/// value; `text` when it calls no variable; None when a called variable's
+/// value is not known (or the engine failed), which denies.
+fn ps_called_text(text: &str) -> Option<String> {
+    let p = ps();
+    let mut calls = vec![];
+    for c in p.call.captures_iter(text) {
+        let c = c.ok()?;
+        let whole = c.get(0)?;
+        if whole.start() > 0 && text[..whole.start()].ends_with('&') {
+            continue;
+        }
+        calls.push((whole.start(), whole.end(), ps_var_name(c.get(1)?.as_str())));
+    }
+    if calls.is_empty() {
+        return Some(text.to_string());
+    }
+    if p.otherwise.is_match(text).unwrap_or(true) {
+        return None;
+    }
+    let mut values: HashMap<String, Option<String>> = HashMap::new();
+    for c in p.set.captures_iter(text) {
+        let c = c.ok()?;
+        let name = ps_var_name(c.get(1)?.as_str());
+        let value = if c.get(2)?.as_str() == "=" {
+            ps_literal_at(text, c.get(0)?.end()).ok()?
+        } else {
+            None
+        };
+        // Two different values: which one a call sees depends on order.
+        let merged = match values.get(&name) {
+            Some(old) if *old != value => None,
+            _ => value,
+        };
+        values.insert(name, merged);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for (start, end, name) in calls {
+        let value = values.get(&name)?.as_ref()?;
+        out.push_str(&text[at..start]);
+        out.push_str("& ");
+        out.push_str(value);
+        at = end;
+    }
+    out.push_str(&text[at..]);
+    Some(out)
+}
+
+/// The texts [`windows_deny_text`] searches, in its order: for the text, its
+/// cmd.exe variable expansion and its PowerShell call-operator expansion
+/// ([`ps_called_text`]), the text itself, without `^` escapes, and past all
+/// escapes (only the passes Python runs). None: the expansion is too long
+/// to check, or the text calls a variable whose value is not known, which
+/// denies.
 fn windows_readings(text: &str) -> Option<Vec<String>> {
     let expanded = cmd_variable_text(text)?;
+    let called = ps_called_text(text)?;
     let mut out = vec![];
-    for t in [text.to_string(), expanded] {
+    for t in [text.to_string(), expanded, called] {
         if out.first() == Some(&t) {
             continue;
         }

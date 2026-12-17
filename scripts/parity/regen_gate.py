@@ -163,7 +163,15 @@ def rust_patterns() -> str:
         "/// `freefall.safety.gate.DENY_TEXT`, as Python compiled it (re.I | re.M).\n"
         f"pub const DENY_TEXT: &str = {raw(g.DENY_TEXT.pattern)};\n\n"
         "/// `freefall.safety.gate.WINDOWS_DENY_TEXT`, as written (re.I | re.X).\n"
-        f"pub const WINDOWS_DENY_TEXT: &str = {raw(g.WINDOWS_DENY_TEXT.pattern)};\n"
+        f"pub const WINDOWS_DENY_TEXT: &str = {raw(g.WINDOWS_DENY_TEXT.pattern)};\n\n"
+        "/// `freefall.safety.gate._PS_CALL_VAR` (no flags).\n"
+        f"pub const PS_CALL_VAR: &str = {raw(g._PS_CALL_VAR.pattern)};\n\n"
+        "/// `freefall.safety.gate._PS_SET_VAR` (no flags).\n"
+        f"pub const PS_SET_VAR: &str = {raw(g._PS_SET_VAR.pattern)};\n\n"
+        "/// `freefall.safety.gate._PS_LITERAL` (no flags), matched where an assignment ends.\n"
+        f"pub const PS_LITERAL: &str = {raw(g._PS_LITERAL.pattern)};\n\n"
+        "/// `freefall.safety.gate._PS_SETS_OTHERWISE` (re.I).\n"
+        f"pub const PS_SETS_OTHERWISE: &str = {raw(g._PS_SETS_OTHERWISE.pattern)};\n"
     )
 
 

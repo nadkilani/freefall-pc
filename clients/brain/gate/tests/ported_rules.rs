@@ -77,6 +77,13 @@ fn windows_spellings_are_denied() {
         "set x=erase\n%x% /q C:\\tmp\\proof",
         r"Re`move-Item C:\foo",
         r#"d""el C:\foo"#,
+        // The call operator on a variable with no known literal value
+        // (upstream pull request 1303).
+        r"$c='Remove-'+'Item'; & $c C:\x",
+        r"$c = 'cmd.exe'; & $c /c del C:\x",
+        r"Set-Location src; & $python build.py",
+        r"Get-Command Remove-Item -OutVariable c; & $c C:\x",
+        r"$c = 'rm'; & $c x; $c = 'notepad.exe'; & $c",
     ] {
         assert!(windows_deny_text(t), "{t}");
     }
@@ -97,7 +104,7 @@ fn windows_ordinary_text_is_allowed() {
         "CLI tools are great",
         r"msiexec /i C:\Downloads\setup.msi",
         "certutil -hashfile setup.exe SHA256",
-        r"Set-Location src; & $python build.py",
+        r"$python = 'C:\Python313\python.exe'; Set-Location src; & $python build.py",
         "robocopy src dst /e /copyall",
         "icacls x /save acl.txt",
         "set x=hello & echo %x%",

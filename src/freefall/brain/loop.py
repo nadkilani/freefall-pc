@@ -56,6 +56,7 @@ from ..safety.gate import (
     Verdict,
     _unside,
     leaves_field_at,
+    secure_field,
     typed_key,
 )
 from ..safety.acting import acting
@@ -986,6 +987,9 @@ class Brain:
             out.append(self._hit(*self._pointer_at))
         elif focus_key or (v == "type" and any(c in a["text"] for c in " \n\r")):
             out += self._focused()
+        elif v == "type":
+            # Any text typed into a focused password field asks (gate.secure_field).
+            out += [f for f in self._focused() if secure_field(f)]
         targets = [e for e in out if e]
         # Planned state after this line.
         if v in ("move", "click", "double", "scroll") and "x" in a:
