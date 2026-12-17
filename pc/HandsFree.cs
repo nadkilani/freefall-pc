@@ -82,7 +82,7 @@ partial class Desktop {
         if(Scope.SelectedIndex<=0){Add("Voice","Select one running app before starting hands-free.");return;}
         if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Add("Voice","Add the model key in Settings first.");return;}
         string id=identities[Scope.SelectedIndex];
-        string details="Windows recognizes speech locally. No audio is sent to the provider. Say “Freefall” first. "+
+        string details="Windows recognizes speech locally. While you speak, Freefall can look up control names locally in the selected window. No audio is sent to the provider. Say “Freefall” first. "+
             "For up to ten minutes, "+Current+" ("+cfg.Models[cfg.Vendor]+") will receive each accepted request, visible windows and accessible controls of "+
             Scope.SelectedItem+", recent conversation and any saved instructions. "+
             (cfg.Vendor==7?"Local commands stay on this PC.":"Provider usage charges may apply.")+
@@ -110,7 +110,7 @@ partial class Desktop {
         UpdateFloat();
     }
     void CloseStream(){
-        audioGuard.Stop();
+        CancelPreview();audioGuard.Stop();
         if(outputMeter!=null){outputMeter.Dispose();outputMeter=null;}
         var old=stream;stream=null;
         if(old==null)return;
@@ -132,7 +132,13 @@ partial class Desktop {
             }else engine.SetInputToDefaultAudioDevice();
             engine.AudioLevelUpdated+=(s,e)=>{if(s==stream)audioLevel=e.AudioLevel;};
             engine.SpeechDetected+=(s,e)=>win.Dispatcher.BeginInvoke(new Action(delegate{
-                if(stream==s){overlap=DateTime.UtcNow<quietAfter;CheckPlayback();}
+                if(stream==s){StartPhrase();overlap=DateTime.UtcNow<quietAfter;CheckPlayback();}
+            }));
+            engine.SpeechHypothesized+=(s,e)=>win.Dispatcher.BeginInvoke(new Action(async delegate{
+                if(stream==s)await Prepare(e.Result.Text);
+            }));
+            engine.SpeechRecognitionRejected+=(s,e)=>win.Dispatcher.BeginInvoke(new Action(delegate{
+                if(stream==s)CancelPreview();
             }));
             engine.SpeechRecognized+=(s,e)=>win.Dispatcher.BeginInvoke(new Action(async delegate{
                 if(stream==s && live && !muted)await Hear(e.Result.Text,e.Result.Confidence);
@@ -186,6 +192,7 @@ partial class Desktop {
         await Hear("Freefall stop",1);
         if(live || stream!=null)throw new Exception("End failed.");
         System.IO.File.WriteAllText("live-check.txt","Missed "+missed+" of 2, false activations "+falseStarts+" of 3");
+        live=true;disconnected=false;await CheckPreview();Disconnect("");
         if(missed+falseStarts!=0)throw new Exception("Speech regression. See live-check.txt.");
     }
     enum Address { Unrelated, Uncertain, Directed, Mute, Stop }
@@ -204,6 +211,7 @@ partial class Desktop {
         return Address.Directed;
     }
     async Task Hear(string words,float confidence){
+        CancelPreview();
         if(!live || muted || !ScopeAlive())return;
         CheckPlayback();
         if(!live)return;

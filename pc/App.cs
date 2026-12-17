@@ -404,6 +404,7 @@ partial class Desktop {
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8 };
         try{
             var request=json.Serialize(new {vendor=Vendors[cfg.Vendor],model=cfg.Models[cfg.Vendor],key=cfg.Keys[cfg.Vendor],task,context=prior,instructions=cfg.Instructions,desktop=true,gesture,mode=Modes[mode],app=name,identity=identities[index],approved=true});
+            if(live){CancelPreview();dispatchAt=speechClock.ElapsedMilliseconds;}
             using(worker=Process.Start(start)){
                 PauseState();if(Floating)Expand(false);else UpdateFloat();
                 var errors=worker.StandardError.ReadToEndAsync();
