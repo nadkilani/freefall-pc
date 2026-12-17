@@ -356,6 +356,10 @@ impl Accessibility for WinAx {
         let live = self.store.get(found.handle).ok_or("stale_target")?.clone();
         let mut e = found;
         e.patterns = Self::patterns(&live);
+        // The table's flag is from the last read: ask the live element too.
+        // SAFETY: a property read on a live element of the target.
+        let live_password = || unsafe { live.CurrentIsPassword() }.ok().map(|b| b.as_bool());
+        e.is_password = uia::password_now(e.is_password, live_password());
         // The current text, to append to (never read for a password field:
         // plan_act refuses those before anything is read or written).
         let current = if matches!(action, AxAction::Insert(_)) && !e.is_password {
@@ -375,6 +379,11 @@ impl Accessibility for WinAx {
             None
         };
         let act = uia::plan_act(&e, action, current.as_deref(), self.background)?;
+        // Once more just before text goes in: it may have become a password
+        // field while its value was read.
+        if matches!(act, UiaAct::SetValue(_)) && uia::password_now(false, live_password()) {
+            return Err("bad_command: secure text fields are never read or typed by element".into());
+        }
         // Background: text for a classic edit control goes to the control's
         // own window as messages, which leave the foreground alone; SetValue
         // would bring the app to the front.

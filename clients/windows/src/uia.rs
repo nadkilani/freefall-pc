@@ -244,6 +244,15 @@ pub const TRANSACTION_TIMEOUT_MS: u32 = 3_000;
 /// (IUIAutomation2 ConnectionTimeout).
 pub const CONNECTION_TIMEOUT_MS: u32 = 2_000;
 
+/// Is the element a password field now? Asked on the live element just
+/// before its value is read or written: the table's flag is from the last
+/// read, and a field can turn into a password field after it (a sign-in page
+/// that swaps its fields). A field the table saw as one stays one, and a
+/// failed live read counts as one.
+pub fn password_now(cached: bool, live: Option<bool>) -> bool {
+    cached || live.unwrap_or(true)
+}
+
 /// Bounds of one read, so a huge app cannot stall the session: it ends once
 /// MAX_NODES elements are kept, or MAX_SEEN were looked at (kept or not).
 pub const MAX_NODES: usize = 3000;
@@ -654,6 +663,27 @@ mod tests {
             name: name.into(),
             ..Default::default()
         }
+    }
+
+    /// Review_2 (onlymaz 040793632): a field that became a password field
+    /// after the table was read is refused, and so is one whose live state
+    /// cannot be read.
+    #[test]
+    fn a_field_that_is_a_password_field_now_is_never_read_or_written() {
+        assert!(!password_now(false, Some(false)));
+        assert!(password_now(false, Some(true)), "turned into a password field");
+        assert!(password_now(false, None), "unknown: treated as secret");
+        assert!(password_now(true, Some(false)), "the table's flag stands");
+        let field = UiaElement {
+            control_type: control::EDIT,
+            is_password: password_now(false, Some(true)),
+            patterns: Patterns {
+                value: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        assert!(plan_act(&field, &AxAction::Insert("x".into()), Some(""), false).is_err());
     }
 
     /// Review_7 (d50bdaa3) and upstream pull request 1782: a hung app holds a
