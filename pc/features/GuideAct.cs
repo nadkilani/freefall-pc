@@ -76,7 +76,9 @@ partial class Desktop {
         };
         TaskEnded+=r=>{
             if(guideActRun==null){
-                if(r.Outcome!="done")ForgetGuideTargets();
+                // A list may contain several results but only one pressable control.
+                // Wait for a deliberate choice instead of offering that one by default.
+                if(r.Outcome!="done" || listedControls.Count>1)ForgetGuideTargets();
                 else if(guideTargets.Count>0)ShowGuideTargets();
                 return;
             }

@@ -86,7 +86,7 @@ partial class Desktop {
             foreach(var item in listedControls){
                 string name=item.Key;
                 var line=Ui.Facts((++index).ToString(),name,item.Value);
-                var button=Ui.Plain(line,"Draft Show me "+name,delegate{DraftControl(name);});
+                var button=Ui.Plain(line,"Draft a request to show "+name,delegate{DraftControl(name);});
                 button.HorizontalContentAlignment=HorizontalAlignment.Left;
                 button.Content=Ui.Text(line,Theme.Small,Token.Ink);
                 var row=new DockPanel();
