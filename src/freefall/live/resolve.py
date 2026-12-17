@@ -171,7 +171,7 @@ for _group in _SYNONYM_GROUPS:
         _SYNONYMS.setdefault(_stem, set()).update(_stems - {_stem})
 
 
-def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) -> float:
+def score_candidate(target_words: list[str], roles: set[str] | None, c: dict, synonyms: bool = False) -> float:
     cw = set(words(candidate_text(c)))
     if not target_words:
         s = 0.6 if roles else 0.0
@@ -180,7 +180,7 @@ def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) ->
         for w in target_words:
             if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if len(x) > 2):
                 hit += 1.0
-            elif _SYNONYMS.get(w, set()) & cw:
+            elif synonyms and _SYNONYMS.get(w, set()) & cw:
                 hit += 0.85
         s = hit / len(target_words)
     role = c.get("role", "")
@@ -206,11 +206,21 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
     content = [t for t in toks if t not in STOP and t not in ORDINALS and t not in ROLE_WORDS]
     scored = [(score_candidate(content, roles, c), c) for c in candidates]
     scored = [(s, c) for s, c in scored if s > 0]
-    if not scored:
-        return None
-    best = max(s for s, _ in scored)
+    best = max((s for s, _ in scored), default=0.0)
     if best < threshold:
-        return None
+        # Synonyms ("settings" for "Preferences") only when the words
+        # themselves match nothing, so a direct name always wins, and only
+        # for one clear candidate: two that fit as well are a question for
+        # the chooser or the grounder, never a guess. No ordinals over them.
+        if ordinal is not None:
+            return None
+        alias = [(score_candidate(content, roles, c, synonyms=True), c) for c in candidates]
+        alias = [(s, c) for s, c in alias if s >= threshold]
+        if not alias:
+            return None
+        top = max(s for s, _ in alias)
+        winners = [(s, c) for s, c in alias if s >= top - 0.05]
+        return (winners[0][1], winners[0][0]) if len(winners) == 1 else None
     if ordinal is None:
         # Equal matches: what sits in an open menu, popover, sheet or dialog
         # wins (it is on top; the one behind may be covered), then the higher.

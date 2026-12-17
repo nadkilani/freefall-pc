@@ -84,3 +84,23 @@ def test_grounding_cache_never_caches_misses():
         assert grounder.calls == 2 and resolver.stats["grounder_cache"] == 0
 
     asyncio.run(go())
+
+
+def test_ax_exact_name_wins_over_synonym_even_with_a_role_word():
+    cands = [
+        {"role": "button", "title": "Exit", "x": 10, "y": 10, "w": 80, "h": 30},
+        {"role": "button", "title": "Close", "x": 100, "y": 50, "w": 80, "h": 30},
+    ]
+    assert match_ax("close button", cands)[0]["title"] == "Close"
+    assert match_ax("exit button", cands)[0]["title"] == "Exit"
+
+
+def test_ax_synonym_never_picks_between_two_that_fit():
+    cands = [
+        {"role": "button", "title": "Preferences", "x": 10, "y": 10, "w": 80, "h": 30},
+        {"role": "button", "title": "Options", "x": 100, "y": 50, "w": 80, "h": 30},
+    ]
+    assert match_ax("settings", cands) is None
+    assert match_ax("settings button", cands) is None
+    assert match_ax("second settings button", cands) is None
+    assert match_ax("settings", cands[:1])[0]["title"] == "Preferences"
