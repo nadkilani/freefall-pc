@@ -1796,13 +1796,14 @@ class Brain:
         text_parts: list[str] = []
 
         done_queued = False
+        rejected_seen = False
 
         def handle(parsed: list, now: float, ls: float | None) -> None:
-            nonlocal n_cmds, done_queued
+            nonlocal n_cmds, done_queued, rejected_seen
             pt = getattr(self.provider, "timing", None)
             headers_t = _mono_to_session(self.clock, getattr(pt, "headers_at", None))
             for p in parsed:
-                if done_queued:
+                if done_queued or rejected_seen:
                     # `done` ends the turn: lines the model wrote after it never run.
                     self.print(f"ignored after done: {p.raw}")
                     self._log("after_done", turn=turn, raw=p.raw)
@@ -1811,7 +1812,8 @@ class Brain:
                     self.print(f"rejected: {p.raw!r} ({p.reason})")
                     self.feedback.append(f"rejected {p.raw!r}: {p.reason}")
                     self._log("rejected", raw=p.raw, reason=p.reason)
-                    continue
+                    rejected_seen = True
+                    break
                 n_cmds += 1
                 self._turn_commands = n_cmds  # a line went to the dispatcher: this turn is never planned again
                 t = ActionTiming(
@@ -1860,6 +1862,9 @@ class Brain:
                 if "\n" in chunk:
                     parsed = parser.feed(chunk)
                     handle(parsed, now, line_start)
+                    if rejected_seen:
+                        stopped = True
+                        break
                     line_start = now if parser.buffer.strip() else None
                 else:
                     parser.feed(chunk)
@@ -1874,7 +1879,26 @@ class Brain:
                     # the screen again with command feedback would waste a turn.
                     raise ProviderError("the planner returned no text")
                 else:
-                    handle(parser.flush(), self.clock.now(), line_start)
+                    pt = getattr(self.provider, "timing", None)
+                    hit_limit = bool(
+                        pt is not None
+                        and (
+                            getattr(pt, "truncated", False)
+                            or (
+                                getattr(pt, "output_tokens", None) is not None
+                                and pt.output_tokens >= self.cfg.max_tokens
+                            )
+                        )
+                    )
+                    if hit_limit and parser.buffer.strip():
+                        partial = parser.buffer.strip()
+                        self.print(f"reply cut off at token limit; dropping partial line: {partial!r}")
+                        self._log("reply_truncated", turn=turn, partial=partial)
+                        self.feedback.append(
+                            f"Your reply hit the token limit before finishing {partial!r}; that incomplete line did not run."
+                        )
+                    else:
+                        handle(parser.flush(), self.clock.now(), line_start)
             queue.put_nowait(None)
             await disp_task
         except (asyncio.CancelledError, Exception) as exc:
