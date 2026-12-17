@@ -1,0 +1,133 @@
+--- /tmp/agent.orig.py	2026-12-17 15:04:17.792145316 +0000
++++ /tmp/ff6/src/freefall/live/agent.py	2026-12-17 15:19:40.086871873 +0000
+@@ -35,6 +35,7 @@
+ from .resolve import Found, Resolver, by_role_and_name, centre, confirm, role_and_name
+ from ..brain.prompt import named
+ from ..platforms import resolve_platform
++import os as _os
+ 
+ _PROMPT = """You are Freefall, a voice and screen assistant on the user's {computer}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
+ 
+@@ -48,7 +49,7 @@
+     type "text"        press enter         press {mod}+a       wait 300
+   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works.
+   To fill a field: click it (#12 or @"the field"), then type "text", then press enter if it should submit.
+-  A step meant to happen twice goes twice in one act; the same act sent again is not run.
++  A step meant to happen twice goes twice in one act; the same act sent again is not run.{again}
+ - find(target): check whether an element exists and where; returns a ref like t1.
+ - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
+ - say(text): show a short message on screen (for things the user must read).
+@@ -71,18 +72,36 @@
+ - Open apps are on the taskbar at the bottom; files are in File Explorer (press win+e)."""
+ 
+ 
++_AGAIN = (
++    "\n  Every request the user speaks is new, even in the same words as an earlier one: do it again, never answer "
++    "that it was already done. After act returns ok the step has run: do not run it a second time for the same "
++    "request unless the user asked for it more than once."
++    if "w" in _os.environ.get("FF_VARIANT", "")
++    else ""
++)
++
++
+ def live_prompt(platform: str | None = None) -> str:
+     """The Live system prompt for the client's OS (platforms.py): Windows wording
+     for a Windows client, the Mac prompt otherwise."""
+     if resolve_platform(platform) == "windows":
+-        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS)
+-    return _PROMPT.format(computer="Mac", mod="cmd", keys="")
++        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, again=_AGAIN)
++    return _PROMPT.format(computer="Mac", mod="cmd", keys="", again=_AGAIN)
+ 
+ 
+ LIVE_PROMPT = live_prompt()
+ 
+ ACT_LINE_LIMIT = 12
++import os as _os
++
++_VARIANT = _os.environ.get("FF_VARIANT", "")  # w: wording, e: evidence in the act result, g: 8 s guard
+ ACT_DONE = "Done: these steps ran. Do not run them again; the next frame shows the result."
++if "w" in _VARIANT:
++    ACT_DONE = (
++        "Done: these steps ran and the app received them. Do not run them again for this request, "
++        "even if the screen looks the same. When the user asks again, that is a new request: do it again."
++    )
++ACT_EVIDENCE_WAIT_S = 0.4  # how long an act waits for the frame that shows its effect
+ ACT_REPEATED = (
+     "Not run again: this step already ran and succeeded. The screen is being refreshed; "
+     "look at the new frame before acting."
+@@ -457,7 +476,7 @@
+     # The same act within this many seconds of its success, with no new user
+     # input since, is the model repeating a step it was told is done (seen
+     # 0.35 to 1.0 s later, when a new frame may already have gone out).
+-    REPEAT_WINDOW_S = 2.0
++    REPEAT_WINDOW_S = 8.0 if "g" in _os.environ.get("FF_VARIANT", "") else 2.0
+     # Screen lists: at most one per this many seconds (a number that cannot
+     # be found sends a fresh one at once).
+     LIST_GAP_S = 1.0
+@@ -1228,6 +1247,10 @@
+                 # no new frame since, or a new frame but within the window
+                 and (last[1] == self.frames_out or self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S)
+             ):
++                if "s" in _VARIANT:
++                    # Each skipped repeat restarts the window: a chain of retries a few
++                    # seconds apart never gets through, however long it goes on.
++                    self._last_act = (last[0], last[1], last[2], self.s.clock.now())
+                 return await self._repeated(batch)
+             self._last_act = None
+             # One turn for the whole batch: a typed request, an instant
+@@ -1240,6 +1263,7 @@
+                         "done": done,
+                         "error": "busy: another action is running (task stop to cancel it)",
+                     }
++                before = await self._evidence_before() if "e" in _VARIANT else None
+                 for line in batch:
+                     resolved, err = await self._resolve_line(line.strip())
+                     if err:
+@@ -1252,8 +1276,45 @@
+                         if act_denied(status):
+                             self.denials += 1
+                         return {"ok": False, "done": done, "error": status}
++                evidence = await self._evidence_after(before) if before is not None else {}
+             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
+-        return {"ok": True, "done": done, "note": ACT_DONE}
++        return {"ok": True, "done": done, **evidence, "note": ACT_DONE}
++
++    async def _evidence_before(self) -> tuple:
++        """The newest frame and the known elements before an act batch."""
++        r = self.resolver
++        known = (await r.current() or []) if r is not None and r.ax_query is not None else []
++        return self.s.ring.newest(), {(c.get("role"), element_name(c), str(c.get("value", ""))) for c in known}
++
++    async def _evidence_after(self, before: tuple) -> dict:
++        """What the batch changed, in words for the model: elements that are
++        new or have a new value, and whether the picture changed at all.
++        Waits at most ACT_EVIDENCE_WAIT_S for the frame after the last line."""
++        f0, had = before
++        ring = self.s.ring
++        f1 = ring.newest()
++        if f0 is not None and (f1 is None or f1.seq <= f0.seq):
++            f1 = await ring.wait_for(lambda f: f.seq > f0.seq, timeout=ACT_EVIDENCE_WAIT_S)
++        out: dict = {}
++        if f0 is not None and f1 is not None:
++            try:
++                with Image.open(BytesIO(f0.jpeg)) as a, Image.open(BytesIO(f1.jpeg)) as b:
++                    _, box = diff_box(a.convert("RGB"), b.convert("RGB"))
++                out["screen_changed"] = box is not None
++            except Exception:
++                pass
++        else:
++            out["screen_changed"] = False
++        r = self.resolver
++        if r is not None and r.ax_query is not None:
++            now = await r.refresh() or []
++            new = [c for c in now if (c.get("role"), element_name(c), str(c.get("value", ""))) not in had]
++            if new:
++                out["changed"] = [
++                    (f'{c.get("role", "")} {quote(element_name(c)[:60])}' + (f' = {quote(str(c["value"])[:60])}' if c.get("value") else "")).strip()
++                    for c in new[:5]
++                ]
++        return out
+ 
+     async def _repeated(self, batch) -> dict:
+         """The same act again with no new user input since it succeeded, and

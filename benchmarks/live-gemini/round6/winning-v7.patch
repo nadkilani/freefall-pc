@@ -1,0 +1,47 @@
+--- a/src/freefall/live/agent.py	2026-12-17 15:24:34.843504993 +0000
++++ b/src/freefall/live/agent.py	2026-12-17 15:24:34.854101107 +0000
+@@ -49,6 +49,7 @@
+   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works.
+   To fill a field: click it (#12 or @"the field"), then type "text", then press enter if it should submit.
+   A step meant to happen twice goes twice in one act; the same act sent again is not run.
++  Every request the user speaks is new, even in the same words as an earlier one: do it again, never answer that it was already done. After act returns ok the step has run: do not run it a second time for the same request unless the user asked for it more than once.
+ - find(target): check whether an element exists and where; returns a ref like t1.
+ - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
+ - say(text): show a short message on screen (for things the user must read).
+@@ -82,7 +83,10 @@
+ LIVE_PROMPT = live_prompt()
+ 
+ ACT_LINE_LIMIT = 12
+-ACT_DONE = "Done: these steps ran. Do not run them again; the next frame shows the result."
++ACT_DONE = (
++    "Done: these steps ran and the app received them. Do not run them again for this request, "
++    "even if the screen looks the same. When the user asks again, that is a new request: do it again."
++)
+ ACT_REPEATED = (
+     "Not run again: this step already ran and succeeded. The screen is being refreshed; "
+     "look at the new frame before acting."
+@@ -454,10 +458,12 @@
+ 
+ 
+ class LiveAgent:
+-    # The same act within this many seconds of its success, with no new user
+-    # input since, is the model repeating a step it was told is done (seen
+-    # 0.35 to 1.0 s later, when a new frame may already have gone out).
+-    REPEAT_WINDOW_S = 2.0
++    # The same act within this many seconds of its success or of its last
++    # skipped repeat, with no new user input since, is the model repeating a
++    # step it was told is done. Seen 0.35 to 1.0 s later, and in a long
++    # session as a chain of retries 2 to 4 s apart that ran past 8 s; each
++    # skip restarts the window, so a chain never gets through.
++    REPEAT_WINDOW_S = 8.0
+     # Screen lists: at most one per this many seconds (a number that cannot
+     # be found sends a fresh one at once).
+     LIST_GAP_S = 1.0
+@@ -1228,6 +1234,7 @@
+                 # no new frame since, or a new frame but within the window
+                 and (last[1] == self.frames_out or self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S)
+             ):
++                self._last_act = (last[0], last[1], last[2], self.s.clock.now())
+                 return await self._repeated(batch)
+             self._last_act = None
+             # One turn for the whole batch: a typed request, an instant
