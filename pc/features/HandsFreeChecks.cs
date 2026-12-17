@@ -1,0 +1,127 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using System.Windows.Media;
+using Microsoft.Win32;
+
+// Hands-free in the --check self-test (issues 3, 4 and 5), with no microphone: the session
+// is driven with words as the recognizer delivers them, final (Hear) and partial
+// (HearPartial). pc/check/voice covers the rules on any OS; FreefallPC.exe --check-live
+// (HandsFree.cs) adds synthetic speech through a real recognizer.
+partial class Desktop {
+    async Task Check_HandsFree(){
+        int savedMode=mode;
+        Restore();Back();SetMode(0);Compact();
+
+        // A spoken phrase never answers a review: only Freefall's own window does.
+        StartCheckSession();
+        var region=json.Deserialize<Dictionary<string,object>>("{\"region\":[110.0,120.0,440.0,200.0]}");
+        ReviewAction("Fixture","Send draft","hands-free-check",(System.Collections.IList)region["region"]);
+        foreach(var words in new[]{"Freefall allow once","Freefall yes","Freefall approve","Allow once","Yes","Freefall go ahead","Freefall send it","Freefall resume"}){
+            await Hear(words,1);
+            await HearPartial(words,1);
+            if(challenge!="hands-free-check" || actionReview==null || !reviewing || !live || Busy || Prompt.Text!="" || currentTask!="")
+                throw new Exception("A spoken phrase changed the open review: "+words);
+        }
+        await Hear("Freefall stop",1);
+        if(live || challenge!="hands-free-check")throw new Exception("Spoken stop during a review did not end listening, or answered the review");
+        Decide(false);
+        ExpectEnded("a spoken stop during a review");
+
+        // Requests: the wake word and nothing else starts one; a bare wake word asks.
+        StartCheckSession();
+        await Hear("She said free fall scroll down.",1);
+        await Hear("Freefalling is fun",1);
+        if(currentTask!="" || response!="")throw new Exception("Side talk was taken as a request");
+        await Hear("Freefall",1);
+        if(currentTask!="" || !response.StartsWith("Please repeat"))throw new Exception("A bare wake word did not ask for the request");
+        await Hear("Freefall [BLANK_AUDIO] freefall scroll down",1);
+        if(currentTask!="scroll down" || !finished || failed || !live)throw new Exception("A cleaned request did not run: "+currentTask);
+
+        // While Freefall's reply or other audio plays, only Mute and Stop are heard.
+        currentTask="";response="";
+        quietAfter=DateTime.UtcNow.AddSeconds(30);
+        await Hear("Freefall scroll down",1);
+        if(currentTask!="" || response!="")throw new Exception("Speech during playback was taken as a request");
+        await Hear("Freefall mute",1);
+        if(!muted || stream!=null || caption.Text!="Muted" || Signalled(liveDot))throw new Exception("Mute during playback failed");
+        quietAfter=DateTime.MinValue;
+        // Muted: the microphone is closed, so nothing spoken counts, stop included.
+        await Hear("Freefall stop",1);
+        await Hear("Freefall scroll up",1);
+        if(!live || !muted || currentTask!="")throw new Exception("Speech was heard while muted");
+        // Unmuting with no microphone ends the session; it never stays on without one.
+        ToggleMute();
+        if(lastError=="")throw new Exception("Unmute without a microphone gave no reason");
+        ExpectEnded("unmute without a microphone");
+
+        // Stop while a task runs: spoken, final or partial, with or without the wake word,
+        // reaches the same Stop as the button and Esc, and the worker is gone within its bound.
+        foreach(var say in new[]{"Freefall stop","Stop.","Freefall cancel","partial freefall stop","partial stop"}){
+            StartCheckSession();
+            Prompt.Text="scroll down";
+            var running=Run();
+            if(!Busy)throw new Exception("The demo task did not start");
+            if(!Signalled(liveDot))throw new Exception("No signal colour while a hands-free task runs");
+            var clock=Stopwatch.StartNew();
+            if(say.StartsWith("partial "))await HearPartial(say.Substring(8),.9f);else await Hear(say,.9f);
+            await running;
+            if(!cancelled || Busy)throw new Exception("Spoken stop did not stop the task: "+say);
+            if(clock.ElapsedMilliseconds>2500)throw new Exception("Spoken stop took "+clock.ElapsedMilliseconds+" ms: "+say);
+            ExpectEnded("spoken stop while working: "+say);
+        }
+        // Mute while a task runs leaves the task running; Stop still works.
+        StartCheckSession();
+        Prompt.Text="scroll down";
+        var task=Run();
+        await Hear("Freefall mute",1);
+        if(!muted || stream!=null || !live)throw new Exception("Mute while working failed");
+        Stop();await task;
+        if(!cancelled || Busy)throw new Exception("Stop while muted and working failed");
+        ExpectEnded("Stop while muted");
+
+        // Every other way a session ends.
+        StartCheckSession();ToggleLive();ExpectEnded("End");
+        StartCheckSession();Stop();ExpectEnded("Stop");
+        StartCheckSession();HideCompanion();ExpectEnded("hiding the companion");Compact();
+        StartCheckSession();health.Start();expires=DateTime.UtcNow.AddMilliseconds(-1);
+        await Task.Delay(800);
+        if(lastError!="App unavailable or session expired.")throw new Exception("The ten-minute limit gave: "+lastError);
+        ExpectEnded("the ten-minute limit");
+        foreach(var reason in new[]{SessionSwitchReason.SessionLock,SessionSwitchReason.RemoteDisconnect,SessionSwitchReason.ConsoleDisconnect,SessionSwitchReason.SessionLogoff}){
+            StartCheckSession();OnSession(null,new SessionSwitchEventArgs(reason));ExpectEnded(reason.ToString());
+        }
+        StartCheckSession();OnSession(null,new SessionSwitchEventArgs(SessionSwitchReason.SessionUnlock));
+        if(!live)throw new Exception("Unlocking ended the session");
+        OnPower(null,new PowerModeChangedEventArgs(PowerModes.Suspend));ExpectEnded("suspend");
+
+        // Preparation from partial speech: a local lookup only, never a request.
+        StartCheckSession();
+        await HearPartial("Freefall click send",1);
+        if(Busy || Prompt.Text!="" || currentTask!="")throw new Exception("A partial started work");
+        await CheckPreview();
+        Disconnect("");
+        ExpectEnded("the preview check");
+
+        disconnected=false;lastError=response="";currentTask="";Prompt.Clear();
+        SetMode(savedMode);Restore();Back();
+    }
+
+    void StartCheckSession(){
+        live=true;muted=disconnected=overlap=false;
+        lastError=response=currentTask="";Prompt.Clear();
+        expires=DateTime.UtcNow.AddMinutes(10);quietAfter=DateTime.MinValue;
+        UpdateFloat();
+    }
+    void ExpectEnded(string cause){
+        if(live || muted || stream!=null || !disconnected || health.IsEnabled || audioGuard.IsEnabled || Busy)
+            throw new Exception("Hands-free did not end cleanly after "+cause);
+        if(caption.Text!="Disconnected" || Signalled(liveDot) || mute.IsVisible)
+            throw new Exception("The companion does not show the end after "+cause+": "+caption.Text);
+    }
+    static bool Signalled(System.Windows.Shapes.Shape s){
+        var b=s.Fill as SolidColorBrush;
+        return b!=null && b.Color==Theme.Current.Signal.Color;
+    }
+}

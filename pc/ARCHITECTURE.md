@@ -60,9 +60,9 @@ Request fields today: `vendor model key task context instructions desktop mode a
 |---|---|---|---|
 | 1 single-use review | `Session.cs` (`ReviewAction`, `Decide`) | `features/review.py` | `core/src/session.rs` `Client::recheck` (`reviewed_seq`); `protocol` `WireCommand.reviewed_seq` |
 | 2 pause on takeover | `Session.cs` (`PauseOrResume`, `PauseState`), `App.cs` `Run(resume)`, `Native.cs` Esc twice while paused | `features/pause.py` | `session.rs` `scoped_takeover`, `windows/src/win/monitor.rs` `Monitor::scoped` |
-| 3 hands-free | `HandsFree.cs` | (a normal task per request) | |
-| 4 directed speech, playback guard | `HandsFree.cs` (`Classify`, `CheckPlayback`), `Playback.cs` | | |
-| 5 early preparation | `Preparation.cs` | | |
+| 3 hands-free | `HandsFree.cs`; rules in `features/HandsFreeRules.cs` (`Spoken.Decide`), self-test `features/HandsFreeChecks.cs` | (a normal task per request) | |
+| 4 directed speech, playback guard | `features/HandsFreeRules.cs` (`Spoken.Classify`, `Clean`, `IsStop`), `HandsFree.cs` (`Hear`, `HearPartial`, `CheckPlayback`), `Playback.cs` | | |
+| 5 early preparation | `Preparation.cs`, `features/HandsFreeRules.cs` (`Spoken.PreviewName`, `Partials`) | | |
 | 6 adaptive refresh, stale recheck | `App.cs` (`stale_target` message) | `activity.py` (`stale`: no summary) | `runner.rs` `wait_for_task`, `session.rs` `refresh_interval`, `before_post`, `recheck` |
 | 10 fixture-only gestures | `App.cs` (`#if GESTURE_TEST`, `ui.ps1 -GestureTest`) | `request.py`, `worker.py`, `features/gesture.py` | `windows` feature `fixture-gestures`, `runner.rs`, `win/input.rs` `drive` |
 
@@ -153,6 +153,7 @@ All in `pc/Extensions.cs` unless noted. Call the `Add*` methods from your `Init_
 | App list | `AddAppTag(Func<Process,string>)` (pc/features/SetupCheck.cs) | A word after an app in the app list ("notepad · 4312 · administrator"), or null |
 | Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing`, `MarksCleared` (Esc, "clear drawings", a new task), `ConversationCleared` (the plus button), `HomeReset` (Back: the home screen is at its first state again) | C# events: `TaskEnded += r => ...` |
 | Dictation | `voiceBegin` (`Func<bool,bool>`), `voiceEnd` (`Func<bool>`), `voiceDrop` (`Action`) | Take over push to talk from Windows speech (Native.cs asks these first). Used by offline speech (`pc/features/OfflineSpeech.cs`) |
+| Hands-free answer | `liveAnswer` (`Func<string,bool>`, HandsFree.cs) | Set by a feature whose running task waits on a clarifying question: gets a directed request heard while that task runs, returns true when delivered as the answer. Never called during a review. Approval words are never directed (`Spoken.Classify`) |
 
 Worked example, `pc/features/StepLimit.cs` (pairs with the Python file above):
 
