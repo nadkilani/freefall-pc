@@ -475,7 +475,13 @@ partial class Desktop {
         // overlays must stay hidden in that case. Focus only our own fixture
         // before asserting visibility, leaving TrackOverlays unchanged.
         if(Overlay.GetForegroundWindow()!=ph){
-            for(int attempt=0;attempt<3 && Overlay.GetForegroundWindow()!=ph;attempt++){
+            for(int attempt=0;attempt<8 && Overlay.GetForegroundWindow()!=ph;attempt++){
+                // On the hosted test machine the runner's own console window
+                // sometimes comes to the front and keeps it. After three
+                // tries, minimise whatever foreign window is in front (this
+                // is the self-test; the app never does it).
+                IntPtr front=Overlay.GetForegroundWindow();
+                if(attempt>=3 && front!=IntPtr.Zero && Overlay.ProcessOf(front)!=SelfPid)Overlay.ShowWindowAsync(front,6);
                 practice.Activate();
                 if(Overlay.GetForegroundWindow()!=ph){
                     await Task.Run(delegate{
@@ -637,6 +643,7 @@ static class Overlay {
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr h,int cmd);  // 6: minimise
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr h,uint flags);
     [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(POINT p,uint flags);
     [DllImport("user32.dll")] static extern bool GetMonitorInfo(IntPtr m,ref MONITORINFO info);
