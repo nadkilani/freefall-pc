@@ -88,6 +88,8 @@ if($p.ExitCode){throw "MSI extraction failed ($($p.ExitCode)) in $test"}
 foreach ($flavor in 'admin','portable'){
     $exe=@(Get-ChildItem "$test\$flavor" -Recurse -Filter JumpMaster.exe)
     if($exe.Count -ne 1){throw "Missing $flavor executable"}
+    & (Join-Path $exe[0].DirectoryName 'runtime\python.exe') -I -B pc/precompile.py --check
+    if($LASTEXITCODE){throw "Invalid $flavor worker bytecode"}
     $info=$exe[0].VersionInfo
     if($info.ProductName -ne "Jump Master" -or $info.FileDescription -ne "Jump Master" -or
        $info.FileVersion -ne "$version.0" -or $info.ProductVersion -ne $version){
