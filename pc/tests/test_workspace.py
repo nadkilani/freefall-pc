@@ -112,3 +112,19 @@ def test_demonstration_round_trip_and_safe_rehearsal(tmp_path):
             Expect(!b.Recipes().Any());
         }
     """)
+
+def test_coach_reasons_and_exact_replacement_spans(tmp_path):
+    run_checks(tmp_path, r"""
+        string body="Draft\r\nDraft\r\n  1.20 + 3 = 5\r\n2026-12-17 Friday\r\n{{input}}";
+        var h=EditorHint.Check(body,0);
+        Expect(h.Start==7 && h.Replacement=="" && h.Length==7);
+        h=EditorHint.Check(body,h.Start+h.Length);
+        Expect(h.Replacement=="4.20" && body.Substring(h.Start,h.Length)=="5");
+        h=EditorHint.Check(body,h.Start+h.Length);
+        Expect(h.Replacement=="Thursday" && body.Substring(h.Start,h.Length)=="Friday");
+        h=EditorHint.Check(body,h.Start+h.Length);
+        Expect(h.Replacement==null && body.Substring(h.Start,h.Length)=="{{input}}");
+        Expect(EditorHint.Check("1.2 + 3 = 4.2\r\n2026-12-17 Thursday\r\n",0)==null);
+        Expect(EditorHint.Check("1,200 + 1 = 100\r\n1++2=4\r\n=SUM(A1:A3)\r\n",0)==null);
+        Expect(EditorHint.Check("\n\néééé\néééé",0).Start==7);
+    ""","EditorHints.cs")
