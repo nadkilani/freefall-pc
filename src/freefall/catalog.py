@@ -70,8 +70,28 @@ class Catalog:
 
 
 # ------------------------------------------------------------------ parsing
+def _object(value: Any) -> dict[str, Any]:
+    """A nested catalog object; a string or list there makes the row malformed."""
+    if value is None:
+        return {}
+    if not isinstance(value, dict):
+        raise ValueError("expected a catalog object")
+    return value
+
+
+def _context(value: Any) -> int:
+    if value is None:
+        return 0
+    if isinstance(value, bool) or not isinstance(value, (int, str)):
+        raise ValueError("expected a context length")
+    size = int(value)
+    if size < 0:
+        raise ValueError("negative context length")
+    return size
+
+
 def _openrouter(entry: dict[str, Any]) -> Model | None:
-    arch = entry.get("architecture") or {}
+    arch = _object(entry.get("architecture"))
     inputs = arch.get("input_modalities") or []
     outputs = arch.get("output_modalities") or ["text"]
     if "text" not in outputs:
@@ -82,7 +102,7 @@ def _openrouter(entry: dict[str, Any]) -> Model | None:
         name=str(entry.get("name") or entry["id"]),
         vision="image" in inputs,
         tools="tools" in params,
-        context=int(entry.get("context_length") or 0),
+        context=_context(entry.get("context_length")),
     )
 
 
@@ -90,7 +110,7 @@ def _vercel(entry: dict[str, Any]) -> Model | None:
     if entry.get("type", "language") != "language":
         return None
     tags = entry.get("tags") or []
-    mods = entry.get("modalities") or {}
+    mods = _object(entry.get("modalities"))
     if "text" not in (mods.get("output") or ["text"]):
         return None
     return Model(
@@ -98,7 +118,7 @@ def _vercel(entry: dict[str, Any]) -> Model | None:
         name=str(entry.get("name") or entry["id"]),
         vision="vision" in tags or "image" in (mods.get("input") or []),
         tools="tool-use" in tags or "tools" in (entry.get("supported_parameters") or []),
-        context=int(entry.get("context_window") or 0),
+        context=_context(entry.get("context_window")),
     )
 
 
@@ -111,14 +131,18 @@ def parse(vendor: str, body: Any) -> list[Model]:
         raise CatalogError(f"{vendor} catalog: no model list in the answer")
     out = []
     for entry in data:
-        if not isinstance(entry, dict) or not entry.get("id"):
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not entry["id"].strip():
             continue
         try:
             model = PARSERS[vendor](entry)
-        except (TypeError, ValueError):
-            continue
+        except (TypeError, ValueError, AttributeError):
+            continue  # one malformed row never drops the whole list
         if model:
             out.append(model)
+    if not out:
+        # No usable model is a failed refresh, not a catalog: saved, it would hide
+        # every model for 24 hours, and the cached copy is the better answer.
+        raise CatalogError(f"the {vendor} catalog came back with no usable models")
     return sorted(out, key=lambda m: m.id)
 
 
@@ -151,15 +175,19 @@ def fetch(url: str, transport: httpx.BaseTransport | None = None) -> Any:
         trust_env=False,
         headers={"user-agent": USER_AGENT, "accept": "application/json"},
     ) as c:
-        resp = c.get(url)
-        if resp.status_code >= 400:
-            raise CatalogError(f"HTTP {resp.status_code} from {httpx.URL(url).host}")
-        if len(resp.content) > MAX_BYTES:
-            raise CatalogError(f"catalog from {httpx.URL(url).host} is larger than {MAX_BYTES // 2**20} MB")
-        try:
-            return resp.json()
-        except ValueError:
-            raise CatalogError(f"catalog from {httpx.URL(url).host} is not JSON") from None
+        with c.stream("GET", url) as resp:
+            if resp.status_code >= 400:
+                raise CatalogError(f"HTTP {resp.status_code} from {httpx.URL(url).host}")
+            # The cap holds while the body arrives, not after it is all in memory.
+            body = bytearray()
+            for chunk in resp.iter_bytes():
+                body += chunk
+                if len(body) > MAX_BYTES:
+                    raise CatalogError(f"catalog from {httpx.URL(url).host} is larger than {MAX_BYTES // 2**20} MB")
+            try:
+                return json.loads(bytes(body))
+            except ValueError:
+                raise CatalogError(f"catalog from {httpx.URL(url).host} is not JSON") from None
 
 
 def cache_path(cfg: Config, vendor: str) -> Path:
