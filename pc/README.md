@@ -15,11 +15,12 @@ Jump Master (formerly Freefall PC) is based on [Freefall](https://github.com/wal
 
 | Shortcut | Where | What it does |
 | --- | --- | --- |
-| **Esc twice** (within 1 s) | Anywhere | Emergency stop: ends the running task or Live session and releases held keys |
-| **Ctrl + Space** | Anywhere | Open or focus the floating companion (configurable in Settings) |
+| **Esc twice** (within 1 s) | While a task or Live runs | Stops the task or ends the Live session. It may not work over an administrator window |
+| **Ctrl + Space** | Anywhere while Jump Master runs | Opens the companion. Settings can change the shortcut |
 | **Ctrl + K** | Main window or companion | Jump to an open app by process name or ID without losing your draft |
-| **Ctrl + 1** to **Ctrl + 5** | Local commands results | Point directly at a numbered control result in Guide |
-| **Enter** | Task field | Start the task (or open the sharing review) |
+| **Ctrl + L** | Empty task box, Local commands | Lists the controls of the chosen app |
+| **Ctrl + 1** to **Ctrl + 5** | Empty task box, Local commands results | Points at a numbered control in Guide |
+| **Enter** | Task field | Sends the task. The sharing notice comes first when it is needed |
 | **Esc** (once) | Companion | Leaves a typed draft in place instead of dismissing it |
 
 ## Upgrading from Freefall PC
@@ -250,14 +251,14 @@ Background never moves your real mouse pointer; Drive does, and has passed autom
 
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
-| Live voice does not hear you while speaking | Speakers are active without headphones | Turn on **Headphones: talk over the reply** in Settings when wearing headphones, or wait until the spoken reply ends |
-| Live voice acts before you finish a sentence | Short pause triggered end-of-speech detection | Speak in one phrase, or shorten pauses mid-sentence |
-| Jump Master cannot click inside a window | Target app is running as administrator (elevated) or minimized | Restore minimized windows first; elevated windows require Settings → **Full access** → Run as administrator |
-| App does not appear in the app picker | App is Windows Terminal or a shared-frame Store app (`ApplicationFrameHost`) | Use **Whole desktop** in Drive mode instead of single-app Background |
-| `Ctrl + Space` does not open the companion | Another installed program claimed that global shortcut | Check the tray menu for the fallback shortcut, or choose a different one in Settings → **Shortcut to open the companion** |
-| Offline speech (Parakeet v3) fails to load | Missing Microsoft Visual C++ Redistributable (x64) | Install the x64 Visual C++ Redistributable and re-run **Check setup** in Settings |
-| A reviewed step fails with `stale_target` | The window moved, a form field changed, or the review timed out after 45 s | Re-run the task on the current screen and approve the fresh review |
-| Local Ollama or LM Studio times out | First model load can take up to 5 minutes | Wait for the model to warm up, or verify the server address (`127.0.0.1:11434` / `127.0.0.1:1234`) with **Check setup** |
+| Live voice does not hear you while it speaks | With speakers, the microphone is not sent while a reply plays | Wear headphones and turn on **Headphones: talk over the reply** in Settings, or wait until the reply ends |
+| Live voice acts before you finish a sentence | A pause mid-sentence counted as the end of your request | In Settings, **Live voice**, set **Pause before acting** to Balanced or Patient |
+| Jump Master cannot click inside a window | The app runs as administrator, or it is minimized | Restore a minimized window first. For apps that run as administrator, see [Full access](#full-access) |
+| An app is missing from the app list | Windows Terminal and Store apps drawn in a shared frame (Calculator, Settings) cannot be chosen | Use **Whole desktop** with Drive |
+| Ctrl + Space does not open the companion | Another program owns that shortcut | The tray menu shows the shortcut in use. Choose another in Settings, **Shortcut to open the companion** |
+| Offline speech (Parakeet v3) is unavailable | The Microsoft Visual C++ Redistributable (x64) is missing; Settings says so | Install the x64 Visual C++ Redistributable, then open Settings again |
+| A reviewed step fails with `stale_target` | The layout, a form value or the process changed after the review | Run the task again on the current screen. A review also expires after 45 seconds |
+| Ollama or LM Studio does not answer | The server is not running or the model is still loading | Run **Check setup** in Settings. Jump Master uses port 11434 for Ollama and 1234 for LM Studio |
 
 ## Developer rebuild
 

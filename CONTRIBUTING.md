@@ -17,7 +17,7 @@ Jump Master is the Windows 11 x64 WPF app under `pc/`, backed by the Python work
 You can verify changes to `pc/` on **Linux or macOS** without a Windows machine:
 
 ```bash
-pc/check.sh          # XAML parse, Bind.cs generation, C# 5 compile checks (standard + -GestureTest), all pc/ pytest suites
+pc/check.sh          # XAML parse, Bind.cs generation, C# 5 compile check, all pc/ pytest suites
 pc/check.sh --rust   # also Rust client/core tests and Windows-target clippy (-D warnings)
 pc/check.sh --all    # also the full Python test suite
 ```
