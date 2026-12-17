@@ -30,12 +30,19 @@ partial class Desktop {
     string guideActWant, guideRunIdentity="", guideRunApp="";
     bool guideActStarted;
     TextBlock guideActFacts;
+    Button reviewGuideStep;
     FrameworkElement guideActCard;
     readonly DispatcherTimer guideActWatch=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(150)};
 
     void Init_GuideAct(){
         guideActFacts=Ui.FactLine();
-        guideActCard=Ui.Card(guideActFacts);guideActCard.Visibility=Visibility.Collapsed;
+        var row=new DockPanel();
+        reviewGuideStep=Ui.Secondary("Review step","Review one action before allowing it",async delegate{
+            if(!String.IsNullOrWhiteSpace(Prompt.Text)){Add("Jump Master","Finish or clear your draft before reviewing the step.");return;}
+            await Run(reviewPointer:true);
+        });
+        DockPanel.SetDock(reviewGuideStep,Dock.Right);row.Children.Add(reviewGuideStep);row.Children.Add(guideActFacts);
+        guideActCard=Ui.Card(row);guideActCard.Visibility=Visibility.Collapsed;
         AddDashboardCard(540,delegate{return guideActCard;});
 
         On("guide_target",e=>{
@@ -53,13 +60,18 @@ partial class Desktop {
             guideRunIdentity=plan.Identity??"";guideRunApp=plan.App??"";
         };
         TaskEnded+=r=>{
-            if(guideActRun==null)return;
+            if(guideActRun==null){
+                if(r.Outcome!="done")ForgetGuideTargets();
+                else if(guideTargets.Count>0)ShowGuideTargets();
+                return;
+            }
             guideActRun=null;guideActStarted=false;guideActWatch.Stop();
             SetMode(1);   // back to Guide
         };
         HomeReset+=ForgetGuideTargets;
         ConversationCleared+=ForgetGuideTargets;
         ScopeChanged+=ForgetGuideTargets;
+        SettingsSaved+=ForgetGuideTargets;
 
         AddRunCheck(GuideFollowUp);
         AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){
@@ -124,9 +136,13 @@ partial class Desktop {
     }
     void ShowGuideTargets(){
         var t=guideTargets.LastOrDefault();
+        GuideTarget target;string want;
+        GuideActRules.Resolve(guideTargets,GuideActRules.Parse("Press it"),out target,out want);
+        reviewGuideStep.Visibility=Show(target!=null && !Busy);
         if(t!=null){
             // One fact line: what Guide pointed at, its state when seen, and the follow-up that changes it.
-            string hint=guideTargets.Count>1?"say which one to change":t.Role=="button"?"say press it to press it once":
+            string hint=target!=null?(want=="press"?"press once":"turn "+want):
+                guideTargets.Count>1?"say which one to change":t.Role=="button"?"say press it to press it once":
                 t.State=="on"?"say turn it off to change it":"say turn it on to change it";
             guideActFacts.Text=Ui.Facts("Guide pointed at "+(guideTargets.Count==1?t.Name:guideTargets.Count+" controls"),
                 guideTargets.Count==1?t.State:null,hint);
@@ -139,7 +155,8 @@ partial class Desktop {
     // A follow-up in Guide becomes one Background step through the normal approval.
     string GuideFollowUp(RunPlan plan){
         guideActRun=null;
-        if(plan.Mode!=1 || guideTargets.Count==0)return null;
+        if(plan.Mode!=1 || plan.Live || guideTargets.Count==0)return null;
+        if(plan.Vendor==7 && !plan.ReviewPointer)return null;
         var ask=GuideActRules.Parse(plan.Task);
         if(ask==null)return null;
         GuideTarget chosen;string want;
@@ -152,7 +169,7 @@ partial class Desktop {
         ForgetGuideTargets();
         guideActRun=chosen;guideActWant=want;guideActStarted=false;
         plan.Task=GuideActRules.ActText(chosen,want);
-        plan.Mode=2;SetMode(2);
+        plan.Mode=2;SetMode(2,false);
         guideActWatch.Start();
         return null;
     }
@@ -178,6 +195,10 @@ partial class Desktop {
         var here=new GuideTarget{Name="Dark mode",Role="checkbox",AutomationId="DarkMode",State="off",Identity=self,App="JumpMaster",
             Rect=new[]{20,30,60,16},Frame=new[]{128,96},Region=new double[]{100,80,640,480},Window=GuideWindow(self),At=DateTime.UtcNow};
         guideTargets.Add(here);
+        ShowGuideTargets();
+        if(reviewGuideStep.Visibility!=Visibility.Visible)throw new Exception("Missing review action");
+        var local=new RunPlan{Task="Press it",Mode=1,Vendor=7,App="JumpMaster",Identity=self};
+        if(GuideFollowUp(local)!=null || guideActRun!=null)throw new Exception("A local prompt started a step without the card");
         plan=new RunPlan{Task="Turn that on.",Mode=1,Vendor=1,App="JumpMaster",Identity=self};
         problem=GuideFollowUp(plan);
         if(problem!=null || guideActRun!=here || plan.Mode!=2 || mode!=2 || plan.Task!="Turn on checkbox \""+here.Name+"\"")

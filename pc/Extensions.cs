@@ -19,6 +19,7 @@ class RunPlan {
     public string Task, Scope, App, Identity;
     public int Mode, Vendor;
     public bool Live;   // a Live voice session (features/Live.cs): no task text
+    public bool ReviewPointer; // explicit Guide card request, never a free-form task
 }
 
 // A task that ended. Outcome: "done", "stopped" or "failed".
