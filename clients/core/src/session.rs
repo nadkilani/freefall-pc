@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use crate::backend::{AxAction, Backends};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
+use crate::pace::Pace;
 use crate::plan::{self, Mapping};
 use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
 use crate::protocol::*;
@@ -31,6 +32,10 @@ pub struct ClientConfig {
     /// `platform` in session.create (macos, windows, linux): the brain plans
     /// ctrl shortcuts on Windows and Linux. From the client name by default.
     pub platform: Option<String>,
+    /// How fast this client's own input goes out (#14). Never the checks.
+    pub pace: Pace,
+    /// `open` may start what the person approved (#18). Off: dry-run only.
+    pub open: bool,
 }
 
 impl ClientConfig {
@@ -42,6 +47,8 @@ impl ClientConfig {
             drive_consent: false,
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
+            pace: Pace::Normal,
+            open: false,
         }
     }
 }
@@ -120,6 +127,13 @@ pub struct Client<T: Transport> {
     queue: VecDeque<WireCommand>,
     /// When the `wait` at the front of the queue is over.
     wake: Option<Instant>,
+    /// When the pace's pause before the command at the front is over, and
+    /// which command it was taken for (#14).
+    pace_wake: Option<(String, Instant)>,
+    /// The pace's pause before each line; tests shorten it.
+    pub pace_pause: Duration,
+    /// Sleeps the gap between typed pieces; tests use a simulated clock.
+    sleeper: Box<dyn FnMut(Duration)>,
     /// Results not sent yet.
     finished: Vec<CommandResult>,
     scoped_takeover: bool,
@@ -167,6 +181,9 @@ impl<T: Transport> Client<T> {
             arbiter: InputArbiter::new(),
             queue: VecDeque::new(),
             wake: None,
+            pace_wake: None,
+            pace_pause: crate::pace::SLOW_PAUSE,
+            sleeper: Box::new(std::thread::sleep),
             finished: Vec::new(),
             scoped_takeover: false,
             stopped: false,
@@ -414,7 +431,8 @@ impl<T: Transport> Client<T> {
     /// that is over. Returns early when a `wait` ends before `timeout`.
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
         let left = |t: Instant| t.saturating_duration_since(Instant::now());
-        let timeout = self.wake.map_or(timeout, |t| timeout.min(left(t)));
+        let next = self.wake.into_iter().chain(self.pace_wake.as_ref().map(|(_, t)| *t)).min();
+        let timeout = next.map_or(timeout, |t| timeout.min(left(t)));
         let text = match self.t.recv(timeout)? {
             // Only when nothing has arrived: a stop already sent comes first.
             None => {
@@ -448,6 +466,7 @@ impl<T: Transport> Client<T> {
                     // nothing stays held; the brain forgets its holds here too.
                     self.queue.clear();
                     self.wake = None;
+                    self.pace_wake = None;
                     self.release_input();
                 }
                 self.labels.push(l.label.clone());
@@ -518,6 +537,28 @@ impl<T: Transport> Client<T> {
                     break;
                 }
                 self.wake = None;
+            }
+            // The pace's pause before a line that posts input, taken like a
+            // wait: frames, Stop and takeover go on, and the line is checked
+            // against the screen after it, right before it posts (#14).
+            if !self.stopped
+                && !self.cfg.mode.posts_nothing()
+                && let Ok(line) = lines::parse(&c.line)
+                && !self.cfg.pace.before(&line).is_zero()
+            {
+                let now = Instant::now();
+                let due = match &self.pace_wake {
+                    Some((id, due)) if *id == c.cmd_id => *due,
+                    _ => {
+                        let due = now + self.pace_pause;
+                        self.pace_wake = Some((c.cmd_id.clone(), due));
+                        due
+                    }
+                };
+                if now < due {
+                    break;
+                }
+                self.pace_wake = None;
             }
             let result = self.execute(&c);
             if self.queue.is_empty() {
@@ -636,7 +677,7 @@ impl<T: Transport> Client<T> {
             self.recheck(seq)?;
         }
         self.before_post()?;
-        match self.b.input.post(&events, self.cfg.mode, target) {
+        match self.post_paced(&line, &events, target) {
             Ok(via) => Ok(json!({ "via": via })),
             Err(e) => {
                 // Part of the events may have gone out: let go of anything
@@ -658,6 +699,44 @@ impl<T: Transport> Client<T> {
                 Err(e)
             }
         }
+    }
+
+    /// Post a line's events. At a slow pace, typed text in Background mode
+    /// goes out in pieces with a gap between them, and the user monitor is
+    /// asked again before each piece after the first: Esc twice or a
+    /// takeover stops the line within one gap (#14).
+    fn post_paced(
+        &mut self,
+        line: &Line,
+        events: &[plan::PlannedEvent],
+        target: Option<TargetBinding>,
+    ) -> Result<&'static str, String> {
+        let (pieces, gap) = match line {
+            Line::Type { text } if self.cfg.mode == Mode::Background => self.cfg.pace.typing(text),
+            _ => (Vec::new(), Duration::ZERO),
+        };
+        if pieces.len() < 2 {
+            return self.b.input.post(events, self.cfg.mode, target);
+        }
+        let mut via = "";
+        for (i, piece) in pieces.into_iter().enumerate() {
+            if i > 0 {
+                (self.sleeper)(gap);
+                if self.poll_user()? != Decision::Ignore || self.stopped {
+                    return Err("interrupted by user".into());
+                }
+            }
+            via = self
+                .b
+                .input
+                .post(&[plan::PlannedEvent::Unicode { text: piece }], self.cfg.mode, target)?;
+        }
+        Ok(via)
+    }
+
+    /// How the gaps between typed pieces are slept (tests: a simulated clock).
+    pub fn set_sleeper(&mut self, sleeper: Box<dyn FnMut(Duration)>) {
+        self.sleeper = sleeper;
     }
 
     /// Let go of every key and button the agent holds (drive mode), as a stop
@@ -854,6 +933,7 @@ impl<T: Transport> Client<T> {
         };
         let released = self.release_input();
         self.wake = None;
+        self.pace_wake = None;
         let cmd_ids: Vec<String> = self.queue.drain(..).map(|c| c.cmd_id).collect();
         let at = self.now();
         self.finished.extend(cmd_ids.iter().map(|id| CommandResult {

@@ -51,6 +51,10 @@ Windows English speech recognition runs locally. The provider gets accepted requ
 
 Click **Pause** during Background, or click, scroll or type directly in the target app. The worker exits, dropping queued input and stopping screen sharing. **Resume** requests fresh approval and starts again with the same process identity, current screen and recent acknowledged steps. Review any changes that happened before the pause. A model can still repeat a step. **Stop** discards the paused request. Already completed changes stay in place.
 
+## Action pace
+
+Settings, **Action pace**, sets how fast Freefall's own clicks and typing go out in Background. **Normal** is the usual speed. **Slow, to learn by watching** waits about a second before each click, key and typed line, and types one character at a time (a long line goes out a few characters at a time, so no step takes more than about 8 seconds longer). The model, the model service and every check stay the same: Freefall still checks the app right before each step, and Stop, Esc twice or your own click in the app stops a slow step at once. There is no faster setting: Normal already sends each step without waiting, and the waits that remain are for the app to respond.
+
 ## Controls
 
 - Ctrl + Enter runs your request. Press Stop, use the tray menu, or press Esc twice within a second during a real task, in any app or in Freefall's own windows. One Esc in a text box that holds text closes nothing and clears nothing: press Esc again to close. The Esc shortcut can fail while an elevated window has focus. Use Stop in that case.

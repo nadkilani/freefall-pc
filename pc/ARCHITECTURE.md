@@ -83,6 +83,7 @@ One feature is one Python file and one C# file, both new:
 | `@memory_lines` | `fn(ctx)` returns `str`, a list or `None` | Extra lines for the brain's memory text (not for Local commands) |
 | `@on_start` | `fn(ctx)` | The request is accepted, before the client starts |
 | `@on_end` | `fn(ctx, outcome)` | `"done"`, `"stopped"` or `"error"` |
+| `@client_args` | `fn(ctx)` returns a list of flags | Flags for the native client's command line, only from `hooks.CLIENT_FLAGS` (`--marks`, `--pace-slow`, `--open`); any other flag refuses the task |
 
 A message hook returns `None` to pass the event on, `hooks.DROP` (or `[]`) to drop it, a dict to replace it, or a list of dicts to replace it with several (inject before or after). To hold a message, drop it, keep it in `ctx.state`, and send it later. Binary frames and the first `session.create` are never hooked. A hook that raises is logged and the message goes on unchanged, so a safety hook must not raise: catch and return `DROP`.
 

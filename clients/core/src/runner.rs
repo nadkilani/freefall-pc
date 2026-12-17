@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use crate::backend::Backends;
 use crate::fakes;
+use crate::pace::Pace;
 use crate::privacy::{CaptureScope, TargetBinding, private_display};
 use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, Mode};
 use crate::safety::MONITOR_LOST;
@@ -28,6 +29,11 @@ pub struct Args {
     pub private: Option<String>,
     pub fake: bool,
     pub seconds: u64,
+    /// `--pace-slow`: a pause before each step and typing you can follow (#14).
+    pub pace: Pace,
+    /// `--open`: `open` lines may start an app or show a folder or link the
+    /// person approved (#18; the Freefall PC worker reviews each one first).
+    pub open: bool,
 }
 
 const CLIENT_FLAGS: &[&str] = &[
@@ -37,6 +43,8 @@ const CLIENT_FLAGS: &[&str] = &[
     "--private",
     "--seconds",
     "--fake",
+    "--pace-slow",
+    "--open",
     "--help",
     "-h",
 ];
@@ -49,6 +57,8 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         private: None,
         fake: false,
         seconds: 30,
+        pace: Pace::Normal,
+        open: false,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -66,6 +76,8 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--private" => a.private = Some(value()?),
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
+            "--pace-slow" => a.pace = Pace::Slow,
+            "--open" => a.open = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
@@ -86,6 +98,10 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if a.mode == Mode::Background && a.private.is_none() {
         return Err("background mode acts on one app: add --private APP, for example --private notepad".into());
     }
+    // Opening is an act on the person's desktop: Background on a bound app only.
+    if a.open && a.mode != Mode::Background {
+        return Err("--open needs --mode background".into());
+    }
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
         return Err("--text needs a non-empty request".into());
     }
@@ -93,7 +109,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
 }
 
 pub const USAGE: &str =
-    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
+    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--pace-slow] [--open]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -190,6 +206,8 @@ pub fn run_with_output(
     }
     let mut cfg = ClientConfig::new(client_name);
     cfg.mode = a.mode;
+    cfg.pace = a.pace;
+    cfg.open = a.open;
     if a.mode == Mode::Drive {
         if a.private.as_deref() != Some("freefall-fixture") || std::env::var_os("FREEFALL_PC_PROOFS").is_none() {
             return Err("foreground unavailable".into());
