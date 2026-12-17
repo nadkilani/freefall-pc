@@ -199,9 +199,9 @@ def active(ctx):
 def _state(ctx):
     return ctx.state.setdefault("live", {"on": False, "seen_on": False, "agent": None, "usage": None,
                                          "id": secrets.token_hex(6), "started": None, "ending": None,
-                                         "early": EarlyAudio(), "muted": False, "seq": 0, "marks": {}, "failed": False,
+                                         "early": EarlyAudio(), "muted": False, "seq": 0, "marks": {},
                                          "framed": False, "flowing": False, "wait": None, "why": None,
-                                         "typed": [], "lines": {}, "asks": {}, "barge_ins": 0})
+                                         "input_closed": False, "typed": [], "lines": {}, "asks": {}, "barge_ins": 0})
 
 
 def preload(providers=None):
@@ -269,8 +269,19 @@ def load_early(ctx):
         preload([ctx.request["live"]["provider"]])
 
 
+def _close_input(s):
+    # End can race live.state, the first frame and already scheduled callbacks.
+    # Close the gate synchronously, before waiting for the brain to acknowledge.
+    s["input_closed"] = True
+    s["early"].clear()
+    s["typed"].clear()
+    if s["wait"] is not None:
+        s["wait"].cancel()
+
+
 def _turn_off(ctx):
     s = _state(ctx)
+    _close_input(s)
     if s["on"] or not s["seen_on"]:
         ctx.send_to_brain("live.stop", {})
 
@@ -293,7 +304,7 @@ def live_mute(ctx, msg):
 @hooks.on_op("audio")
 def audio(ctx, msg):
     s = _state(ctx)
-    if not active(ctx) or ctx.stopping or s["failed"] or s["muted"]:
+    if not active(ctx) or ctx.stopping or s["input_closed"] or s["muted"]:
         return
     pcm, seq = msg.get("pcm"), msg.get("seq", 0)
     if msg.get("barge") is True:
@@ -332,7 +343,7 @@ def _replay(ctx):
     """The audio heard while the session connected, in order, before any newer
     audio; from then on audio goes straight through."""
     s = _state(ctx)
-    if s["flowing"] or not s["on"]:
+    if s["flowing"] or not s["on"] or s["input_closed"] or ctx.stopping:
         return
     s["flowing"] = True
     if s["wait"] is not None:
@@ -352,17 +363,20 @@ def typed(ctx, msg):
     """Typed in the companion while Live is on: a typed request to the Live model."""
     s = _state(ctx)
     text = msg.get("text")
-    if not active(ctx) or ctx.stopping or s["failed"]:
+    if not active(ctx) or ctx.stopping or s["input_closed"]:
         return
     if not isinstance(text, str) or not text.strip() or len(text) > MAX_TYPED or "\0" in text:
         events.log("live: a typed line could not be read")
         return
     if s["on"] and s["agent"] is not None:
-        return _type(s["agent"], text.strip())
+        return _type(ctx, s["agent"], text.strip())
     s["typed"].append(text.strip())
 
 
-async def _type(agent, text):
+async def _type(ctx, agent, text):
+    s = _state(ctx)
+    if ctx.stopping or s["input_closed"] or not s["on"] or agent is not s["agent"]:
+        return
     try:
         await agent.request_text(text)
     except Exception as exc:  # noqa: BLE001 - the session goes on; the person can say it
@@ -374,13 +388,13 @@ def _flush_typed(ctx):
     pending, s["typed"] = s["typed"], []
     for text in pending:
         if s["agent"] is not None:
-            asyncio.ensure_future(_type(s["agent"], text))
+            asyncio.ensure_future(_type(ctx, s["agent"], text))
 
 
 @hooks.on_op("live_stop")
 def live_stop(ctx, msg):
     if active(ctx):
-        ctx.send_to_brain("live.stop", {})
+        _turn_off(ctx)
 
 
 @hooks.on_brain_media
@@ -401,6 +415,9 @@ def state(ctx, event):
     s = _state(ctx)
     on = data.get("on") is True
     error = data.get("error")
+    if on and (s["input_closed"] or ctx.stopping):
+        ctx.send_to_brain("live.stop", {})
+        return None
     ctx.emit("live_state", on=on, provider=str(data.get("provider") or "")[:200],
              error=str(error)[:300] if error else None)
     if on and not s["on"]:
@@ -416,10 +433,7 @@ def state(ctx, event):
             s["usage"] = asyncio.ensure_future(_report_usage(ctx))
     elif not on:
         was_on, s["on"] = s["on"], False
-        if not was_on:
-            s["failed"] = True  # Live did not start: what was heard goes nowhere
-        s["early"].clear()
-        s["typed"].clear()
+        _close_input(s)
         if error and s["why"] is None and not ctx.stopping:
             events.log("live ended: " + str(error)[:300])
             s["why"] = plain_end(ctx.request["live"].get("provider"), str(error), started=was_on)
@@ -520,7 +534,7 @@ def end(ctx, outcome):
     for name in ("usage", "ending", "wait"):
         if s[name] is not None:
             s[name].cancel()
-    s["early"].clear()
+    _close_input(s)
     if active(ctx):
         events.log(f"live: {s['barge_ins']} barge-ins")
 
