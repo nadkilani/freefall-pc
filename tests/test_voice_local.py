@@ -190,6 +190,7 @@ def test_language_codes_normalize_and_reject_junk():
     assert normalize_language("ES") == "es" and normalize_language("pt-BR") == "pt"
     assert normalize_language("pt_BR") == "pt" and normalize_language("zh-Hans") == "zh"
     assert language_name("es") == "Spanish" and language_name("hi") == "Hindi"
+    assert normalize_language("fa-IR") == "fa" and language_name("fa") == "Persian"
     for bad in ("--provider", "español", "e", "es es", "12"):
         with pytest.raises(ValueError):
             normalize_language(bad)
@@ -203,6 +204,8 @@ def test_planner_prompt_names_the_language_and_keeps_commands_english():
     es = system_prompt(language="es")
     assert "the user speaks Spanish" in es and "Command words stay in English" in es
     assert system_prompt(language="ja").count("Japanese") >= 2
+    fa = system_prompt(language="fa")
+    assert "the user speaks Persian" in fa and "Command words stay in English" in fa
 
 
 # ------------------------------------------------------- loopback guarantee
@@ -414,6 +417,52 @@ def test_gemini_transcription_names_the_language_in_its_prompt():
     es = make_stt("gemini:gemini-3.5-flash-lite", Config(stt_language="es"))
     assert isinstance(es, GeminiTranscription) and es.prompt.startswith("The speaker uses Spanish.")
     assert make_stt("gemini:x", Config()).prompt == GeminiTranscription._PROMPT
+
+
+def test_gemini_4_transcription_sets_low_thinking_and_retries_on_400(monkeypatch):
+    payloads: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        payloads.append(body)
+        if len(payloads) == 1:
+            return httpx.Response(
+                200,
+                json={
+                    "candidates": [
+                        {
+                            "content": {
+                                "parts": [
+                                    {"text": "internal thought", "thought": True},
+                                    {"text": "打开浏览器"},
+                                ]
+                            }
+                        }
+                    ]
+                },
+            )
+        if "thinkingConfig" in body["generationConfig"]:
+            return httpx.Response(400, json={"error": {"message": "thinkingConfig unsupported"}})
+        return httpx.Response(
+            200,
+            json={"candidates": [{"content": {"parts": [{"text": "fallback ok"}]}}]},
+        )
+
+    monkeypatch.setattr(
+        "freefall.audio.stt.client",
+        lambda _base_url: httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    stt = make_stt("gemini:gemini-4-hydrogen", Config(stt_language="zh"))
+
+    assert asyncio.run(stt.transcribe(b"\0\0" * 1600, 16000)) == "打开浏览器"
+    assert payloads[0]["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "low"}
+    assert payloads[0]["generationConfig"]["maxOutputTokens"] == 1024
+
+    # When a model rejects thinkingConfig with HTTP 400, retry once without it.
+    assert asyncio.run(stt.transcribe(b"\0\0" * 1600, 16000)) == "fallback ok"
+    assert "thinkingConfig" in payloads[1]["generationConfig"]
+    assert "thinkingConfig" not in payloads[2]["generationConfig"]
 
 
 # ------------------------------------------------------------------ doctor

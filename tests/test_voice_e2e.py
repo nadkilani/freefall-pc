@@ -94,15 +94,47 @@ def test_noise_tags_are_not_a_request():
         "Stopp!",
         "pare",
         "وقف.",
+        "ایست",
+        "بایست!",
+        "توقف کن",
+        "لغو کن",
+        "بس کن",
+        "نگه‌دار",
+        "لطفاً بایست",
         "توقف",
         "توقّف",
         "قف!",
         "كفى",
         "停止。",
+        "停一下！",
+        "停一停",
+        "先停一下。",
+        "Freefall，請停一下。",
+        "请停一下",
+        "请停止。",
+        "請停止",
+        "停下来",
+        "停下來。",
+        "別動！",
         "やめて",
         "멈춰",
         "Стоп!",
         "रुको",
+        "Stop! Stop! Stop! Stop!",
+        "stop " * 12,
+        "Stop it! Stop it!",
+        "Stop! Stop it! Stop now!",
+        "Freefall, stop, stop, stop, stop, please.",
+        "never mind, never mind",
+        "Hör auf! Hör auf!",
+        "停止,停止,停止,停止",
+        "stop stop stop stop stop stop",
+        "停停停",
+        "停 停停",
+        "やめてやめて",
+        "بس کن، بس کن!",
+        "لغو، لغو",
+        "请停一下，请停一下",
     ],
 )
 def test_stop_words(text):
@@ -113,15 +145,40 @@ def test_stop_words(text):
     "text",
     [
         "stop the timer",
+        "停止播放",
+        "请不要停止。",
+        "先停一下音乐",
+        "請打開「停止」按鈕",
+        "取消订阅",
+        "输入停一下",
         "open the stopwatch",
         "type stop",
         "cancel my subscription",
         "para el correo",
         "arrête la musique",
         "توقف عن التشغيل الآن واغلق النافذة",
+        "تایمر را متوقف کن",
+        "لغو اشتراک من",
         "[BLANK_AUDIO]",
         "",
         "Open the notes fixture",
+        "stop stop stop stop the music",
+        "stop it stop it and open Mail",
+        "don't stop, don't stop",
+        "it",
+        "please",
+        # A stop word inside a request stays a request, repeated or not.
+        "stop the timer at 5",
+        "Stop, stop the timer at 5.",
+        "don't stop the video",
+        "stop stop don't stop the video",
+        "停停停播放",
+        "停止停止停止播放",
+        "在5点停止计时器",
+        "不要停止视频",
+        "ویدیو را متوقف نکن",
+        "تایمر را ساعت ۵ متوقف کن",
+        "بس کن را تایپ کن",
     ],
 )
 def test_not_stop_words(text):
@@ -276,12 +333,12 @@ def test_spoken_stop_when_idle_plans_nothing(lang, offline, whisper, monkeypatch
     assert offline == []
 
 
-@pytest.mark.parametrize("how", ["voice-en", "voice-fr", "voice-ar", "esc"])
+@pytest.mark.parametrize("how", ["voice-en", "voice-fr", "voice-ar", "repeated", "mandarin", "esc"])
 def test_stop_mid_task_stops_before_the_next_command(how, offline, whisper, monkeypatch):  # noqa: F811
     """Check 4: the first command waits for its ack; a spoken "stop" (or Esc
     twice) then ends the task and no later command comes down."""
     as_brain_host(monkeypatch, "macos")
-    lang = how.removeprefix("voice-") if how != "esc" else "en"
+    lang = how.removeprefix("voice-") if how.startswith("voice-") else "en"
     whisper.text = RECORDED[f"{lang}_open_type"]
 
     async def body(c, created, planner):
@@ -292,7 +349,10 @@ def test_stop_mid_task_stops_before_the_next_command(how, offline, whisper, monk
         if how == "esc":
             await c.send("computer.input.nack", scope="escape", cmd_ids=[], released=[])
         else:
-            whisper.text = RECORDED[f"{lang}_stop"]
+            # "repeated" and "mandarin" reuse the recorded English "stop" for
+            # the speech check; only the fake transcript differs.
+            typed = {"repeated": "Stop! Stop! Stop! Stop!", "mandarin": "请停一下。"}
+            whisper.text = typed.get(how, RECORDED[f"{lang}_stop"])
             await c.speak(f"{lang}_stop")
         await c.wait(paused, start=mark)
         c.hold.set()
@@ -376,4 +436,45 @@ def test_cloud_speech_names_openai_and_sends_the_audio_once(offline, monkeypatch
 
     wire(cfg, body, monkeypatch)
     assert posts == ["https://api.openai.com/v1/audio/transcriptions"]
+    assert offline == []
+
+
+@pytest.mark.parametrize("word", ["停", "停止", "停下", "别动", "取消", "やめて", "止めて", "ストップ", "止まれ"])
+def test_repeated_stop_with_optional_separators(word):
+    for text in (word * 2, word * 3, f"{word}，{word * 2}", f"{word * 2}、{word}"):
+        assert is_stop(text + "！"), text
+    assert not is_stop(word * 4)
+    assert not is_stop(f"{word * 2}、{word * 2}")
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["不要停停停", "停止停止播放", "取消取消订阅", "停，止停止", "やめてやめてと書いて", "stopstop", "멈춰멈춰"],
+)
+def test_joined_stops_only_match_whole_chinese_or_japanese_requests(text):
+    assert not is_stop(text)
+
+
+@pytest.mark.parametrize("lang, text", [("zh", "停停停！"), ("zh", "停，停停！"), ("ja", "やめてやめて")])
+def test_joined_stop_interrupts_before_the_next_command(lang, text, offline, whisper, monkeypatch):  # noqa: F811
+    as_brain_host(monkeypatch, "macos")
+    # The WAV supplies speech energy. The fake recognizer supplies the transcript.
+    whisper.text = text
+
+    async def body(c, created, planner):
+        c.hold.clear()
+        await c.send("input.text.append", text="test")
+        await c.wait(lambda e: e["type"] == "computer.commands")
+        mark = len(c.events)
+        await c.speak("en_stop")
+        response = await c.wait(lambda e: paused(e) or e["type"] == "error", start=mark)
+        c.hold.set()
+        await c.wait(finished, start=mark)
+        await c.settle()
+        assert paused(response), (response["data"], c.lines)
+        assert c.lines == [FIRST]
+        assert c.of("task.updated")[-1]["state"] == "stopped"
+        assert len(planner.calls) == 1 and c.of("error") == []
+
+    wire(local(lang), body, monkeypatch)
     assert offline == []
