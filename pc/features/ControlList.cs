@@ -4,10 +4,11 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 // Labels stay in this short-lived view, outside the spoken reply and task history.
-// Selecting a label only prepares a Guide request. The next run resolves it afresh.
+// A label drafts a request. Point runs the read-only lookup immediately.
 partial class Desktop {
     readonly List<StackPanel> controlLists=new List<StackPanel>();
     readonly List<KeyValuePair<string,string>> listedControls=new List<KeyValuePair<string,string>>();
@@ -16,6 +17,8 @@ partial class Desktop {
     bool listingControls;
 
     void Init_ControlList(){
+        Prompt.PreviewKeyDown+=PointByNumber;
+        AddRunCheck(PointSpokenChoice);
         AddDashboardCard(535,BuildControlList);
         AddCompanionCard(535,BuildControlList);
         TaskStarting+=plan=>{
@@ -79,35 +82,79 @@ partial class Desktop {
             bool visible=!listingControls && listedControls.Count>0;
             ((FrameworkElement)panel.Tag).Visibility=Show(visible);
             if(!visible)continue;
-            panel.Children.Add(Ui.FactLine("Choose a name to draft a Guide request"));
+            panel.Children.Add(Ui.FactLine("Say “show me number one” or use Ctrl + number"));
             int index=0;
             foreach(var item in listedControls){
                 string name=item.Key;
                 var line=Ui.Facts((++index).ToString(),name,item.Value);
-                var button=Ui.Plain(line,"Show me "+name,delegate{DraftControl(name);});
+                var button=Ui.Plain(line,"Draft a request to show "+name,delegate{DraftControl(name);});
                 button.HorizontalContentAlignment=HorizontalAlignment.Left;
                 button.Content=Ui.Text(line,Theme.Small,Token.Ink);
-                panel.Children.Add(button);
+                var row=new DockPanel();
+                var point=Ui.Plain("Point","Point to "+name+" in Guide (Ctrl + "+index+")",async delegate{await PointControl(name);});
+                DockPanel.SetDock(point,Dock.Right);
+                row.Children.Add(point);row.Children.Add(button);
+                panel.Children.Add(row);
             }
         }
     }
 
-    void DraftControl(string label){
+    string PointSpokenChoice(RunPlan plan){
+        if(plan.Live || plan.Vendor!=7)return null;
+        int n=Spoken.ControlNumber(plan.Task);
+        if(n==0)return null;
+        if(listingControls || !listExpiry.IsEnabled || listIdentity==null || listIdentity!=plan.Identity ||
+            n>listedControls.Count)return "That number isn’t in the current list. Try list controls again.";
+        plan.Task="Show me "+listedControls[n-1].Key;
+        plan.Mode=1;
+        SetMode(1);
+        return null;
+    }
+
+    async void PointByNumber(object sender,KeyEventArgs e){
+        if(e.Handled || e.IsRepeat || Keyboard.Modifiers!=ModifierKeys.Control ||
+            listingControls || listedControls.Count==0 || (sender==draft && !expanded))return;
+        int i=(int)e.Key-(int)Key.D1;
+        if(i<0 || i>=listedControls.Count)return;
+        e.Handled=true;
+        await PointControl(listedControls[i].Key);
+    }
+
+    async Task PointControl(string label){
+        if(DraftControl(label))await Run();
+    }
+
+    bool DraftControl(string label){
         int index=Scope.SelectedIndex;
-        if(Busy || reviewing || live || cfg.Vendor!=7 || listIdentity==null ||
-           index<0 || identities[index]!=listIdentity || !String.IsNullOrEmpty(Prompt.Text))return;
+        if(Busy || reviewing || live || liveStarting || paused || recording || speech!=null || speechPending ||
+           workspaceOpen || replacing || cfg.Vendor!=7 || listIdentity==null || listingControls ||
+           index<0 || identities[index]!=listIdentity || !listedControls.Exists(c=>c.Key==label))return false;
+        if(!String.IsNullOrEmpty(Prompt.Text)){
+            Add("Jump Master","Finish or clear your draft before choosing a control.");
+            return false;
+        }
         ClearControlList();
         SetMode(1);
         Prompt.Text="Show me "+label;
         if(Floating)Expand(true);else{Prompt.Focus();Prompt.CaretIndex=Prompt.Text.Length;}
+        return true;
     }
 
     Task Check_ControlList(){
         ReadControlList(new object[]{new Dictionary<string,object>{{"name","Save_as"},{"role","button"}}});
         DrawControlLists();
-        if(controlLists[0].Children.Count!=2 || !(controlLists[0].Children[1] is Button))
+        if(controlLists[0].Children.Count!=2 || !(controlLists[0].Children[1] is DockPanel) ||
+            ((DockPanel)controlLists[0].Children[1]).Children.Count!=2)
             throw new Exception("Missing control choice");
+        listIdentity="test";listExpiry.Start();
+        var plan=new RunPlan{Vendor=7,Mode=3,Identity="test",Task="show me number one"};
+        var priorMode=mode;
+        if(PointSpokenChoice(plan)!=null || plan.Mode!=1 || plan.Task!="Show me Save_as")
+            throw new Exception("Spoken choice did not point in Guide");
+        SetMode(priorMode);
         ClearControlList();
+        plan.Task="show me number one";
+        if(PointSpokenChoice(plan)==null)throw new Exception("A stale number was accepted");
         if(controlLists[0].Children.Count!=0)throw new Exception("Control choices remained");
         return Task.FromResult(true);
     }

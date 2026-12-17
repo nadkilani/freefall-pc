@@ -28,6 +28,39 @@ def discover(text, elements):
     if not match:
         return None
     query = (match[1] or "").strip().casefold()
+    return ranked_controls(elements, query)
+
+
+def suggestion_rank(query, label):
+    if query == label:
+        return 0
+    if label.startswith(query):
+        return 1
+    if query in label:
+        return 2
+    words = label.split()
+    if all(any(word.startswith(part) for word in words) for part in query.split()):
+        return 3
+    # One typo, including a transposition. Never used to resolve an action.
+    if min(len(query), len(label)) >= 4 and abs(len(query) - len(label)) <= 1:
+        a, b = sorted((query, label), key=len)
+        i = next((n for n, (x, y) in enumerate(zip(a, b)) if x != y), len(a))
+        if len(a) != len(b):
+            if a[i:] == b[i+1:]:
+                return 4
+        elif a[i+1:] == b[i+1:] or a[i:i+2][::-1] + a[i+2:] == b[i:]:
+            return 4
+    return None
+
+
+def suggest(name, elements):
+    query = re.sub(r"^(?:the |a )| (?:button|checkbox|tab|link)$", "", name.casefold()).strip()
+    if len(query) < 2 or len(query) > 48:
+        return []
+    return ranked_controls(elements, query, suggestions=True)
+
+
+def ranked_controls(elements, query, suggestions=False):
     controls = [el for el in elements if available(el)]
     # Uniqueness has to hold across all aliases, even on roles we don't list.
     counts = Counter(name for el in controls for name in names(el))
@@ -35,7 +68,7 @@ def discover(text, elements):
     for el in controls:
         if el.get("role") not in ROLES:
             continue
-        best = None
+        best, rank = None, 99
         for field in FIELDS:
             value = el.get(field)
             if not isinstance(value, str):
@@ -43,18 +76,17 @@ def discover(text, elements):
             name = value.strip()
             # Match WPF string.Length so a dropped emoji never shifts the numbers.
             if (not name or not name.isprintable() or len(name.encode("utf-16-le")) > 96
-                    or name.endswith((".", "!", "?")) or counts[name.casefold()] != 1
-                    or query not in name.casefold()):
+                    or name.endswith((".", "!", "?")) or counts[name.casefold()] != 1):
                 continue
-            if name.casefold() == query:
-                best = name
-                break
-            if best is None:
-                best = name
+            label = name.casefold()
+            score = (suggestion_rank(query, label) if suggestions else
+                     0 if label == query else 1 if query in label else None)
+            if score is not None and score < rank:
+                best, rank = name, score
         if best is not None:
-            matches.append((el["n"], best, el["role"]))
-    matches.sort(key=lambda item: item[1].casefold() != query)
-    return matches
+            matches.append((rank, (el["n"], best, el["role"])))
+    matches.sort(key=lambda item: item[0])
+    return [item for _, item in matches]
 
 
 def guide_script(matches, mode):

@@ -527,6 +527,16 @@ partial class Desktop {
         var failures=new List<string>();
         Action<bool,string> expect=(ok,what)=>{if(!ok)failures.Add(what);};
         LiveRuleChecks.Run(expect);
+        int vendor=cfg.Vendor;
+        identities.Add("123-456");
+        try{
+            cfg.Vendor=7;
+            // Live with Local commands selected plans with a voice service, so the
+            // offline Local commands consent never covers the microphone.
+            int slot=identities.Count-1,planner=LivePlanner();
+            expect(planner!=7 && planner!=0,"Live with Local commands names a voice service");
+            expect(SharedKeyFor(slot,true,planner)!=SharedKeyFor(slot,false,7),"Local commands consent must not open the microphone");
+        }finally{cfg.Vendor=vendor;identities.RemoveAt(identities.Count-1);}
         if(Marshal.SizeOf(typeof(Input))!=40)failures.Add("SendInput's INPUT is "+Marshal.SizeOf(typeof(Input))+" bytes, want 40 on x64");
 
         // The request a Live session sends, through the same hooks as a task.

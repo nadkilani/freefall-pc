@@ -71,6 +71,7 @@ partial class Desktop {
         draft=new TextBox{Background=Brushes.Transparent,BorderThickness=Theme.NoBorder,Padding=Theme.NoBorder,
             TextWrapping=TextWrapping.Wrap,MaxHeight=Theme.DraftMax,MaxLength=3000,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         System.Windows.Automation.AutomationProperties.SetName(draft,"Ask Jump Master");
+        draft.PreviewKeyDown+=PointByNumber;
         watermark=Ui.Text("Ask Jump Master",Theme.Body,Token.InkFaint);watermark.Margin=Theme.CaretNudge;watermark.IsHitTestVisible=false;
         input.Children.Add(draft);input.Children.Add(watermark);
         draft.TextChanged+=delegate{

@@ -7,7 +7,7 @@ from freefall.commands import quote
 from freefall.config import Config
 
 from . import hooks
-from .discovery import available, discover, guide_script, names
+from .discovery import available, discover, guide_script, names, suggest
 
 CLOUD = {"openai", "anthropic", "gemini", "openrouter", "deepseek", "vercel"}
 LOCAL = {"ollama", "lmstudio"}
@@ -34,25 +34,34 @@ GUARDED = ("provider", "decider", "confirmations", "drive_allowed", "log_session
 
 def control_script(text, elements, mode):
     """Resolve exact, unique UI Automation labels only. All lines still go through Jump Master."""
+    return control_plan(text, elements, mode)[0]
+
+
+def control_plan(text, elements, mode):
+    """Keep suggested labels in the temporary picker, outside the command stream."""
     command = text.strip().rstrip(".!?")
     default = 'say "Try list controls or show me followed by an exact name."\ndone "No matching command"\n'
     results = discover(text, elements)
     if results is not None:
-        return guide_script(results, mode)
+        return guide_script(results, mode), results
     if not command.isprintable() or len(command)>200:
-        return default
+        return default, None
     match = re.fullmatch(r"(show me|point to|where is|click|tap|select)\s+(.+)", command, re.I)
     if not match:
-        return default
+        return default, None
     verb, name = match[1].lower(), match[2].strip()
     acting = verb in {"click","tap","select"} and mode != "guide"
     choices = [el for el in elements if available(el) and name.casefold() in names(el)]
+    if not choices:
+        nearby = suggest(name, elements)
+        if nearby:
+            return 'say "Nothing clicked. Choose a close match to see it in Guide."\ndone "Similar controls found"\n', nearby
     if len(choices)!=1:
-        return 'say "I need one enabled control with that exact name."\ndone "No unique match"\n'
+        return 'say "I need one enabled control with that exact name."\ndone "No unique match"\n', None
     n = choices[0]["n"]
     if acting:
-        return f'press #{n}\ndone "Button request finished"\n'
-    return f'point #{n} {quote(name)}\nsay {quote("Here is "+name)}\ndone "Control located"\n'
+        return f'press #{n}\ndone "Button request finished"\n', None
+    return f'point #{n} {quote(name)}\nsay {quote("Here is "+name)}\ndone "Control located"\n', None
 
 
 def core_config(req):

@@ -109,7 +109,13 @@ While Local commands is selected, Jump Master keeps one worker ready for the nex
 
 Choose one app and try **list controls**. Use **find controls save** to narrow the list to names containing “save”. The desktop and expanded companion list up to five unique, enabled controls. Guide also points to them by number. Searching never clicks, even in Background or Drive.
 
-With an empty draft, choose a result to prepare a “Show me” request in Guide. Review it and press Run to look up the name again. Search results clear after one minute, on the next task or when you switch apps. The list uses accessibility names, which can include private text. It skips unnamed and ambiguous controls and never reads a field value for the list.
+If you ask for “the Add star button” or mistype “Add tsar”, Jump Master can suggest **Add star**. A close match never clicks or points on its own, even in Drive.
+
+Choose a name to draft a “Show me” request. For an immediate lookup, choose **Point** or press **Ctrl + 1** through **Ctrl + 5** in the empty task box. Jump Master switches to Guide and finds the control again without clicking. If Guide finds a single eligible control, **Review step** lets you approve one action in Background from the main window or expanded companion.
+
+You can also say “show me number two” or “point to the first one” with Local commands. Jump Master looks up that label again in Guide. A spoken number cannot approve a click.
+
+Search results clear after one minute, on the next task or when you switch apps. The list uses accessibility names, which can include private text. It skips unnamed and ambiguous controls and never reads a field value for the list.
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Jump Master’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.
 
@@ -140,6 +146,8 @@ Windows English speech recognition runs locally. The provider gets accepted requ
 **Drive** is the fourth mode. It moves your real mouse pointer and types with your real keyboard, on the whole desktop or in the one app you chose. A marker shows where the next click goes. The review window for a step that needs your approval does not take the focus from the app being driven. Sending, deleting, paying and entering a password still ask every time. Esc twice or Stop ends it. Use Drive for apps that Background cannot reach, and try it on a copy of your work first.
 
 ## Live voice
+
+Starting **Live** uses your Live voice service even when **Local commands** is selected. It shares microphone audio and the chosen screen or app with that service, and the sharing notice names that service before the microphone starts. Local commands without Live stay offline.
 
 Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays.
 

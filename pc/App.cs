@@ -231,10 +231,11 @@ partial class Desktop {
         if(!Busy && !paused)Status.Text=Demo?Ui.Facts("Nothing shared","No network"):"Nothing shared";
         UpdateFloat();
     }
-    void SetMode(int n){
+    void SetMode(int n,bool remember=true){
         if(n<0 || n>=Modes.Length)n=0;
         mode=n;
-        if(!Demo && cfg.Mode!=n){cfg.Mode=n;SaveProfile();}
+        if(remember && !Demo && cfg.Mode!=n){cfg.Mode=n;SaveProfile();}
+        if(n!=1 && guideTargets.Count!=0)ForgetGuideTargets();
         ModeMenu.Content=ModeNames[mode]+(Demo?"":"  ⌄");
         Go.Content=Demo?"Run demo":"Run";
     }
@@ -413,7 +414,9 @@ partial class Desktop {
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.Combine(Root,"runtime"),
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8 };
     }
-    async Task Run(bool resume=false){
+    async Task Run(bool resume=false,bool reviewPointer=false){
+        if(reviewPointer && (Demo || mode!=1 || live || liveStarting || recording || speechPending ||
+            guideTargets.Count!=1 || !String.IsNullOrWhiteSpace(Prompt.Text)))return;
         if(WorkspaceHoldsRun(resume))return;
         if(paused && !resume)return;
         bool inSession=live;
@@ -421,8 +424,8 @@ partial class Desktop {
         bool liveRun=liveStarting;liveStarting=false;
         if(live && !ScopeAlive()){Disconnect("Select the app again.");return;}
         disconnected=false;
-        if(Busy || speech!=null || reviewing || replacing)return;
-        var task=liveRun?"":Prompt.Text.Trim();
+        if(Busy || speech!=null || reviewing || replacing || guideActRun!=null)return;
+        var task=liveRun?"":reviewPointer?"Press it":Prompt.Text.Trim();
         if(Demo && task=="" && !liveRun)task="Show a simulated example";
         if(task=="" && !liveRun){if(Floating)draft.Focus();else Prompt.Focus();return;}
         if(task.Equals("clear annotations",StringComparison.OrdinalIgnoreCase) ||
@@ -433,12 +436,13 @@ partial class Desktop {
         if(liveRun && Demo)SetMode(cfg.Mode);   // from the offline demo: the saved mode, on the whole desktop
         if(index<0 || (ScreenAt(index) && vendor==7)){Add("Issue","Choose one app from the list. Use the refresh button if it’s missing.");return;}
         string scope=(string)Scope.SelectedItem, name=ScreenAt(index)?"":scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
-        var plan=new RunPlan{Task=task,Scope=scope,App=name,Identity=identities[index],Mode=mode,Vendor=vendor,Live=liveRun};
+        var plan=new RunPlan{Task=task,Scope=scope,App=name,Identity=identities[index],Mode=mode,Vendor=vendor,Live=liveRun,ReviewPointer=reviewPointer};
         foreach(var check in runChecks){
             string problem;
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
             if(!String.IsNullOrEmpty(problem)){Add("Issue",problem);return;}
         }
+        if(reviewPointer && guideActRun==null)return;
         task=liveRun?"":(plan.Task??"").Trim();
         if(task=="" && !liveRun){Prompt.Focus();return;}
         // Recent tasks and replies last while the app runs (Clear activity and New task clear them), as the original's memory does.
@@ -452,7 +456,8 @@ partial class Desktop {
             if(NeedsKey(vendor) && String.IsNullOrWhiteSpace(key)){Restore();Edit();Secret.Focus();return;}
             // What is shared and with which service is asked once per service and kind of scope, then remembered.
             string sharedKey=SharedKeyFor(index,liveRun,vendor);
-            if(!LiveRules.Seen(cfg.SharedSeen,sharedKey)){
+            bool oneStep=guideActRun!=null;
+            if(oneStep || !LiveRules.Seen(cfg.SharedSeen,sharedKey)){
                 string shown=scope.Replace("   ·   "," · ");
                 string sees=ScreenAt(index)?ShareWords(index,1):"the visible windows and controls of the app you share.";
                 // The fact line names the mode, the scope and the model; the sentences do not repeat them.
@@ -465,10 +470,11 @@ partial class Desktop {
                     "\n\nDrive uses your real mouse and keyboard. Sending, deleting, paying and passwords always ask first.";
                 if(vendor==7)message="Local commands read the visible windows and controls of the app you choose on this PC. No model or network is used.\n\n"+
                     "Dry run and Guide send no input. The other modes act in that app.";
-                if(vendor!=7 && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
+                if(oneStep)message="Jump Master will check the selected app on this PC and act in Background. This step does not ask a model.";
+                if(!oneStep && vendor!=7 && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
                     message+="\n\nAlso sent: "+(prior.Length>0?"your recent tasks and replies":"")+(prior.Length>0 && !String.IsNullOrEmpty(cfg.Instructions)?" and ":"")+(!String.IsNullOrEmpty(cfg.Instructions)?"your custom instructions":"")+".";
-                message+="\n\nYou see this once for this model and scope.";
-                string allow=vendor==7?"Read "+name:ScreenAt(index)?ShareWords(index,2):"Share "+name;
+                if(!oneStep)message+="\n\nYou see this once for this model and scope.";
+                string allow=oneStep?"Allow once":vendor==7?"Read "+name:ScreenAt(index)?ShareWords(index,2):"Share "+name;
                 string facts=Ui.Facts(ModeNames[mode],ScreenAt(index)?ShareWords(index,0):shown,vendor==7?service:service+" "+model);
                 foreach(var line in approvalHooks){
                     string extra=null;
@@ -479,8 +485,10 @@ partial class Desktop {
                 try{
                     if(!ApproveTask(liveRun?"Live voice":task,facts,message,allow))return;
                 }finally{reviewing=false;}
-                cfg.SharedSeen=LiveRules.Remember(cfg.SharedSeen,sharedKey);
-                SaveProfile();
+                if(!oneStep){
+                    cfg.SharedSeen=LiveRules.Remember(cfg.SharedSeen,sharedKey);
+                    SaveProfile();
+                }
             }
         }
         if(inSession && (!live || !ScopeAlive()))return;
@@ -530,10 +538,10 @@ partial class Desktop {
                 previous=RecentContext(previous,turn);
             }
             if(cancelled){ClearMark();Silence();response="";}
-            if(failed && Prompt.Text=="")Prompt.Text=task;
+            if(failed && guideActRun==null && Prompt.Text=="")Prompt.Text=task;
             if(Floating && !replacing)Expand(true);
             Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=true;
-            SetLive(false);if(!paused)SetMode(Demo?0:mode);
+            SetLive(false);if(!paused && guideActRun==null)SetMode(Demo?0:mode);
             Status.Text=Ui.Facts(cancelled?"Stopped":failed?"Problem, see above":"Finished","Nothing shared");
             if(live && (failed || cancelled || paused)){
                 bool keepPause=paused;
