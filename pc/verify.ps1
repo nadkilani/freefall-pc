@@ -53,9 +53,9 @@ if($p.ExitCode){throw "MSI extraction failed ($($p.ExitCode)) in $test"}
 foreach ($flavor in 'admin','portable'){
     $exe=@(Get-ChildItem "$test\$flavor" -Recurse -Filter FreefallPC.exe)
     if($exe.Count -ne 1){throw "Missing $flavor executable"}
-    if(!(Test-Path -LiteralPath (Join-Path $exe[0].DirectoryName 'FreefallPractice.exe'))){throw "Missing $flavor practice window"}
     $process=Start-Process -FilePath $exe[0].FullName -WorkingDirectory "$test\$flavor" -ArgumentList '--check' -WindowStyle Hidden -PassThru
     if(!$process.WaitForExit(30000)){$process.Kill();throw 'App test timed out'}
     if($process.ExitCode){throw "$flavor smoke test failed"}
+    if(!(Test-Path -LiteralPath (Join-Path $exe[0].DirectoryName 'FreefallPractice.exe'))){throw "Missing $flavor practice window"}
     Write-Host "Passed $flavor desktop + demo, images in $test\$flavor"
 }

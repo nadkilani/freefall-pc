@@ -27,6 +27,8 @@ Choose Local commands, save, and pick one running app. This mode requires no mod
 
 ### Practice on a real Windows control
 
+This feature is available in builds that include **FreefallPractice.exe**. The published 0.4.0 preview only has the scripted demo.
+
 Choose **Local commands** in Settings, save and click **Open practice window** on the dashboard with an empty draft. Freefall selects the sample process, switches to Guide and fills in the first request. You still choose when to run it. Keep the sample visible beside Freefall.
 
 | Try this in Freefall PC | What to look for |
