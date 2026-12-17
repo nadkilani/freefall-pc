@@ -220,3 +220,9 @@ Choose **Project recall** and select up to 30 ordinary .txt or .md files. Each s
 The list lasts for this dialog unless you choose **Save links**. This stores the paths for seven days in the encrypted workspace. Expired saved paths are purged the next time Project recall opens. You can remove a link or forget all saved paths sooner. No content index is kept. Forgetting a link leaves the original file, separately saved notes, recipes and checkpoints alone.
 
 The file preview also records the opened file's Windows identity. Replacing it with another file, even one with identical text, invalidates the preview. At the 20-change limit a matching restore can exchange that checkpoint for its inverse. A separate confirmation is needed to preview an empty or whitespace-only replacement.
+
+### Share a text recipe
+
+Open **Recipes**, choose a recipe, inspect the complete captured rules and choose **Export**. The new .txt file is unencrypted. It contains the name and the exact sample fragments in every rule. Remove private material before sharing. The app will not overwrite an existing file or upload it.
+
+**Import** accepts a versioned text recipe with up to twelve additions or exact replacements. Review the source, contents and name before saving. An import cannot run code or request permissions. It is unsigned. Rehearse before applying it to a draft.

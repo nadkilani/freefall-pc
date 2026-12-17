@@ -52,9 +52,15 @@ partial class Desktop {
         }
         void UseRecipe(){
             var recipes=book.Recipes();
-            if(recipes.Length==0){Tell("Use teach to record an edit first.");return;}
             var view=Sheet("Recipes");
             var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
+            if(recipes.Length==0){
+                var empty=Ui.Note("Use teach to record an edit or import a recipe from a text file.");
+                DockTop(pane,Ui.Text("Recipes",Theme.SayLarge,Token.Ink));
+                DockTop(pane,empty);
+                DockTop(pane,Ui.Secondary("Import","Import recipe",delegate{ImportRecipe(view,empty);}));
+                view.ShowDialog();return;
+            }
             var names=Ui.Choice("Choose a recipe",recipes.Select(r=>r.Name));
             DockTop(pane,Ui.Text("Recipes",Theme.SayLarge,Token.Ink));DockTop(pane,names);
             var value=Ui.TextField("Replacement value",500);
@@ -71,10 +77,8 @@ partial class Desktop {
                 try{
                     var after=recipe.Rehearse(before,value.Text);
                     if(after==before){info.Text="This recipe makes no changes.";return;}
-                    view.Hide();
-                    bool apply=Compare("Review recipe",title.Text,before,title.Text,after,"Apply to draft");
-                    view.Close();
-                    if(apply && editor.Text==before){
+                    if(Compare("Review recipe",title.Text,before,title.Text,after,"Apply to draft",view) && editor.Text==before){
+                        view.Close();
                         editor.SelectAll();editor.SelectedText=after;editSource="Recipe";
                         Tell("Applied to the draft. Save to keep this version.");
                     }
@@ -86,6 +90,8 @@ partial class Desktop {
                 try{book.ForgetLesson(recipes[names.SelectedIndex].Name);view.Close();Tell("Recipe deleted.");}
                 catch(Exception){info.Text="Could not delete the recipe.";}
             }));
+            buttons.Children.Add(Ui.Plain("Import","Import recipe",delegate{ImportRecipe(view,info);}));
+            buttons.Children.Add(Ui.Plain("Export","Export recipe",delegate{ExportRecipe(view,recipes[names.SelectedIndex],info);}));
             pane.Children.Add(steps);
             view.ShowDialog();
         }

@@ -264,3 +264,32 @@ def test_replaced_file_and_full_checkpoint_undo(tmp_path):
             Expect(File.ReadAllText(name)=="text 18" && b.FileHistory().Length==20);
         }
     """)
+
+def test_recipe_exchange_round_trip_rejects_unexpected_operations(tmp_path):
+    run_checks(tmp_path, r"""
+        var l=new Notebook.Lesson{Name="Brief"};
+        l.Steps.Add(Notebook.Step.Learn("Draft","Draft\r\nFor {{input}}"));
+        var text=RecipeFormat.Export(l);
+        Expect(RecipeFormat.Parse(text).Rehearse("Report","Sam")=="Report\r\nFor Sam");
+        foreach(var change in new[]{text.Replace("append","run"),text.Replace("recipe 1","recipe 2"),
+            text.Replace("Brief","bad\\nname"),text.Replace("Brief","bad\\u202ename"),
+            "[]","{}",text+text,new string('x',32001)}){
+            bool refused=false;
+            try{RecipeFormat.Parse(change);}catch(Exception){refused=true;}
+            Expect(refused);
+        }
+    ""","RecipeFormat.cs")
+
+
+def test_recall_ranks_late_matches_and_distinguishes_duplicate_names(tmp_path):
+    run_checks(tmp_path, r"""
+        var a=Path.Combine(folder,"review.txt");
+        var b=Path.Combine(Directory.CreateDirectory("second").FullName,"review.txt");
+        File.WriteAllText(a,String.Join("\r",Enumerable.Repeat("Noise",25))+"\rReview first");
+        File.WriteAllText(b,String.Join("\r",Enumerable.Repeat("Noise",25))+"\rReview second");
+        int missed;
+        var hits=SourceLine.Search(new[]{a,b},"review",false,out missed);
+        Expect(hits.Length==40 && hits[0].Line==26 && hits[1].Line==26);
+        Expect(hits[0].Caption!=hits[1].Caption);
+        Expect(!SourceLine.Search(new[]{a},"noise first",false,out missed).Any());
+    """)
