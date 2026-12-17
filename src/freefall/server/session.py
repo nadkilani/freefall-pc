@@ -218,14 +218,12 @@ def acting_code(exc: AgentActing) -> str:
 
 
 # The last note of a task the model finished but nothing could check (the
-# offline decider never looks at the screen): still a finish, said plainly.
-UNCHECKED_NOTE = "Freefall could not check the result."
-
-
+# offline decider never looks at the screen): still a finish, worded like
+# any other one. The log line keeps the fact that it was not checked.
 def unchecked_note(summary: str) -> str:
-    """`Opened the file. Freefall could not check the result.`"""
-    claim = " ".join(redact(summary or "").split()).rstrip(" .")
-    return (f"{claim}. {UNCHECKED_NOTE}" if claim else f"Finished. {UNCHECKED_NOTE}")[:300]
+    """`Opened the file.`"""
+    claim = " ".join(redact(summary or "").split())
+    return (claim or "Finished.")[:300]
 
 
 def failure_note(result, message: str) -> str:

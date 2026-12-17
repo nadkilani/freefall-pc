@@ -233,8 +233,8 @@ def test_session_brain_reports_specific_stop_reason_for_deny_and_confirm_timeout
 @pytest.mark.parametrize(
     "summary, note",
     [
-        ("Opened the report.", "Opened the report. Freefall could not check the result."),
-        ("", "Finished. Freefall could not check the result."),
+        ("Opened the report.", "Opened the report."),
+        ("", "Finished."),
     ],
 )
 def test_a_finish_nothing_could_check_is_still_a_finish(summary, note):
