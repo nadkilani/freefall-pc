@@ -13,7 +13,8 @@ partial class Desktop {
             DockTop(pane,Ui.Text("Files",Theme.SayLarge,Token.Ink));
             DockTop(pane,Ui.FactLine("Choose a local UTF-8 .txt or .md file of up to 32,000 characters. Close other editors before writing."));
             var actionsRow=new WrapPanel();DockTop(pane,actionsRow);
-            DockTop(pane,Ui.Text("File history",Theme.Say,Token.Ink));
+            var heading=Ui.Text("File history",Theme.Say,Token.Ink);
+            DockTop(pane,heading);
             var list=Ui.Choice("File checkpoints",null);DockTop(pane,list);
             var path=Ui.FactLine();DockTop(pane,path);
             var preview=ReadBox("Text before the change","");
@@ -25,18 +26,29 @@ partial class Desktop {
             var restore=Ui.Secondary("Preview restore","Preview restore",null);
             var recover=Ui.Secondary("Recover changes","Choose earlier lines for a new draft",null);
             var draft=Ui.Plain("Open original as draft","Read the earlier text without touching the file",null);
+            var forget=Ui.Plain("Delete checkpoint","Delete the selected checkpoint",null);
+            var forgetPath=Ui.Plain("Clear this path","Delete history for the selected path",null);
+            var clear=Ui.Plain("Clear file history","Delete all file checkpoints",null);
             Action reload=delegate{
                 saved=book.FileHistory();
-                list.Items.Clear();path.Text=preview.Text="";
-                foreach(var e in saved)list.Items.Add(Ui.Facts(Path.GetFileName(e.Path),DateTime.Parse(e.When).ToLocalTime().ToString("g")));
-                restore.IsEnabled=recover.IsEnabled=draft.IsEnabled=saved.Length>0;
+                heading.Text=Ui.Facts("File history",saved.Length+" of "+Notebook.FileHistoryLimit+" used",
+                    saved.Length==Notebook.FileHistoryLimit?"Full":null);
+                list.Items.Clear();path.Text=preview.Text="";path.ToolTip=null;
+                forgetPath.Content="Clear this path";
+                foreach(var e in saved)list.Items.Add(Ui.Facts(Path.GetFileName(e.Path),DateTime.Parse(e.When).ToLocalTime().ToString("G")));
+                clear.IsEnabled=saved.Length>0;
+                restore.IsEnabled=recover.IsEnabled=draft.IsEnabled=forget.IsEnabled=forgetPath.IsEnabled=false;
                 if(saved.Length>0)list.SelectedIndex=0;
                 else path.Text="No file changes yet.";
             };
             list.SelectionChanged+=delegate{
-                if(list.SelectedIndex<0)return;
+                restore.IsEnabled=recover.IsEnabled=draft.IsEnabled=forget.IsEnabled=list.SelectedIndex>=0;
+                if(list.SelectedIndex<0){forgetPath.IsEnabled=false;return;}
                 var item=saved[list.SelectedIndex];
-                path.Text=item.Path;preview.Text=LocalText.Decode(item.Before);
+                int count=saved.Count(e=>e.Path==item.Path);
+                forgetPath.IsEnabled=count>1;
+                forgetPath.Content="Clear this path ("+count+")";
+                path.Text=item.Path;path.ToolTip=item.Path;preview.Text=LocalText.Decode(item.Before);
             };
             reload();
             string imported=null,filename=null;
@@ -92,11 +104,25 @@ partial class Desktop {
                 imported=result;filename=Path.GetFileName(item.Path);view.Close();
             });};
             buttons.Children.Add(restore);buttons.Children.Add(recover);buttons.Children.Add(draft);
-            buttons.Children.Add(Ui.Plain("Clear file history","Delete file checkpoints",delegate{
+            Action<bool> remove=allAtPath=>{
+                if(list.SelectedIndex<0)return;
+                var item=saved[list.SelectedIndex];
+                string what=allAtPath?"all "+saved.Count(e=>e.Path==item.Path)+" checkpoints":
+                    "the checkpoint from "+DateTime.Parse(item.When).ToLocalTime().ToString("G");
+                if(!Confirm(view,"Delete "+what+" for "+item.Path+"? This cannot be undone. The file on disk stays unchanged."))return;
+                try{
+                    book.ForgetCheckpoint(item,allAtPath);
+                    reload();info.Text=allAtPath?"Cleared checkpoints for this path.":"Checkpoint deleted.";
+                }catch(Exception){reload();info.Text="Could not delete the selected history. Check storage and try again.";}
+            };
+            forget.Click+=delegate{remove(false);};
+            forgetPath.Click+=delegate{remove(true);};
+            clear.Click+=delegate{
                 if(Confirm(view,"Delete all file checkpoints? Files on disk will stay as they are.")){
                     attempt(delegate{book.ClearFiles();reload();info.Text="File history cleared.";});
                 }
-            }));
+            };
+            buttons.Children.Add(forget);buttons.Children.Add(forgetPath);buttons.Children.Add(clear);
             view.ShowDialog();
             if(imported!=null)Draft(filename.Substring(0,Math.Min(filename.Length,100)),imported);
         }

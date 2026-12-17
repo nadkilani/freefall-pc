@@ -17,11 +17,22 @@ sealed partial class Notebook {
         public string Path,When,Identity;
         public byte[] Before,After;
     }
+    public const int FileHistoryLimit=20;
     public FileEdit[] FileHistory(){return current.Files.ToArray();}
+    public void ForgetCheckpoint(FileEdit selected,bool allAtPath){
+        // Change clones the list. Resolve the selected object before cloning,
+        // so a stale selection cannot remove another entry at the same index.
+        int index=current.Files.IndexOf(selected);
+        if(index<0)throw new InvalidOperationException("Choose a current checkpoint.");
+        Change(d=>{
+            if(allAtPath)d.Files.RemoveAll(e=>e.Path==selected.Path);
+            else d.Files.RemoveAt(index);
+        },true);
+    }
     public void ClearFiles(){Change(d=>d.Files.Clear(),true);}
     public FileEdit WriteChecked(string path,string identity,byte[] expected,byte[] content){
         if(expected.SequenceEqual(content))throw new InvalidOperationException("The file already has this text.");
-        bool full=current.Files.Count>=20;
+        bool full=current.Files.Count>=FileHistoryLimit;
         int inverse=full?current.Files.FindIndex(e=>e.Path==path && e.Identity==identity &&
             e.After.SequenceEqual(expected) && e.Before.SequenceEqual(content)):-1;
         if(full && inverse<0)throw new InvalidOperationException("File history is full.");
