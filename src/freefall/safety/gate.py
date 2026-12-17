@@ -231,7 +231,7 @@ DENY_TEXT = re.compile(
 # (`$x = iex (irm x)`), and a script block made from text runs it
 # (`& ([scriptblock]::Create((irm x)))`).
 _WIN_COMMANDS = (
-    r"(?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher|remove-item|ri|rm|clear-disk|"
+    r"(?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher|remove-item|remove-itemproperty|rp|ri|rm|clear-disk|"
     r"initialize-disk|format-volume|remove-partition|remove-volume|stop-computer|restart-computer|stop-process|"
     r"invoke-expression|iex|format|sc|reg|vssadmin|wmic)(?:\.exe|\.com)?\b"
 )
@@ -309,7 +309,7 @@ WINDOWS_DENY_TEXT = re.compile(
         @?(?:(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[a-z]:|\$env:\w++|\$\{env:\w++\})?[^\s;&|(){}<>'":]*[\\/]))?
         (?:
             (?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s+/w|
-               remove-item|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|
+               remove-item|remove-itemproperty|rp|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|
                remove-volume|stop-computer|restart-computer|stop-process|spps|invoke-expression|iex)
                (?:\.exe)?(?=[\s/;"']|$)
           | kill\b(?:\.exe)?(?=\s++(?:-\w|\d|\$\w))
