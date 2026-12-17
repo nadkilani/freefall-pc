@@ -416,6 +416,24 @@ partial class Desktop {
         practice=PracticeApp();practice.Left=Theme.S8*3;practice.Top=Theme.S8*3;practice.Show();practice.Activate();
         await Settle();
         IntPtr ph=new WindowInteropHelper(practice).Handle;
+        // A hidden test launch can leave another process in front. Production
+        // overlays must stay hidden in that case. Focus only our own fixture
+        // before asserting visibility, leaving TrackOverlays unchanged.
+        if(Overlay.GetForegroundWindow()!=ph){
+            for(int attempt=0;attempt<3 && Overlay.GetForegroundWindow()!=ph;attempt++){
+                practice.Activate();
+                if(Overlay.GetForegroundWindow()!=ph){
+                    await Task.Run(delegate{
+                        if(Overlay.ProcessOf(ph)!=SelfPid)return;
+                        try{System.Windows.Automation.AutomationElement.FromHandle(ph).SetFocus();}
+                        catch(InvalidOperationException){}
+                        catch(System.Windows.Automation.ElementNotAvailableException){}
+                    });
+                }
+                await Task.Delay(100);
+            }
+            Expect(Overlay.GetForegroundWindow()==ph,"practice window could not get focus for the overlay check");
+        }
         sharedWindowsForCheck=delegate{
             var list=new List<Tuple<IntPtr,Box>>();
             var rect=Overlay.IsWindow(ph)?Overlay.Rect(ph):null;
