@@ -987,3 +987,62 @@ fn background_type_into_an_edit_element_leaves_the_foreground_alone() {
     assert_eq!(text_of(w.read_only), "fixed");
     let _ = (w.password, w.rich);
 }
+
+/// Raw Background `type` while the app reports no focus: the characters go
+/// to its only visible writable text control (never the frame, which drops
+/// them, and never a password or read-only field), without taking the
+/// foreground. With two writable fields and none clicked it is refused;
+/// after a Background click on one, typing goes there.
+#[test]
+fn background_typing_goes_to_the_apps_text_control_when_nothing_has_focus() {
+    if !enabled() {
+        return;
+    }
+    use freefall_client_core::lines::Button;
+    use freefall_client_core::plan::PlannedEvent;
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SW_SHOWNOACTIVATE, ShowWindow};
+
+    win::init().unwrap();
+    let w = own_window();
+    let before = foreground();
+    let target = this_process();
+    let mut b = win::backends(Some(target), true).unwrap();
+    let typed = |text: &str| vec![PlannedEvent::Unicode { text: text.into() }];
+
+    assert_eq!(
+        b.input.post(&typed("Hello"), Mode::Background, Some(target)).unwrap(),
+        "pid-events"
+    );
+    assert_eq!(text_becomes(w.rich, "Hello"), "Hello");
+    assert_eq!(foreground(), before, "typing did not take the foreground");
+    assert_eq!(text_of(w.read_only), "fixed");
+    assert_eq!(text_of(w.password), "secret-val");
+
+    // A second writable field, nothing focused or clicked: refused.
+    // SAFETY: our own control.
+    unsafe {
+        let _ = ShowWindow(w.extra, SW_SHOWNOACTIVATE);
+    }
+    let err = b
+        .input
+        .post(&typed("ambiguous"), Mode::Background, Some(target))
+        .unwrap_err();
+    assert!(err.starts_with("type_not_delivered: "), "{err}");
+
+    // A Background click on the second field routes typing there.
+    let mut r = RECT::default();
+    // SAFETY: our own control; the rect is an out value.
+    unsafe { GetWindowRect(w.extra, &mut r).unwrap() };
+    let (x, y) = ((r.left + r.right) as f64 / 2.0, (r.top + r.bottom) as f64 / 2.0);
+    let click = [
+        PlannedEvent::MouseMove { x, y },
+        PlannedEvent::MouseDown { button: Button::Left },
+        PlannedEvent::MouseUp { button: Button::Left },
+    ];
+    b.input.post(&click, Mode::Background, Some(target)).unwrap();
+    b.input.post(&typed("xy"), Mode::Background, Some(target)).unwrap();
+    assert_eq!(text_becomes(w.extra, "xy"), "xy");
+    assert_eq!(text_of(w.rich), "Hello");
+    assert_eq!(text_of(w.read_only), "fixed");
+}

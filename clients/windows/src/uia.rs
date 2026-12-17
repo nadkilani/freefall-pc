@@ -243,10 +243,7 @@ impl UiaAct {
 /// Notepad with the foreground unchanged; SetValue made Notepad the
 /// foreground window.
 pub fn types_by_message(window_class: &str) -> bool {
-    window_class.eq_ignore_ascii_case("Edit")
-        || window_class
-            .get(..8)
-            .is_some_and(|p| p.eq_ignore_ascii_case("RichEdit"))
+    crate::winlist::is_text_control_class(window_class)
 }
 
 /// Pick the pattern for an action, without the pointer. `current` is the

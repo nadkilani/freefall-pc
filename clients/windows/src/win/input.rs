@@ -13,18 +13,21 @@ use freefall_client_core::backend::Input;
 use freefall_client_core::plan::{Held, PlannedEvent};
 use freefall_client_core::privacy::TargetBinding;
 use freefall_client_core::protocol::Mode;
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS,
-    KEYBDINPUT, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VkKeyScanExW,
+    GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, IsWindowEnabled,
+    KEYBD_EVENT_FLAGS, KEYBDINPUT, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEINPUT, MapVirtualKeyW, SendInput,
+    VIRTUAL_KEY, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_DBLCLKS, CWP_SKIPDISABLED, CWP_SKIPINVISIBLE, CWP_SKIPTRANSPARENT, ChildWindowFromPointEx, GCL_STYLE,
-    GUITHREADINFO, GetClassLongW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics,
-    GetWindowThreadProcessId, PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-    SM_YVIRTUALSCREEN, WindowFromPoint,
+    CS_DBLCLKS, CWP_SKIPDISABLED, CWP_SKIPINVISIBLE, CWP_SKIPTRANSPARENT, ChildWindowFromPointEx, EnumChildWindows,
+    GCL_STYLE, GUITHREADINFO, GWL_STYLE, GetClassLongW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo,
+    GetSystemMetrics, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsChild, IsWindow, IsWindowVisible,
+    PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WindowFromPoint,
 };
+
+use windows::core::BOOL;
 
 use super::{monitor, probe};
 use crate::background::{self, Msg};
@@ -44,6 +47,9 @@ pub struct WinInput {
     /// window that still belongs to it (a closed window's handle can be
     /// reused by another app).
     posted_to: Option<TargetBinding>,
+    /// The window the last Background click went to: typing goes to it when
+    /// the app reports no focus.
+    last_clicked: Option<(TargetBinding, isize)>,
 }
 
 fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
@@ -60,11 +66,69 @@ fn owned_by(h: HWND, target: TargetBinding) -> bool {
         && probe::start_time(target.pid) == Some(target.start_time)
 }
 
-/// The target's control that takes keys: the thread's focus window; when
-/// that is null (the app is in the background, so Windows reports no
-/// focus), the caret's window, then the thread's active window, then the
-/// topmost window. Each candidate must belong to the target.
-fn focus_window(target: TargetBinding) -> Result<HWND, String> {
+unsafe extern "system" fn collect_child(h: HWND, lparam: LPARAM) -> BOOL {
+    // SAFETY: lparam is the &mut Vec<HWND> passed by child_windows below.
+    let out = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+    out.push(h);
+    BOOL(1)
+}
+
+/// The target's child windows under `top`, with what background typing
+/// needs to pick one (`winlist::background_key_target`).
+fn child_windows(top: HWND, target: TargetBinding, clicked: Option<isize>) -> Vec<winlist::ChildWindow> {
+    let mut hwnds: Vec<HWND> = Vec::new();
+    // SAFETY: the callback pushes into hwnds, which outlives the call.
+    let _ = unsafe {
+        EnumChildWindows(
+            Some(top),
+            Some(collect_child),
+            LPARAM(&mut hwnds as *mut Vec<HWND> as isize),
+        )
+    };
+    let clicked = clicked.map(probe::hwnd);
+    hwnds
+        .into_iter()
+        .filter(|&c| owned_by(c, target))
+        .map(|c| {
+            let class = probe::class_name(c);
+            let text_class = winlist::is_text_control_class(&class);
+            // SAFETY: plain read-only queries on a child window of the target.
+            let (visible, enabled, style, rect, under_clicked) = unsafe {
+                let mut r = RECT::default();
+                let has_rect = GetWindowRect(c, &mut r).is_ok();
+                let under = clicked.is_some_and(|ch| ch == c || IsChild(ch, c).as_bool());
+                (
+                    IsWindowVisible(c).as_bool(),
+                    IsWindowEnabled(c).as_bool(),
+                    GetWindowLongPtrW(c, GWL_STYLE) as u32,
+                    if has_rect { r } else { RECT::default() },
+                    under,
+                )
+            };
+            winlist::ChildWindow {
+                hwnd: c.0 as isize,
+                class,
+                visible,
+                enabled,
+                has_area: rect.right > rect.left && rect.bottom > rect.top,
+                password: text_class && (style & winlist::ES_PASSWORD) != 0,
+                read_only: text_class && (style & winlist::ES_READONLY) != 0,
+                under_clicked,
+            }
+        })
+        .collect()
+}
+
+/// The target's control that takes keys: the thread's focus or caret
+/// window; when both are null (the app is in the background, so Windows
+/// reports no focus), the writable text control the last Background click
+/// went to, then the only visible writable text control (Notepad's), then
+/// the active or topmost window. Never a password or read-only field. Each
+/// candidate must belong to the target.
+fn focus_window(
+    target: TargetBinding,
+    last_clicked: Option<(TargetBinding, isize)>,
+) -> Result<winlist::KeyTarget, String> {
     let windows = probe::windows();
     let top = winlist::paint_order(&windows, target)
         .last()
@@ -79,17 +143,47 @@ fn focus_window(target: TargetBinding) -> Result<HWND, String> {
             cbSize: size_of::<GUITHREADINFO>() as u32,
             ..Default::default()
         };
-        let candidates = if GetGUIThreadInfo(thread, &mut gui).is_ok() {
-            [gui.hwndFocus, gui.hwndCaret, gui.hwndActive].map(|h| h.0 as isize)
+        let (focus, active) = if GetGUIThreadInfo(thread, &mut gui).is_ok() {
+            let own = |h: HWND| if owned_by(h, target) { h.0 as isize } else { 0 };
+            ([own(gui.hwndFocus), own(gui.hwndCaret)], own(gui.hwndActive))
         } else {
-            [0; 3]
+            ([0; 2], 0)
         };
-        let h = probe::hwnd(winlist::first_window(&candidates, top.0 as isize));
-        if !owned_by(h, target) {
+        let clicked = last_clicked
+            .filter(|(b, _)| *b == target)
+            .map(|(_, raw)| probe::hwnd(raw))
+            .filter(|&h| IsWindow(Some(h)).as_bool() && owned_by(h, target) && (h == top || IsChild(top, h).as_bool()))
+            .map(|h| h.0 as isize);
+        let children = if focus.iter().all(|&h| h == 0) {
+            child_windows(top, target, clicked)
+        } else {
+            Vec::new()
+        };
+        let chosen = winlist::background_key_target(&focus, clicked, &children, active, top.0 as isize);
+        if !owned_by(probe::hwnd(chosen.hwnd()), target) {
             return Err("off_target_window".into());
         }
-        Ok(h)
+        Ok(chosen)
     }
+}
+
+/// The window for a plan's key and character messages, chosen once per plan.
+/// Text is refused when the app has several writable fields and none has
+/// focus or was clicked: the agent must click one first.
+fn key_window(
+    focus: &mut Option<HWND>,
+    target: TargetBinding,
+    last_clicked: Option<(TargetBinding, isize)>,
+    typing: bool,
+) -> Result<HWND, String> {
+    if let Some(h) = *focus {
+        return Ok(h);
+    }
+    let chosen = focus_window(target, last_clicked)?;
+    if typing && matches!(chosen, winlist::KeyTarget::AmbiguousText(_)) {
+        return Err("type_not_delivered: the app has several text fields and none has focus; click one first".into());
+    }
+    Ok(*focus.insert(probe::hwnd(chosen.hwnd())))
 }
 
 /// The target's deepest visible, enabled control at global point `(x, y)`,
@@ -170,8 +264,11 @@ fn background(
     events: &[PlannedEvent],
     target: TargetBinding,
     posted: &mut background::Posted,
+    last_clicked: &mut Option<(TargetBinding, isize)>,
 ) -> Result<&'static str, String> {
     let msgs = background::messages(events)?;
+    // Text in this plan: keys go nowhere ambiguous.
+    let typing = msgs.iter().any(|m| matches!(m, Msg::Char { .. }));
     let mut focus: Option<HWND> = None;
     let mut first_down = None;
     for m in msgs {
@@ -189,6 +286,12 @@ fn background(
                 }
                 post(h, msg, wparam, background::point_lparam(client.x, client.y))?;
                 posted.note_mouse(msg, x, y, h.0 as isize);
+                if msg != background::WM_LBUTTONUP && msg != background::WM_RBUTTONUP && msg != background::WM_MBUTTONUP
+                {
+                    // A click picks the control later typing goes to.
+                    *last_clicked = Some((target, h.0 as isize));
+                    focus = None;
+                }
             }
             Msg::Wheel { msg, x, y, delta } => {
                 let (h, screen) = target_window_at(target, x, y)?;
@@ -200,10 +303,7 @@ fn background(
                 )?;
             }
             Msg::Key { msg, vk } => {
-                let h = match focus {
-                    Some(h) => h,
-                    None => *focus.insert(focus_window(target)?),
-                };
+                let h = key_window(&mut focus, target, *last_clicked, typing)?;
                 // SAFETY: a pure mapping call.
                 let scan = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_VSC) };
                 let extended = keys::EXTENDED_VKS.contains(&vk);
@@ -211,10 +311,7 @@ fn background(
                 posted.note_key(msg, vk, h.0 as isize);
             }
             Msg::Char { unit } => {
-                let h = match focus {
-                    Some(h) => h,
-                    None => *focus.insert(focus_window(target)?),
-                };
+                let h = key_window(&mut focus, target, *last_clicked, true)?;
                 post(h, background::WM_CHAR, unit as usize, 1)?;
             }
             Msg::Sleep { ms } => std::thread::sleep(Duration::from_millis(ms)),
@@ -370,7 +467,7 @@ impl Input for WinInput {
                     self.posted = background::Posted::default();
                     self.posted_to = Some(target);
                 }
-                background(events, target, &mut self.posted)
+                background(events, target, &mut self.posted, &mut self.last_clicked)
             }
             Mode::Drive => self.drive(events, target),
             Mode::DryRun | Mode::Guide => Err("bad_command: nothing is posted in this mode".into()),
