@@ -218,7 +218,8 @@ static class Theme {
     public static readonly TimeSpan MeterTick=TimeSpan.FromMilliseconds(66), WorkingFor=TimeSpan.FromSeconds(2);
     // Guide marks without `keep` stay this long; overlays follow their app this often.
     public static readonly TimeSpan MarkLinger=TimeSpan.FromSeconds(20), MarkTrack=TimeSpan.FromMilliseconds(50),
-        SecureWait=TimeSpan.FromSeconds(2);   // the longest a password field read may take before marks hide
+        SecureWait=TimeSpan.FromSeconds(2),   // the longest a password field read may take before marks hide
+        ForegroundSwitch=TimeSpan.FromMilliseconds(500);   // no foreground window for longer: app overlays hide
 
     // ---- named layout values, all from the scale
     public static readonly Thickness

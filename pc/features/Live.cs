@@ -415,15 +415,26 @@ partial class Desktop {
         else{response=words;UpdateFloat();}
     }
     void SetHeard(string words){liveHeard=words;SaidYou.Text=words;}
+    // Match Python's len(text) in the Live worker. A UTF-16 surrogate pair
+    // represents one code point, including emoji outside the basic plane.
+    static bool LiveRequestTooLong(string text){
+        int count=0;
+        for(int i=0;i<text.Length;i++){
+            if(++count>2000)return true;
+            if(Char.IsSurrogatePair(text,i))i++;
+        }
+        return false;
+    }
     // Text typed in the companion while Live is on: a typed request to the Live
     // model (worker op `live_text`). True: it was taken (or why not was said).
     bool LiveTyped(string text){
         text=(text??"").Trim();
         if(!liveOn || text.Length==0)return false;
         // Never turn a qualified instruction into a shorter, different command.
-        if(text.Length>2000 || text.IndexOf('\0')>=0){
+        bool tooLong=LiveRequestTooLong(text);
+        if(tooLong || text.IndexOf('\0')>=0){
             workTyping=true;
-            Add("Issue",text.Length>2000?"Nothing sent. Shorten your request to 2,000 characters or fewer.":"Nothing sent. Remove the null character from your request.");
+            Add("Issue",tooLong?"Nothing sent. Shorten your request to 2,000 characters or fewer.":"Nothing sent. Remove the null character from your request.");
             return true;
         }
         if(!Busy || !Send("live_text",new Dictionary<string,object>{{"text",text}})){
@@ -771,6 +782,12 @@ partial class Desktop {
             Prompt.Text=new string('x',2000)+" do not click";
             expect(CorrectTask(Prompt.Text) && Prompt.Text.EndsWith(" do not click") && workTyping &&
                 lastError.Contains("2,000"),"long requests stay intact for review");
+            Prompt.Text=new string('x',1999)+"\U0001F680";
+            expect(CorrectTask(Prompt.Text) && lastError=="Live is still starting. Send it again in a moment.",
+                "a final emoji fits the worker limit");
+            Prompt.Text+="!";
+            expect(CorrectTask(Prompt.Text) && lastError.Contains("2,000") && Prompt.Text.Length==2002 && Prompt.Text.EndsWith("!"),
+                "one extra character keeps the entire draft");
             Prompt.Text=savedDraft;
             lastError="";
             expect(CorrectTask("open the inbox") && lastError=="Live is still starting. Send it again in a moment.","typed text while Live starts is not taken as a change of a task: "+lastError);

@@ -47,6 +47,16 @@ partial class Desktop {
     bool CorrectionOffered(){
         return correctionPlan!=null && correctionPlan.Mode!=1 && correctionPlan.Vendor!=7;
     }
+    // Match the worker's 500 Unicode code point limit, counting pairs once.
+    static bool ChangeTooLong(string text){
+        int count=0;
+        for(int i=0;i<text.Length;i++){
+            if(++count>500)return true;
+            if(Char.IsSurrogatePair(text,i))i++;
+        }
+        return false;
+    }
+
     // Send text as a change of the running task. False when this task cannot take one:
     // the caller then does what it did before (Stop and run the text as a new task).
     bool CorrectTask(string text){
@@ -57,7 +67,15 @@ partial class Desktop {
         string chosen=Scope.SelectedIndex>=0 && Scope.SelectedIndex<identities.Count?identities[Scope.SelectedIndex]:null;
         if(!TaskChange.SameTask(correctionPlan.Identity,correctionPlan.Mode,chosen,mode))return false;
         if(!TargetStillThere()){Add("Issue","The app closed, so the task stopped.");Stop();return true;}
-        if(text.Length>500)text=text.Substring(0,500);
+        if(ChangeTooLong(text)){
+            // Never send a shortened, different change (its last words might
+            // forbid the next step). The task goes on as it was; Stop is there.
+            // Consume Submit so it cannot stop the task and start a new one.
+            if(Prompt.Text.Length==0)Prompt.Text=text;
+            workTyping=true;
+            Add("Issue","No change sent. Shorten your change to 500 characters or fewer. The task goes on as planned; Stop ends it.");
+            return true;
+        }
         string id="change-"+(++correctionSeq);
         // One control line on the worker's own stdin pipe: {"op":"correct","id":...,"text":...}.
         if(!Send("correct",new Dictionary<string,object>{{"id",id},{"text",text}}))return false;
@@ -102,6 +120,9 @@ partial class Desktop {
 
     async Task Check_Correction(){
         Restore();Back();
+        string edge=new string('x',499)+"\U0001F680";
+        if(ChangeTooLong(edge) || !ChangeTooLong(edge+"!") || !ChangeTooLong(new string('x',500)+" do not click"))
+            throw new Exception("Task change length disagrees with the worker");
         // No task: nothing is sent and the caller keeps its old behaviour.
         if(CorrectTask("Put the legend on the right"))throw new Exception("A change was taken with no task running");
         // Unknown ids are ignored; a known change shows what it kept.

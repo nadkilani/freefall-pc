@@ -290,6 +290,8 @@ The preview uses its own instance and stores desktop settings in `%LOCALAPPDATA%
 
 Open **Workspace** at the top of the window while no task is running. The preview is for local documents. It never starts a model, watches another window or opens a microphone on its own.
 
+Press **Ctrl + S** to save a note or **Ctrl + N** for a new one. **Unsaved edits** appears beside the save button as you type. When you switch drafts or close the workspace, choose **Save note**, **Discard edits** or **Keep editing**. If you cancel a version review or saving fails, your draft stays open.
+
 ### A Monday briefing without a key
 
 1. Select **Try a sample brief**. Turn on **Check draft**. The sum is wrong. Choose **Locate** to see where, then **Review fix**. Compare the two versions and apply the correction. **Save note** keeps the draft.
@@ -328,6 +330,8 @@ In a side-by-side review, **Next change** (F7) and **Previous change** (Shift + 
 
 Under Workspace, choose **Files**. **Read into draft** reads a selected local UTF-8 .txt or .md file of up to 32,000 characters. To update an existing file, choose **Update from draft**, select the destination, inspect both versions and confirm. No Save note operation writes to a source file.
 
+**Save as copy** creates a new UTF-8 .txt or .md file from the current draft. Review the path and text, then choose **Create file**. This copy is plain text outside the encrypted workspace. It cannot replace an existing file and uses no checkpoint slot. The draft remains open with its previous save status. If writing is interrupted, check the destination for an incomplete file.
+
 The app takes an exclusive handle and checks the bytes against the preview. It stores a Windows-encrypted checkpoint before writing through that same handle. This is an in-place write. A power loss can leave a partial file. Keep separate backups. If the bytes no longer match, use **Open original as draft** to inspect and recover earlier text. **Preview restore** requires an exact match and creates another checkpoint. Recovery of the original is byte for byte. History holds up to 20 changes within the shared storage limit. Each stored change includes the path and both versions. **Clear file history** clears all checkpoints without altering any external files. Removing a note does not clear file history.
 
 Use ordinary files on a fixed local drive. The workspace refuses multiple hard links, reparse points, alternate streams and unsupported formats. A local folder can still sync through other software. Close other editors and check that you trust the destination folder.
@@ -347,6 +351,8 @@ The file preview also records the opened file's Windows identity. Replacing it w
 In **Teach**, add a line such as **Prepared for {{input:client}} by {{input:owner}}**. Repeat a field wherever the same value belongs. Use up to eight distinct fields, including the original **{{input}}**. Names are case sensitive. Start with a letter and use up to 24 English letters, digits or underscores.
 
 Capture the step and save the recipe. In **Recipes**, fill in each value, choose **Rehearse** and review the draft. Switching recipes clears the fields. Rehearsal values stay out of the saved recipe and its export. Any text you type directly into the teaching example can be captured.
+
+Choose **Review steps** to see the draft before and after each edit. If a step fails, the preview opens at that step and shows the rule beside the text it tried to change. Earlier steps remain available for inspection. Only a successful rehearsal can be applied to the draft.
 
 ### Share a text recipe
 

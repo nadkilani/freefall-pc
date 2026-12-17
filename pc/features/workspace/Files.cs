@@ -7,6 +7,38 @@ using Microsoft.Win32;
 
 partial class Desktop {
     sealed partial class Workspace {
+        void SaveDraftCopy(Window parent,TextBlock info){
+            string text=editor.Text;
+            if(String.IsNullOrWhiteSpace(text)){info.Text="Add text to the draft before saving a copy.";return;}
+            var picker=new SaveFileDialog{Title="Choose a new file",Filter="Text file|*.txt|Markdown file|*.md",
+                FileName="draft",AddExtension=true,CheckPathExists=true,DereferenceLinks=false,OverwritePrompt=false};
+            if(picker.ShowDialog(parent)!=true)return;
+            string path=picker.FileName;
+            try{
+                LocalText.ValidatePath(path,true);
+                if(File.Exists(path) || Directory.Exists(path)){
+                    info.Text="This name is already in use. Choose a new name for the copy.";return;
+                }
+            }catch(Exception){info.Text="Choose a local .txt or .md file in a regular folder.";return;}
+            var view=Sheet("Review new file");view.Owner=parent;
+            var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
+            DockTop(pane,Ui.Text("Review new file",Theme.SayLarge,Token.Ink));
+            DockTop(pane,Ui.Note("This creates a plain text copy outside the encrypted workspace. Anyone with access to this folder can read it."));
+            DockTop(pane,Ui.Note(path));
+            var buttons=new WrapPanel{Margin=Theme.Above};
+            buttons.Children.Add(Ui.Primary("Create file","Create the new file",delegate{view.DialogResult=true;}));
+            var cancel=Ui.Plain("Cancel","Cancel",null);cancel.IsCancel=true;buttons.Children.Add(cancel);
+            DockPanel.SetDock(buttons,Dock.Bottom);pane.Children.Add(buttons);
+            pane.Children.Add(ReadBox("Text to write",text));
+            if(view.ShowDialog()!=true)return;
+            if(editor.Text!=text){info.Text="The draft changed. Review it again before writing.";return;}
+            try{
+                LocalText.SaveCopy(path,text);
+                info.Text="Created and checked "+path+". The workspace draft is unchanged.";
+            }catch(Exception){
+                info.Text="Could not finish the copy. Check for a new or incomplete file before choosing another name.";
+            }
+        }
         void OpenFiles(){
             var view=Sheet("Files");
             var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
@@ -75,6 +107,7 @@ partial class Desktop {
                 else{filename=Path.GetFileName(dialog.FileName);imported=LocalText.Decode(bytes);view.Close();}
             });
             actionsRow.Children.Add(Ui.Secondary("Read into draft","Read into draft",delegate{choose(false);}));
+            actionsRow.Children.Add(Ui.Secondary("Save as copy","Review and create a new file",delegate{SaveDraftCopy(view,info);}));
             var writeButton=Ui.Secondary("Update from draft","Update from draft",delegate{choose(true);});
             actionsRow.Children.Add(writeButton);
             restore.Click+=delegate{attempt(delegate{

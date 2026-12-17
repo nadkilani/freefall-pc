@@ -309,6 +309,7 @@ def live_mute(ctx, msg):
     s = _state(ctx)
     s["muted"] = msg["muted"]
     if s["muted"]:
+        s["mic_generation"] = s.get("mic_generation", 0) + 1
         s["early"] = EarlyAudio()
 
 
