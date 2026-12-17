@@ -230,18 +230,19 @@ class PageWorker(FakeWorker):
     def act(self, lines, wait_s=10.0, result_s=20.0):
         self.acts.append(lines)
         line = lines[0]
-        if line == "scroll down":
-            return dict(ok=False, lines=lines, ms=3, index=len(self.lists), result_t=time.monotonic(),
-                        reason="scroll needs X Y DX DY")
         index = len(self.lists)
-        if line.endswith(" 0 120"):
+        if line == "scroll down":  # runs as page down
+            self.top += 6
+        elif line.endswith(" 0 120"):
             self.top += 3
         elif line.endswith(" 0 600"):
             self.top += 12
         elif line == "press end":
             self.top = lat.PAGE_ITEMS - 9
         self.lists.append(self.page())
-        return dict(ok=True, lines=lines, ms=5, index=index, result_t=time.monotonic(), reason="")
+        done = lat.re.sub(r"#\d+", "5 60", line)
+        result = json.dumps({"ok": True, "done": [done + " (ok)"]})
+        return dict(ok=True, lines=lines, ms=5, index=index, result=result, result_t=time.monotonic(), reason="")
 
     def wait_list(self, test, after=0, timeout=10.0):
         for text in self.lists[after:]:
@@ -257,14 +258,121 @@ def test_scroll_steps_report_rows_moved(tmp_path):
     case = lat.Case("page", report, worker, timeout=30, lists_dir=tmp_path)
     case.start = 0
     lat.scroll_steps(case)
-    rows = {r[1]: r for r in report.rows}
-    assert rows["rows_before_scroll"][2] and "rows 1-10" in rows["rows_before_scroll"][4]
-    assert not rows["scroll_down_words"][2]
-    assert rows["scroll_1_notch_moved"][2] and "top row 1 -> 4 (3 rows, ~132 px)" in rows["scroll_1_notch_moved"][4]
-    assert "DY about 400" in rows["scroll_1_notch_moved"][4], rows["scroll_1_notch_moved"]
-    assert "top row 4 -> 16" in rows["scroll_600px_moved"][4]
-    assert rows["end_key_last_item"][2]
-    # The model fills the template with the top row's number (exact name first, not "List entry 10").
-    assert worker.acts[1] == ["scroll {row/text:List entry 1} 0 120"]
-    assert lat.fill(worker.acts[1], worker.lists[0]) == [
-        "scroll #%d 0 120" % next(n for n, _, nm in lat.ldt.entries(worker.lists[0]) if nm == "List entry 1")]
+    rows = {}
+    for r in report.rows:
+        rows.setdefault(r[1], []).append(r)
+    first = {k: v[0] for k, v in rows.items()}
+    assert first["rows_before_scroll"][2] and "rows 1-10" in first["rows_before_scroll"][4]
+    assert first["scroll_down_words"][2]
+    assert first["scroll_down_words_moved"][2] and "top row 1 -> 7 (6 rows, ~264 px)" in first[
+        "scroll_down_words_moved"][4]
+    assert "page px per scroll px n/a" in first["scroll_down_words_moved"][4]
+    # Each pixel scroll goes to the middle row of the newest list, not its top row.
+    after_down, after_notch = worker.lists[1], worker.lists[2]
+    num = lambda text, name: next(n for n, _, nm in lat.ldt.entries(text) if nm == name)  # noqa: E731
+    assert worker.acts[1] == ["scroll #%d 0 120" % num(after_down, "List entry 12")]
+    assert worker.acts[2] == ["scroll #%d 0 600" % num(after_notch, "List entry 15")]
+    targets = rows["scroll_target"]
+    assert "row 12, the middle of rows 7-16" in targets[0][4] and "at x=5 y=60" in targets[0][4], targets
+    assert "row 15, the middle of rows 10-19" in targets[1][4]
+    notch = first["scroll_1_notch_moved"]
+    assert notch[2] and "top row 7 -> 10 (3 rows, ~132 px)" in notch[4], notch
+    assert "page px per scroll px 1.10" in notch[4] and "DY about 400" in notch[4]
+    assert "line='scroll #" in notch[4] and "act=" in notch[4] and "(ok)" in notch[4]
+    assert "top row 10 -> 22" in first["scroll_600px_moved"][4]
+    assert first["end_key_last_item"][2]
+
+
+def test_scroll_target_choice():
+    rows = listed([dict(role="text", title=f"List entry {i}", x=0, y=i * 5, w=9, h=4) for i in (7, 8, 9, 10)])
+    n, what = lat.scroll_target(rows)
+    assert lat.ldt.entries(rows)[[nm for _, _, nm in lat.ldt.entries(rows)].index("List entry 9")][0] == n
+    assert "row 9" in what
+    doc = listed([dict(role="document", title="JM Live Test Page", x=0, y=0, w=90, h=90),
+                  dict(role="text", title="List entry 3", x=0, y=5, w=9, h=4)])
+    n, what = lat.scroll_target(doc)
+    assert what.startswith(f"#{n} document 'JM Live Test Page'")
+    assert lat.scroll_target(listed(ELEMENTS)) == (None, "no page row or document in the newest list")
+    assert lat.scroll_point('{"ok": true, "done": ["scroll 640 410 0 120 (ok)"]}') == (640, 410)
+    assert lat.scroll_point("no point") is None
+    assert lat.act_done({"result": '{"ok": true, "done": ["scroll 1 2 0 120 (ok)"], "note": "x"}'}) == \
+        '"scroll 1 2 0 120 (ok)"'
+    assert lat.act_done({"reason": "busy"}) == "busy"
+
+
+class WatchWorker(FakeWorker):
+    """Lists arrive through watch(), as Worker._on_line hands them on."""
+
+    def __init__(self):
+        super().__init__()
+        self.watchers, self.texts, self.err = [], {}, None
+        self.logs = []
+
+    def watch(self, fn):
+        self.watchers.append(fn)
+
+    def unwatch(self, fn):
+        self.watchers.remove(fn)
+
+    def arrive(self, t, text):
+        line = json.dumps({"kind": "test_list", "text": text, "seq": len(self.texts)})
+        self.texts[len(self.texts)] = text
+        for fn in list(self.watchers):
+            fn(t, line)
+
+    def list_text(self, line):
+        return self.texts[json.loads(line)["seq"]]
+
+    def err_items(self):
+        return self.logs
+
+
+def test_list_timeline_from_the_act_to_the_content(tmp_path):
+    out = []
+    report = lat.Report(out.append)
+    worker = WatchWorker()
+    case = lat.Case("explorer", report, worker, timeout=30, lists_dir=tmp_path)
+    titles = iter(["Program Manager", "Program Manager", "jm-explorer-1; x", "jm-explorer-1", "x"])
+    tl = case.timeline(("jm-explorer-1", "alpha-report.txt"), foreground=lambda: next(titles))
+    desk = [dict(role="button", title=f"Icon {i}", x=i * 10, y=0, w=8, h=8) for i in range(10)]
+    files = [dict(role="row", title="alpha-report.txt", x=0, y=50, w=80, h=10)]
+    t0 = time.monotonic()
+    worker.arrive(t0 - 0.5, listed(desk))  # before the act: the baseline
+    worker.arrive(t0 + 0.31, listed(desk))
+    worker.arrive(t0 + 1.29, listed(desk + [dict(role="text", title="jm-explorer-1", x=0, y=30, w=80, h=10)]))
+    worker.arrive(t0 + 2.3, listed(desk + files))
+    worker.logs = [(t0 + 1.0, "freefall_pc: uia read timed out"), (t0 + 1.1, "freefall_pc: fine"),
+                   (t0 - 2, "freefall_pc: stale before")]
+    has_files = lambda t: "alpha-report.txt" in t  # noqa: E731
+    rows = case.list_timeline(tl, {"act_t": t0, "lines": ['open "C:\\jm-explorer-1"']}, has_files)
+    worker.arrive(t0 + 3, listed(desk))  # after the report: not recorded
+    assert [r["ms"] for r in rows] == [310, 1290, 2300] and len(tl.seen) == 4
+    assert rows[0]["new"] == "no" and rows[1]["new"] == "name:jm-explorer-1" and rows[2]["content"]
+    assert rows[0]["n"] == 10 and rows[0]["roles"] == "button:10"
+    step = report.rows[-1]
+    assert step[1] == "list_timeline" and step[2] and step[3] == 2300
+    assert step[4].startswith("t=310 n=10 new=no fg=Program Manager; t=1290 n=11 new=name:jm-explorer-1 "
+                              "fg=jm-explorer-1, x; t=2300"), step[4]
+    assert step[4].endswith("CONTENT | 1 worker log hits")
+    saved = (tmp_path / "explorer-timeline.txt").read_text(encoding="utf-8")
+    assert "lines in the newest list before the act: 10" in saved
+    assert "t=1290 ms n=11 new=name:jm-explorer-1 content=no fg='jm-explorer-1; x' roles=button:10,text:1" in saved
+    assert "uia read timed out" in saved and "fine" not in saved and "stale before" not in saved
+
+
+def test_timeline_helpers():
+    text = listed([dict(role="button", title=f"B {i}", x=i * 10, y=0, w=8, h=8) for i in range(12)])
+    assert lat.timeline_entry(5, text, 6, (), "", False)["new"] == "jump"
+    assert lat.timeline_entry(5, text, 10, (), "", False)["new"] == "no"
+    assert lat.timeline_entry(5, text, None, ("b 3",), "", True)["new"] == "name:b 3"
+    many = [dict(ms=i * 100, n=30, roles="", new="no", fg="Some window title " * 3, content=i == 99)
+            for i in range(100)]
+    line = lat.format_timeline(many)
+    assert len(line) <= lat.TIMELINE_CHARS and line.startswith("t=0 n=30") and "more ..." in line
+    assert line.endswith("t=9900 n=30 new=no fg=Some window title Some window title Some CONTENT")
+    assert lat.format_timeline([]) == "(no list arrived)"
+    assert lat.log_hits([(1, "Budget spent"), (2, "a NOT READ b"), (3, "ok"), (9, "timeout")], 0, 5) == [
+        (1, "Budget spent"), (2, "a NOT READ b")]
+    report = lat.Report(lambda _: None)
+    report.add("a", "b", True, 1, "x" * 2000, limit=1540)
+    assert len(report.rows[0][4]) == 1540
