@@ -55,7 +55,7 @@ The [full guide](pc/README.md) covers every control, the settings and the limits
 
 ## What comes with the next release
 
-The download is version 0.4.0. The code in this repository has moved on since then. The features below are written and pass the project's automated tests. Nobody has tried them by hand on a real PC yet. They will be in the next release.
+The download is version 0.4.0. The code in this repository has moved on since then. The features below are written and pass the project's automated tests, on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried them by hand on a real PC yet. They will be in the next release.
 
 - You can let a task run for 5, 10, 15 or 30 minutes. The download stops a task after 2 minutes.
 - Freefall can open an app, a folder or a web link that your request names, after you approve it.
@@ -116,6 +116,7 @@ The 0.4.0 download lacks everything in [What comes with the next release](#what-
 - The installer is not signed. The update check is built and stays switched off until releases are signed ([#35](https://github.com/nadkilani/freefall-pc/issues/35)).
 - It counts requests, tokens and screenshots and shows no cost ([#15](https://github.com/nadkilani/freefall-pc/issues/15)).
 - Speech and the built-in commands work in English only.
+- Store apps that Windows draws inside a shared frame, such as Calculator and Settings, cannot be chosen as the shared app.
 - It has been tried on a small number of apps. Some Windows apps do not expose their controls and will not respond.
 
 No check can catch every mistake a model makes. Try Background on a copy of your work before you trust it with the original.

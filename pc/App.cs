@@ -225,7 +225,9 @@ partial class Desktop {
         foreach(var p in Process.GetProcesses()){
             using(p)try{
                 if(p.Id==selfId || p.MainWindowHandle==IntPtr.Zero ||
-                    p.ProcessName.Equals("WindowsTerminal",StringComparison.OrdinalIgnoreCase)) continue;
+                    p.ProcessName.Equals("WindowsTerminal",StringComparison.OrdinalIgnoreCase) ||
+                    // The frame of every Store app (Calculator, Settings): the client never shares it.
+                    p.ProcessName.Equals("ApplicationFrameHost",StringComparison.OrdinalIgnoreCase)) continue;
                 string id=p.Id+"-"+p.StartTime.ToFileTimeUtc();
                 Scope.Items.Add(p.ProcessName+"   ·   "+p.Id+AppTags(p)); identities.Add(id);
             } catch { }

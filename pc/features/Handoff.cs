@@ -119,7 +119,8 @@ partial class Desktop {
         foreach(var p in Process.GetProcesses()){
             using(p)try{
                 if(p.Id==self || p.MainWindowHandle==IntPtr.Zero ||
-                   p.ProcessName.Equals("WindowsTerminal",StringComparison.OrdinalIgnoreCase))continue;
+                   p.ProcessName.Equals("WindowsTerminal",StringComparison.OrdinalIgnoreCase) ||
+                   p.ProcessName.Equals("ApplicationFrameHost",StringComparison.OrdinalIgnoreCase))continue;
                 string id=p.Id+"-"+p.StartTime.ToFileTimeUtc();
                 if(id==handoffSourceIdentity)continue;
                 list.Add(Tuple.Create(p.ProcessName+" · "+p.Id,id));

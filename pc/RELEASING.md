@@ -34,10 +34,14 @@ in this build" and offers nothing. That is on purpose.
 
 ## Each release
 
-1. Raise the version in all four places (a test fails if they disagree):
+1. Review the suggested model IDs against each provider's current model list, and
+   replace any that the provider no longer serves: the `Models` line in `pc/App.cs` and
+   the lists in `pc/features/Models.cs`. Add a model to
+   `src/freefall/tested_models.json` only after someone has run a task with it.
+2. Raise the version in all four places (a test fails if they disagree):
    `pc/VERSION` (the MSI and the desktop's file properties), `pc/features/Updates.cs` (`AppVersion`),
    `pc/freefall_pc/features/updates.py` (`VERSION`) and the title of `pc/README.md`.
-2. On the release PC, in PowerShell 7 in the checkout root, with the developer tools in
+3. On the release PC, in PowerShell 7 in the checkout root, with the developer tools in
    pc/README.md installed:
 
        ./pc/release.ps1 -Version 0.4.1 -UpdateKey D:\keys\freefall-update.pem -Thumbprint <thumbprint>
@@ -48,11 +52,11 @@ in this build" and offers nothing. That is on purpose.
    valid, timestamped and from this certificate, checks that the copies inside the MSI
    and the zip are the signed ones, then signs `freefall-update.json` with the update key
    and checks it against the keys pinned in `update_keys.json`.
-3. Create the GitHub release `v0.4.1` in nadkilani/freefall-pc (not a draft, not a
+4. Create the GitHub release `v0.4.1` in nadkilani/freefall-pc (not a draft, not a
    prerelease) and upload every file in `dist\release`, unchanged:
    `FreefallPC-Setup-x64.msi`, `FreefallPC-Portable-x64.zip`, `SHA256SUMS.txt`,
    `freefall-update.json`, `freefall-update.json.sig`.
-4. From another PC, run `signtool verify /pa` on the downloaded MSI and on both
+5. From another PC, run `signtool verify /pa` on the downloaded MSI and on both
    executables in the portable zip, and check SHA256SUMS.txt.
 
 ## Install, upgrade and uninstall on a clean Windows 11 machine
