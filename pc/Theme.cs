@@ -3,198 +3,239 @@ using System.Collections.Generic;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Media;
-using System.Windows.Media.Effects;
 
 // The only place a colour, font, font size, spacing value, corner radius,
-// border thickness or shadow is written (pc/tests/test_tokens.py checks it).
-// Tokens are named by job, not by value. Two palettes are in use at once:
-// Theme.Desk for the main window (dark) and Theme.Float for the companion and
-// the screen marks (light). Main.xaml reads the Desk palette and the type,
-// radius and font tokens as resources (Install); code reads Theme.Desk.X.
-// See pc/ARCHITECTURE.md, "Looks and words".
+// border thickness or duration is written (pc/tests/test_tokens.py checks it).
+// The values come from pc/DESIGN.md section 3. Tokens are named by job.
+//
+// One palette is in use at a time, for every window: dark or light, from the
+// Windows app theme setting. Three looks (DESIGN.md section 9) change token
+// values only; FREEFALL_PC_LOOK=A|B|C picks one at startup (A by default).
+// That variable is a design-review switch for the Windows workflow, not a setting.
+//
+// Code and Main.xaml read colours as resources by token name
+// ({DynamicResource Ink}, or Ui.Paint in code), so a palette change reaches
+// every window at once. See pc/ARCHITECTURE.md, "Looks and words".
 
-// One set of brushes. Every palette fills every token; a token a surface does
-// not use today still gets a value that fits that palette.
+// The eight colour tokens. Every palette fills every one.
 sealed class Palette {
     public readonly string Name;
-    public Palette(string name){Name=name;}
+    public readonly bool Dark;
+    public Palette(string name,bool dark){Name=name;Dark=dark;}
 
-    // Surfaces
-    public SolidColorBrush Paper, PaperRaised, PaperSunken, PaperMenu, Field, Line, LineRaised;
-    // Text, from strongest to faintest
-    public SolidColorBrush Ink, InkBody, InkField, InkBright, InkDialog, InkMenu,
-        InkMuted, InkSubtle, InkStatus, InkNote, InkQuiet, InkKey, InkFootnote, InkHint;
-    // Controls
-    public SolidColorBrush Control, InkControl, ControlOn, InkControlOn, InkControlOff, InkCheck, InkChoice, InkChoiceGlyph, Caret;
-    // The one main action (a filled button), and Stop while a task runs
-    public SolidColorBrush Strong, InkOnStrong, Halt, InkOnHalt;
-    // Meaning
-    public SolidColorBrush Accent, AccentSoft, InkAccentSoft, Brand, BrandSub, InkLabel, InkQuote, Danger, Recording;
-    // Drawing: the home waves, the companion orb and the screen marks
-    public SolidColorBrush Wave1, Wave2, OrbGlow, OrbCoreLight, OrbCoreMid, OrbCoreDeep, OrbLobeLight, OrbLobeMid, OrbLobeDeep, OrbEdge,
-        MarkRing, MarkFill, MarkArrow, MarkInk, MarkPaper;
+#pragma warning disable 0649 // set by name in Theme.Fill
+    public SolidColorBrush Ground,   // window background
+        Raised,                      // the task field, menus, the companion
+        Line,                        // hairlines, field borders, row rules
+        Ink,                         // text, icons, the filled button
+        InkSoft,                     // secondary text, labels, planned steps
+        InkFaint,                    // placeholder, disabled
+        Signal,                      // live: sharing or acting. Nothing else
+        OnSignal;                    // text on a signal fill
+#pragma warning restore 0649
 
-    // Every token by name, for resources and for a palette built from another.
     public IEnumerable<KeyValuePair<string,SolidColorBrush>> Tokens(){
         foreach(var f in typeof(Palette).GetFields(BindingFlags.Public|BindingFlags.Instance))
             if(f.FieldType==typeof(SolidColorBrush))
                 yield return new KeyValuePair<string,SolidColorBrush>(f.Name,(SolidColorBrush)f.GetValue(this));
     }
-    public void Set(string token,Color color){
-        typeof(Palette).GetField(token).SetValue(this,Theme.Brush(color));
-    }
-    // Throws when a palette left a token empty: a new token needs a value everywhere.
+    public SolidColorBrush Get(string token){return (SolidColorBrush)typeof(Palette).GetField(token).GetValue(this);}
+    public void Set(string token,Color color){typeof(Palette).GetField(token).SetValue(this,Theme.Brush(color));}
+    // Throws when a palette left a token empty.
     public Palette Checked(){
         foreach(var t in Tokens()) if(t.Value==null) throw new InvalidOperationException("Palette "+Name+" has no "+t.Key);
         return this;
     }
 }
 
+// Token names, for Ui.Paint and SetResourceReference.
+static class Token {
+    public const string Ground="Ground", Raised="Raised", Line="Line", Ink="Ink", InkSoft="InkSoft",
+        InkFaint="InkFaint", Signal="Signal", OnSignal="OnSignal";
+}
+
 sealed class TextStyle {
     public readonly FontFamily Family;
     public readonly double Size;
     public readonly FontWeight Weight;
-    public TextStyle(FontFamily family,double size,FontWeight weight){Family=family;Size=size;Weight=weight;}
+    public readonly bool Tabular;
+    public TextStyle(FontFamily family,double size,FontWeight weight,bool tabular=false){Family=family;Size=size;Weight=weight;Tabular=tabular;}
     public T Apply<T>(T text) where T:System.Windows.Controls.Control{
-        text.FontFamily=Family;text.FontSize=Size;text.FontWeight=Weight;return text;
+        text.FontFamily=Family;text.FontSize=Size;text.FontWeight=Weight;
+        if(Tabular)System.Windows.Documents.Typography.SetNumeralAlignment(text,FontNumeralAlignment.Tabular);
+        return text;
     }
     public System.Windows.Controls.TextBlock Apply(System.Windows.Controls.TextBlock text){
-        text.FontFamily=Family;text.FontSize=Size;text.FontWeight=Weight;return text;
+        text.FontFamily=Family;text.FontSize=Size;text.FontWeight=Weight;
+        if(Tabular)System.Windows.Documents.Typography.SetNumeralAlignment(text,FontNumeralAlignment.Tabular);
+        return text;
     }
 }
 
 static class Theme {
-    // ---- palettes
-    public static Palette Desk, Float;
+    // ---- look and palette
+    // A: Checklist, amber signal (default). B: Margin note, warm paper and a teal pen.
+    // C: Windows native, system fonts and the person's Windows accent colour.
+    public static readonly string Look=ReadLook();
+    public static Palette Current;
 
-    // Which palettes start. "default": today's dark window and light companion.
-    // "system": Windows high contrast colours (SystemColors) for both. A later
-    // change can pick by the Windows light/dark setting or SystemParameters.HighContrast here.
-    public static Func<string> Startup=delegate{return "default";};
+    // Which palette starts: "dark" or "light", from the Windows app theme setting.
+    // The self-test forces each one with Use().
+    public static Func<string> Startup=delegate{return AppsUseLightTheme()?"light":"dark";};
+
+    // Look A, from DESIGN.md section 3: token, dark, light.
+    // InkFaint is lighter (dark) and darker (light) than first written so that
+    // placeholder text passes 4.5 to 1 (DESIGN.md section 9, 17 December 2026).
+    static readonly string[,] LookA={
+        {"Ground",   "#111210", "#FAFAF7"},
+        {"Raised",   "#191A18", "#FFFFFF"},
+        {"Line",     "#2B2D29", "#DDDED7"},
+        {"Ink",      "#ECEDE8", "#171814"},
+        {"InkSoft",  "#A4A79F", "#5B5E56"},
+        {"InkFaint", "#8A8D84", "#6F7269"},
+        {"Signal",   "#FF9F1A", "#C2410C"},
+        {"OnSignal", "#111210", "#FFFFFF"},
+    };
+    // Look B overrides: warm paper and ink, the teal pen as the signal.
+    static readonly string[,] LookB={
+        {"Ground",   "#1A1712", "#F6F1E6"},
+        {"Raised",   "#221E18", "#FFFCF5"},
+        {"Line",     "#3A342B", "#E2D9C6"},
+        {"Ink",      "#F1EADC", "#2A2318"},
+        {"InkSoft",  "#B9AF9E", "#5F5646"},
+        {"InkFaint", "#968C7B", "#716856"},
+        {"Signal",   "#5EEAD4", "#0F766E"},
+        {"OnSignal", "#1A1712", "#FFFFFF"},
+    };
+    // Look C overrides: Windows 11 neutrals. Signal here is the fallback when the
+    // accent colour cannot be read; a real accent is made legible (Legible).
+    static readonly string[,] LookC={
+        {"Ground",   "#202020", "#F3F3F3"},
+        {"Raised",   "#2B2B2B", "#FFFFFF"},
+        {"Line",     "#3D3D3D", "#E0E0E0"},
+        {"Ink",      "#FFFFFF", "#1A1A1A"},
+        {"InkSoft",  "#C8C8C8", "#5C5C5C"},
+        {"InkFaint", "#A0A0A0", "#6E6E6E"},
+        {"Signal",   "#4CC2FF", "#005FB8"},
+        {"OnSignal", "#000000", "#FFFFFF"},
+    };
+    // Every text colour and the background it is drawn on: at least 4.5 to 1 in
+    // every palette and look. pc/tests/test_tokens.py and the --check self-test read this.
+    public static readonly string[,] TextOn={
+        {"Ink","Ground"},{"Ink","Raised"},{"InkSoft","Ground"},{"InkSoft","Raised"},
+        {"InkFaint","Ground"},{"InkFaint","Raised"},{"Signal","Ground"},{"Signal","Raised"},
+        {"OnSignal","Signal"},{"Ground","Ink"},{"Ink","Line"},
+    };
+    public const double MinContrast=4.5;
+
+    static string ReadLook(){
+        var v=(Environment.GetEnvironmentVariable("FREEFALL_PC_LOOK")??"").Trim().ToUpperInvariant();
+        return v=="B" || v=="C"?v:"A";
+    }
+    static bool AppsUseLightTheme(){
+        try{
+            using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")){
+                var v=key==null?null:key.GetValue("AppsUseLightTheme");
+                return !(v is int) || (int)v!=0;
+            }
+        }catch{return true;}
+    }
+    // Look C: the Windows accent colour (DWM AccentColor, 0xAABBGGRR), or null.
+    static Color? WindowsAccent(){
+        try{
+            using(var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM")){
+                var v=key==null?null:key.GetValue("AccentColor");
+                if(!(v is int))return null;
+                uint abgr=unchecked((uint)(int)v);
+                return Color.FromRgb((byte)(abgr&0xFF),(byte)((abgr>>8)&0xFF),(byte)((abgr>>16)&0xFF));
+            }
+        }catch{return null;}
+    }
 
     public static void Select(string name){
-        if(name=="system"){Desk=FromSystem("system");Float=Desk;}
-        else{Desk=Dark();Float=Light();}
+        bool dark=name!="light";
+        var p=new Palette(dark?"dark":"light",dark);
+        Fill(p,LookA);
+        if(Look=="B")Fill(p,LookB);
+        if(Look=="C"){
+            Fill(p,LookC);
+            var accent=WindowsAccent();
+            if(accent.HasValue)p.Set(Token.Signal,Legible(accent.Value,p));
+        }
+        Current=p.Checked();
     }
+    static void Fill(Palette p,string[,] table){
+        for(int i=0;i<table.GetLength(0);i++)p.Set(table[i,0],(Color)ColorConverter.ConvertFromString(table[i,p.Dark?1:2]));
+    }
+    // Move a colour toward Ink until it reads on Ground and Raised, and OnSignal reads on it.
+    static Color Legible(Color c,Palette p){
+        for(int i=0;i<20;i++){
+            if(Contrast(c,p.Ground.Color)>=MinContrast && Contrast(c,p.Raised.Color)>=MinContrast && Contrast(p.OnSignal.Color,c)>=MinContrast)return c;
+            var to=p.Ink.Color;
+            c=Color.FromRgb((byte)(c.R+(to.R-c.R)*.15),(byte)(c.G+(to.G-c.G)*.15),(byte)(c.B+(to.B-c.B)*.15));
+        }
+        return p.Ink.Color;
+    }
+    // WCAG 2 contrast ratio.
+    public static double Contrast(Color a,Color b){
+        double x=Luminance(a),y=Luminance(b);
+        return (Math.Max(x,y)+.05)/(Math.Min(x,y)+.05);
+    }
+    static double Luminance(Color c){return .2126*Channel(c.R)+.7152*Channel(c.G)+.0722*Channel(c.B);}
+    static double Channel(byte v){double s=v/255.0;return s<=.04045?s/12.92:Math.Pow((s+.055)/1.055,2.4);}
 
     public static SolidColorBrush Brush(Color c){var b=new SolidColorBrush(c);b.Freeze();return b;}
-    static SolidColorBrush Hex(string hex){return Brush((Color)ColorConverter.ConvertFromString(hex));}
 
-    static Palette Dark(){
-        var p=new Palette("dark");
-        p.Paper=Hex("#101317");p.PaperRaised=Hex("#1A1F26");p.PaperSunken=Hex("#151A20");p.PaperMenu=Hex("#FFFFFF");p.Field=Hex("#1C222A");
-        p.Line=Hex("#37404C");p.LineRaised=Hex("#3A4853");
-        p.Ink=Hex("#F3F5F6");p.InkBody=Hex("#CBD5DF");p.InkField=Hex("#F1F6FA");p.InkBright=Hex("#FFFFFF");p.InkDialog=Hex("#D5DFE7");
-        p.InkMenu=Hex("#121820");p.InkMuted=Hex("#ABB7C1");p.InkSubtle=Hex("#A7B5C1");p.InkStatus=Hex("#AFBEC7");p.InkNote=Hex("#B2BFC8");
-        p.InkQuiet=Hex("#B4BFC9");p.InkKey=Hex("#99A6B1");p.InkFootnote=Hex("#93A2AF");p.InkHint=Hex("#86929F");
-        p.Control=Hex("#232931");p.InkControl=Hex("#E0E6EA");p.ControlOn=Hex("#24413E");p.InkControlOn=Hex("#8AF7DF");p.InkControlOff=Hex("#CFD6DF");
-        p.InkCheck=Hex("#E2E7EB");p.InkChoice=Hex("#F0F3F7");p.InkChoiceGlyph=Hex("#C1D1D8");p.Caret=Hex("#70F4DC");
-        p.Strong=Hex("#78EBD5");p.InkOnStrong=Hex("#0F2927");p.Halt=Hex("#FFAC98");p.InkOnHalt=Hex("#0F2927");
-        p.Accent=Hex("#78EBD5");p.AccentSoft=Hex("#1B302D");p.InkAccentSoft=Hex("#8CE8D6");p.Brand=Hex("#73EBD4");p.BrandSub=Hex("#80DECF");
-        p.InkLabel=Hex("#75DECA");p.InkQuote=Hex("#84ECD8");p.Danger=Hex("#FFAC98");p.Recording=Hex("#AA404E");
-        Drawing(p);
-        return p.Checked();
-    }
-    static Palette Light(){
-        var p=new Palette("light");
-        p.Paper=Hex("#F6F7FAFE");p.PaperRaised=Hex("#FFFFFF");p.PaperSunken=Hex("#F6F7FAFE");p.PaperMenu=Hex("#FFFFFF");p.Field=Hex("#FFFFFF");
-        p.Line=Hex("#DCE4EF");p.LineRaised=Hex("#FAFFFFFF");
-        p.Ink=Hex("#101923");p.InkBody=Hex("#253446");p.InkField=Hex("#121C2C");p.InkBright=Hex("#121C2C");p.InkDialog=Hex("#253446");
-        p.InkMenu=Hex("#121820");p.InkMuted=Hex("#586574");p.InkSubtle=Hex("#607286");p.InkStatus=Hex("#586574");p.InkNote=Hex("#586574");
-        p.InkQuiet=Hex("#607286");p.InkKey=Hex("#607286");p.InkFootnote=Hex("#607286");p.InkHint=Hex("#657184");
-        p.Control=Hex("#EEF2F7");p.InkControl=Hex("#222B37");p.ControlOn=Hex("#DDE7F3");p.InkControlOn=Hex("#101923");p.InkControlOff=Hex("#222B37");
-        p.InkCheck=Hex("#222B37");p.InkChoice=Hex("#121C2C");p.InkChoiceGlyph=Hex("#586574");p.Caret=Hex("#006899");
-        p.Strong=Hex("#142333");p.InkOnStrong=Hex("#FFFFFF");p.Halt=Hex("#161B22");p.InkOnHalt=Hex("#FFFFFF");
-        p.Accent=Hex("#006899");p.AccentSoft=Hex("#DDE7F3");p.InkAccentSoft=Hex("#142333");p.Brand=Hex("#1170E7");p.BrandSub=Hex("#006899");
-        p.InkLabel=Hex("#006899");p.InkQuote=Hex("#142333");p.Danger=Hex("#9F3628");p.Recording=Hex("#F7C7C5");
-        Drawing(p);
-        return p.Checked();
-    }
-    // The waves, orb and marks draw over any background: the same in both palettes.
-    static void Drawing(Palette p){
-        p.Wave1=Hex("#AC58EACF");p.Wave2=Hex("#B06396FF");
-        p.OrbGlow=Hex("#579EF7FF");p.OrbCoreLight=Hex("#ECFFFF");p.OrbCoreMid=Hex("#65E3FF");p.OrbCoreDeep=Hex("#1170E7");
-        p.OrbLobeLight=Hex("#A3FFFFFF");p.OrbLobeMid=Hex("#8816CCFA");p.OrbLobeDeep=Hex("#AC0545D7");p.OrbEdge=Hex("#85EEFFFF");
-        p.MarkRing=Hex("#33DEFF");p.MarkFill=Hex("#331BC9FA");p.MarkArrow=Hex("#51E2FF");p.MarkInk=Hex("#152434");p.MarkPaper=Hex("#F4FFFFFF");
-    }
-    // High contrast: every token from SystemColors, so Windows contrast themes apply.
-    static Palette FromSystem(string name){
-        var p=new Palette(name);
-        foreach(var f in typeof(Palette).GetFields(BindingFlags.Public|BindingFlags.Instance))
-            if(f.FieldType==typeof(SolidColorBrush))f.SetValue(p,Brush(SystemColors.WindowTextColor));
-        foreach(var token in new[]{"Paper","PaperRaised","PaperSunken","PaperMenu","Field","MarkPaper","MarkFill","OrbGlow"})p.Set(token,SystemColors.WindowColor);
-        foreach(var token in new[]{"Control","ControlOn","AccentSoft","Recording"})p.Set(token,SystemColors.ControlColor);
-        foreach(var token in new[]{"InkControl","InkControlOn","InkControlOff","InkAccentSoft","InkCheck","InkChoice"})p.Set(token,SystemColors.ControlTextColor);
-        foreach(var token in new[]{"Strong","Halt","Accent","Brand","Danger","MarkRing","MarkArrow","Wave1","Wave2"})p.Set(token,SystemColors.HighlightColor);
-        foreach(var token in new[]{"InkOnStrong","InkOnHalt"})p.Set(token,SystemColors.HighlightTextColor);
-        foreach(var token in new[]{"Line","LineRaised"})p.Set(token,SystemColors.ActiveBorderColor);
-        foreach(var token in new[]{"InkMuted","InkSubtle","InkStatus","InkNote","InkQuiet","InkKey","InkFootnote","InkHint"})p.Set(token,SystemColors.GrayTextColor);
-        return p.Checked();
-    }
-
-    // ---- type
-    public static readonly FontFamily Text=new FontFamily("Segoe UI");
+    // ---- type (DESIGN.md section 3): Say for what Freefall tells you, Body and
+    // Small for what you act on, Figure for times, counts and coordinates.
+    public static readonly FontFamily Sans=new FontFamily("Segoe UI Variable Text, Segoe UI");
+    public static readonly FontFamily Serif=Look=="C"?Sans:new FontFamily("Sitka Text, Georgia");
     public static readonly FontFamily Glyphs=new FontFamily("Segoe MDL2 Assets");
-    public static readonly FontFamily Code=new FontFamily("Consolas");
-    // Sizes by job, largest first.
-    public const double SizeDisplay=29, SizeTitle=26, SizeHeading=21, SizeLead=18, SizeGlyphLarge=17,
-        SizeSubhead=16, SizeGlyph=15, SizeBody=14, SizeSmall=13, SizeCaption=12, SizeTiny=11;
-    public static readonly TextStyle Title=new TextStyle(Text,SizeTitle,FontWeights.SemiBold);
-    public static readonly TextStyle Heading=new TextStyle(Text,SizeHeading,FontWeights.SemiBold);
-    public static readonly TextStyle Body=new TextStyle(Text,SizeBody,FontWeights.Normal);
-    public static readonly TextStyle Label=new TextStyle(Text,SizeBody,FontWeights.SemiBold);
-    public static readonly TextStyle Entry=new TextStyle(Text,SizeSubhead,FontWeights.Normal);
-    public static readonly TextStyle Small=new TextStyle(Text,SizeSmall,FontWeights.Normal);
-    public static readonly TextStyle Caption=new TextStyle(Text,SizeCaption,FontWeights.Normal);
-    public static readonly TextStyle Tiny=new TextStyle(Text,SizeTiny,FontWeights.Normal);
-    public static readonly TextStyle Mono=new TextStyle(Code,SizeSmall,FontWeights.Normal);
-    public const double FeedLineHeight=21;
+    public const double SizeSayLarge=22, SizeSay=16, SizeBody=14, SizeSmall=12, SizeGlyph=14, SizeTick=10;
+    public static readonly TextStyle SayLarge=new TextStyle(Serif,SizeSayLarge,Look=="C"?FontWeights.SemiBold:FontWeights.Normal);
+    public static readonly TextStyle Say=new TextStyle(Serif,SizeSay,FontWeights.Normal);
+    public static readonly TextStyle Body=new TextStyle(Sans,SizeBody,FontWeights.Normal);
+    public static readonly TextStyle BodyStrong=new TextStyle(Sans,SizeBody,FontWeights.SemiBold);
+    public static readonly TextStyle Small=new TextStyle(Sans,SizeSmall,FontWeights.Normal);
+    public static readonly TextStyle Figure=new TextStyle(Sans,SizeBody,FontWeights.Normal,true);
 
-    // ---- spacing scale and radii
+    // ---- spacing scale, shape, motion
     public const double S1=4, S2=8, S3=12, S4=16, S6=24, S8=32;
-    public static readonly CornerRadius RadiusMenu=new CornerRadius(6), RadiusControl=new CornerRadius(9),
-        RadiusNote=new CornerRadius(10), RadiusField=new CornerRadius(12), RadiusPanel=new CornerRadius(16), RadiusCard=new CornerRadius(19);
-    public static readonly Thickness Hairline=new Thickness(1), NoBorder=new Thickness(0);
+    public static readonly CornerRadius RadiusControl=new CornerRadius(4), RadiusSurface=new CornerRadius(8);
+    public static readonly Thickness Hairline=new Thickness(1), NoBorder=new Thickness(0), Rule=new Thickness(0,0,0,1),
+        FocusLine=new Thickness(2), FocusGap=new Thickness(-3);
+    public static readonly TimeSpan Motion=TimeSpan.FromMilliseconds(120);
 
-    // ---- named layout values (today's exact spacing; prefer the scale for new work)
+    // ---- named layout values, all from the scale
     public static readonly Thickness
-        FeedRow=new Thickness(1,4,0,4),
-        DialogPad=new Thickness(22), DialogQuote=new Thickness(0,14,0,0), DialogBody=new Thickness(0,16,0,20),
-        ButtonGap=new Thickness(0,0,10,0), DialogAction=new Thickness(14,10,14,10),
-        ToolPad=new Thickness(8,7,8,7), HaltPad=new Thickness(6,3,6,4), ToolGap=new Thickness(2),
-        OrbStack=new Thickness(12,4,12,16), CaptionRow=new Thickness(6,2,6,2), CaptionText=new Thickness(8,0,4,0),
-        CardBody=new Thickness(13,2,13,11), CardResult=new Thickness(6,3,6,10), DraftPad=new Thickness(7),
-        DraftHint=new Thickness(10,0,0,0), ShellPad=new Thickness(4), CardOptions=new Thickness(0,6,0,0), CardFoot=new Thickness(0,2,0,0),
-        NotePad=new Thickness(10,6,10,6),
-        SectionTitle=new Thickness(0,12,0,6), SectionFirst=new Thickness(0,0,0,6), FieldGap=new Thickness(0,12,0,6),
-        // Main.xaml
-        ButtonPad=new Thickness(14,9,14,9), FieldPad=new Thickness(9,7,9,7), ToggleGap=new Thickness(0,9,0,9), MenuItemPad=new Thickness(10,7,10,7),
-        ChoiceGlyphPad=new Thickness(12), ChoiceTextPad=new Thickness(13,0,36,0), MenuPad=new Thickness(4),
-        WindowPad=new Thickness(30,18,30,22), BrandGap=new Thickness(10,0,0,0), BrandSubGap=new Thickness(6,4,0,0),
-        HeaderGap=new Thickness(8,0,0,0), HeaderGapEnd=new Thickness(0,0,8,0), SubGap=new Thickness(0,5,0,0),
-        PromptPad=new Thickness(16,12,16,12), PromptTextPad=new Thickness(1,2,1,2), PromptHintGap=new Thickness(3,3,0,0),
-        HotkeyGap=new Thickness(11,0,11,0), MainActionPad=new Thickness(20,11,20,11), KeyHintGap=new Thickness(0,0,14,0),
-        ModeGap=new Thickness(6,0,6,0), ScopeGap=new Thickness(22,0,6,0), ActivityHeaderGap=new Thickness(0,24,0,10),
-        QuietPad=new Thickness(8,3,8,3), DotGap=new Thickness(2,0,8,0), PageGap=new Thickness(0,18,0,0),
-        TitleGap=new Thickness(0,0,0,14), ActionsRow=new Thickness(0,10,0,8),
-        NoteGap=new Thickness(0,8,0,10), NoteLast=new Thickness(0,8,0,0), HostGap=new Thickness(0,14,0,0), CardPad=new Thickness(15,9,15,9);
-    public const double AreaHeight=60, ChoiceHeight=38, NoteMinHeight=38, FeedLabelWidth=86, CompanionWidth=480, CardWidth=402, CaptionMax=303, ResultMax=104, DraftMax=103;
+        WindowPad=new Thickness(S8,S6,S8,S6),
+        ButtonPad=new Thickness(S4,S1,S4,S1), GlyphPad=new Thickness(S2,S1,S2,S1),
+        FieldPad=new Thickness(S2,S1,S2,S1), MenuPad=new Thickness(S1), MenuItemPad=new Thickness(S3,S2,S3,S2),
+        SurfacePad=new Thickness(S3,S2,S3,S2), TipPad=new Thickness(S2,S1,S2,S1),
+        RowPad=new Thickness(0,S3/2,0,S3/2), RowLabelNudge=new Thickness(0,S1/2,0,0), FigureGap=new Thickness(S3,S1/2,0,0),
+        LabelGap=new Thickness(0,0,0,S2), NoteGap=new Thickness(0,S2,0,0),
+        After=new Thickness(0,0,S2,0), Before=new Thickness(S2,0,0,0), Between=new Thickness(S2,0,S2,0), CaretNudge=new Thickness(S1/2,0,0,0),
+        Above=new Thickness(0,S4,0,0), Below=new Thickness(0,0,0,S4), BelowLarge=new Thickness(0,0,0,S6),
+        SectionGap=new Thickness(0,S8,0,S2), SectionFirst=new Thickness(0,0,0,S2), ActionsRow=new Thickness(0,S6,0,S2),
+        CheckGap=new Thickness(S2,0,0,0), ScrollThumb=new Thickness(S1/2,S1/2,S1/2,S1/2);
+    public const double ControlHeight=36, PromptHeight=72, AreaHeight=72, MenuMax=270, CheckSize=16, ScrollWidth=S2+S1/2,
+        DotSize=8, RowLabelWidth=88, PageWidth=630, CompanionWidth=480, ReplyMax=104, DraftMax=104, TaskMax=96,
+        DialogWidth=460, MarkRing=28, MarkStroke=1.5, MarkLabelMax=220, MarkWidth=340, MarkHeight=96;
 
-    // ---- shadow
-    public static Effect CardShadow(){
-        var e=new DropShadowEffect{BlurRadius=14,ShadowDepth=3,Opacity=.23};e.Freeze();return e;
-    }
-    public static Effect OrbBlur(){var e=new BlurEffect{Radius=10};e.Freeze();return e;}
-
-    // Main.xaml reads these: brushes of the Desk palette by token name, sizes
-    // as Size*, radii as Radius*, every Thickness by its name, fonts as FontText and FontGlyphs.
+    // Every token as an application resource: brushes by token name, every
+    // public double, Thickness and CornerRadius by field name, fonts as FontSans,
+    // FontSay and FontGlyphs. Call again after Select (Use does both).
     public static void Install(ResourceDictionary r){
-        if(Desk==null)Select(Startup());
-        foreach(var t in Desk.Tokens())r[t.Key]=t.Value;
+        if(Current==null)Select(Startup());
+        foreach(var t in Current.Tokens())r[t.Key]=t.Value;
         foreach(var f in typeof(Theme).GetFields(BindingFlags.Public|BindingFlags.Static)){
-            if(f.FieldType==typeof(double) && f.Name.StartsWith("Size"))r[f.Name]=(double)f.GetValue(null);
-            if(f.FieldType==typeof(CornerRadius) || f.FieldType==typeof(Thickness))r[f.Name]=f.GetValue(null);
+            if(f.FieldType==typeof(double) || f.FieldType==typeof(CornerRadius) || f.FieldType==typeof(Thickness))r[f.Name]=f.GetValue(null);
         }
-        r["FontText"]=Text;r["FontGlyphs"]=Glyphs;
+        r["FontSans"]=Sans;r["FontSay"]=Serif;r["FontGlyphs"]=Glyphs;
+    }
+    // Switch palette ("dark" or "light") in every open window.
+    public static void Use(string name){
+        Select(name);
+        Install(Application.Current.Resources);
     }
 }

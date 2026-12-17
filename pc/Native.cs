@@ -30,15 +30,14 @@ partial class Desktop {
     readonly DispatcherTimer hide=new DispatcherTimer{Interval=TimeSpan.FromSeconds(3)};
     void NativeSetup(){
         handle=new WindowInteropHelper(win).Handle;
-        int dark=1;
-        DwmSetWindowAttribute(handle,20,ref dark,4);
+        Chrome(win);
         HwndSource.FromHwnd(handle).AddHook(OnMessage);
         timer.Tick+=delegate{
             if((viaKey && (GetAsyncKeyState(hot)>=0 || GetAsyncKeyState(17)>=0 || GetAsyncKeyState(18)>=0)) ||
                (DateTime.UtcNow-began).TotalSeconds>45) EndVoice();
         };
         hide.Tick+=delegate{ClearMark();};
-        Mic.ToolTip="Hold to dictate locally. Release and review the transcript before running.";
+        Mic.ToolTip="Hold to talk. Windows turns speech into text on this PC; check it before you run the task.";
         Mic.PreviewMouseLeftButtonDown+=(s,e)=>{e.Handled=true;Mic.CaptureMouse();BeginVoice(false);};
         Mic.PreviewMouseLeftButtonUp+=(s,e)=>{e.Handled=true; Mic.ReleaseMouseCapture();EndVoice();};
         Mic.LostMouseCapture+=delegate{if(!viaKey)EndVoice();};
@@ -51,17 +50,17 @@ partial class Desktop {
         if(hot!=0)foreach(int key in new[]{hot,86,70,32}.Distinct()){
             if(testing || RegisterHotKey(handle,102,0x4003,(uint)key)){hot=key;ok=true;break;}
         }
-        string talk=ok?"Hold Ctrl + Alt + "+(hot==32?"Space":((char)hot).ToString()):"Hold mic";
+        // The shortcut is shown once, next to the microphone it works.
+        string talk=ok?"Ctrl + Alt + "+(hot==32?"Space":((char)hot).ToString()):"";
         UnregisterHotKey(handle,103);
         string open="";
         foreach(var combo in new[]{Tuple.Create(2,"Ctrl + Space"),Tuple.Create(6,"Ctrl + Shift + Space"),Tuple.Create(5,"Alt + Shift + Space")}){
             if(testing || RegisterHotKey(handle,103,(uint)(0x4000+combo.Item1),32)){open=combo.Item2;break;}
         }
-        Hotkey.Text=talk+" to talk";
-        OpenBar.ToolTip=open==""?"Open floating assistant":"Open floating assistant  •  "+open;
-        Sub.ToolTip=OpenBar.ToolTip;
+        Hotkey.Text=talk;
+        OpenBar.ToolTip=open==""?"Open the companion":"Open the companion ("+open+")";
         summon=open;
-        if(launcher!=null)launcher.Text=open==""?"Use tray to open":"Open with "+open;
+        if(hideBar!=null)hideBar.ToolTip=open==""?"Hide the companion":"Hide the companion ("+open+" opens it again)";
     }
     IntPtr OnMessage(IntPtr h,int msg,IntPtr p,IntPtr l,ref bool handled){
         if(msg!=0x312 || Prefs.Visibility==Visibility.Visible || reviewing)return IntPtr.Zero;
@@ -113,20 +112,20 @@ partial class Desktop {
                 DisposeVoice();
                 if(e.Error!=null)Add("Issue",e.Error.Message);
                 if(Floating){Expand(true);draft.Focus();} UpdateFloat();
-                Status.Text="Microphone off  ·  Review your request";
+                Status.Text=Ui.Facts("Microphone off","Check the words, then run the task");
             }));
             began=DateTime.UtcNow; viaKey=key;recording=true;
             speech.RecognizeAsync(RecognizeMode.Multiple);
-            timer.Start(); UpdateFloat(); Status.Text="Listening locally  ·  Release to finish";Mic.Background=Theme.Desk.Recording;
-        }catch(Exception e){ DisposeVoice(); Add("Voice","Check Windows speech and microphone permissions. "+e.Message); }
+            timer.Start(); UpdateFloat(); Status.Text=Ui.Facts("Listening on this PC","Release to finish");Ui.Paint(Mic,Control.BackgroundProperty,Token.Line);
+        }catch(Exception e){ DisposeVoice(); Add("Voice","Could not use the microphone. Check Windows speech and microphone permissions. "+e.Message); }
     }
     void DisposeVoice(){
-        timer.Stop();recording=false;audioLevel=0;Mic.Background=Theme.Desk.Control;
+        timer.Stop();recording=false;audioLevel=0;Mic.Background=Brushes.Transparent;
         var old=speech;speech=null;if(old!=null)old.Dispose(); UpdateFloat();
     }
     void EndVoice(){
         if(!recording)return;
-        timer.Stop();recording=false;Status.Text="Finishing dictation…";
+        timer.Stop();recording=false;Status.Text="Finishing dictation";
         try{speech.RecognizeAsyncStop();}catch{DisposeVoice();}
     }
     void Silence(){if(speaker!=null)speaker.SpeakAsyncCancelAll();}
@@ -150,39 +149,45 @@ partial class Desktop {
         if(source==null || source.CompositionTarget==null)return;
         var scale=source.CompositionTarget.TransformFromDevice;
         var at=scale.Transform(new Point(x,y));
-        bool left=at.X>SystemParameters.PrimaryScreenWidth-325;
-        bool down=at.Y<105;
-        double dx=left?-1:1, dy=down?1:-1;
-        double ox=left?310:24,oy=down?24:100;
+        // The signature mark: one thin signal ring on the point and a small label on Raised.
+        double half=Theme.MarkRing/2, w=Theme.MarkWidth, h=Theme.MarkHeight;
+        bool left=at.X>SystemParameters.PrimaryScreenWidth-w+half;
+        bool down=at.Y<h-half;
+        double ox=left?w-half:half, oy=down?half:h-half;
         if(mode!=1 || label.Length==0)ClearMark();
         while(arrows.Count>=5)arrows.Dequeue().Close();
         var canvas=new Canvas{IsHitTestVisible=false};
-        var ring=new Ellipse{Width=30,Height=30,Stroke=Theme.Float.MarkRing,StrokeThickness=2,Fill=Theme.Float.MarkFill};
-        Canvas.SetLeft(ring,ox-15);Canvas.SetTop(ring,oy-15);canvas.Children.Add(ring);
-        var path=new Path{Data=Geometry.Parse("M15,15 Q48,16 73,48 M15,15 L25,10 M15,15 L20,26"),Stroke=Theme.Float.MarkArrow,StrokeThickness=2.6,
-            StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,RenderTransform=new ScaleTransform(dx,dy)};
-        Canvas.SetLeft(path,ox);Canvas.SetTop(path,oy);canvas.Children.Add(path);
+        var ring=new Ellipse{Width=Theme.MarkRing,Height=Theme.MarkRing,StrokeThickness=Theme.MarkStroke};
+        Ui.Paint(ring,Shape.StrokeProperty,Token.Signal);
+        Canvas.SetLeft(ring,ox-half);Canvas.SetTop(ring,oy-half);canvas.Children.Add(ring);
         if(label.Length>0){
-            var text=Label(label,Theme.Body,Theme.Float.MarkInk);text.MaxWidth=190;text.FontWeight=FontWeights.SemiBold;
-            var note=new Border{Child=text,Background=Theme.Float.MarkPaper,CornerRadius=Theme.RadiusNote,Padding=Theme.NotePad};
-            note.Measure(new Size(225,65));
-            Canvas.SetLeft(note,ox+dx*68-(left?note.DesiredSize.Width:0));Canvas.SetTop(note,oy+dy*50-16);
+            var text=Ui.Text(label,Theme.Small,Token.Ink);text.MaxWidth=Theme.MarkLabelMax;
+            var note=new Border{Child=text,CornerRadius=Theme.RadiusControl,Padding=Theme.TipPad,BorderThickness=Theme.Hairline};
+            Ui.Paint(note,Border.BackgroundProperty,Token.Raised);Ui.Paint(note,Border.BorderBrushProperty,Token.Line);
+            note.Measure(new Size(w,h));
+            Canvas.SetLeft(note,left?ox-half-Theme.S2-note.DesiredSize.Width:ox+half+Theme.S2);
+            Canvas.SetTop(note,oy-note.DesiredSize.Height/2);
             canvas.Children.Add(note);
         }
         var marker=new Window{WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,
-            Left=at.X-ox,Top=at.Y-oy,Width=340,Height=128,ShowInTaskbar=false,Topmost=true,ShowActivated=false,
+            Left=at.X-ox,Top=at.Y-oy,Width=w,Height=h,ShowInTaskbar=false,Topmost=true,ShowActivated=false,
             ResizeMode=ResizeMode.NoResize,Content=canvas};
+        marker.SetResourceReference(Window.FontFamilyProperty,"FontSans");
         marker.SourceInitialized+=delegate{
-            var h=new WindowInteropHelper(marker).Handle;SetWindowLong(h,-20,GetWindowLong(h,-20)|0x08000020);
-            SetWindowDisplayAffinity(h,0x11);
+            var hw=new WindowInteropHelper(marker).Handle;SetWindowLong(hw,-20,GetWindowLong(hw,-20)|0x08000020);
+            SetWindowDisplayAffinity(hw,0x11);
         };
         arrows.Enqueue(marker);marker.Show();
-        if(SystemParameters.ClientAreaAnimation){
-            var duration=TimeSpan.FromMilliseconds(240);
-            marker.BeginAnimation(Window.LeftProperty,new System.Windows.Media.Animation.DoubleAnimation(at.X-ox+dx*28,at.X-ox,duration));
-            marker.BeginAnimation(Window.OpacityProperty,new System.Windows.Media.Animation.DoubleAnimation(.12,1,duration));
-        }
+        if(SystemParameters.ClientAreaAnimation)
+            marker.BeginAnimation(Window.OpacityProperty,new System.Windows.Media.Animation.DoubleAnimation(0,1,Theme.Motion));
         hide.Stop();hide.Interval=TimeSpan.FromSeconds(mode==1?12:2);hide.Start();
+    }
+    // Dark or light window chrome (title bar) to match the palette.
+    void Chrome(Window w){
+        var h=new WindowInteropHelper(w).Handle;
+        if(h==IntPtr.Zero)return;
+        int dark=Theme.Current.Dark?1:0;
+        DwmSetWindowAttribute(h,20,ref dark,4);
     }
     void Cleanup(){
         UnregisterHotKey(handle,102); UnregisterHotKey(handle,103); ClearMark();DisposeVoice();Silence();

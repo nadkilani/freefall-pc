@@ -16,32 +16,33 @@ partial class Desktop {
     CheckBox Speak, Marks, Startup;
 
     void CoreSettings(){
-        AddSettingsSection("AI provider",100,delegate{
-            Vendor=Ui.Choice("AI provider",Names);
+        AddSettingsSection("Model",100,delegate{
+            Vendor=Ui.Choice("Model service",Names);
             Vendor.SelectionChanged+=delegate{SelectVendor();};
-            Model=Ui.TextField("Vision model ID",160);
-            Secret=Ui.SecretField("API key",1024);
-            Privacy=Ui.Note("");Privacy.MinHeight=Theme.NoteMinHeight;Privacy.Margin=Theme.NoteLast;
-            return Ui.Section(null,false,Vendor,Ui.FieldLabel("Vision model ID"),Model,Ui.FieldLabel("API key"),Secret,Privacy);
+            Model=Ui.TextField("Model name",160);
+            Secret=Ui.SecretField("Key",1024);
+            Privacy=Ui.Note("");
+            return Ui.Rows(Ui.Field("Model service",Vendor),Ui.Field("Model name",Model),Ui.Field("Key",Secret,Privacy));
         },delegate(Profile p){
             Vendor.SelectedIndex=p.Vendor; SelectVendor();
         },delegate(Profile p){
             int v=Vendor.SelectedIndex;
             p.Vendor=v; p.Models[v]=Model.Text.Trim(); p.Keys[v]=Secret.Password.Trim();
         },delegate{
-            return Vendor.SelectedIndex!=0 && String.IsNullOrWhiteSpace(Model.Text)?"Enter a vision model ID.":null;
+            return Vendor.SelectedIndex!=0 && String.IsNullOrWhiteSpace(Model.Text)?"Enter the model name.":null;
         });
-        AddSettingsSection("Hold to dictate",200,delegate{
-            return Shortcut=Ui.Choice("Hold to dictate",new[]{"Ctrl + Alt + Space","Ctrl + Alt + V","Ctrl + Alt + F","Button only"});
+        AddSettingsSection("Shortcut to talk",200,delegate{
+            return Shortcut=Ui.Choice("Shortcut to talk",new[]{"Ctrl + Alt + Space","Ctrl + Alt + V","Ctrl + Alt + F","Microphone button only"});
         },delegate(Profile p){Shortcut.SelectedIndex=p.Shortcut;},delegate(Profile p){p.Shortcut=Shortcut.SelectedIndex;},null);
         AddSettingsSection("Custom instructions",300,delegate{
             Instructions=Ui.TextArea("Custom instructions",500);
-            Instructions.ToolTip="Optional preferences included with model requests. Leave out secrets.";
-            return Instructions;
+            var s=new StackPanel();s.Children.Add(Instructions);
+            s.Children.Add(Ui.Note("Sent to the model with every task. Leave out passwords and keys."));
+            return s;
         },delegate(Profile p){Instructions.Text=p.Instructions;},delegate(Profile p){p.Instructions=Instructions.Text.Trim();},null);
         AddSettingsSection(null,400,delegate{return Speak=Ui.Toggle("Read replies aloud with Windows speech");},
             delegate(Profile p){Speak.IsChecked=p.Speak;},delegate(Profile p){p.Speak=Speak.IsChecked==true;},null);
-        AddSettingsSection(null,410,delegate{return Marks=Ui.Toggle("Show pointer labels and arrows on the primary display");},
+        AddSettingsSection(null,410,delegate{return Marks=Ui.Toggle("Show where Freefall points, on the primary screen");},
             delegate(Profile p){Marks.IsChecked=p.Marks;},delegate(Profile p){p.Marks=Marks.IsChecked==true;},null);
         // Not part of the profile: a Startup folder shortcut, written after the settings (Store).
         AddSettingsSection(null,420,delegate{return Startup=Ui.Toggle("Start in the system tray when I sign in");},
@@ -58,9 +59,10 @@ partial class Desktop {
         int v=Vendor.SelectedIndex; if(v<0)return;
         Model.Text=cfg.Models[v]; Secret.Password=cfg.Keys[v]??"";
         Model.IsEnabled=v!=0 && v!=7; Secret.IsEnabled=v>0 && v<5;
-        Privacy.Text=v==0?"Demo runs a fixed example on a simulated screen. It needs no key or network.":
-          v>=5?"Start your local vision model at 127.0.0.1 on port "+(v==5?"11434":"1234")+". Enter its exact model ID above.":
-          "Your provider receives the request and selected screen content. API use may cost money. Windows encrypts the saved key for your account.";
+        Privacy.Text=v==0?"Offline demo runs a fixed example on a simulated screen, with no key or network.":
+          v==7?"Local commands read the app you choose on this PC, with no model or network.":
+          v>=5?"Start your model on this PC at 127.0.0.1 port "+(v==5?"11434":"1234")+", then enter its exact name above.":
+          Names[v]+" receives your task and what you share. Use may cost money. Windows encrypts the saved key for your account.";
     }
     void Store(){
         try{

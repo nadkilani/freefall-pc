@@ -65,27 +65,9 @@ partial class Desktop {
                             await d.CheckVoice();
                             app.Shutdown(0);return;
                         }
-                        d.Snapshot("home");
-                        d.Edit(); d.Snapshot("settings");
-                        d.Vendor.SelectedIndex=5;
-                        if(!d.Model.IsEnabled || d.Secret.IsEnabled)throw new Exception("Local settings failed");
-                        d.Back();
-                        d.Compact();d.Snapshot("companion",d.bubble);
-                        d.draft.Text="scroll down";
-                        await d.SubmitBar();
-                        if(!d.finished || d.failed || !d.response.Contains("Would scroll down."))throw new Exception("Companion submission failed: "+d.response);
-                        d.NewChat(); d.Restore();
-                        d.Mark(120,120,"Name");d.ClearMark();
-                        await d.Run();
-                        d.Snapshot("result");
-                        if(!d.finished || d.failed)throw new Exception("Demo failed");
-                        var pending=d.Run();d.Stop();await pending;
-                        if(!d.cancelled || d.Busy)throw new Exception("Stop failed");
-                        await d.Run();
-                        bool passed=d.finished && !d.failed;
-                        if(passed)await d.RunChecks();
-                        app.Shutdown(passed ? 0 : 1);
-                    } catch(Exception e) { File.WriteAllText("check.log",e.ToString()); app.Shutdown(1); }
+                        await d.SelfTest();
+                        app.Shutdown(0);
+                    } catch(Exception e) { CheckFailed(e); app.Shutdown(1); }
                 }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             } else {
                 ThreadPool.RegisterWaitForSingleObject(wake,(o,t)=>d.win.Dispatcher.BeginInvoke(new Action(d.Restore)),null,-1,false);
@@ -93,20 +75,22 @@ partial class Desktop {
             }
             return app.Run();
         } catch(Exception e) {
-            if(test) File.WriteAllText("check.log",e.ToString());
+            if(test) CheckFailed(e);
             else MessageBox.Show(e.Message,"Freefall PC");
             return 1;
         }
     }
+    // A PNG of a window's content on its background, with the main window's padding around it.
     void Snapshot(string name,Window source=null) {
         if(source==null)source=win;
         source.UpdateLayout();
         FrameworkElement surface=(FrameworkElement)source.Content;
-        var image=new RenderTargetBitmap((int)surface.ActualWidth+60,(int)surface.ActualHeight+40,96,96,PixelFormats.Pbgra32);
+        var pad=Theme.WindowPad;
+        var image=new RenderTargetBitmap((int)(surface.ActualWidth+pad.Left+pad.Right),(int)(surface.ActualHeight+pad.Top+pad.Bottom),96,96,PixelFormats.Pbgra32);
         var visual=new DrawingVisual();
         using(var pen=visual.RenderOpen()){
-            pen.DrawRectangle(win.Background,null,new Rect(0,0,image.PixelWidth,image.PixelHeight));
-            pen.DrawRectangle(new VisualBrush(surface){Stretch=Stretch.Fill},null,new Rect(30,18,surface.ActualWidth,surface.ActualHeight));
+            pen.DrawRectangle(Theme.Current.Ground,null,new Rect(0,0,image.PixelWidth,image.PixelHeight));
+            pen.DrawRectangle(new VisualBrush(surface){Stretch=Stretch.Fill},null,new Rect(pad.Left,pad.Top,surface.ActualWidth,surface.ActualHeight));
         }
         image.Render(visual);
         var png=new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(image));
@@ -117,8 +101,10 @@ partial class Desktop {
         Theme.Install(Application.Current.Resources);
         using(var x=typeof(Desktop).Assembly.GetManifestResourceStream("Main.xaml"))
             win=(Window)XamlReader.Load(x);
+        // The window's styles serve every window: the companion, dialogs, menus, tooltips and marks.
+        foreach(System.Collections.DictionaryEntry style in win.Resources)Application.Current.Resources[style.Key]=style.Value;
         Bind();
-        Ui.ButtonStyle=(Style)win.FindResource(typeof(Button));
+        StyleCore();
         if(!test && File.Exists(FileName)) try {
             var data=ProtectedData.Unprotect(File.ReadAllBytes(FileName),null,DataProtectionScope.CurrentUser);
             var profile=json.Deserialize<Profile>(Encoding.UTF8.GetString(data));
@@ -126,13 +112,13 @@ partial class Desktop {
                 Array.Resize(ref profile.Models,Vendors.Length);Array.Resize(ref profile.Keys,Vendors.Length);
                 profile.Models[7]="controls";cfg=profile;
             }
-        } catch {MessageBox.Show("Could not unlock the saved settings. Starting in demo mode.","Freefall PC");}
+        } catch {MessageBox.Show("Could not unlock the saved settings, so Freefall starts with the offline demo.","Freefall PC");}
         CoreSettings();
         CoreEvents();
         Settings.Click += delegate { if(Home.IsVisible) Edit(); else Back(); };
         Provider.Click += delegate {Edit();};
         OpenBar.Click += delegate { Compact(); };
-        Scope.SelectionChanged+=delegate{Forget();Raise(ScopeChanged);};
+        Scope.SelectionChanged+=delegate{ShowScope();Forget();Raise(ScopeChanged);};
         Save.Click += delegate { Store(); };
         Cancel.Click += delegate { Back(); };
         Prompt.TextChanged += delegate { Hint.Visibility=Show(Prompt.Text.Length==0);SyncDraft(); };
@@ -143,13 +129,18 @@ partial class Desktop {
             }
             if(e.Key==System.Windows.Input.Key.Escape) { if(Prefs.IsVisible) Back(); ClearMark(); Silence(); }
         };
-        Dry.Click += delegate { SetMode(0); }; Guide.Click += delegate { SetMode(1); }; Background.Click += delegate { SetMode(2); };
+        ModeMenu.Click += delegate { ChooseMode(ModeMenu); };
+        AppMenu.Click += delegate { ChooseTarget(AppMenu); };
         Refresh.Click += delegate { Apps(); };
         Clear.Click += delegate { NewChat(); };
         win.SourceInitialized += delegate { NativeSetup(); };
+        // Follow Windows: light or dark (and the accent colour, for look C) when the setting changes.
+        if(!test) Microsoft.Win32.SystemEvents.UserPreferenceChanged += (s,e)=>win.Dispatcher.BeginInvoke(new Action(delegate{
+            if(e.Category!=Microsoft.Win32.UserPreferenceCategory.General && e.Category!=Microsoft.Win32.UserPreferenceCategory.Color)return;
+            Theme.Use(Theme.Startup()); Chrome(win); if(bubble!=null)UpdateFloat();
+        }));
         win.StateChanged += delegate { if(win.WindowState==WindowState.Minimized && !testing) win.Hide(); };
         win.Closed += delegate { closing=true; Raise(AppClosing); Stop(); Cleanup(); tray.Dispose(); };
-        DrawWaves();
         RunInits();
         BuildSettings();
         Back();
@@ -160,55 +151,57 @@ partial class Desktop {
             tray.DoubleClick+=delegate{Restore();};
             var menu=new Forms.ContextMenuStrip();
             menu.Items.Add("Open Freefall",null,delegate{Restore();});
-            menu.Items.Add("Floating assistant",null,delegate{Compact();});
+            menu.Items.Add("Open companion",null,delegate{Compact();});
             menu.Items.Add("Stop task",null,delegate{Stop();});
             foreach(var item in trayItems){var click=item.Item2;menu.Items.Add(item.Item1,null,delegate{click();});}
             menu.Items.Add("Exit",null,delegate{win.Close();});
             tray.ContextMenuStrip=trayMenu=menu;
         }
     }
-    void DrawWaves() {
-        for(int i=0;i<32;i++){
-            var line=new Polyline {StrokeThickness=1.1};
-            var brush=new LinearGradientBrush();
-            brush.StartPoint=new Point(0,0); brush.EndPoint=new Point(1,0);
-            brush.GradientStops.Add(new GradientStop(Colors.Transparent,0));
-            brush.GradientStops.Add(new GradientStop(Theme.Desk.Wave1.Color,.38));
-            brush.GradientStops.Add(new GradientStop(Theme.Desk.Wave2.Color,.72));
-            brush.GradientStops.Add(new GradientStop(Colors.Transparent,1));
-            line.Stroke=brush;
-            for(int x=0;x<=305;x+=2) {
-                double u=x/305.0, v=i/31.0;
-                double y=54+Math.Sin(u*Math.PI)*(32*Math.Sin(u*10+v*2.8)+22*(v-.5)+9*Math.Cos(u*18-v*3));
-                line.Points.Add(new Point(x,y));
-            }
-            Waves.Children.Add(line);
-        }
+    static readonly string[] ModeNames={"Dry run","Guide","Background"};
+    // Roles for the buttons declared in Main.xaml (Ui.Role).
+    void StyleCore(){
+        Ui.Role(Go,Ui.RolePrimary); Ui.Role(Save,Ui.RolePrimary); Ui.Role(Cancel,Ui.RoleSecondary);
+        foreach(var b in new[]{OpenBar,Provider,ModeMenu,AppMenu,Clear})Ui.Role(b,Ui.RolePlain);
+        Ui.AsGlyph(Ui.Role(Settings,Ui.RolePlain),"Settings");
+        Ui.AsGlyph(Ui.Role(Mic,Ui.RolePlain),"Hold to talk");
+        Ui.AsGlyph(Ui.Role(Refresh,Ui.RolePlain),"Refresh open apps");
+        Provider.ToolTip="Change the model in Settings";
+        ModeMenu.ToolTip="Choose how Freefall helps";
+        AppMenu.ToolTip="Choose the app to share";
+        Go.ToolTip="Ctrl + Enter";
+    }
+    // Live: the status line, its dot and the Stop button take the signal colour. Nothing else does.
+    void SetLive(bool live){
+        Ui.Role(Go,live?Ui.RoleLive:Ui.RolePrimary);
+        Ui.Paint(Dot,Shape.FillProperty,live?Token.Signal:Token.InkFaint);
+        Ui.Paint(Status,TextBlock.ForegroundProperty,live?Token.Signal:Token.InkSoft);
     }
     void Back(){
         Secret.Clear(); Prefs.Visibility=Visibility.Collapsed; Home.Visibility=Visibility.Visible;
         OpenBar.IsEnabled=Provider.IsEnabled=true;
-        Provider.Content=Current+"   "+(char)0x2304;
-        Guide.IsEnabled=Background.IsEnabled=Refresh.IsEnabled=Scope.IsEnabled=!Demo;
+        Provider.Content=Current;
+        ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo; Refresh.Visibility=Show(!Demo);
         Apps(); SetMode(0);
-        Forget(); Feed.Children.Clear();
-        Add("Ready",Demo?"Run the demo to preview a click and a line of typing. Choose a provider above to work with your own apps.":"Select a screen or app and enter your request. You’ll review sharing before starting.");
-        Status.Text=Demo?"Simulated screen  ·  No network or desktop access":"Idle  ·  Nothing is being shared";
+        Forget(); Feed.Children.Clear(); Clear.Visibility=Visibility.Collapsed;
+        Add("Ready",Demo?"Plans one click and one line of typing. Nothing is sent.":"Describe a task above. You see what is shared before it starts.");
+        SetLive(false);
+        Status.Text=Demo?Ui.Facts("Nothing shared","No network"):"Nothing shared";
     }
     void SetMode(int n){
         mode=n;
-        var buttons=new[]{Dry,Guide,Background};
-        for(int i=0;i<3;i++){
-            buttons[i].Background=i==n?Theme.Desk.ControlOn:Theme.Desk.Control;
-            buttons[i].Foreground=i==n?Theme.Desk.InkControlOn:Theme.Desk.InkControlOff;
-        }
-        Sub.Text=Demo?"Try a safe example or connect a model to get started.":
-            new[]{"Preview the steps without clicking or typing.","Get guidance while you make the changes.","Allow actions inside one selected app."}[mode];
-        Go.Content=Demo?"Run demo  →":new[]{"Preview  →","Guide me  →","Review  →"}[mode];
+        ModeMenu.Content=ModeNames[mode]+(Demo?"":"  ⌄");
+        Go.Content=Demo?"Run demo":"Run";
+    }
+    // The fact line shows the shared app: "notepad · 4312".
+    void ShowScope(){
+        var item=Scope.SelectedItem==null?"Choose app":Scope.SelectedItem.ToString().Replace("   ·   "," · ");
+        AppMenu.Content=item+(Demo?"":"  ⌄");
     }
     void Apps(){
         Scope.Items.Clear(); identities.Clear(); identities.Add("");
         Scope.Items.Add(Demo?"Simulated screen":cfg.Vendor==7?"Choose one app":"Primary screen"); Scope.SelectedIndex=0;
+        ShowScope();
         if(Demo)return;
         int selfId=Process.GetCurrentProcess().Id;
         foreach(var p in Process.GetProcesses()){
@@ -233,23 +226,29 @@ partial class Desktop {
         }
         return (mode==0?"Would run ":"Ran ")+line;
     }
+    // What a row's label says. The internal labels stay ("Issue" is what features add).
+    static string Shown(string label){
+        switch(label){
+            case "Issue": case "Voice": return "Problem";
+            case "Request": return "Task";
+            case "Action": return "Step";
+            default: return label;
+        }
+    }
     void Add(string label,string message){
         if(label=="Issue" || label=="Voice"){lastError=message;if(Floating)Expand(true);}
         if(label=="Freefall" || label=="Result" || label=="Preview" || label=="Plan" || label=="Action"){
             if(label=="Freefall" || label=="Result" || label=="Preview")answer=message;
-            if((label!="Result" && label!="Preview") || String.IsNullOrEmpty(response) || !response.StartsWith("Freefall  ·  "))
-                response=label+"  ·  "+message;
+            if((label!="Result" && label!="Preview") || String.IsNullOrEmpty(response) || !response.StartsWith("Freefall · "))
+                response=Ui.Facts(label,message);
             if(Floating && label=="Freefall")Expand(true);
             if(Busy && !expanded && (label=="Action" || label=="Plan"))Caption(Captioned(currentTask,StateBusy));
         }
         if(Floating && expanded)UpdateFloat();
-        var row=new Grid { Margin=Theme.FeedRow };
-        row.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(Theme.FeedLabelWidth)});
-        row.ColumnDefinitions.Add(new ColumnDefinition());
-        var title=new TextBlock { Text=label, Foreground=label=="Issue"?Theme.Desk.Danger:Theme.Desk.InkLabel, FontWeight=FontWeights.SemiBold };
-        var body=new TextBlock { Text=message, TextWrapping=TextWrapping.Wrap, Foreground=Theme.Desk.InkBody,LineHeight=Theme.FeedLineHeight };
-        Grid.SetColumn(body,1); row.Children.Add(title); row.Children.Add(body);
-        Feed.Children.Add(row); Scroll.ScrollToEnd();
+        // Planned steps look planned. Every line of a demo task is marked as simulated.
+        Feed.Children.Add(Ui.Row(Shown(label),message,Demo && label!="Ready" && label!="Issue" && label!="Voice"?"Simulated":null,label=="Plan",label=="Freefall"?Theme.Say:null));
+        if(label!="Ready")Clear.Visibility=Visibility.Visible;
+        Scroll.ScrollToEnd();
     }
     string previous="", answer="", identityKey="";
     DateTime previousAt;
@@ -262,26 +261,35 @@ partial class Desktop {
     }
     void NewChat(){
         if(Busy)return;
-        Forget(); Prompt.Clear(); Feed.Children.Clear();Silence();UpdateFloat();
+        Forget(); Prompt.Clear(); Feed.Children.Clear();Clear.Visibility=Visibility.Collapsed;Silence();UpdateFloat();
     }
-    bool ApproveTask(string task,string disclosure){
-        var owner=Floating?bubble:win;
-        var review=new Window{Title="Freefall PC",Owner=owner,ShowInTaskbar=false,
-            WindowStartupLocation=WindowStartupLocation.CenterScreen,Width=455,SizeToContent=SizeToContent.Height,
-            ResizeMode=ResizeMode.NoResize,Background=Theme.Desk.PaperSunken,Foreground=Theme.Desk.InkBright,FontFamily=Theme.Text,FontSize=Theme.SizeBody};
-        var stack=new StackPanel{Margin=Theme.DialogPad};
-        stack.Children.Add(Ui.Text(mode==2?"Allow actions in this app?":"Review screen sharing",Theme.Heading,Theme.Desk.InkBright));
-        var request=new TextBlock{Text=task,TextWrapping=TextWrapping.Wrap,Foreground=Theme.Desk.InkQuote,Margin=Theme.DialogQuote};
-        stack.Children.Add(new ScrollViewer{MaxHeight=96,Content=request,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-        stack.Children.Add(new TextBlock{Text=disclosure,TextWrapping=TextWrapping.Wrap,Margin=Theme.DialogBody,Foreground=Theme.Desk.InkDialog});
-        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
-        var cancel=Ui.Plain("Cancel","Cancel",delegate{review.DialogResult=false;});
-        cancel.IsCancel=true;cancel.Foreground=Theme.Desk.InkBright;cancel.Margin=Theme.ButtonGap;
-        var accept=Ui.Primary(mode==2?"Allow this task":"Start "+Modes[mode],"Approve this task",delegate{review.DialogResult=true;});
-        accept.FontSize=Theme.SizeSmall;accept.Padding=Theme.DialogAction;
+    // The approval dialog: what will be done and to which app as a fact line, the
+    // task, what is shared, and two buttons that say what they do. The safe one is
+    // the default and the bordered one.
+    Window Approval(string task,string facts,string disclosure,string allow,out Button accept){
+        var review=new Window{Title="Freefall PC",Owner=Floating?bubble:win,ShowInTaskbar=false,
+            WindowStartupLocation=WindowStartupLocation.CenterScreen,Width=Theme.DialogWidth,SizeToContent=SizeToContent.Height,
+            ResizeMode=ResizeMode.NoResize,UseLayoutRounding=true};
+        Ui.Paint(review,Window.BackgroundProperty,Token.Ground);Ui.Paint(review,Window.ForegroundProperty,Token.Ink);
+        review.SetResourceReference(Window.FontFamilyProperty,"FontSans");review.FontSize=Theme.SizeBody;
+        review.SourceInitialized+=delegate{Chrome(review);};
+        var stack=new StackPanel{Margin=Theme.WindowPad};
+        stack.Children.Add(Ui.FactLine(facts));
+        var request=Ui.Text(task,Theme.Say,Token.Ink);request.TextWrapping=TextWrapping.Wrap;request.TextTrimming=TextTrimming.None;
+        stack.Children.Add(new ScrollViewer{MaxHeight=Theme.TaskMax,Content=request,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=Theme.NoteGap});
+        var text=Ui.Text(disclosure,Theme.Body,Token.Ink);text.TextWrapping=TextWrapping.Wrap;text.TextTrimming=TextTrimming.None;text.Margin=Theme.Above;
+        stack.Children.Add(text);
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=Theme.ActionsRow};
+        var cancel=Ui.Secondary("Don't start","Don't start this task",delegate{review.DialogResult=false;});
+        cancel.IsCancel=true;cancel.IsDefault=true;cancel.Margin=Theme.After;
+        accept=Ui.Primary(allow,allow,delegate{review.DialogResult=true;});
         buttons.Children.Add(cancel);buttons.Children.Add(accept);stack.Children.Add(buttons);review.Content=stack;
         review.Loaded+=delegate{cancel.Focus();};
-        return review.ShowDialog()==true;
+        return review;
+    }
+    bool ApproveTask(string task,string facts,string disclosure,string allow){
+        Button accept;
+        return Approval(task,facts,disclosure,allow,out accept).ShowDialog()==true;
     }
     // Ask the worker to stop (control op "stop"); kill it if it is still running
     // 1.5 s later. Closing the app kills at once. Killing stays the fallback in every path.
@@ -329,13 +337,16 @@ partial class Desktop {
         string prior=cfg.Vendor!=7 && keyScope==identityKey && (DateTime.UtcNow-previousAt).TotalMinutes<10?previous:"";
         if(!Demo){
             if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
-            string message=Current+" ("+cfg.Models[cfg.Vendor]+") will receive your request and "+(index==0?"screenshots of your entire primary display.":"visible windows and accessible controls of "+scope+".")+
-             "\n\n"+(mode==2?"Allow Freefall to click and type in this app for this task? Actions requiring additional confirmation are blocked.":"This session cannot click or type.")+
-             "\n\nPress Esc twice or use Stop. Esc may not work while an administrator window has focus.";
-            if(cfg.Vendor==7)message="Freefall will read visible windows and controls in "+scope+
-                " on this PC. No model or network is used.\n\n"+(mode==2?"Allow this command to act in the selected app?":"No input will be sent.");
+            string shown=scope.Replace("   ·   "," · ");
+            string message=Current+" ("+cfg.Models[cfg.Vendor]+") will receive your task and "+(index==0?"screenshots of your whole primary screen.":"the visible windows and controls of "+shown+".")+
+             "\n\n"+(mode==2?"Freefall will click and type in this app for this task only. Steps that need a separate approval are blocked.":"Freefall will not click or type in this task.")+
+             "\n\nTo stop, press Esc twice or use Stop. Esc may not work while an administrator window is in front.";
+            if(cfg.Vendor==7)message="Freefall will read the visible windows and controls of "+shown+
+                " on this PC. No model or network is used.\n\n"+(mode==2?"This command will act in the selected app.":"No input will be sent.");
             if(cfg.Vendor!=7 && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
-                message+="\n\nIncludes "+(prior.Length>0?"recent requests and replies":"")+(prior.Length>0 && !String.IsNullOrEmpty(cfg.Instructions)?" and ":"")+(!String.IsNullOrEmpty(cfg.Instructions)?"custom instructions":"")+".";
+                message+="\n\nAlso sent: "+(prior.Length>0?"your recent tasks and replies":"")+(prior.Length>0 && !String.IsNullOrEmpty(cfg.Instructions)?" and ":"")+(!String.IsNullOrEmpty(cfg.Instructions)?"your custom instructions":"")+".";
+            string allow=cfg.Vendor==7?(mode==2?"Act in "+name:"Read "+name):index==0?"Share screen":mode==2?"Share and act in "+name:"Share "+name;
+            string facts=Ui.Facts(ModeNames[mode],index==0?"Primary screen":shown,cfg.Vendor==7?Current:Current+" "+cfg.Models[cfg.Vendor]);
             foreach(var line in approvalHooks){
                 string extra=null;
                 try{extra=line(plan);}catch(Exception e){Add("Issue",e.Message);return;}
@@ -343,7 +354,7 @@ partial class Desktop {
             }
             reviewing=true;
             try{
-                if(!ApproveTask(task,message))return;
+                if(!ApproveTask(task,facts,message,allow))return;
             }finally{reviewing=false;}
         }
         int runEpoch=epoch;
@@ -352,9 +363,9 @@ partial class Desktop {
         ClearMark(); Silence();
         finished=failed=cancelled=false;
         Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=false;
-        Go.Content="Stop  ■"; Go.Background=Theme.Desk.Halt; Go.Foreground=Theme.Desk.InkOnHalt;
+        Go.Content="Stop"; SetLive(true);
         plan.Task=task; Raise(TaskStarting,plan);
-        Status.Text=Demo?"Running offline demo":"Sharing with "+Current+"  ·  "+scope;
+        Status.Text=Ui.Facts(Demo?"Running offline demo":cfg.Vendor==7?"Reading "+name+" on this PC":"Sharing "+(index==0?"the primary screen":name)+" with "+Current,"Esc twice to stop");
         Add("Request",task);
         var start=new ProcessStartInfo(Path.Combine(Root,"runtime","python.exe"),"-I -B bridge.py"){
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.Combine(Root,"runtime"),
@@ -376,7 +387,7 @@ partial class Desktop {
                     Dispatch(json.Deserialize<Dictionary<string,object>>(line));
                 }
                 await errors; worker.WaitForExit();
-                if((!finished || worker.ExitCode!=0) && !cancelled && !failed){failed=true;Add("Issue","The engine stopped. Check that the runtime folder is intact.");}
+                if((!finished || worker.ExitCode!=0) && !cancelled && !failed){failed=true;Add("Issue","The task ended early. Check that the runtime folder is intact, then run it again.");}
             }
         }catch(Exception e){if(!cancelled && epoch==runEpoch){failed=true;Add("Issue",e.Message);}}
         finally{
@@ -391,8 +402,8 @@ partial class Desktop {
             if(failed && Prompt.Text=="")Prompt.Text=task;
             if(Floating && !replacing)Expand(true);
             Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=true;
-            Go.Background=Theme.Desk.Strong;Go.Foreground=Theme.Desk.InkOnStrong;SetMode(mode);
-            Status.Text=(cancelled?"Stopped":failed?"Check session activity":"Finished")+"  ·  Nothing is being shared";
+            SetLive(false);SetMode(mode);
+            Status.Text=Ui.Facts(cancelled?"Stopped":failed?"Problem, see above":"Finished","Nothing shared");
             UpdateFloat();
             Raise(TaskEnded,new TaskResult{Task=task,Mode=mode,Answer=answer,Outcome=cancelled?"stopped":failed?"failed":finished?"done":"failed"});
         }

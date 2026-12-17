@@ -157,7 +157,7 @@ partial class Desktop {
     class Slot {public int Order; public Func<FrameworkElement> Build; public FrameworkElement Built;}
     readonly List<Slot> dashboardSlots=new List<Slot>(), companionSlots=new List<Slot>();
     StackPanel companionHost;
-    // A block on the home screen between the mode buttons and Session activity. Use Ui.Card.
+    // A block on the home screen between the fact line and the activity rows. Use Ui.Card.
     void AddDashboardCard(int order,Func<FrameworkElement> build){
         dashboardSlots.Add(new Slot{Order=order,Build=build,Built=build()});
         Fill(Dashboard,dashboardSlots);
