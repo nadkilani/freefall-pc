@@ -231,6 +231,13 @@ impl ProcessProbe for WinProbe {
         let (pid, _) = owner_of(h);
         start_time(pid).map(|start_time| TargetBinding { pid, start_time })
     }
+    /// The foreground window's handle: another window in front (alt+tab
+    /// between two windows of one app too) is another number.
+    fn front_window(&self) -> Option<u64> {
+        // SAFETY: no preconditions; a null handle when no window is in front.
+        let h = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        (!h.is_invalid()).then_some(h.0 as usize as u64)
+    }
 }
 
 #[cfg(test)]

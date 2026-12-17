@@ -8,7 +8,9 @@
 //!   the bound process (pid plus creation time), composited on black; no
 //!   window, no frame ([`frame`], [`winlist`], `win::capture`).
 //! - accessibility: UI Automation, one cache request on the target's own
-//!   windows; password fields are never read ([`uia`], `win::ax`).
+//!   windows; password fields are never read ([`uia`], `win::ax`). On the
+//!   whole desktop, the window in front and the taskbar, never an excluded
+//!   app's window or this app's own ([`desktop`]).
 //! - input: UIA patterns (Invoke, Toggle, Select, Value, SetFocus) for
 //!   element lines and posted window messages for raw lines in background
 //!   mode, never moving the pointer ([`background`]); SendInput tagged with
@@ -29,6 +31,7 @@
 
 pub mod background;
 pub mod brain;
+pub mod desktop;
 pub mod frame;
 pub mod hooks;
 pub mod keys;
@@ -165,11 +168,12 @@ fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
             return Err("The selected app changed. Bring it to the front and select it again.".into());
         }
     }
-    let backends = win::backends_pinned(
+    let backends = win::backends_for(
         target,
         a.mode == freefall_client_core::protocol::Mode::Background,
         &a.exclude_apps,
         a.display.is_some(),
+        a.ui_pid.unwrap_or(0),
     )?;
     let scope = if a.mode == freefall_client_core::protocol::Mode::Background {
         target.ok_or("no_target_app")?.pid
