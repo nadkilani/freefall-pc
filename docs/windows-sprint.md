@@ -7,10 +7,22 @@ The experiment starts from commit `6724766` on Windows 11 x64. Competitor parity
 | Time | Work | Passing evidence |
 | --- | --- | --- |
 | First hour | Build the current desktop and native client in a separate directory. Exercise a real practice window using local commands. Compare fresh processes with workers given two seconds to initialize. | Twenty rounds of five checks, with a separate timing for each operation. Count every unexpected input as a failure. |
-| Second hour | Reduce the delay between pressing Run and seeing the first result. Put a key-free path to the real sample on the initial screen. | Target a median under 500 ms for a preloaded Guide point and a single local button press. Verify empty drafts, saved settings, target identity and the absence of automatic input. |
-| Third hour | Run the integrated desktop, practice, package and recovery checks. Exercise the extracted preview and inspect CI. | Reproduce timing results, include tail latency, record misses and publish the tested revisions. Keep any release or upgrade separate. |
+| Second hour | Use the preloaded worker and make the common path shorter. Let people switch apps, recover from misheard names, point by number and approve a single action without retyping the task. | Each change should remove a user step or fix a specific failure. Exercise only the affected path. |
+| Third hour | Improve the most frustrating remaining interaction. Package the combined preview beside the installed version. | Record the included revisions, one example someone can try, and any remaining gaps. Keep any release or upgrade separate. |
 
-At the two-hour review, compare the baseline with the candidate, address the most important failure and repeat the failed case. Stop on unexpected input. Limit every action to the disposable practice process. Use synthetic speech and no model credentials.
+At the two-hour review, use the existing results and PR feedback to choose the next change. Avoid repeating the benchmark. Stop on unexpected input. Limit automated input to the disposable practice process. Use synthetic speech and no model credentials.
+
+## First Windows run
+
+The sample recorded the expected outcomes across 20 rounds of five tasks on one Windows PC. Each column below summarizes 10 observations per task. The worker was given two seconds to start before the warm requests. These are fixture timings at the start of the sprint. They do not include speech or human decision time.
+
+| Response | Cold median | Warm median | Warm p95 |
+| --- | ---: | ---: | ---: |
+| Guide pointer | 1,257 ms | 439 ms | 477 ms |
+| Add star | 1,302 ms | 493 ms | 521 ms |
+| Approved sample send | 1,567 ms | 737 ms | 796 ms |
+
+Try the flow in the [desktop preview build](https://github.com/nadkilani/jump-master/pull/96) with [the practice launcher](https://github.com/nadkilani/jump-master/pull/91) and [one-step review](https://github.com/nadkilani/jump-master/pull/93) included. Choose **Try real controls**, accept Local commands, and run **Show me Add star**. The count should stay at zero until you choose **Review step** and **Allow once**.
 
 ## Reproduce the measurements
 
