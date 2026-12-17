@@ -23,7 +23,7 @@ use freefall_client_core::backend::{Accessibility, AxAction, Capture, Focus, Fra
 use freefall_client_core::privacy::{self, AxNode, CapturePlan, CaptureScope, TargetBinding, WindowInfo};
 use freefall_client_core::protocol::{AxElement, BrainEvent, DisplayInfo, Mode};
 use freefall_client_core::safety::{Decision, InputArbiter};
-use freefall_client_core::transport::WsTransport;
+use freefall_client_core::transport::{Incoming, MemTransport, Transport, WsTransport, mem_pair};
 use freefall_client_core::{Client, ClientConfig};
 use freefall_windows::{CLIENT_NAME, win};
 
@@ -775,49 +775,314 @@ fn the_hooks_see_the_users_escape_twice_and_ignore_the_agents() {
     assert!(decisions.contains(&Decision::KillAll), "{decisions:?}");
 }
 
-/// Foreground input (drive mode) needs the window the person consented to:
-/// the worker names it in FREEFALL_PC_GESTURE_HWND, and only the fixture
-/// gesture build does (PLAN.md). Without it the real input backend posts
-/// nothing, on the full screen or bound to an app.
+/// The fixture's top-level window and its button's center, in physical
+/// pixels.
+fn fixture_button() -> (windows::Win32::Foundation::HWND, (i32, i32)) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetDlgItem, GetWindowRect};
+    use windows::core::w;
+    // SAFETY: plain lookups of the fixture's windows; the rect is an out value.
+    unsafe {
+        let top = FindWindowW(w!("FreefallFixture"), None).expect("the fixture window");
+        let button = GetDlgItem(Some(top), 3).expect("the fixture's button");
+        let mut r = RECT::default();
+        GetWindowRect(button, &mut r).unwrap();
+        (top, ((r.left + r.right) / 2, (r.top + r.bottom) / 2))
+    }
+}
+
+/// Bring the fixture to the front and check that `at` is on one of its
+/// windows, so the real pointer reaches it there.
+fn fixture_in_front(fx: &Fixture, top: windows::Win32::Foundation::HWND, at: (i32, i32)) {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GA_ROOT, GetAncestor, GetWindowThreadProcessId, SetForegroundWindow, WindowFromPoint,
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        // SAFETY: plain window queries and a foreground request.
+        let pid = unsafe {
+            let _ = SetForegroundWindow(top);
+            let under = GetAncestor(WindowFromPoint(POINT { x: at.0, y: at.1 }), GA_ROOT);
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(under, Some(&mut pid));
+            pid
+        };
+        if pid == fx.pid {
+            return;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "another window (pid {pid}) covers the fixture at {at:?}; the real pointer cannot reach it"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn cursor() -> (i32, i32) {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut p = POINT::default();
+    // SAFETY: a valid out pointer.
+    unsafe { GetCursorPos(&mut p) }.unwrap();
+    (p.x, p.y)
+}
+
+/// Whether a virtual key or mouse button is down now.
+fn key_down(vk: u16) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    // SAFETY: reads key state only.
+    (unsafe { GetAsyncKeyState(i32::from(vk)) }) < 0
+}
+
+/// Drive mode, as in the original: the agent moves the real pointer and
+/// clicks the fixture's button; the button reports the press.
 #[test]
-fn drive_posts_nothing_without_the_persons_window_consent() {
+fn drive_clicks_the_fixture_button_with_the_real_pointer() {
     if !enabled() {
         return;
     }
+    use freefall_client_core::lines::Button;
     use freefall_client_core::plan::PlannedEvent;
-    use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-    assert!(
-        std::env::var_os("FREEFALL_PC_GESTURE_HWND").is_none(),
-        "this test runs without a consented window"
-    );
     win::init().unwrap();
     let fx = fixture();
     let target = target_of(&fx);
+    let (top, at) = fixture_button();
+    fixture_in_front(&fx, top, at);
     let mut b = win::backends(Some(target), false).unwrap();
-    // SAFETY: reads key state only.
-    let lshift_down = || unsafe { GetAsyncKeyState(0xA0) } < 0;
-
-    let hold = [PlannedEvent::KeyDown { key: "shift".into() }];
-    assert_eq!(
-        b.input.post(&hold, Mode::Drive, None).unwrap_err(),
-        "missing window consent"
-    );
-    assert!(!lshift_down(), "shift never went down");
-    assert!(b.input.held().is_empty());
-
-    // Bound to the app, a click is refused the same way before anything is sent.
+    let (x, y) = (at.0 as f64, at.1 as f64);
     let click = [
-        PlannedEvent::MouseMove { x: 5.0, y: 5.0 },
-        PlannedEvent::MouseDown {
-            button: freefall_client_core::lines::Button::Left,
-        },
+        PlannedEvent::MouseMove { x, y },
+        PlannedEvent::MouseDown { button: Button::Left },
+        PlannedEvent::MouseUp { button: Button::Left },
     ];
     assert_eq!(
-        b.input.post(&click, Mode::Drive, Some(target)).unwrap_err(),
-        "missing window consent"
+        b.input.post(&click, Mode::Drive, Some(target)),
+        Ok("hid-events"),
+        "Drive posts a click on the bound app with the real pointer"
     );
-    assert!(b.input.held().is_empty(), "nothing went down");
-    assert!(b.input.release_all().unwrap().is_empty());
+    let pressed = fx
+        .out
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the fixture's button saw no click from the real pointer");
+    assert_eq!(pressed, "pressed name=", "the button was pressed, not something else");
+    let now = cursor();
+    assert!(
+        (now.0 - at.0).abs() <= 1 && (now.1 - at.1).abs() <= 1,
+        "the real pointer stayed on the button: it is at {now:?}, the button at {at:?}"
+    );
+    assert!(b.input.held().is_empty(), "nothing is left held after a click");
+}
+
+/// A session in Drive mode over the full screen, with real backends and
+/// the real hooks, talking to an in-memory brain. Returns the client and
+/// the brain's end.
+fn drive_client(monitor: win::monitor::Monitor) -> (Client<MemTransport>, MemTransport) {
+    let (client_end, mut brain) = mem_pair();
+    brain
+        .send_text(
+            r#"{"type":"session.created","id":"evt_b","session":"s_1","ts":1.0,"data":{"session":"s_1","brain":"freefall/0.2"}}"#
+                .into(),
+        )
+        .unwrap();
+    let mut cfg = ClientConfig::new(CLIENT_NAME);
+    cfg.mode = Mode::Drive;
+    cfg.drive_consent = true;
+    let b = win::backends(None, false).unwrap();
+    let mut c = Client::new(cfg, client_end, b);
+    c.start(Duration::from_secs(5)).unwrap();
+    assert!(c.capture_once().unwrap(), "the first full-screen frame: {:?}", c.log);
+    c.set_user_monitor(Box::new(move || monitor.drain()));
+    (c, brain)
+}
+
+/// Run one Drive line from the brain and check that it ran.
+fn drive_line(c: &mut Client<MemTransport>, brain: &mut MemTransport, id: &str, line: &str) {
+    brain
+        .send_text(format!(
+            r#"{{"type":"computer.commands","id":"evt_{id}","session":"s_1","ts":1.0,"data":{{"cmds":[{{"cmd_id":"{id}","line":"{line}","frame_seq":1,"mode":"drive"}}]}}}}"#
+        ))
+        .unwrap();
+    c.pump(Duration::from_secs(2)).unwrap();
+    let result = c
+        .results
+        .iter()
+        .find(|r| r.cmd_id == id)
+        .unwrap_or_else(|| panic!("no result for {line:?}: {:?}", c.log));
+    assert!(result.ok, "{line:?} did not run in Drive: {result:?}");
+}
+
+/// Every text event the client sent to the brain so far.
+fn sent(brain: &mut MemTransport) -> Vec<String> {
+    let mut out = Vec::new();
+    while let Ok(Some(Incoming::Text(t))) = brain.recv(Duration::from_millis(50)) {
+        out.push(t);
+    }
+    out
+}
+
+/// One press of `vk` (down and up) with no agent tag: the person's own.
+fn press_as_person(vk: u16) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY,
+    };
+    let key = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VIRTUAL_KEY(vk),
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
+    // SAFETY: two initialized keyboard records.
+    unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+    std::thread::sleep(Duration::from_millis(50));
+}
+
+/// One mouse event (`flags`) at the pointer with no agent tag: the person's own.
+fn mouse_as_person(flags: windows::Win32::UI::Input::KeyboardAndMouse::MOUSE_EVENT_FLAGS, dx: i32) {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_MOUSE, MOUSEINPUT, SendInput};
+    let input = [INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dx,
+                dy: 0,
+                mouseData: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    }];
+    // SAFETY: one initialized mouse record.
+    unsafe { SendInput(&input, size_of::<INPUT>() as i32) };
+    std::thread::sleep(Duration::from_millis(50));
+}
+
+/// The texts of the `computer.input.nack` events the client sent.
+fn nacks(brain: &mut MemTransport) -> Vec<String> {
+    sent(brain)
+        .into_iter()
+        .filter(|t| t.contains("computer.input.nack"))
+        .collect()
+}
+
+/// The person's Esc twice ends a Drive session and lets go of a Shift the
+/// agent held down across lines.
+#[test]
+fn a_held_shift_is_released_when_the_person_presses_esc_twice() {
+    if !enabled() {
+        return;
+    }
+    use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
+    win::init().unwrap();
+    let monitor = win::monitor::Monitor::start().unwrap();
+    let (mut c, mut brain) = drive_client(monitor);
+    drive_line(&mut c, &mut brain, "c1", "hold shift");
+    assert!(key_down(0x10), "the agent's Shift is down after `hold shift`");
+    sent(&mut brain);
+
+    press_as_person(VK_ESCAPE.0);
+    press_as_person(VK_ESCAPE.0);
+    std::thread::sleep(Duration::from_millis(200));
+    let d = c.poll_user().unwrap();
+    assert_eq!(d, Decision::KillAll, "Esc twice stops the session: {:?}", c.log);
+    assert!(c.stopped(), "the session is stopped after Esc twice");
+    assert!(!key_down(0x10), "Shift is up again after Esc twice");
+    let nacks = nacks(&mut brain);
+    assert!(
+        nacks.iter().any(|t| t.contains(r#""released":["shift"]"#)),
+        "the brain heard that Shift was let go of: {nacks:?}"
+    );
+}
+
+/// The person's own mouse in Drive takes over: the agent's held mouse
+/// button goes up, and the session goes on.
+#[test]
+fn a_held_mouse_button_is_released_when_the_person_takes_over() {
+    if !enabled() {
+        return;
+    }
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_MOVE;
+    use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+    win::init().unwrap();
+    let fx = fixture();
+    let _ = target_of(&fx);
+    let (top, _) = fixture_button();
+    let (x, y) = fixture_background_point();
+    let at = (x as i32, y as i32);
+    fixture_in_front(&fx, top, at);
+    // SAFETY: moves the pointer onto the fixture's own background.
+    unsafe { SetCursorPos(at.0, at.1) }.unwrap();
+    let monitor = win::monitor::Monitor::start().unwrap();
+    let (mut c, mut brain) = drive_client(monitor);
+    drive_line(&mut c, &mut brain, "c1", "hold mouse left");
+    assert_eq!(drain(&fx, 1), ["left-down"], "the agent's button went down on the fixture");
+    assert!(key_down(0x01), "the left button is down after `hold mouse left`");
+    sent(&mut brain);
+
+    // The person moves the mouse a little, three times in a row.
+    for _ in 0..3 {
+        mouse_as_person(MOUSEEVENTF_MOVE, 1);
+    }
+    std::thread::sleep(Duration::from_millis(200));
+    let d = c.poll_user().unwrap();
+    assert_eq!(d, Decision::Interrupt, "the person's mouse is a takeover in Drive: {:?}", c.log);
+    assert!(!key_down(0x01), "the left button is up again after the takeover");
+    assert_eq!(drain(&fx, 1), ["left-up"], "the fixture saw the button go up");
+    assert!(!c.stopped(), "a takeover does not end the session");
+    let nacks = nacks(&mut brain);
+    assert!(
+        nacks.iter().any(|t| t.contains("mouse_left")),
+        "the brain heard that the button was let go of: {nacks:?}"
+    );
+}
+
+/// A click on a window of the Jump Master app (`--ui-pid`, here the
+/// fixture) is the person using the app, never a takeover. Esc twice there
+/// still stops.
+#[test]
+fn a_click_on_the_ui_pid_window_is_not_a_takeover() {
+    if !enabled() {
+        return;
+    }
+    use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_ESCAPE};
+    use windows::Win32::UI::WindowsAndMessaging::SetCursorPos;
+    win::init().unwrap();
+    let fx = fixture();
+    let _ = target_of(&fx);
+    let (top, _) = fixture_button();
+    let (x, y) = fixture_background_point();
+    let at = (x as i32, y as i32);
+    fixture_in_front(&fx, top, at);
+    // SAFETY: moves the pointer onto the fixture's own background.
+    unsafe { SetCursorPos(at.0, at.1) }.unwrap();
+    let monitor = win::monitor::Monitor::with_ui(0, fx.pid).unwrap();
+    let (mut c, mut brain) = drive_client(monitor);
+    drive_line(&mut c, &mut brain, "c1", "hold shift");
+    sent(&mut brain);
+
+    mouse_as_person(MOUSEEVENTF_LEFTDOWN, 0);
+    mouse_as_person(MOUSEEVENTF_LEFTUP, 0);
+    assert_eq!(drain(&fx, 2), ["left-down", "left-up"], "the click reached the app's window");
+    std::thread::sleep(Duration::from_millis(200));
+    let d = c.poll_user().unwrap();
+    assert_eq!(d, Decision::Ignore, "a click on the app's own window is no takeover: {:?}", c.log);
+    assert!(key_down(0x10), "the agent's Shift is still held after the click");
+    assert!(nacks(&mut brain).is_empty(), "nothing was interrupted by the click");
+
+    // Esc twice with the app in front still stops.
+    press_as_person(VK_ESCAPE.0);
+    press_as_person(VK_ESCAPE.0);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(c.poll_user().unwrap(), Decision::KillAll, "Esc twice on the app's window stops");
+    assert!(!key_down(0x10), "Shift is up again after Esc twice");
 }
 
 /// The bound instance of fixture `fx` (its pid), once its window is up.
@@ -891,8 +1156,7 @@ fn scroll_events(at: (f64, f64), dy: i64) -> Vec<freefall_client_core::plan::Pla
 /// grammar): 120 px is one wheel notch, so the list moves down by one
 /// notch of rows in Background (posted WM_MOUSEWHEEL). Before the fix this
 /// scrolled up, 120 notches, and anything over 273 px was refused. Drive
-/// mode uses the same units (keys.rs has the unit tests); here it is
-/// refused, since no window was consented to.
+/// mode uses the same units with the real wheel.
 #[test]
 fn scroll_moves_the_fixture_list_by_the_pixels_asked() {
     if !enabled() {
@@ -930,15 +1194,13 @@ fn scroll_moves_the_fixture_list_by_the_pixels_asked() {
     post(&mut b, -600, Mode::Background);
     assert_eq!(settle(0), 0);
 
-    // Drive mode without a consented window scrolls nothing.
-    assert_eq!(
-        b.input
-            .post(&scroll_events(center, 120), Mode::Drive, Some(target))
-            .unwrap_err(),
-        "missing window consent"
-    );
-    std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(top_row(list), 0, "the list did not move");
+    // Drive: the real wheel over the list, one notch down and back.
+    let (top, _) = fixture_button();
+    fixture_in_front(&fx, top, (center.0 as i32, center.1 as i32));
+    assert_eq!(post(&mut b, 120, Mode::Drive), "hid-events");
+    assert_eq!(settle(notch), notch, "Drive: 120 px down is one notch down with the real wheel");
+    post(&mut b, -120, Mode::Drive);
+    assert_eq!(settle(0), 0, "Drive: back to the top");
 }
 
 /// PostMessage never makes a double click by itself: a Background `double`
