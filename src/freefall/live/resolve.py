@@ -15,12 +15,13 @@ from __future__ import annotations
 import asyncio
 import re
 import time
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
 from ..capture.ring import FrameRing
-from ..commands import POINTER, Command, parse_line
-from ..elements import ElementStore, ElementTable
+from ..commands import POINTER, Command, element_name, element_role, parse_line, quote
+from ..elements import ACTIONABLE, PROMPT_VALUE_CHARS, ElementStore, ElementTable
 from ..providers.base import Message
 from ..types import Frame
 
@@ -273,6 +274,197 @@ class ProviderGrounder:
 AxQuery = Callable[[], Awaitable[list[dict] | None]]
 AX_POLL_S = 0.25
 
+# ---------------------------------------------------------------- screen list
+# During Live the model is sent a numbered list of what is on screen as
+# context that starts no turn (LiveBackend.send_context), so it can write
+# `click #12` and the agent clicks without a lookup or a model call.
+LIST_HEADER = "[Screen list] What is on screen now:"
+LIST_EMPTY = "(nothing listed)"
+LIST_MAX_LINES = 150
+LIST_MAX_CHARS = 6000
+LIST_NAME_CHARS = PROMPT_VALUE_CHARS  # 60
+LIST_KEEP = 5  # lists sent that a number is still looked up in
+LIST_ROLES = ACTIONABLE | INTERACTIVE  # worth acting on or reading
+KNOWN_FRESH_S = 1.5  # elements read by ax.query count as the screen now for this long
+
+
+def centre(c: dict) -> tuple[int, int]:
+    return int(c["x"] + c["w"] / 2), int(c["y"] + c["h"] / 2)
+
+
+def _reading_order(c: dict) -> tuple[int, int]:
+    return round(c.get("y", 0) / 8), c.get("x", 0)
+
+
+def _usable(c: dict) -> bool:
+    try:
+        return c.get("role") in LIST_ROLES and c.get("w", 0) > 0 and c.get("h", 0) > 0 and "x" in c and "y" in c
+    except TypeError:
+        return False
+
+
+@dataclass
+class ListEntry:
+    """One element in a list sent to the model. The number belongs to
+    (role, name, occurrence): it stays with that element across lists."""
+
+    n: int
+    role: str  # element_role: "button", "textfield"
+    name: str
+    occurrence: int  # among elements with this role and name, in reading order
+    count: int  # how many had this role and name when it was listed
+    x: int
+    y: int
+
+    @property
+    def key(self) -> tuple[str, str, int]:
+        return (self.role, self.name, self.occurrence)
+
+    def describe(self) -> str:
+        return f"{self.role} {quote(self.name[:LIST_NAME_CHARS])}" if self.name else self.role
+
+
+def list_line(n: int, c: dict) -> str:
+    """`#12 button "Send"`, with value, (disabled) and (in open menu) as
+    ElementTable.lines writes them, and no coordinates."""
+    name = element_name(c)
+    line = f"#{n} {element_role(c)}"
+    if name:
+        line += " " + quote(name[:LIST_NAME_CHARS])
+    value = c.get("value")
+    if isinstance(value, str) and value and value != name:
+        line += " = " + quote(value[:LIST_NAME_CHARS])
+    if c.get("enabled") is False:
+        line += " (disabled)"
+    if c.get("layer"):
+        line += f" (in open {c['layer']})"
+    return line
+
+
+def _keyed(elements: list[dict]) -> list[tuple[tuple[str, str, int], int, dict]]:
+    """(key, count of its role and name, element) for each usable element, in
+    the order given; occurrences counted in reading order."""
+    usable = [c for c in elements if isinstance(c, dict) and _usable(c)]
+    seen: dict[tuple[str, str], int] = {}
+    occ: dict[int, int] = {}
+    for c in sorted(usable, key=_reading_order):
+        rn = (element_role(c), element_name(c))
+        occ[id(c)] = seen.get(rn, 0)
+        seen[rn] = occ[id(c)] + 1
+    out = []
+    for c in usable:
+        role, name = element_role(c), element_name(c)
+        out.append(((role, name, occ[id(c)]), seen[(role, name)], c))
+    return out
+
+
+@dataclass
+class SentList:
+    t: float
+    text: str
+    entries: dict[int, ListEntry]
+
+
+@dataclass
+class ScreenList:
+    """Numbers for the elements on screen, the lists sent, and the newest
+    elements known (to confirm a number before acting on it)."""
+
+    numbers: dict[tuple[str, str, int], int] = field(default_factory=dict)
+    next_n: int = 1
+    sent: deque = field(default_factory=lambda: deque(maxlen=LIST_KEEP))
+    last_text: str = ""
+
+    def build(self, elements: list[dict]) -> tuple[str, dict[int, ListEntry]]:
+        """The list text for these elements, and its entries by number.
+        Numbers are reused for an element seen before (same role, name and
+        occurrence); new ones count up."""
+        lines: list[str] = []
+        entries: dict[int, ListEntry] = {}
+        size = len(LIST_HEADER)
+        for key, count, c in _keyed(elements):
+            if len(lines) >= LIST_MAX_LINES:
+                break
+            n = self.numbers.get(key)
+            line = list_line(n or self.next_n, c)
+            if size + 1 + len(line) > LIST_MAX_CHARS:
+                break
+            if n is None:
+                n = self.next_n
+                self.next_n += 1
+                self.numbers[key] = n
+            x, y = centre(c)
+            entries[n] = ListEntry(n, key[0], key[1], key[2], count, x, y)
+            lines.append(line)
+            size += 1 + len(line)
+        if len(self.numbers) > 20 * LIST_MAX_LINES:
+            # A long session: keep the numbers of what was listed lately.
+            keep = {e.key for s in self.sent for e in s.entries.values()} | {e.key for e in entries.values()}
+            self.numbers = {k: v for k, v in self.numbers.items() if k in keep}
+        return "\n".join([LIST_HEADER, *(lines or [LIST_EMPTY])]), entries
+
+    def record(self, text: str, entries: dict[int, ListEntry], t: float) -> None:
+        self.sent.append(SentList(t, text, entries))
+        self.last_text = text
+
+    def entry(self, n: int) -> ListEntry | None:
+        """Number n in the newest list sent that has it."""
+        for s in reversed(self.sent):
+            if n in s.entries:
+                return s.entries[n]
+        return None
+
+    @property
+    def newest(self) -> dict[int, ListEntry]:
+        return self.sent[-1].entries if self.sent else {}
+
+
+def confirm(entry: ListEntry, elements: list[dict]) -> dict | None:
+    """The element a list entry stands for among the newest elements: same
+    role and name; when several, the same occurrence if as many are there as
+    when it was listed, else the one nearest where it was."""
+    same = sorted(
+        (
+            c
+            for c in elements
+            if isinstance(c, dict) and _usable(c) and (element_role(c), element_name(c)) == (entry.role, entry.name)
+        ),
+        key=_reading_order,
+    )
+    if not same:
+        return None
+    if len(same) == entry.count and entry.occurrence < len(same):
+        return same[entry.occurrence]
+    return min(same, key=lambda c: abs(centre(c)[0] - entry.x) + abs(centre(c)[1] - entry.y))
+
+
+_ROLE_NAME = re.compile(r"""^\s*([A-Za-z][A-Za-z ]{0,30}?)\s+(?:"((?:[^"\\]|\\.)+)"|'([^']+)')\s*$""")
+
+
+def role_and_name(desc: str) -> tuple[str, str] | None:
+    """`button 'Send'` or `button "Send"` -> ("button", "Send")."""
+    m = _ROLE_NAME.match(desc)
+    if not m:
+        return None
+    name = m.group(2) if m.group(2) is not None else m.group(3)
+    return m.group(1).strip().lower(), name.replace('\\"', '"').replace("\\\\", "\\")
+
+
+def by_role_and_name(role: str, name: str, elements: list[dict]) -> dict | None:
+    """An element whose role is `role` (the model's word or ours) and whose
+    name is `name`, case and spacing ignored."""
+    want = " ".join(name.lower().split())
+    raw = ROLE_WORDS.get(role)
+    hits = [
+        c
+        for c in elements
+        if isinstance(c, dict)
+        and _usable(c)
+        and " ".join(element_name(c).lower().split()) == want
+        and (element_role(c) == role or (raw is not None and c.get("role") in raw))
+    ]
+    return min(hits, key=_reading_order) if hits else None
+
 
 class Resolver:
     """Tiers: AX fuzzy match (free, ms) -> a choice question over the numbered
@@ -296,7 +488,43 @@ class Resolver:
         self.frame = frame
         self.chooser = chooser  # a Decider; None disables the choice tier
         self.max_choices = max_choices
-        self.stats = {"ax": 0, "ax_choice": 0, "grounder": 0, "miss": 0}
+        self.stats = {"ax": 0, "ax_known": 0, "ax_choice": 0, "grounder": 0, "miss": 0, "list": 0}
+        self.screen = ScreenList()
+        # The newest elements an ax.query returned, and when (time.monotonic).
+        self._seen: list[dict] | None = None
+        self._seen_t = -1e9
+
+    def _note(self, cands: list[dict] | None) -> None:
+        if cands is not None:
+            self._seen, self._seen_t = cands, time.monotonic()
+
+    def known(self, *, fresh_s: float | None = KNOWN_FRESH_S) -> list[dict] | None:
+        """The newest elements known without asking the client: the pushed
+        table for the newest frame's size, else what the last ax.query
+        returned (only while younger than `fresh_s`, when given)."""
+        if self.elements is not None and self.elements.latest is not None:
+            f = self.frame()
+            t = self.elements.latest
+            if f is None or t.fits(f.width, f.height):
+                return list(t.elements.values())
+        if self._seen is None or (fresh_s is not None and time.monotonic() - self._seen_t > fresh_s):
+            return None
+        return self._seen
+
+    async def refresh(self) -> list[dict] | None:
+        """Ask the client for its elements now (the same ax.query find uses)."""
+        if self.ax_query is None:
+            return None
+        cands = await self.ax_query()
+        self._note(cands)
+        return cands
+
+    async def current(self) -> list[dict] | None:
+        """The newest elements, read again when what is known is stale."""
+        known = self.known()
+        if known is not None:
+            return known
+        return await self.refresh()
 
     def _found(self, c: dict, via: str, t0: float, score: float) -> Found:
         return Found(
@@ -374,12 +602,22 @@ class Resolver:
         then the grounder."""
         t0 = time.perf_counter()
         deadline = t0 + wait_s
+        if self.screen.sent:
+            # A list was sent, so the elements on screen are known: match
+            # them first, without a round trip to the client.
+            known = self.known()
+            m = match_ax(target, known) if known else None
+            if m:
+                c, s = m
+                self.stats["ax_known"] += 1
+                return self._found(c, "ax", t0, s)
         cands: list[dict] | None = None
         while self.ax_query is not None:
             # A table can arrive while the client is answering ax.query.
             previous = self.elements.latest if self.elements is not None else None
             seq = self.ring.seq if self.ring is not None else 0  # a frame during the query wakes the retry
             cands = await self.ax_query()
+            self._note(cands)
             if cands is None:  # client cannot answer AX queries
                 break
             m = match_ax(target, cands)

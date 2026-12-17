@@ -62,6 +62,11 @@ class QwenOmniBackend(OpenAIRealtimeBackend):
             {"type": "input_audio_buffer.append", "audio": base64.b64encode(resample_pcm16(pcm, rate, 16000)).decode()}
         )
 
+    async def send_context(self, text: str) -> bool:
+        """Not confirmed that a text item without a response is accepted
+        here: no screen list is sent."""
+        return False
+
     async def send_frame(self, frame: Frame, note: str = "") -> bool:
         await self._send({"type": "input_image_buffer.append", "image": frame.b64()})
         self.frames_sent += 1

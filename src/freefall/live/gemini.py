@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 from typing import Any, AsyncIterator, Sequence
 
+from ..providers.base import Message
 from ..providers.gemini_live import (
     DEFAULT_BASE_URL,
     GeminiLiveSession,
@@ -118,6 +119,12 @@ class GeminiLiveBackend:
 
     async def send_text(self, text: str) -> None:
         await self.session.send_text(text)
+
+    async def send_context(self, text: str) -> bool:
+        """A user text turn with turnComplete false: the model reads it and
+        keeps waiting for the request (it does not act or speak on it)."""
+        await self.session.send_client_content([Message("user", text)], turn_complete=False)
+        return True
 
     async def send_tool_result(self, call_id: str, name: str, result: dict) -> None:
         await self.session.send_tool_response([{"id": call_id, "name": name, "response": result}])

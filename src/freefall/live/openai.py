@@ -51,6 +51,7 @@ class OpenAIRealtimeBackend:
     audio_rate = 24_000
     prefers_crops = True
     keep_images = 2
+    keep_contexts = 2  # screen lists kept in the conversation
     vendor = "openai"
     function_call_event = "response.output_item.done"
 
@@ -77,6 +78,7 @@ class OpenAIRealtimeBackend:
         self._cm = None
         self._lock = asyncio.Lock()
         self._images: list[str] = []
+        self._contexts: list[str] = []
         self._crops_since_full = 0
         self._seq = 0
         self.frames_sent = 0
@@ -123,6 +125,7 @@ class OpenAIRealtimeBackend:
         self._ws = await self._cm.__aenter__()
         await self._send(self.session_update(system, tools))
         self._images.clear()
+        self._contexts.clear()
         self._crops_since_full = 0
         self.prefers_crops = False  # no full screen in the new conversation yet
 
@@ -178,6 +181,27 @@ class OpenAIRealtimeBackend:
             }
         )
         await self._send({"type": "response.create"})
+
+    async def send_context(self, text: str) -> bool:
+        """A user text item with no response.create: context, not a request.
+        Older context items are deleted, as old images are."""
+        self._seq += 1
+        item_id = f"ctx_{self._seq:06d}"
+        await self._send(
+            {
+                "type": "conversation.item.create",
+                "item": {
+                    "id": item_id,
+                    "type": "message",
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": text}],
+                },
+            }
+        )
+        self._contexts.append(item_id)
+        while len(self._contexts) > self.keep_contexts:
+            await self._send({"type": "conversation.item.delete", "item_id": self._contexts.pop(0)})
+        return True
 
     async def send_tool_result(self, call_id: str, name: str, result: dict) -> None:
         await self._send(

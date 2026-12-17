@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+import statistics
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -27,11 +28,11 @@ from PIL import Image, ImageChops
 
 from .. import draw
 from ..audio.utterance import is_stop
-from ..commands import POINTER, VERB_ALIASES, Command, Rejected, parse_line
+from ..commands import POINTER, VERB_ALIASES, VERBS, Command, Rejected, element_name, parse_line, quote
 from ..decide.base import Question
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
-from .resolve import Found, Resolver
+from .resolve import Found, Resolver, by_role_and_name, centre, confirm, role_and_name
 from ..brain.prompt import named
 from ..platforms import resolve_platform
 
@@ -39,12 +40,15 @@ _PROMPT = """You are Freefall, a voice and screen assistant on the user's {compu
 
 Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.
 
+The app sends you a numbered list of what is on screen ("[Screen list]"); it is context, not a request. To use a listed element, write its number: click #12. For anything not listed, write a short description: click @"blue Save button". Never write coordinates.
+
 Tools:
 - act(lines): run Freefall command lines in order, one per item:
-    click @"target"    double @"target"    move @"target"    scroll @"target" 0 5
+    click #12          click @"target"     double @"target"    move @"target"    scroll @"target" 0 5
     type "text"        press enter         press {mod}+a       wait 300
-  @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works. Never write pixel coordinates.
-  To fill a field: click @"the field", then type "text", then press enter if it should submit.
+  @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works.
+  To fill a field: click it (#12 or @"the field"), then type "text", then press enter if it should submit.
+  A step meant to happen twice goes twice in one act; the same act sent again is not run.
 - find(target): check whether an element exists and where; returns a ref like t1.
 - check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
 - say(text): show a short message on screen (for things the user must read).
@@ -97,7 +101,7 @@ HEARD_STOP = "refused: the user said stop; nothing runs until they ask again"
 TOOLS = [
     ToolSpec(
         "act",
-        'Run Freefall command lines in order (click @"target", type "text", press KEY, scroll, wait). Use @"description" or a find ref instead of coordinates.',
+        'Run Freefall command lines in order (click #12, click @"target", type "text", press KEY, scroll, wait). A listed element by its number, anything else by @"description" or a find ref; never coordinates.',
         {
             "type": "object",
             "properties": {
@@ -151,7 +155,24 @@ TOOLS = [
 ]
 
 _VERB = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?([A-Za-z_]+)\b")
-REF = re.compile(r'(?:(?<=^)|(?<=[\s(,]))@(?:"([^"]+)"|\'([^\']+)\'|(t\d+)\b)')
+# Every way the Live models were seen to name a target: #12, @12, @#12,
+# #"12" and @"#12" (a list number), @"description" (also @"12", and
+# @"button 'Send'"), @930,633 (a point), @t1 (a find ref).
+TARGET = re.compile(
+    r"""(?:(?<=^)|(?<=[\s(,]))(?:
+        @"((?:[^"\\]|\\.)+)"                        # 1 @"description"
+      | @'([^']+)'                                   # 2 @'description'
+      | @?\#(?:"(\d{1,6})"|(\d{1,6}))(?![\w.])        # 3, 4 #12 @#12 #"12"
+      | @(-?\d{1,5})\s*,\s*(-?\d{1,5})(?![\w.])       # 5, 6 @930,633
+      | @(\d{1,6})(?![\w.,])                         # 7 @12
+      | @(t\d+)\b                                    # 8 @t1
+    )""",
+    re.X,
+)
+# A quoted target right after a pointer verb with no @: click "Send".
+_BARE_TARGET = re.compile(r"""\s*(?:"(?:[^"\\]|\\.)+"|'[^']+')""")
+_LIST_NUMBER = re.compile(r"#?\s*(\d{1,6})")
+_PAIR = re.compile(r"(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)")
 # Lines whose @"target" / @tN become coordinates: pointer actions, and
 # Guide's `point` (it shows a place, never acts), whose target is only the
 # word right after it: `point "instruction"` is text and stays verbatim.
@@ -173,6 +194,138 @@ class LiveMetrics:
     interrupts: int = 0
     errors: list[str] = field(default_factory=list)
     speech_events: list[tuple[float, bool]] = field(default_factory=list)
+    lists_sent: int = 0  # screen lists sent as context
+    list_chars: int = 0
+    requests: list["RequestTiming"] = field(default_factory=list)  # the newest MAX_REQUESTS
+
+
+MAX_REQUESTS = 200
+REPORT_REQUESTS = 20  # raw rows and report lines in summary()
+HEARD_WITHIN_S = 30.0  # older speech or typing did not start this request
+_DONE_WORDS = {
+    "click": "clicked",
+    "double": "double-clicked",
+    "move": "moved",
+    "scroll": "scrolled",
+    "drag": "dragged",
+    "type": "typed",
+    "press": "pressed",
+    "wait": "waited",
+    "open": "opened",
+}
+
+
+def _secs(v: float) -> str:
+    v = max(0.0, v)
+    return f"{v:.2f} s" if v < 0.095 else f"{v:.1f} s"
+
+
+def _find_kind(via: str) -> str:
+    return "grounder" if via.startswith("grounder") else via
+
+
+@dataclass
+class RequestTiming:
+    """One request on the session clock: the end of the user's speech (the
+    last voiced audio before the tool call) or the typed request, the first
+    tool call, each target found, and the action reported done."""
+
+    heard_t: float | None
+    heard: str  # "voice" | "typed" | "" (not known)
+    call_t: float
+    action: str = ""  # the first act line's verb, or the first tool's name
+    acted: bool = False  # action came from an act or draw
+    finds: list[tuple[str, float]] = field(default_factory=list)  # (list | ax | ax+choice | grounder, ms)
+    done_t: float | None = None
+    ok: bool | None = None
+
+    @property
+    def found_s(self) -> float:
+        return sum(ms for _, ms in self.finds) / 1000
+
+    def decided_s(self) -> float | None:
+        return None if self.heard_t is None else self.call_t - self.heard_t
+
+    def acted_s(self) -> float | None:
+        return None if self.done_t is None else max(0.0, self.done_t - self.call_t - self.found_s)
+
+    def total_s(self) -> float | None:
+        return None if self.done_t is None or self.heard_t is None else self.done_t - self.heard_t
+
+    def row(self) -> dict:
+        def ms(v):
+            return None if v is None else round(v * 1000, 1)
+
+        return {
+            "heard": self.heard or None,
+            "heard_t": None if self.heard_t is None else round(self.heard_t, 3),
+            "call_t": round(self.call_t, 3),
+            "done_t": None if self.done_t is None else round(self.done_t, 3),
+            "action": self.action,
+            "ok": self.ok,
+            "heard_to_decided_ms": ms(self.decided_s()),
+            "finds": [{"how": how, "ms": round(t, 1)} for how, t in self.finds],
+            "acted_ms": ms(self.acted_s()),
+            "heard_to_done_ms": ms(self.total_s()),
+        }
+
+    def line(self) -> str:
+        """`Heard to click: 0.8 s (heard to decided 0.6 s, found 0.01 s by
+        list, clicked 0.2 s)`: verbs only, never the text of a line."""
+        verb = self.action or "act"
+        parts = []
+        start = {"voice": "heard", "typed": "typed"}.get(self.heard, "")
+        if start and self.decided_s() is not None:
+            parts.append(f"{start} to decided {_secs(self.decided_s())}")
+        if self.finds:
+            hows = " and ".join(dict.fromkeys(_find_kind(how) for how, _ in self.finds))
+            parts.append(f"found {_secs(self.found_s)} by {hows}")
+        if self.acted_s() is not None:
+            done = _DONE_WORDS.get(verb, "done") if self.ok is not False else "failed"
+            parts.append(f"{done} {_secs(self.acted_s())}")
+        detail = f" ({', '.join(parts)})" if parts else ""
+        if start and self.total_s() is not None:
+            return f"{start.capitalize()} to {verb}: {_secs(self.total_s())}{detail}"
+        took = "" if self.done_t is None else " " + _secs(self.done_t - self.call_t)
+        return f"{verb.capitalize()}:{took}{detail}"
+
+
+# The request a tool call belongs to, set when the call is queued (as
+# _DENIALS_AT_QUEUE is), so finds and the end are recorded on its row.
+_REQUEST: ContextVar[RequestTiming | None] = ContextVar("live_request", default=None)
+
+
+def _quoted_spans(text: str) -> list[tuple[int, int]]:
+    """(open, close) indexes of the quoted strings in a line: text the user
+    wants typed or a label, never a target, unless the target is the quote
+    itself (@"Send" starts at the @, before the quote)."""
+    spans, i = [], 0
+    while i < len(text):
+        c = text[i]
+        if c == '"' or (c == "'" and (i == 0 or text[i - 1] in " \t@#(,")):
+            j = i + 1
+            while j < len(text) and (text[j] != c or (c == '"' and _escaped(text, j))):
+                j += 1
+            if j >= len(text):
+                spans.append((i, len(text)))
+                break
+            spans.append((i, j))
+            i = j + 1
+            continue
+        i += 1
+    return spans
+
+
+def _move_points(line: str, old: list[tuple[int, int]], new: list[tuple[int, int]]) -> str:
+    """The line with each point in `old` (in order) written as in `new`."""
+    out, pos = [], 0
+    for (ox, oy), (nx, ny) in zip(old, new):
+        for m in _PAIR.finditer(line, pos):
+            if (int(float(m.group(1))), int(float(m.group(2)))) == (ox, oy):
+                out.append(line[pos : m.start()] + f"{nx} {ny}")
+                pos = m.end()
+                break
+    return "".join(out) + line[pos:]
 
 
 def voiced(pcm: bytes, threshold: float = 0.01) -> bool:
@@ -301,6 +454,17 @@ def act_failed(status: str) -> bool:
 
 
 class LiveAgent:
+    # The same act within this many seconds of its success, with no new user
+    # input since, is the model repeating a step it was told is done (seen
+    # 0.35 to 1.0 s later, when a new frame may already have gone out).
+    REPEAT_WINDOW_S = 2.0
+    # Screen lists: at most one per this many seconds (a number that cannot
+    # be found sends a fresh one at once).
+    LIST_GAP_S = 1.0
+    # A new utterance on a backend that reports none: a user transcript after
+    # this long without one, or after a final transcript or the model's turn.
+    UTTERANCE_GAP_S = 1.5
+
     def __init__(
         self,
         session,
@@ -357,8 +521,22 @@ class LiveAgent:
         # the model repeating a step it already saw done (a second Send).
         self.frames_out = 0
         self.user_inputs = 0
-        self._last_act: tuple[tuple[str, ...], int, int] | None = None
+        self._last_act: tuple[tuple[str, ...], int, int, float] | None = None
         self.repeats_skipped = 0
+        # One user utterance counts as one input, however many transcript
+        # pieces it arrives in (some arrive after the tool call it caused).
+        self._utterance_open = False
+        self._last_heard_t = -1e9
+        self._typed_t = -1e9
+        self._request: RequestTiming | None = None
+        self._request_inputs = -1
+        # Screen lists (the numbered elements sent as context): only for a
+        # backend that takes context, and only with a resolver to read them.
+        self.lists_ok = resolver is not None and callable(getattr(backend, "send_context", None))
+        self._list_wake = asyncio.Event()
+        self._list_lock = asyncio.Lock()
+        self._list_t = -1e9
+        self._list_tried = False
         self.agent_text = ""
         self.user_text = ""
         self.closed = False
@@ -382,6 +560,9 @@ class LiveAgent:
             asyncio.create_task(self._frames()),
             asyncio.create_task(self._audio()),
         ]
+        if self.lists_ok:
+            self._list_wake.set()  # one list as soon as elements are known
+            self.loops.append(asyncio.create_task(self._lists()))
 
     async def close(self) -> None:
         self.closed = True
@@ -482,6 +663,87 @@ class LiveAgent:
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
                 prev = img
+                self._list_wake.set()  # the elements may have changed with it
+
+    # ------------------------------------------------------------ screen list
+    def _held(self) -> bool:
+        """The client holds frames, or the newest frame is from before a hold
+        cleared: no screen list goes out either."""
+        if getattr(self.s, "frames_held", None) is not None:
+            return True
+        f = self.s.ring.newest()
+        return f is not None and self.frame_held(f)
+
+    def _list_busy(self) -> bool:
+        """The user is talking or the agent acted a moment ago."""
+        now = self.s.clock.now()
+        return now - self.last_voice_t < 1.0 or now - self.last_tool_t < self.busy_hold_s or bool(self.tasks)
+
+    async def _lists(self) -> None:
+        """After each frame sent, a new list when the elements changed, at
+        most one per LIST_GAP_S."""
+        while self.lists_ok:
+            await self._list_wake.wait()
+            self._list_wake.clear()
+            wait = self.LIST_GAP_S - (self.s.clock.now() - self._list_t)
+            if wait > 0:
+                await asyncio.sleep(wait)
+            try:
+                await self.refresh_list()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                self.metrics.errors.append(f"screen list: {type(exc).__name__}: {exc}"[:200])
+
+    async def refresh_list(self) -> bool:
+        """Read the elements and send a list if it changed. A table the
+        client pushes for each frame is used as is; otherwise the client is
+        asked (ax.query, what find reads) once at the start, then only while
+        the session is busy."""
+        r = self.resolver
+        if r is None or not self.lists_ok or self._held():
+            return False
+        store = r.elements
+        if store is not None and store.latest is not None:
+            f = self.s.ring.newest()
+            table = await store.wait_for(f.seq, f.width, f.height, timeout=0.3) if f is not None else store.latest
+            elements = list(table.elements.values()) if table is not None else None
+        else:
+            if self._list_tried and not self._list_busy():
+                return False
+            elements = await r.refresh()
+            # Tried once the client answered with elements; an empty answer
+            # (no app to read yet) is asked again on the next frame.
+            self._list_tried = self._list_tried or bool(elements)
+        if elements is None:
+            return False
+        return await self.send_list(elements)
+
+    async def send_list(self, elements: list[dict]) -> bool:
+        """Send the numbered list for these elements as context, when it
+        differs from the last one sent and frames are not held."""
+        r = self.resolver
+        async with self._list_lock:
+            if r is None or not self.lists_ok or self._held():
+                return False
+            text, entries = r.screen.build(elements)
+            if text == r.screen.last_text or (not entries and not r.screen.sent):
+                return False
+            try:
+                ok = await self.backend.send_context(text)
+            except Exception as exc:
+                self.metrics.errors.append(f"screen list: {exc}"[:200])
+                return False
+            if ok is False:
+                self.lists_ok = False  # this backend takes no context
+                return False
+            now = self.s.clock.now()
+            r.screen.record(text, entries, now)
+            self._list_t = now
+            self.metrics.lists_sent += 1
+            self.metrics.list_chars += len(text)
+            self.trace.append({"t": round(now, 3), "screen_list": len(entries), "chars": len(text)})
+            return True
 
     def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:
         x0, y0, x1, y1 = box
@@ -525,8 +787,14 @@ class LiveAgent:
                 return
             token = _DENIALS_AT_QUEUE.set(self.denials)
             try:
+                row = self._request_for(ev)
+            except Exception:  # timings are a report, never a reason to drop a call
+                row = None
+            request = _REQUEST.set(row)
+            try:
                 t = asyncio.create_task(self._tool(ev))
             finally:
+                _REQUEST.reset(request)
                 _DENIALS_AT_QUEUE.reset(token)
             self.tasks.add(t)
             if ev.call_id:
@@ -552,7 +820,11 @@ class LiveAgent:
                     task.cancel()
         elif ev.kind == "transcript_in":
             if ev.text.strip():
-                self.user_inputs += 1
+                now = s.clock.now()
+                if not self._utterance_open or now - self._last_heard_t > self.UTTERANCE_GAP_S:
+                    self.user_inputs += 1
+                self._utterance_open = not ev.final
+                self._last_heard_t = now
             self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
             await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
@@ -573,6 +845,8 @@ class LiveAgent:
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active:
                 self.user_inputs += 1
+                self._utterance_open = True
+                self._last_heard_t = s.clock.now()
                 self.user_text = ""
                 if self.duplex:
                     self.heard_stop = False
@@ -585,6 +859,7 @@ class LiveAgent:
             self.metrics.interrupts += 1
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
         elif ev.kind == "turn_complete":
+            self._utterance_open = False
             if self.agent_text.strip():
                 self.trace.append({"t": round(s.clock.now(), 3), "agent": self.agent_text[-200:]})
                 await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=True)
@@ -653,6 +928,9 @@ class LiveAgent:
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
         done = self.s.clock.now()
         self.last_tool_t = done
+        request = _REQUEST.get()
+        if request is not None and (ev.name in ("act", "draw") or not request.acted):
+            request.done_t, request.ok = done, bool(result.get("ok", True))
         self.metrics.tool_calls.append(
             {"t": t0, "done_t": done, "name": ev.name, "args": ev.args, "ok": bool(result.get("ok", True))}
         )
@@ -660,6 +938,47 @@ class LiveAgent:
             {"t": round(t0, 3), "ms": round((done - t0) * 1000), "tool": ev.name, "args": ev.args, "result": result}
         )
         await self._reply(ev, result)
+
+    def _request_for(self, ev: LiveEvent) -> RequestTiming:
+        """The request this tool call belongs to: a new one for the first
+        call after new user input, else the current one (a follow-up call)."""
+        now = self.s.clock.now()
+        row = self._request
+        if row is None or self._request_inputs != self.user_inputs:
+            voice = self.last_voice_t if now - self.last_voice_t < HEARD_WITHIN_S else None
+            typed = self._typed_t if now - self._typed_t < HEARD_WITHIN_S else None
+            if typed is not None and (voice is None or typed >= voice):
+                heard_t, heard = typed, "typed"
+            else:
+                heard_t, heard = voice, "voice" if voice is not None else ""
+            row = RequestTiming(heard_t, heard, now)
+            self._request, self._request_inputs = row, self.user_inputs
+            self.metrics.requests.append(row)
+            del self.metrics.requests[:-MAX_REQUESTS]
+        if ev.name in ("act", "draw") and not row.acted:
+            lines = ev.args.get("lines") if isinstance(ev.args, dict) else None
+            first = (lines.splitlines() or [""])[0] if isinstance(lines, str) else (lines or [""])[0]
+            m = _VERB.match(str(first))
+            verb = VERB_ALIASES.get(m.group(1).lower(), m.group(1).lower()) if m else ""
+            # Only a command word goes in the report, never other text.
+            row.action = verb if verb in VERBS else ev.name
+            row.acted = True
+        elif not row.action:
+            row.action = ev.name
+        return row
+
+    async def request_text(self, text: str) -> None:
+        """A typed request: a user turn for the model. Its time is where the
+        request's timings start."""
+        self.user_inputs += 1
+        self._utterance_open = False
+        self._typed_t = self.s.clock.now()
+        await self.backend.send_text(text)
+
+    def _timed(self, f: Found) -> None:
+        request = _REQUEST.get()
+        if request is not None:
+            request.finds.append((_find_kind(f.via), round(f.ms, 2)))
 
     async def _reply(self, ev: LiveEvent, result: dict) -> None:
         if ev.call_id:
@@ -677,9 +996,16 @@ class LiveAgent:
         return key
 
     async def tool_find(self, target: str = "") -> dict:
-        f = await self.resolver.find(target, wait_s=0.6)
-        if f is None:
-            return {"ok": True, "found": False, "target": target}
+        n = self._list_number(target)
+        if n is not None:
+            f, err = await self._numbered(n)
+            if f is None:
+                return {"ok": True, "found": False, "target": target, "note": err}
+        else:
+            f = await self.resolver.find(target, wait_s=0.6)
+            if f is None:
+                return {"ok": True, "found": False, "target": target}
+            self._timed(f)
         await self.s.emit(
             "ink.draw",
             shape="circle",
@@ -689,33 +1015,157 @@ class LiveAgent:
         )
         return {"ok": True, "found": True, "ref": self._ref(f), "label": f.label, "via": f.via}
 
+    # ----------------------------------------------------------------- targets
+    def _list_number(self, desc: str) -> int | None:
+        """The list number a written target means: "#12" always; "12" only
+        when 12 is in a list sent and no element on screen is named "12"."""
+        text = desc.strip()
+        m = _LIST_NUMBER.fullmatch(text)
+        if m is None:
+            return None
+        n = int(m.group(1))
+        if text.startswith("#"):
+            return n
+        r = self.resolver
+        if r is None or r.screen.entry(n) is None:
+            return None
+        known = r.known(fresh_s=None) or []
+        if any(element_name(c).strip() == text for c in known if isinstance(c, dict)):
+            return None
+        return n
+
+    async def _numbered(self, n: int) -> tuple[Found | None, str | None]:
+        """List number n: the element it named, where it is now. Gone: an
+        error, and a fresh list goes to the model."""
+        t0 = time.perf_counter()
+        r = self.resolver
+        entry = r.screen.entry(n) if r is not None else None
+        if entry is None:
+            return None, f'#{n} is not in the screen list; use a number from the newest list or @"description"'
+        known = await r.current()
+        c = confirm(entry, known or [])
+        if c is None:
+            sent = known is not None and await self.send_list(known)
+            fresh = "a new screen list was sent" if sent else "the newest screen list shows what is there"
+            return None, f"#{n} ({entry.describe()}) is no longer on screen; {fresh}"
+        x, y = centre(c)
+        r.stats["list"] += 1
+        f = Found(x, y, entry.describe(), "list", (time.perf_counter() - t0) * 1000, 1.0, c.get("role", ""))
+        self._timed(f)
+        return f, None
+
+    async def _described(self, desc: str) -> tuple[Found | None, str | None]:
+        """@"description": a list number written in quotes, an exact role and
+        name (@"button 'Send'") among the known elements, else the resolver."""
+        n = self._list_number(desc)
+        if n is not None:
+            return await self._numbered(n)
+        r = self.resolver
+        if r is None:
+            return None, f"could not find {desc!r} on screen"
+        rn = role_and_name(desc)
+        if rn is not None:
+            t0 = time.perf_counter()
+            c = by_role_and_name(*rn, await r.current() or [])
+            if c is not None:
+                x, y = centre(c)
+                f = Found(x, y, f"{rn[0]} {quote(rn[1][:60])}", "list", (time.perf_counter() - t0) * 1000, 1.0)
+                f.role = c.get("role", "")
+                self._timed(f)
+                return f, None
+        f = await r.find(desc)
+        if f is None:
+            return None, f"could not find {desc!r} on screen"
+        self._timed(f)
+        return f, None
+
+    async def _target(self, m: re.Match) -> tuple[str | None, str | None]:
+        """One TARGET match as "x y", or an error."""
+        desc, single, quoted_n, n, px, py, at_n, ref = m.groups()
+        if px is not None:
+            return f"{int(px)} {int(py)}", None  # a point: checked like any raw point
+        if ref is not None:
+            f = self.refs.get(ref)
+            if f is None:
+                return None, f"unknown ref {ref}"
+            return f"{f.x} {f.y}", None
+        if desc is not None or single is not None:
+            text = re.sub(r"\\(.)", r"\1", desc) if desc is not None else single
+            f, err = await self._described(text)
+        else:
+            f, err = await self._numbered(int(quoted_n or n or at_n))
+        if f is None:
+            return None, err
+        self._ref(f)
+        return f"{f.x} {f.y}", None
+
+    async def _targets(
+        self, line: str, *, start: int = 0, only_at: int | None = None, bare: bool = False
+    ) -> tuple[str | None, str | None]:
+        """Replace each target in `line` (from `start`) with its centre.
+        `only_at`: only the target at that index (Guide's point). `bare`: a
+        quoted word right at `start` with no @ is a target (click "Send")."""
+        if bare and (b := _BARE_TARGET.match(line, start)):
+            at = b.start() + len(b.group()) - len(b.group().lstrip())
+            line = line[:at] + "@" + line[at:]
+        spans = _quoted_spans(line)
+        parts: list[str] = []
+        pos = 0
+        for m in TARGET.finditer(line, start):
+            if any(a < m.start() <= b for a, b in spans):
+                continue  # inside quoted text
+            if only_at is not None and m.start() != only_at:
+                continue
+            xy, err = await self._target(m)
+            if err:
+                return None, err
+            parts.append(line[pos : m.start()] + xy)
+            pos = m.end()
+        return "".join(parts) + line[pos:], None
+
+    async def _snap(self, x: int, y: int) -> tuple[int, int] | None:
+        """A raw point within RAW_TOLERANCE_PX of an element in the newest
+        list: that element's centre now. None when no listed element is there."""
+        r = self.resolver
+        if r is None or not r.screen.newest:
+            return None
+        t0 = time.perf_counter()
+        known = await r.current() or []
+        best = None
+        for entry in r.screen.newest.values():
+            c = confirm(entry, known)
+            if c is None:
+                continue
+            cx, cy = centre(c)
+            d = min(max(abs(cx - x), abs(cy - y)), max(abs(entry.x - x), abs(entry.y - y)))
+            if d <= RAW_TOLERANCE_PX and (best is None or d < best[0]):
+                best = (d, entry, cx, cy)
+        if best is None:
+            return None
+        _, entry, cx, cy = best
+        f = Found(cx, cy, entry.describe(), "list", (time.perf_counter() - t0) * 1000)
+        self._timed(f)
+        self._ref(f)
+        return cx, cy
+
     async def _resolve_line(self, line: str) -> tuple[str | None, str | None]:
-        """Replace @"target" / @tN with coordinates. Returns (line, error)."""
+        """Replace the targets of a pointer line (#12, @"target", @tN ...)
+        with coordinates. Returns (line, error). Other lines (type, press,
+        wait) are never changed: their text is what the user wants typed."""
         m_verb = _VERB.match(line)
         verb = VERB_ALIASES.get(m_verb.group(1).lower(), m_verb.group(1).lower()) if m_verb else ""
         resolved = line
-        if verb in REF_VERBS and REF.search(resolved):
-            parts: list[str] = []
-            pos = 0
+        if verb in REF_VERBS:
             target_at = len(line) - len(line[m_verb.end() :].lstrip())
-            for m in REF.finditer(resolved):
-                if verb == "point" and m.start() != target_at:
-                    continue
-                parts.append(resolved[pos : m.start()])
-                desc = m.group(1) or m.group(2)
-                if desc:
-                    f = await self.resolver.find(desc)
-                    if f is None:
-                        return None, f"could not find {desc!r} on screen"
-                    self._ref(f)
-                else:
-                    f = self.refs.get(m.group(3))
-                    if f is None:
-                        return None, f"unknown ref {m.group(3)}"
-                parts.append(f"{f.x} {f.y}")
-                pos = m.end()
-            parts.append(resolved[pos:])
-            resolved = "".join(parts)
+            resolved, err = await self._targets(
+                line,
+                start=m_verb.end(),
+                only_at=target_at if verb == "point" else None,
+                # point "instruction" is text for the pointer lane, never a target
+                bare=verb in POINTER,
+            )
+            if err:
+                return None, err
         frame = self.s.ring.newest()
         p = parse_line(resolved, width=frame.width if frame else None, height=frame.height if frame else None)
         if isinstance(p, Rejected):
@@ -728,12 +1178,17 @@ class LiveAgent:
                 if p.verb == "drag"
                 else [(p.args["x"], p.args["y"])]
             )
+            moved = []
             for x, y in pts:
                 near = any(
                     abs(f.x - x) <= RAW_TOLERANCE_PX and abs(f.y - y) <= RAW_TOLERANCE_PX for f in self.refs.values()
                 )
-                if not near:
-                    return None, f'{line!r}: use @"description" or a find ref, not raw coordinates'
+                snapped = None if near else await self._snap(x, y)
+                if not near and snapped is None:
+                    return None, f'{line!r}: use #N from the screen list or @"description", not raw coordinates'
+                moved.append(snapped or (x, y))
+            if moved != pts:
+                resolved = _move_points(resolved, pts, moved)
         return resolved, None
 
     def _denials_at_queue(self) -> int:
@@ -765,7 +1220,14 @@ class LiveAgent:
         async with self.act_lock:
             if self.denials != denials:
                 return {"ok": False, "done": done, "error": QUEUED_AFTER_DENY}
-            if self._last_act == (key, self.frames_out, self.user_inputs):
+            last = self._last_act
+            if (
+                last is not None
+                and last[0] == key
+                and last[2] == self.user_inputs
+                # no new frame since, or a new frame but within the window
+                and (last[1] == self.frames_out or self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S)
+            ):
                 return await self._repeated(batch)
             self._last_act = None
             # One turn for the whole batch: a typed request, an instant
@@ -790,12 +1252,13 @@ class LiveAgent:
                         if act_denied(status):
                             self.denials += 1
                         return {"ok": False, "done": done, "error": status}
-            self._last_act = (key, self.frames_out, self.user_inputs)
+            self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
         return {"ok": True, "done": done, "note": ACT_DONE}
 
     async def _repeated(self, batch) -> dict:
-        """The same act again with no new frame and no new user input since it
-        succeeded: not run. The newest frame goes to the model instead."""
+        """The same act again with no new user input since it succeeded, and
+        no new frame or within REPEAT_WINDOW_S: not run. The newest frame
+        goes to the model instead."""
         self.repeats_skipped += 1
         self.trace.append({"t": round(self.s.clock.now(), 3), "repeat_skipped": list(batch)})
         f = self.s.ring.newest()
@@ -821,15 +1284,9 @@ class LiveAgent:
         frame = self.s.ring.newest()
         ready: list[str] = []
         for line in lines[:12]:
-            line = line.strip()
-            while m := REF.search(line):
-                desc = m.group(1) or m.group(2)
-                f = await self.resolver.find(desc) if desc else self.refs.get(m.group(3))
-                if f is None:
-                    return {"ok": False, "error": f"could not find {desc or m.group(3)!r} on screen"}
-                if desc:
-                    self._ref(f)
-                line = line[: m.start()] + f"{f.x} {f.y}" + line[m.end() :]
+            line, err = await self._targets(line.strip())
+            if err:
+                return {"ok": False, "error": err}
             p = parse_line(line, width=frame.width if frame else None, height=frame.height if frame else None)
             if not isinstance(p, Command) or p.verb not in draw.ALL_DRAW_VERBS:
                 reason = p.reason if isinstance(p, Rejected) else "not a draw line"
@@ -919,4 +1376,28 @@ class LiveAgent:
             "decisions": m.decisions,
             "interrupts": m.interrupts,
             "errors": m.errors[-5:],
+            "lists_sent": m.lists_sent,
+            "list_chars": m.list_chars,
+            "timings": self.timings(),
+        }
+
+    def timings(self) -> dict[str, Any]:
+        """Per request: medians in ms, the newest raw rows, and one plain
+        line each for the report (`Heard to click: 0.8 s (...)`)."""
+        rows = self.metrics.requests
+
+        def med(values) -> float | None:
+            known = [v for v in values if v is not None]
+            return round(statistics.median(known) * 1000, 1) if known else None
+
+        return {
+            "requests": len(rows),
+            "median_ms": {
+                "heard_to_decided": med(r.decided_s() for r in rows),
+                "found": med(ms / 1000 for r in rows for _, ms in r.finds),
+                "acted": med(r.acted_s() for r in rows),
+                "heard_to_done": med(r.total_s() for r in rows),
+            },
+            "last": [r.row() for r in rows[-REPORT_REQUESTS:]],
+            "lines": [r.line() for r in rows[-REPORT_REQUESTS:] if r.done_t is not None],
         }

@@ -97,6 +97,14 @@ def test_a_spoken_request_acts_speaks_and_ends_on_live_stop(bridge, tmp_path):
     # What the session used: audio heard, frames, a cost estimate.
     used = [e for e in w.events if e["kind"] == "usage" and e.get("phase") == "live"]
     assert used and used[-1]["audio_seconds"] > 1 and used[-1]["frames"] >= 1 and "cost_usd" in used[-1]
+    # How long the request took, in plain words, in the usage line and in the
+    # report the app offers to save (shown before `done`, verbs only).
+    assert used[-1]["timing_lines"][0].startswith("Heard to press: ")
+    assert used[-1]["timing"]["heard_to_decided"] is not None
+    kinds = [e["kind"] for e in w.events]
+    report = next(e for e in w.events if e["kind"] == "task_report")
+    assert kinds.index("task_report") < kinds.index("done")
+    assert "Live requests (1)\nHeard to press: " in report["report"]
 
 
 @posix

@@ -11,6 +11,10 @@ of the same report:
 and the timing summary for the dashboard. The UI shows a preview and writes
 the file only when the person picks a place and saves it.
 
+A Live session (features/live.py) adds one plain line per request, verbs
+and seconds only: `Heard to click: 0.8 s (heard to decided 0.6 s, found
+0.01 s by list, clicked 0.2 s)`, and its report goes out when Live turns off.
+
 Timings: the brain's six clocks per step (`clock.report`, milliseconds, on
 time.perf_counter) and the worker's own step-to-result time, also on
 time.perf_counter. A value nobody measured is written "unknown", never 0.
@@ -145,6 +149,17 @@ def summary(steps):
             "app_ms": median(s["clocks"].get("app") for s in steps)}
 
 
+def live_lines(ctx):
+    """The Live agent's request lines (LiveAgent.timings), or None outside Live."""
+    agent = (ctx.state.get("live") or {}).get("agent")
+    if agent is None:
+        return None
+    try:
+        return [str(line)[:200] for line in agent.timings().get("lines", [])]
+    except Exception:  # noqa: BLE001 - a report line is never a reason to fail the report
+        return []
+
+
 def render(ctx, outcome, detailed):
     """The report as plain text. Same input, same text."""
     import freefall
@@ -169,6 +184,9 @@ def render(ctx, outcome, detailed):
            ", step to app response " + ms(sums["app_ms"])]
     if detailed:
         out.insert(2, "Task: " + full_text(req.get("task", "")))
+    live = live_lines(ctx)
+    if live is not None:
+        out += ["", f"Live requests ({len(live)})"] + (live or ["none"])
     out += ["", f"Steps ({len(s['steps'])}" + (f", {s['more']} more not listed" if s.get("more") else "") + ")"]
     if not s["steps"]:
         out.append("none")
@@ -210,3 +228,12 @@ def end(ctx, outcome):
     # A stopped task gets none: the UI ignores what follows a stop.
     if outcome == "error":
         emit(ctx, "failed")
+
+
+@hooks.on_brain_message("live.state")
+def live_off(ctx, event):
+    # A Live session has no task.updated of its own: its report goes out when
+    # Live turns off, before the worker's `done`.
+    if (event.get("data") or {}).get("on") is not True and live_lines(ctx):
+        emit(ctx, "done")
+    return None

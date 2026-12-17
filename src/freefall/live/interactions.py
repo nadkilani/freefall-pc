@@ -304,6 +304,11 @@ class GeminiInteractionsBackend:
             return
         await self._send({"event_type": "input", "content": [{"type": "text", "text": text}]})
 
+    async def send_context(self, text: str) -> bool:
+        """The Interactions API has no text input that starts no turn (`input`
+        is a turn, and duplex models take none): no screen list is sent."""
+        return False
+
     async def send_tool_result(self, call_id: str, name: str, result: dict) -> None:
         ev: dict[str, Any] = {"event_type": "function_result", "call_id": call_id, "name": name, "result": result}
         if result.get("ok") is False:

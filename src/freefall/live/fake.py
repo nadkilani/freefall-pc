@@ -62,6 +62,8 @@ class FakeLiveBackend:
         self.frames_sent = 0
         self.reconnects = 0
         self.results: list[tuple[str, dict]] = []
+        self.contexts: list[str] = []  # send_context texts, in order
+        self.takes_context = True  # False: a backend with no context input
         self.system = ""
         self.tools: list[str] = []
         self._speaking = False
@@ -117,6 +119,13 @@ class FakeLiveBackend:
     async def send_text(self, text: str) -> None:
         await self.q.put(LiveEvent("transcript_out", text="ok"))
         await self.q.put(LiveEvent("turn_complete"))
+
+    async def send_context(self, text: str) -> bool:
+        """Recorded; the fake model never answers context."""
+        if not self.takes_context:
+            return False
+        self.contexts.append(text)
+        return True
 
     async def send_tool_result(self, call_id: str, name: str, result: dict) -> None:
         self.results.append((name, result))
