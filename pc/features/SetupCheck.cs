@@ -316,7 +316,7 @@ partial class Desktop {
     }}
     SetupResult CheckElevated(){
         bool? self=SetupNative.SelfElevated();
-        if(self==true)return SetupResult.Problem("Freefall runs as administrator, which it never needs. Close it and open it normally.");
+        if(self==true)return SetupResult.Ready("Jump Master runs as administrator, so it can act in apps that run as administrator too.");
         if(self==null)return SetupResult.NotChecked("Windows did not say whether Freefall runs as administrator.");
         var names=new List<string>();
         int selfId=Process.GetCurrentProcess().Id;
@@ -329,7 +329,7 @@ partial class Desktop {
         if(names.Count==0)return SetupResult.Ready("No open app runs as administrator.");
         var shown=names.Distinct().Take(3).ToList();
         return SetupResult.Ready((names.Count==1?"1 open app runs":names.Count+" open apps run")+" as administrator ("+String.Join(", ",shown)+
-            "). Freefall can show you around them but cannot act in them.");
+            "). To act in them, turn on run as administrator in Settings, under full access.");
     }
 
     // ---- the run check: no Background task in an app that runs as administrator
@@ -343,7 +343,7 @@ partial class Desktop {
                 if(p.StartTime.ToFileTimeUtc()!=started)return plan.App+" is no longer running. Refresh the app list and choose it again.";
         }catch(Exception){return plan.App+" is no longer running. Refresh the app list and choose it again.";}
         bool? elevated=SetupNative.Elevated(pid);
-        if(elevated==true)return plan.App+" runs as administrator, so Windows blocks clicks and typing from Freefall there and Esc twice may not be heard. Use "+ModeNames[0]+" or "+ModeNames[1]+", or open "+plan.App+" without administrator rights.";
+        if(elevated==true)return plan.App+" runs as administrator. Turn on run as administrator in Settings, under full access, to work in this app.";
         if(elevated==null)return "Freefall could not check whether "+plan.App+" runs as administrator, so it will not act in it. Use "+ModeNames[0]+" or "+ModeNames[1]+".";
         return null;
     }
