@@ -633,9 +633,14 @@ class SessionBrain(Brain):
 
     def focus_reported(self):
         """A client.state arrived after the last line that moved focus: if it
-        named no focus the gate may use, waiting longer brings no other."""
+        named no focus the gate may use, waiting longer brings no other. A
+        late report of focus read before that line ran (`after_cmd` older)
+        does not count: the one for that line may still come."""
         s = self.executor.s
-        return getattr(s, "state_t", 0.0) >= getattr(s, "focus_moved_t", 0.0) + FOCUS_REPORT_LAG_S
+        if getattr(s, "state_t", 0.0) < getattr(s, "focus_moved_t", 0.0) + FOCUS_REPORT_LAG_S:
+            return False
+        f = s.state.get("ax_focus")
+        return not isinstance(f, dict) or _cmd_serial(f.get("after_cmd")) >= getattr(s, "focus_moved_serial", 0)
 
     async def fresh_front_bundle(self):
         """front_bundle for a line about to go out: the app named by a report

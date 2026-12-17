@@ -38,10 +38,13 @@ def state(focus=None, app=None, after=None):
     return s
 
 
-async def drive(monkeypatch, script, focus_after, *, first=None, app_after=None, task="Open Notepad and type hello"):
+async def drive(
+    monkeypatch, script, focus_after, *, first=None, app_after=None, task="Open Notepad and type hello", delay=None
+):
     """Run `script` in whole-desktop Drive on a Windows client. After each
     command, `focus_after(line)` (a focus dict or None) is reported as read
-    after that command ran. Returns (lines run, confirmations asked)."""
+    after that command ran, `delay(line)` seconds later (0.1 by default).
+    Returns (lines run, confirmations asked)."""
     as_brain_host(monkeypatch, "windows")
     monkeypatch.setattr(dispatch, "FOCUS_REPORT_LAG_S", 0.0)
     monkeypatch.setattr(dispatch, "FOCUS_WAIT_S", 2.0)
@@ -72,7 +75,7 @@ async def drive(monkeypatch, script, focus_after, *, first=None, app_after=None,
             await send(ws, "input.text.append", text=task)
 
             async def report(line, cmd_id):
-                await asyncio.sleep(0.1)  # the client reports a moment after the line ran
+                await asyncio.sleep(delay(line) if delay else 0.1)  # a moment after the line ran
                 focus = focus_after(line)
                 await send(ws, "client.state", **state(focus, app_after, after=cmd_id))
 
@@ -122,6 +125,24 @@ def test_return_in_notepad_runs_when_the_client_names_notepad(monkeypatch):
     )
     assert asked == []
     assert ran == ["click 20 40", 'type "hello"', "press enter", 'type "world"']
+
+
+def test_a_late_report_for_an_earlier_line_does_not_end_the_wait(monkeypatch):
+    """The report read after the click arrives once `type` already moved
+    focus again: Return keeps waiting for the report read after `type`."""
+    script = ['click 20 40\ntype "hello"\npress enter\ndone "typed"\n']
+    ran, asked = asyncio.run(
+        drive(
+            monkeypatch,
+            script,
+            lambda line: NOTEPAD,
+            app_after="Notepad.exe",
+            task="Type hello and a new line",
+            delay=lambda line: 0.2 if line.startswith("click") else 0.5,
+        )
+    )
+    assert asked == []
+    assert ran == ["click 20 40", 'type "hello"', "press enter"]
 
 
 @pytest.mark.parametrize("focus", [COMPOSER, PASSWORD], ids=["composer", "password"])
