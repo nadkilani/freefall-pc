@@ -226,6 +226,8 @@ pub const FAKE_TARGET: TargetBinding = TargetBinding {
     pid: 4242,
     start_time: 1,
 };
+/// What a run without `--text` prints: it captured nothing.
+pub const NO_SCREEN_SENT: &str = "connected, no screen sent (no --text: connection check only)";
 const TASK_TIMEOUT: &str = "timed out before the task ended";
 /// More tries for the first frame when it was dropped or held, and the wait
 /// between them.
@@ -362,6 +364,13 @@ pub fn run_with_output(
     c.set_user_monitor(hooks.user_events);
     let created = c.start(Duration::from_secs(5))?;
     output(format!("session {} with {}", created.session, created.brain));
+    // No request, no frame (the original project's 0.3.0 release): a bare
+    // launch only checks the connection and captures nothing. The desktop
+    // app's worker always gives the task (FREEFALL_PC_TASK).
+    let Some(text) = &a.text else {
+        output(NO_SCREEN_SENT.into());
+        return Ok(());
+    };
     let mut sent = c.capture_once()?;
     // A first frame that was dropped or held (the screen changed while it
     // was captured, a password field could not be checked yet) is tried
@@ -383,23 +392,15 @@ pub fn run_with_output(
         // no trace: the run exited 0 with nothing on screen (#793).
         output("first capture sent no frame".into());
     }
-    let outcome = match &a.text {
-        None => {
-            output("no --text: connection check only".into());
-            Ok(())
-        }
-        Some(text) => {
-            c.send_text(text)?;
-            let start = Instant::now();
-            wait_for_task(
-                &mut c,
-                text,
-                Duration::from_secs(a.seconds),
-                || start.elapsed(),
-                &mut output,
-            )
-        }
-    };
+    c.send_text(text)?;
+    let start = Instant::now();
+    let outcome = wait_for_task(
+        &mut c,
+        text,
+        Duration::from_secs(a.seconds),
+        || start.elapsed(),
+        &mut output,
+    );
     // Exit: let go of anything the agent still holds (the Drop does it too,
     // for error paths; this one reports what was released).
     let released = c.release_input();
