@@ -232,6 +232,9 @@ static class Theme {
         Above=new Thickness(0,S4,0,0), Below=new Thickness(0,0,0,S4), BelowLarge=new Thickness(0,0,0,S6),
         SectionGap=new Thickness(0,S4,0,S2), SectionFirst=new Thickness(0,0,0,S2), ActionsRow=new Thickness(0,S6,0,S2),
         CheckGap=new Thickness(S2,0,0,0), ScrollThumb=new Thickness(S1/2,S1/2,S1/2,S1/2),
+        // A text-only button whose words line up with the edge of the column it sits in
+        // (Clear activity, Save report, the Workspace's note list): no side padding.
+        LinkPad=new Thickness(0,S1,0,S1),
         // The home screen (the 17 December mock-up): heading, Start Live, the task field, Try, the footer.
         HeadingGap=new Thickness(0,S8,0,0), PageGap=new Thickness(0,S6,0,0), StartGap=new Thickness(0,S6,0,0), LiveStartGap=new Thickness(0,S4,0,0),
         FieldGap=new Thickness(0,S6,0,0), FieldInset=new Thickness(S4,0,S2,0), TryGap=new Thickness(0,S6,0,0),

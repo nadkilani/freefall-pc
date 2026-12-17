@@ -15,12 +15,13 @@
    <Setter Property="Foreground" Value="{DynamicResource Ink}"/><Setter Property="Background" Value="Transparent"/>
    <Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="BorderThickness" Value="{DynamicResource NoBorder}"/>
    <Setter Property="Padding" Value="{DynamicResource ButtonPad}"/><Setter Property="MinHeight" Value="{DynamicResource ControlHeight}"/>
+   <Setter Property="HorizontalContentAlignment" Value="Center"/>
    <Setter Property="FocusVisualStyle" Value="{DynamicResource Focus}"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
     <Grid>
      <Border x:Name="bg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{DynamicResource RadiusControl}"/>
      <Border x:Name="wash" Background="{DynamicResource Ink}" CornerRadius="{DynamicResource RadiusControl}" Opacity="0"/>
-     <ContentPresenter x:Name="content" Margin="{TemplateBinding Padding}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     <ContentPresenter x:Name="content" Margin="{TemplateBinding Padding}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
     </Grid>
     <ControlTemplate.Triggers>
      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="wash" Property="Opacity" Value=".08"/><Setter TargetName="bg" Property="Opacity" Value=".88"/></Trigger>
@@ -260,7 +261,10 @@
    </Border>
   </Grid>
   <ScrollViewer Grid.Row="1" Name="Prefs" Margin="{DynamicResource PageGap}" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-   <StackPanel MaxWidth="{DynamicResource PageWidth}" HorizontalAlignment="Stretch">
+   <!-- One column at most PageWidth wide, on the left edge like the home screen (a StackPanel
+        with MaxWidth would centre itself and sit 8 px in from the heading above it). -->
+   <Grid><Grid.ColumnDefinitions><ColumnDefinition MaxWidth="{DynamicResource PageWidth}"/></Grid.ColumnDefinitions>
+   <StackPanel>
     <TextBlock Text="Settings" FontFamily="{DynamicResource FontDisplay}" FontSize="{DynamicResource SizeSayLarge}" FontWeight="SemiBold" Margin="{DynamicResource BelowLarge}"/>
     <!-- Every setting is a section registered in code (AddSettingsSection). -->
     <StackPanel Name="Sections"/>
@@ -269,6 +273,7 @@
      <Button Name="Save" Content="Save settings"/>
     </StackPanel>
    </StackPanel>
+   </Grid>
   </ScrollViewer>
  </Grid>
 </Window>

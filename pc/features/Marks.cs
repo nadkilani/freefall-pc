@@ -400,7 +400,10 @@ partial class Desktop {
             pen.DrawRectangle(Theme.Current.Ground,null,new Rect(0,0,image.PixelWidth,image.PixelHeight));
             foreach(var w in shown){
                 var content=(FrameworkElement)w.Content;
-                pen.DrawRectangle(new VisualBrush(content){Stretch=Stretch.Fill},null,
+                // 1:1 from the window's own layout box. Without the Viewbox a brush maps only the
+                // drawn bounds, so a mark canvas (no background) was stretched and its labels squashed.
+                var box=new Rect(0,0,content.ActualWidth,content.ActualHeight);
+                pen.DrawRectangle(new VisualBrush(content){Stretch=Stretch.Fill,ViewboxUnits=BrushMappingMode.Absolute,Viewbox=box},null,
                     new Rect(w.Left-l+pad.Left,w.Top-t+pad.Top,content.ActualWidth,content.ActualHeight));
             }
         }
