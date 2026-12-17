@@ -380,3 +380,55 @@ def test_a_step_the_gate_asks_about_is_declined_in_the_app_and_nothing_is_posted
             assert result["outcome"] == "stopped" and result["problem"]
             assert "1234" not in json.dumps(result)
     asyncio.run(run())
+
+
+def test_host_exits_and_removes_endpoint_after_max_wrong_tokens(tmp_path):
+    """Five wrong tokens close the gateway, unblock host(), and remove the endpoint file."""
+    import threading
+
+    endpoint = tmp_path / "mcp-endpoint.json"
+    emitted = []
+
+    class FakeStdin:
+        def __init__(self):
+            self.sent = False
+            self.gate = threading.Event()
+
+        def readline(self, limit=-1):
+            if not self.sent:
+                self.sent = True
+                return (json.dumps({"app": "notepad", "mode": "guide", "endpoint": str(endpoint)}) + "\n").encode()
+            self.gate.wait(5)
+            return b""
+
+    async def run():
+        stdin = FakeStdin()
+        ready = asyncio.Event()
+        port = []
+
+        def emit(kind, text="", **attrs):
+            emitted.append((kind, text, attrs))
+            if kind == "mcp_ready":
+                port.append(attrs["port"])
+                ready.set()
+
+        task = asyncio.ensure_future(mcp.host(stdin, emit=emit))
+        try:
+            await asyncio.wait_for(ready.wait(), 5)
+            assert endpoint.is_file()
+            for _ in range(mcp.MAX_WRONG):
+                reader, writer = await asyncio.open_connection("127.0.0.1", port[0])
+                writer.write(json.dumps({"token": "wrong", "tool": "freefall_status", "args": {}}).encode() + b"\n")
+                await writer.drain()
+                reply = json.loads(await asyncio.wait_for(reader.readline(), 5))
+                writer.close()
+                assert reply == {"ok": False, "error": "unauthorized"}
+            # host() finishes on its own without waiting for stdin EOF, and cleans up the file.
+            await asyncio.wait_for(task, 5)
+            assert not endpoint.exists()
+            assert any(kind == "mcp_closed" for kind, _, _ in emitted)
+        finally:
+            stdin.gate.set()
+            if not task.done():
+                task.cancel()
+    asyncio.run(run())

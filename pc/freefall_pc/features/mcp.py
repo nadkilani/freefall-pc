@@ -98,10 +98,11 @@ def remove_endpoint(path):
 class Gateway:
     """One connection the person made: one app, one mode, one token."""
 
-    def __init__(self, app, mode, emit, token=None):
+    def __init__(self, app, mode, emit, token=None, on_close=None):
         if not isinstance(app, str) or not APP_NAME.fullmatch(app) or mode not in MODES:
             raise ValueError("Choose one app and a mode first.")
         self.app, self.mode, self.emit = app, mode, emit
+        self.on_close = on_close
         self.token = token or secrets.token_urlsafe(32)
         if len(self.token) < 32:
             raise ValueError("token too short")
@@ -129,6 +130,8 @@ class Gateway:
             self.server.close()
         if why:
             self.emit("mcp_closed", why)
+        if self.on_close is not None:
+            self.on_close()
 
     # ---- the loopback socket
     async def connection(self, reader, writer):
@@ -254,10 +257,10 @@ async def host(stdin, emit=_emit):
     setup = json.loads(first.decode("utf-8-sig")) if first.strip() else None
     if not isinstance(setup, dict) or not isinstance(setup.get("endpoint"), str) or not setup["endpoint"]:
         raise ValueError("Connect the MCP client from Freefall PC.")
-    gw = Gateway(setup.get("app"), setup.get("mode"), emit)
+    done = asyncio.Event()
+    gw = Gateway(setup.get("app"), setup.get("mode"), emit, on_close=done.set)
     await gw.start()
     write_endpoint(setup["endpoint"], gw.port, gw.token)
-    done = asyncio.Event()
 
     def on_line(line):
         try:
