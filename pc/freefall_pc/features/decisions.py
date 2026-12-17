@@ -63,7 +63,7 @@ def check_decider_key(value, req):
 
 def check_speed(value, req):
     if value not in SPEEDS:
-        raise ValueError("Choose Default or Fast for model speed.")
+        raise ValueError("Choose the default or fast model speed.")
 
 
 def check_pointer(value, req):
