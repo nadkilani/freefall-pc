@@ -13,6 +13,7 @@ These checks compare the public v0.4.0 installer with the QA branch on one Windo
 | [#52](https://github.com/nadkilani/freefall-pc/issues/52) | Local commands activated Confirm after task consent without asking separately. | Confirm and Send both require explicit, single-use review. |
 | [#53](https://github.com/nadkilani/freefall-pc/issues/53) | Selecting the lower of two same-name processes failed even though it was still running. | Each selected process received one press. The replacement and closed-process cases received none. |
 | [#24](https://github.com/nadkilani/freefall-pc/issues/24) | Escape hid an unfinished companion draft. The global shortcut could not be disabled independently. | A single Escape preserves the focused draft. Settings offer automatic, explicit or tray-only activation. |
+| [#54](https://github.com/nadkilani/freefall-pc/issues/54) | Both the installed desktop and the initial candidate had blank product names and version 0.0.0.0. | The final build takes its version from `pc/VERSION`. Packaging refused the old executable. The MSI and ZIP both carry Freefall PC with product version 0.4.1 and file version 0.4.1.0. |
 
 ## Upstream report checks
 

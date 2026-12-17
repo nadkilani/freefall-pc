@@ -14,7 +14,16 @@ foreach ($node in $doc.SelectNodes('//*[@Name]')) {
     $fields+="$type $id; "
     $bindings+="$id=($type)win.FindName(""$id""); "
 }
-Set-Content .tools/Bind.cs "partial class Desktop { $fields void Bind(){ $bindings } }"
+$version=(Get-Content pc/VERSION -Raw).Trim()
+if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Expected major.minor.patch in pc/VERSION'}
+Set-Content .tools/Bind.cs @"
+[assembly: System.Reflection.AssemblyTitle("Freefall PC")]
+[assembly: System.Reflection.AssemblyProduct("Freefall PC")]
+[assembly: System.Reflection.AssemblyVersion("$version.0")]
+[assembly: System.Reflection.AssemblyFileVersion("$version.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("$version")]
+partial class Desktop { $fields void Bind(){ $bindings } }
+"@
 Add-Type -AssemblyName System.Drawing
 $img=[Drawing.Bitmap]::new(64,64)
 $g=[Drawing.Graphics]::FromImage($img)
