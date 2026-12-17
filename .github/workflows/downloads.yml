@@ -1,0 +1,23 @@
+name: Windows download links
+
+on:
+  pull_request:
+    paths:
+      - README.md
+      - pc/check_downloads.py
+      - .github/workflows/downloads.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  downloads:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify public installer, portable archive and release notes
+        run: python3 -I pc/check_downloads.py
