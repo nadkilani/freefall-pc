@@ -18,9 +18,11 @@ function Msi([string]$arguments,[string]$name){
     $p=Start-Process msiexec.exe -ArgumentList "$arguments /qn /L*v ""$work\$name.log""" -WindowStyle Hidden -Wait -PassThru
     if(@(0,3010) -notcontains $p.ExitCode){throw "msiexec $name failed ($($p.ExitCode)); see $work\$name.log"}
 }
-# COM properties with arguments, read the same way in Windows PowerShell and pwsh.
+# COM properties with arguments, read the same way in Windows PowerShell and pwsh. The comma
+# keeps a returned COM list whole: without it PowerShell unrolls the list on return, and the
+# caller gets a bare string when one product is installed and nothing when none is.
 function ComGet($object,[string]$name,[object[]]$arguments){
-    return $object.GetType().InvokeMember($name,[Reflection.BindingFlags]::GetProperty,$null,$object,$arguments)
+    return ,($object.GetType().InvokeMember($name,[Reflection.BindingFlags]::GetProperty,$null,$object,$arguments))
 }
 function Installed{
     $list=ComGet $installer 'RelatedProducts' @($upgradeCode)
