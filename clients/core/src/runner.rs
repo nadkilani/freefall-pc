@@ -458,7 +458,7 @@ fn wait_for_task<T: Transport>(
         if now >= budget {
             break;
         }
-        let due = if c.refresh_due { interval.min(Duration::from_millis(250)) } else { interval };
+        let due = if c.refresh_due { interval.min(c.fastest_refresh()) } else { interval };
         if now.saturating_sub(last_frame) >= due {
             c.refresh_due = false;
             interval = if c.capture_once()? {

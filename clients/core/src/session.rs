@@ -73,6 +73,15 @@ const KEEP_TABLES: usize = 8;
 /// nothing and the next refresh, a second later, tries again: about half a
 /// minute of failures.
 pub const MAX_CAPTURE_FAILURES: u32 = 30;
+/// Capture caps (#6), whatever the refresh asks for: at most one scheduled
+/// screen frame per [`MIN_REFRESH`] (240 a minute), and frames of at most
+/// [`MAX_FRAME_BYTES_PER_SEC`] on average, about 117 MiB a minute. A larger
+/// frame waits longer before the next. Frames are encoded and sent one at
+/// a time, never queued, so a superseded frame is never sent.
+pub const MIN_REFRESH: Duration = Duration::from_millis(250);
+pub const MAX_FRAME_BYTES_PER_SEC: u64 = 2_048_000;
+pub const MAX_CAPTURES_PER_MINUTE: u64 = 60_000 / MIN_REFRESH.as_millis() as u64;
+pub const MAX_FRAME_BYTES_PER_MINUTE: u64 = MAX_FRAME_BYTES_PER_SEC * 60;
 
 const POINTER_REFUSAL_HINT: &str =
     "Background pointer input refused. Check that the requested point is inside the target window and unobstructed.";
@@ -379,7 +388,14 @@ impl<T: Transport> Client<T> {
         *idle = if same { (*idle + 1).min(4) } else { 0 };
         // No capture queue. At most four scheduled grabs/s and roughly 2 MiB/s.
         let ms = [250, 350, 550, 900, 1500][*idle as usize];
-        Duration::from_millis(ms.max(image.len() as u64 / 2048))
+        Duration::from_millis(ms).max(self.fastest_refresh())
+    }
+
+    /// The shortest wait before the next scheduled frame, also after an
+    /// action asked for a prompt one: the capture caps for the last frame's size.
+    pub(crate) fn fastest_refresh(&self) -> Duration {
+        let bytes = self.observations.back().map_or(0, |(_, image, _)| image.len() as u64);
+        MIN_REFRESH.max(Duration::from_millis(bytes * 1000 / MAX_FRAME_BYTES_PER_SEC))
     }
 
     fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
@@ -1119,6 +1135,44 @@ mod tests {
         assert_eq!(client.on_user_event(key).unwrap(), Decision::Interrupt);
         assert!(client.stopped() && client.queue.is_empty());
         assert!(client.run(&cmd).is_err() && h.posted.borrow().is_empty());
+    }
+
+    #[test]
+    fn capture_stays_under_the_stated_rate_and_bytes_a_minute() {
+        let (transport, _peer) = crate::transport::mem_pair();
+        let target = crate::runner::FAKE_TARGET;
+        let (b, _h) = crate::fakes::backends(Some(target));
+        let mut cfg = ClientConfig::new("windows");
+        cfg.scope = CaptureScope::Private { display: 1, binding: target, name: "Test".into() };
+        let mut client = Client::new(cfg, transport, b);
+        assert_eq!((MAX_CAPTURES_PER_MINUTE, MAX_FRAME_BYTES_PER_MINUTE), (240, 122_880_000));
+        // A changing screen (never idle) with an action asking for a prompt
+        // frame every time: the fastest the runner may go (runner.rs
+        // wait_for_task takes the shorter of the two). One simulated minute
+        // at each frame size, from a tiny frame to a 4K screenshot and more.
+        for size in [1_000usize, 20_000, 300_000, 512_000, 900_000, 2_500_000, 8_000_000] {
+            let (mut frames, mut bytes, mut t, mut n) = (0u64, 0u64, Duration::ZERO, 0u32);
+            while t < Duration::from_secs(60) {
+                n += 1;
+                client.observations.push_back((n, vec![n as u8; size], n));
+                frames += 1;
+                bytes += size as u64;
+                let mut idle = 0;
+                let gap = client.refresh_interval(&mut idle).min(client.fastest_refresh());
+                assert_eq!(idle, 0, "a changing screen never backs off");
+                assert!(gap >= MIN_REFRESH);
+                t += gap;
+            }
+            assert!(frames <= MAX_CAPTURES_PER_MINUTE, "{size}: {frames} frames");
+            // The last frame may start just before the minute ends.
+            assert!(bytes <= MAX_FRAME_BYTES_PER_MINUTE + size as u64, "{size}: {bytes} bytes");
+            client.observations.clear();
+        }
+        // A screen that stopped changing backs off to one frame every 1.5 s.
+        client.observations.push_back((1, vec![1; 1_000], 1));
+        client.observations.push_back((2, vec![1; 1_000], 1));
+        let mut idle = 4;
+        assert_eq!(client.refresh_interval(&mut idle), Duration::from_millis(1500));
     }
 
     #[test]
