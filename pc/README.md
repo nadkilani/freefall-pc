@@ -49,6 +49,10 @@ When you share one app, Freefall binds that exact process, by its process ID, no
 
 When you share one app and move its window to another display, the next image comes from that display, at that display's scale. A step planned before the move is refused, never clicked at the old position. If the window sits across two displays, images pause with "the shared app is split across displays" until you move it onto one. Sharing the primary screen always shares display 1 only.
 
+The app list shows each app's window title and, with more than one display, which display it is on ("notepad · 4312 · Untitled - Notepad · display 2"), so two windows of the same program are easy to tell apart. The title is only shown in the list: the task is still bound to the process you picked, and titles are never sent to the model or written to a log.
+
+Drag the companion to the top-left, top-centre or top-right of any display to dock it there. Until you drag it, it docks on the display of the app you share. If its display is unplugged it moves to the primary display, and it docks again when the layout or scaling changes. Guide pointers still appear on display 1 only.
+
 ## Local commands
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Freefall’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.

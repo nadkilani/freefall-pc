@@ -41,7 +41,8 @@ partial class Desktop {
         Ui.Paint(card,Border.BackgroundProperty,Token.Raised);Ui.Paint(card,Border.BorderBrushProperty,Token.Line);
         bubble.Content=card;
         var body=new StackPanel{Cursor=Cursors.Arrow};card.Child=body;
-        // Drag the bar by any empty part of it to dock at the left, middle or right of the top edge.
+        // Drag the bar by any empty part of it to dock at the left, middle or right of the top edge
+        // of any display (pc/features/Displays.cs).
         // No mouse capture, so clicks on the reply and the buttons still arrive.
         card.MouseLeftButtonDown+=(s,e)=>{dragStart=System.Windows.Forms.Cursor.Position.ToPoint();dragArmed=true;};
         card.MouseMove+=(s,e)=>{
@@ -50,8 +51,7 @@ partial class Desktop {
             var p=System.Windows.Forms.Cursor.Position.ToPoint();
             if((p-dragStart).Length<6)return;
             dragArmed=false;bubble.DragMove();
-            var area=SystemParameters.WorkArea;
-            dock=Math.Max(0,Math.Min(2,(int)((bubble.Left+bubble.ActualWidth/2-area.Left)/area.Width*3)));
+            DockDropped();
             PositionBar();
         };
         card.MouseLeftButtonUp+=delegate{dragArmed=false;};
@@ -116,9 +116,9 @@ partial class Desktop {
         return t;
     }
     void PositionBar(){
-        var area=SystemParameters.WorkArea;
-        bubble.Top=area.Top+6;
-        bubble.Left=area.Left+(area.Width-bubble.Width)*dock/2;
+        var at=DockAt(bubble.Width,bubble.ActualHeight);
+        bubble.Top=at.Y;
+        bubble.Left=at.X;
     }
     void ChooseMode(){ChooseMode(actionMode);}
     void ChooseTarget(){ChooseTarget(target);}

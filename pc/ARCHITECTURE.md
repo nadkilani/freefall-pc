@@ -64,6 +64,7 @@ Request fields today: `vendor model key task context instructions desktop mode a
 | 6 adaptive refresh, stale recheck | `App.cs` (`stale_target` message) | `activity.py` (`stale`: no summary) | `runner.rs` `wait_for_task`, `session.rs` `refresh_interval`, `before_post`, `recheck` |
 | 17 password fields, hidden apps | `features/HiddenApps.cs` (`exclude_apps`, review line, `frames_held` row) | `features/frame_mask.py`, `worker.py` (`--private pid:N`), `hooks.client_options` | `windows/src/mask.rs`, `win/ax.rs` `secure_fields`, `win/capture.rs`; `core/src/session.rs` `frame_plan`, `hold_frames`; `protocol` `ClientState.frames_held` |
 | 31 follow the app across displays | | | `core/src/geometry.rs` `placement`; `session.rs` `follow_app`, `geometry_from` |
+| 23 displays: app titles, companion docking | `features/Displays.cs`, `features/DisplayLayout.cs` (pure, tested on Linux), `Companion.cs` `PositionBar` | | |
 | 10 fixture-only gestures | `App.cs` (`#if GESTURE_TEST`, `ui.ps1 -GestureTest`) | `request.py`, `worker.py`, `features/gesture.py` | `windows` feature `fixture-gestures`, `runner.rs`, `win/input.rs` `drive` |
 
 ## Adding a feature
