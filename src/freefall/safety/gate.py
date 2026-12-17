@@ -326,6 +326,7 @@ WINDOWS_DENY_TEXT = re.compile(
           | kill\b(?:\.exe)?(?=\s++(?:-\w|\d|\$\w))
           | (?:invoke-expression|iex)\s*+\(
           | \[scriptblock\]::create\s*+\(
+          | \[(?:system\.)?io\.(?:file|directory)\]::delete\s*+\(
           | &\s*+\(?\s*+(?:get-command|gcm)\b[^;&|)\r\n]*?\b(?:remove-item|ri|rm|del|erase|rd|rmdir|stop-process
               |stop-computer|restart-computer|clear-disk|initialize-disk|format-volume|remove-partition|remove-volume
               |invoke-expression|iex|format|shutdown|taskkill|bcdedit|diskpart|vssadmin|wmic|reg|sc)\b
