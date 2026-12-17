@@ -227,9 +227,10 @@ async def _ask(ctx, question):
         pass
     if ctx.stopping:
         return
-    s["follow"] = follow_up(ctx.request["task"], question, reply)
-    ctx.send_to_brain("input.text.append", {"text": s["follow"]})
+    sent = follow_up(ctx.request["task"], question, reply)
+    s["follow"] = sent
+    ctx.send_to_brain("input.text.append", {"text": sent})
     await asyncio.sleep(FOLLOW_S)
-    if s["follow"] is not None and not ctx.stopping:
+    if s["follow"] is sent and not ctx.stopping:
         events.log("question: the follow-up did not start; stopping")
         ctx.stop()

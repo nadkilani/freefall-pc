@@ -151,3 +151,24 @@ def test_an_answer_to_no_open_question_is_ignored():
         assert s["future"].result() == "hi" and s["open"] is None
         question.answer(ctx, {"op": "answer", "id": "token", "text": "again"})
     asyncio.run(go())
+
+
+def test_stale_follow_up_timer_never_stops_a_newer_question(monkeypatch):
+    monkeypatch.setattr(events, "report", lambda *a, **k: None)
+    monkeypatch.setattr(question, "FOLLOW_S", 0.05)
+    ctx = TaskContext(dict(desktop=True, mode="background", vendor="openai", task="Draft email"), None)
+    ctx.send_to_brain = lambda kind, data: None
+
+    async def go():
+        s = question._state(ctx)
+        s["idle"] = asyncio.Event()
+        s["idle"].set()
+        first = asyncio.ensure_future(question._ask(ctx, "Which recipient?"))
+        await asyncio.sleep(0)
+        question.answer(ctx, {"op": "answer", "id": s["open"], "text": "Alice"})
+        await asyncio.sleep(0.01)
+        # First follow-up started and was replaced by a second question's follow-up before FOLLOW_S elapsed.
+        s["follow"] = question.follow_up("Draft email", "Which subject?", "Status")
+        await first
+        assert not ctx.stopping
+    asyncio.run(go())
