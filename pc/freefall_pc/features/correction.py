@@ -78,7 +78,9 @@ def _state(ctx):
 
 def _enabled(ctx):
     req = ctx.request
-    return req.get("desktop") is True and req.get("mode") in ("dry-run", "background") and req.get("vendor") != "controls"
+    # A step from Guide, a routine and a video search plan their own lines: there is no plan to change.
+    return (req.get("desktop") is True and req.get("mode") in ("dry-run", "background") and req.get("vendor") != "controls"
+            and not {"guide_act", "routine", "video_search"} & set(req))
 
 
 def _keep(items, line):

@@ -241,7 +241,10 @@ partial class Desktop {
 
     async Task Check_Updates(){
         if(new Profile().UpdateDaily)throw new Exception("The daily update check is on by default");
-        if(UpdateNewer(AppVersion) || UpdateNewer("0.2.9") || UpdateNewer("0.3") || UpdateNewer("v9.0.0") || !UpdateNewer("0.3.1") || !UpdateNewer("1.0.0"))
+        // The versions around this build's own, so the check holds for every release.
+        int[] own=UpdateVersionParts(AppVersion);
+        string next=own[0]+"."+own[1]+"."+(own[2]+1), major=(own[0]+1)+".0.0", older=own[0]+"."+own[1]+"."+(own[2]-1);
+        if(UpdateNewer(AppVersion) || UpdateNewer("0.2.9") || UpdateNewer(own[0]+"."+own[1]) || UpdateNewer("v9.0.0") || (own[2]>0 && UpdateNewer(older)) || !UpdateNewer(next) || !UpdateNewer(major))
             throw new Exception("Update version comparison failed");
         if(UpdateNotesUrl("0.4.0")!=UpdateNotesPrefix+"0.4.0" || UpdateNotesUrl("0.4.0/../x")!=null)throw new Exception("Release notes link failed");
 

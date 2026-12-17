@@ -30,7 +30,7 @@ partial class Desktop {
     }
     // The shared app's main window is minimized or gone. Not known counts as not visible.
     bool TargetHidden(){
-        if(String.IsNullOrEmpty(taskIdentity))return false;
+        if(String.IsNullOrEmpty(taskIdentity) || taskIdentity.StartsWith(MonitorMap.Prefix,StringComparison.Ordinal))return false;
         try{
             using(var p=Process.GetProcessById(Int32.Parse(taskIdentity.Split('-')[0]))){
                 if(p.Id+"-"+p.StartTime.ToFileTimeUtc()!=taskIdentity)return true;

@@ -125,7 +125,8 @@ partial class Desktop {
     }
     // The shared app is still the one this task was approved for. No app (primary screen): true.
     bool TargetStillThere(){
-        if(String.IsNullOrEmpty(taskIdentity))return true;
+        // A shared screen or display has no app to close (DisplayShare.cs checks the display).
+        if(String.IsNullOrEmpty(taskIdentity) || taskIdentity.StartsWith(MonitorMap.Prefix,StringComparison.Ordinal))return true;
         try{
             using(var p=Process.GetProcessById(Int32.Parse(taskIdentity.Split('-')[0])))
                 return !p.HasExited && p.Id+"-"+p.StartTime.ToFileTimeUtc()==taskIdentity;

@@ -84,7 +84,7 @@ partial class Desktop {
     void ToggleLive(){
         if(live){Disconnect("");return;}
         if(Busy || paused || reviewing || speech!=null || Demo)return;
-        if(Scope.SelectedIndex<=0){Add("Voice","Select one running app before starting hands-free.");return;}
+        if(Scope.SelectedIndex<=0 || ScreenAt(Scope.SelectedIndex)){Add("Voice","Select one running app before starting hands-free.");return;}
         if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Add("Voice","Add the model key in Settings first.");return;}
         string id=identities[Scope.SelectedIndex];
         string details="Windows recognizes speech locally. While you speak, Freefall can look up control names locally in the selected window. No audio is sent to the provider. Say “Freefall” first. "+

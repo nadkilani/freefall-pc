@@ -69,12 +69,14 @@ partial class Desktop {
     }
     // Every Task Check_<Name>() in order, awaited at the end of --check. A throw fails the check.
     async Task RunChecks(){
+        // Every check runs, so one run on the Windows runner names every failure, the first one first.
+        var failures=new List<string>();
         foreach(var m in Discover("Check_",typeof(Task))){
-            Task pending;
-            try{pending=(Task)m.Invoke(this,null);}
-            catch(TargetInvocationException e){ExceptionDispatchInfo.Capture(e.InnerException).Throw();throw;}
-            await pending;
+            try{await (Task)m.Invoke(this,null);}
+            catch(TargetInvocationException e){failures.Add(m.Name+": "+e.InnerException);}
+            catch(Exception e){failures.Add(m.Name+": "+e);}
         }
+        if(failures.Count>0)throw new Exception(failures.Count+" of the self-test checks failed.\n"+String.Join("\n",failures));
     }
 
     // ---- settings sections

@@ -340,6 +340,11 @@ def test_no_id_is_ignored_and_other_modes_refuse(ctx, monkeypatch):
     for mode, vendor in (("guide", "openai"), ("background", "controls")):
         c = TaskContext(dict(desktop=True, mode=mode, vendor=vendor, task="x"), None)
         assert not correction._enabled(c)
+    # Tasks that plan their own lines (a step from Guide, a routine, a video search) take no change.
+    for field in ("guide_act", "routine", "video_search"):
+        c = TaskContext({"desktop": True, "mode": "background", "vendor": "openai", "task": "x", field: {}}, None)
+        assert not correction._enabled(c)
+    assert correction._enabled(TaskContext(dict(desktop=True, mode="background", vendor="openai", task="x"), None))
 
 
 def test_what_counts_as_done_uncertain_and_not_started():

@@ -412,6 +412,9 @@ fn background_typing_with_a_space_runs_once_the_focused_field_is_reported() {
     c.send_text("type hello world in the name field and press the button")
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(40);
+    // Frames keep coming while the task runs, as they do from the real
+    // runner: the brain plans its next turn on a screen newer than its steps.
+    let mut last = Instant::now();
     loop {
         assert!(
             Instant::now() < deadline,
@@ -423,6 +426,10 @@ fn background_typing_with_a_space_runs_once_the_focused_field_is_reported() {
             && t.state == "done"
         {
             break;
+        }
+        if last.elapsed() > Duration::from_millis(500) {
+            c.capture_once().unwrap();
+            last = Instant::now();
         }
     }
     assert!(c.results.iter().all(|r| r.ok), "{:?}", c.results);

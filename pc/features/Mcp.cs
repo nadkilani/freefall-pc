@@ -117,7 +117,7 @@ partial class Desktop {
         if(!cfg.McpAllowed){Add("Issue","Turn on the local MCP client in Settings first.");return;}
         if(Demo){Add("Issue","The offline demo cannot take tasks from an MCP client. Choose a model in Settings first.");return;}
         int index=Scope.SelectedIndex;
-        if(index<=0){Add("Issue","Choose one app from the list first. An MCP client works in one app.");return;}
+        if(index<=0 || ScreenAt(index)){Add("Issue","Choose one app from the list first. An MCP client works in one app.");return;}
         string scope=(string)Scope.SelectedItem;
         string name=scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
         string identity=identities[index];
