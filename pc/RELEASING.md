@@ -35,7 +35,7 @@ in this build" and offers nothing. That is on purpose.
 ## Each release
 
 1. Raise the version in all four places (a test fails if they disagree):
-   `pc/installer.py` (`Version=`), `pc/features/Updates.cs` (`AppVersion`),
+   `pc/VERSION` (the MSI and the desktop's file properties), `pc/features/Updates.cs` (`AppVersion`),
    `pc/freefall_pc/features/updates.py` (`VERSION`) and the title of `pc/README.md`.
 2. On the release PC, in PowerShell 7 in the checkout root, with the developer tools in
    pc/README.md installed:

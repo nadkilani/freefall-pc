@@ -62,6 +62,11 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $msi="$outDir\FreefallPC-Setup-x64.msi"
 $pkg=New-Object -ComObject WindowsInstaller.Installer
 $db=$pkg.OpenDatabase($msi,0)
+$version=(Get-Content pc/VERSION -Raw).Trim()
+$product=$db.OpenView('SELECT `Value` FROM `Property` WHERE `Property`=''ProductVersion''')
+$product.Execute()
+if ($product.Fetch().StringData(1) -ne $version){throw "Expected MSI version $version"}
+$product.Close()
 $query=$db.OpenView('SELECT `Target` FROM `Shortcut` WHERE `Directory_`=''ProgramMenuFolder''')
 $query.Execute()
 if ($query.Fetch().StringData(1) -ne '[INSTALLDIR]FreefallPC.exe'){throw 'Missing shortcut'}
@@ -70,9 +75,15 @@ $query.Close()
 $p=Start-Process msiexec.exe -ArgumentList "/a ""$msi"" /qn TARGETDIR=""$test\admin"" /L*v ""$test\extract.log""" -WindowStyle Hidden -PassThru -Wait
 if($p.ExitCode){throw "MSI extraction failed ($($p.ExitCode)) in $test"}
 foreach ($flavor in 'admin','portable'){
+    $exe=@(Get-ChildItem "$test\$flavor" -Recurse -Filter FreefallPC.exe)
+    if($exe.Count -ne 1){throw "Missing $flavor executable"}
+    $info=$exe[0].VersionInfo
+    if($info.ProductName -ne "Freefall PC" -or $info.FileDescription -ne "Freefall PC" -or
+       $info.FileVersion -ne "$version.0" -or $info.ProductVersion -ne $version){
+        throw "Wrong $flavor desktop metadata for version $version"
+    }
     Test-App "$test\$flavor" $flavor
     if($Voice){
-        $exe=@(Get-ChildItem "$test\$flavor" -Recurse -Filter FreefallPC.exe)
         foreach($case in '--check-voice','--check-live','--check-session'){
             $voiceProcess=Start-Process -FilePath $exe[0].FullName -WorkingDirectory "$test\$flavor" -ArgumentList $case -WindowStyle Hidden -PassThru
             if(!$voiceProcess.WaitForExit(65000)){$voiceProcess.Kill();throw "Timeout in $flavor $case"}

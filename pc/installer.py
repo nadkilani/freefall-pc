@@ -12,7 +12,8 @@ def identifier(path, prefix):
     return prefix + sha256(str(path.relative_to(stage)).lower().encode()).hexdigest()[:28]
 
 wix = Element("Wix", xmlns="http://schemas.microsoft.com/wix/2006/wi")
-product = add(wix,"Product",Id="*",Name="Freefall PC",Language="1033",Version="0.4.1",
+version = (root / "pc" / "VERSION").read_text(encoding="ascii").strip()
+product = add(wix,"Product",Id="*",Name="Freefall PC",Language="1033",Version=version,
               Manufacturer="Freefall PC local build",UpgradeCode=str(upgrade))
 add(product,"Package", InstallerVersion="500", Compressed="yes", InstallScope="perUser", InstallPrivileges="limited",Platform="x64")
 add(product,"MajorUpgrade",DowngradeErrorMessage="A newer Freefall PC is installed.")

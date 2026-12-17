@@ -2,6 +2,10 @@ param([ValidatePattern("^[a-zA-Z0-9_-]+$")][string]$Channel="main")
 $ErrorActionPreference="Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 $outDir=if($Channel -eq "main"){"$PWD\dist"}else{"$PWD\dist\$Channel"}
+$version=(Get-Content pc/VERSION -Raw).Trim()
+if((Get-Item "$outDir\FreefallPC\FreefallPC.exe").VersionInfo.ProductVersion -ne $version){
+    throw "Rebuild the desktop with pc/ui.ps1 for version $version before packaging"
+}
 if(!(Test-Path .tools/wix.zip)) {
     Invoke-WebRequest https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip -OutFile .tools/wix.zip
 }
