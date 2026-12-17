@@ -371,5 +371,16 @@ def test_the_request_is_text_with_no_risk_words():
     text = correction.follow_up("Draft a note", ["Make it shorter"], ["click 1 1"], ["click 2 2"], ["click 3 3"])
     from freefall.decide.local import risky
     assert not risky(text)
-    assert correction.clean(" a\n b\x00 ") == "a b" and correction.clean("x" * 900) == "x" * correction.MAX_TEXT
+    assert correction.clean(" a\n b\x00 ") == "a b"
     assert correction.clean(None) is None and correction.clean("") is None
+
+
+def test_long_change_stops_without_applying_a_prefix(ctx):
+    started(ctx)
+    edge = "x" * 499 + "\U0001F680"
+    assert correction.clean(edge) == edge
+    assert correction.clean(edge + "!") is None
+    correction.correct(ctx, {"op": "correct", "id": "t", "text": edge + " do not click"})
+    assert ctx.stopping and not ctx.sent
+    assert not correction._state(ctx)["texts"] and not changes_of(ctx, "held")
+    assert "500" in changes_of(ctx, "refused")[0]["text"]
