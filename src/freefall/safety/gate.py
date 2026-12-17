@@ -198,8 +198,13 @@ _REMOTE_SCRIPT = (
     rf"|{_FETCH}\s++[^|\s](?:(?!{_FETCH})[^\r\n])*?(?:{_PIPE}|>\()\s*+{_INTERP_TARGET}"
     rf"|{_INTERP_RUNS}"
 )
+# dd reads its operands in any order, and of= alone writes (`dd bs=1M
+# if=/dev/zero of=/dev/sda`, `dd of=/dev/sda`). The scan stops at the next dd,
+# which gets its own, so `dd ` repeated stays linear.
+_DD = r"\bdd\b(?=(?:(?!\bdd\b)[^;&|\r\n])*?\s(?:if|of)=)"
 DENY_TEXT = re.compile(
-    r"(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|"
+    r"(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|"
+    rf"{_DD}|:\(\)\s*\{{|"
     rf"{_REMOTE_SCRIPT}|\bdiskutil\s+erase|csrutil\s+disable)",
     re.I | re.M,
 )
