@@ -49,7 +49,7 @@ partial class Desktop {
                 foreach(var o in ((IEnumerable)items).OfType<Dictionary<string,object>>()){
                     object l,v;o.TryGetValue("label",out l);o.TryGetValue("value",out v);
                     var label=HandoffRules.Clean(l as string,HandoffRules.MaxLabel);var value=HandoffRules.Clean(v as string,HandoffRules.MaxValue);
-                    if(label.Length>0 && value.Length>0 && list.Count<HandoffRules.MaxItems)list.Add(new CarryItem{Label=label,Value=value});
+                    if(label.Length>0 && value.Length>0)list.Add(new CarryItem{Label=label,Value=value});
                 }
             e.Data.TryGetValue("hint",out hint);
             handoffOffer=list.Count>0?list:null;
@@ -154,7 +154,7 @@ partial class Desktop {
         var app=Ui.Choice("App to carry to",apps.Select(a=>a.Item1));
         var appField=Ui.Field("App to carry to",app,String.IsNullOrEmpty(handoffHint)?null:Ui.Note("The task suggested "+handoffHint+". You choose the app."));
         appField.Margin=Theme.Above;stack.Children.Add(appField);
-        var goal=Ui.TextArea("What to do there",HandoffRules.MaxGoal);goal.Text=handoffGoal;
+        var goal=Ui.TextArea("What to do there",HandoffRules.MaxTask);goal.Text=handoffGoal;
         var goalField=Ui.Field("What to do there",goal);goalField.Margin=Theme.Above;stack.Children.Add(goalField);
         stack.Children.Add(Ui.Note("Only the items you keep travel, as text in the new task. Nothing else from "+handoffSource+" goes with it."));
         var problem=Ui.Note("");problem.Visibility=Visibility.Collapsed;stack.Children.Add(problem);
@@ -178,7 +178,7 @@ partial class Desktop {
     // Check the choice and set up the new task in the chosen app. Returns a problem, or null when ready.
     string HandoffBegin(string goal,List<CarryItem> kept,string identity,string shown){
         string name=shown.Contains(" · ")?shown.Substring(0,shown.LastIndexOf(" · ",StringComparison.Ordinal)):shown;
-        var why=HandoffRules.Problem(goal,kept,identity,name,handoffSourceIdentity,!String.IsNullOrEmpty(identity) && GuideAlive(identity));
+        var why=HandoffRules.Problem(goal,kept,identity,name,handoffSourceIdentity,!String.IsNullOrEmpty(identity) && GuideAlive(identity),handoffSource);
         if(why!=null)return why;
         if(Busy || paused)return "Wait for the running task to end.";
         // The chosen instance in the app list; it must still be there.

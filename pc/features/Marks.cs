@@ -22,7 +22,7 @@ using System.Windows.Threading;
 // are removed when it changes size, closes or the frame they were planned on
 // is gone. The geometry is pc/features/MarkGeometry.cs (tested on Linux).
 partial class Desktop {
-    const int MarkFramesKept=16, MostMarks=16, MaxMarkLabel=60;
+    const int MarkFramesKept=16, MaxMarkLabel=60;   // no count limit on marks
 
     sealed class MarkFrame {
         public int Seq; public double W, H; public Box Region; public double Scale;
@@ -152,7 +152,6 @@ partial class Desktop {
         var placed=FrameRect(d,true);
         if(placed==null)return;
         if(id!=null)foreach(var old in screenMarks.Where(x=>x.Id==id).ToList())RemoveMark(old,null);
-        while(screenMarks.Count>=MostMarks)RemoveMark(screenMarks[0],null);
         object keep;
         var mark=new ScreenMark{Id=id,Shape=shape,N=(int)n,Label=(e.Text??"").Replace('\n',' ').Trim(),
             Keep=d.TryGetValue("keep",out keep) && keep is bool && (bool)keep,
@@ -467,6 +466,11 @@ partial class Desktop {
             // Clicks go through to the app underneath.
             var p=practiceStyle.PointToScreen(new Point(practiceStyle.ActualWidth/2,practiceStyle.ActualHeight/2));
             Expect(Overlay.RootAt((int)p.X,(int)p.Y)==ph,"a mark is in the way of a click on the chart style button");
+            // No count limit: 17 more marks are all kept, then removed again.
+            for(int k=0;k<17;k++)SendMark("step",new Box(f.CenterX,f.CenterY,0,0),k+4,"",("many"+k));
+            Expect(screenMarks.Count==22,"marks were dropped for a count limit, got "+screenMarks.Count);
+            foreach(var m in screenMarks.Where(x=>x.Id!=null && x.Id.StartsWith("many")).ToList())RemoveMark(m,null);
+            Expect(screenMarks.Count==5,"the extra marks were not removed");
 
             string first=Theme.Current.Name, second=first=="dark"?"light":"dark";
             foreach(var palette in new[]{first,second}){

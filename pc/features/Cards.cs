@@ -21,7 +21,7 @@ using System.Windows.Media;
 partial class Desktop {
     public partial class Profile { public bool CardLarge, CardStrong; }
 
-    const int MostCards=6, MaxCardChars=1200;
+    const int MaxCardChars=1200;   // no count limit: cards stay while there is room beside the app
     sealed class PinnedCard {
         public string Text; public Window View; public TextBlock Body; public Border Surface;
         public IntPtr Hwnd; public int Pid; public double Dx, Dy; public bool FromRight, Dragging;
@@ -94,16 +94,22 @@ partial class Desktop {
         var window=MonitorMap.ToDip(display,anchor.Item3);
         var work=MonitorMap.WorkArea(display);
         if(window==null || work==null){Add("Issue","Could not find where to pin the answer. Bring the app to the front and try again.");return;}
-        while(pinned.Count>=MostCards)ClosePinned(pinned[0]);
         var card=new PinnedCard{Text=text,Hwnd=anchor.Item1,Pid=anchor.Item2};
         BuildCard(card);
         card.Surface.Measure(new Size(Theme.CardWidth,Double.PositiveInfinity));
         double height=Math.Min(card.Surface.DesiredSize.Height,Theme.CardMaxHeight+Theme.S8*2);
-        // Below the cards already beside this app.
-        double below=work.Y;
-        foreach(var other in pinned.Where(c=>c.Hwnd==card.Hwnd))
-            below=Math.Max(below,window.Y+other.Dy+other.Surface.ActualHeight+Theme.S3);
-        var place=MarkGeometry.Beside(window,work,Theme.CardWidth,height,below,Theme.S3);
+        // Below the cards already beside this app. Only when the screen has no room left is the
+        // oldest card beside it closed to make room.
+        Box place=null;
+        while(true){
+            double below=work.Y;
+            foreach(var other in pinned.Where(c=>c.Hwnd==card.Hwnd))
+                below=Math.Max(below,window.Y+other.Dy+other.Surface.ActualHeight+Theme.S3);
+            place=MarkGeometry.Beside(window,work,Theme.CardWidth,height,below,Theme.S3);
+            var oldest=pinned.FirstOrDefault(c=>c.Hwnd==card.Hwnd);
+            if(place!=null || oldest==null)break;
+            ClosePinned(oldest);
+        }
         if(place==null)return;
         card.FromRight=place.X>=window.Right;
         card.Dx=place.X-(card.FromRight?window.Right:window.X);card.Dy=place.Y-window.Y;

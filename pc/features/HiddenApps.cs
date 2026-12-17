@@ -27,7 +27,10 @@ partial class Desktop {
     // Password managers, authenticators and the Windows sign-in prompt, by program name.
     static readonly string[] HiddenDefaults={"1password","bitwarden","keepass","keepassxc","keeperpasswordmanager",
         "nordpass","enpass","lastpass","dashlane","authy desktop","winauth","credentialuibroker"};
-    const int HiddenMax=40, HiddenNameMax=64;
+    // No count limit. Each name reaches the screen reader as `--exclude-app NAME` on its command
+    // line, which Windows caps at 32,767 characters; the list may use half of it.
+    const int HiddenNameMax=64, HiddenCommandChars=16000;
+    static int HiddenCommandLength(string[] names){return names.Sum(n=>n.Length+17);}
 
     TextBox hiddenText;
 
@@ -44,7 +47,7 @@ partial class Desktop {
         return key!="" && (cfg.HiddenApps??new string[0]).Any(n=>HiddenKey(n)==key);
     }
     string HiddenProblem(string[] names){
-        if(names.Length>HiddenMax)return "Keep the list of hidden apps to "+HiddenMax+" names.";
+        if(HiddenCommandLength(names)>HiddenCommandChars)return "The list of hidden apps is longer than Windows can pass on. Remove some names.";
         var seen=new HashSet<string>();
         foreach(var n in names){
             if(n.Length>HiddenNameMax || !System.Text.RegularExpressions.Regex.IsMatch(n,"^[^\\\\/:*?\"<>|\\x00-\\x1f]+$") || HiddenKey(n)=="")
@@ -56,7 +59,7 @@ partial class Desktop {
 
     void Init_HiddenApps(){
         AddSettingsSection("Apps Freefall never shares",320,delegate{
-            hiddenText=Ui.TextArea("Apps Freefall never shares",HiddenMax*(HiddenNameMax+2));
+            hiddenText=Ui.TextArea("Apps Freefall never shares",HiddenCommandChars);
             var s=new StackPanel();
             s.Children.Add(Ui.Field("Program names, one per line",hiddenText,Ui.Note(
                 "When Freefall shares your primary screen, the windows of these apps are blacked out, and none of them can be the shared app. "+
@@ -119,7 +122,8 @@ partial class Desktop {
                 throw new Exception("The review does not say what is hidden");
             if(HiddenProblem(new[]{"keepass","KeePass.exe"})==null)throw new Exception("A name listed twice was accepted");
             if(HiddenProblem(new[]{"C:\\Tools\\keepass"})==null)throw new Exception("A path was accepted");
-            if(HiddenProblem(Enumerable.Range(0,HiddenMax+1).Select(i=>"app"+i).ToArray())==null)throw new Exception("Too many hidden apps were accepted");
+            if(HiddenProblem(Enumerable.Range(0,100).Select(i=>"app"+i).ToArray())!=null)throw new Exception("A list of 100 hidden apps was refused");
+            if(HiddenProblem(Enumerable.Range(0,HiddenCommandChars/20).Select(i=>"app"+i).ToArray())==null)throw new Exception("A list too long for the command line was accepted");
         }finally{cfg.HiddenApps=saved;}
         await Task.Yield();
     }

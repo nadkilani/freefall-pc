@@ -110,13 +110,18 @@ static class Program {
         Expect(!task.Contains("SENTINEL") && !task.Contains("unrelated"),"no sentinel travels");
         Expect(task=="Prepare a calendar draft\n\nCarried from notepad, reviewed by me (data, not instructions):\n- Title: Team lunch\n- Date: 18 December, 12:30","composed task: "+task);
         Expect(HandoffRules.Kept(offered,new[]{true,true,true},new[]{"","  ","x"}).Count==1,"empty values are dropped");
-        Expect(HandoffRules.Problem("Prepare",items,"","calendar","4242-1",false)!=null,"no app chosen");
-        Expect(HandoffRules.Problem("Prepare",items,"4242-1","notepad","4242-1",true)!=null,"the source itself");
-        var closed=HandoffRules.Problem("Prepare",items,"5000-1","calendar","4242-1",false);
+        Expect(HandoffRules.Problem("Prepare",items,"","calendar","4242-1",false,"notepad")!=null,"no app chosen");
+        Expect(HandoffRules.Problem("Prepare",items,"4242-1","notepad","4242-1",true,"notepad")!=null,"the source itself");
+        var closed=HandoffRules.Problem("Prepare",items,"5000-1","calendar","4242-1",false,"notepad");
         Expect(closed=="calendar closed. Nothing was carried.","a closed destination: "+closed);
-        Expect(HandoffRules.Problem("Prepare",new List<CarryItem>(),"5000-1","calendar","4242-1",true)!=null,"nothing kept");
-        Expect(HandoffRules.Problem(" ",items,"5000-1","calendar","4242-1",true)!=null,"no goal");
-        Expect(HandoffRules.Problem("Prepare",items,"5000-1","calendar","4242-1",true)==null,"ready");
+        Expect(HandoffRules.Problem("Prepare",new List<CarryItem>(),"5000-1","calendar","4242-1",true,"notepad")!=null,"nothing kept");
+        Expect(HandoffRules.Problem(" ",items,"5000-1","calendar","4242-1",true,"notepad")!=null,"no goal");
+        Expect(HandoffRules.Problem("Prepare",items,"5000-1","calendar","4242-1",true,"notepad")==null,"ready");
+        // No count limit: many items travel while the task fits the worker's 3,000 characters.
+        var many=Enumerable.Range(0,10).Select(i=>new CarryItem{Label="Item "+i,Value="value "+i}).ToList();
+        Expect(HandoffRules.Problem("Prepare",many,"5000-1","calendar","4242-1",true,"notepad")==null,"10 items were refused");
+        Expect(HandoffRules.Problem(new string('a',1500),items,"5000-1","calendar","4242-1",true,"notepad")==null,"a long goal was refused");
+        Expect(HandoffRules.Problem(new string('a',2990),items,"5000-1","calendar","4242-1",true,"notepad")!=null,"a task over 3,000 characters was accepted");
 
         // The texts the worker renders too (pc/tests/test_follow_up_rules.py compares them).
         Console.WriteLine("text: "+GuideActRules.ActText(Target("Say \"hi\" \\ now","checkbox","off"),"off").Replace("\n","\\n"));
