@@ -1059,6 +1059,10 @@ impl<T: Transport> Client<T> {
         if self.poll_user()? != Decision::Ignore || self.stopped {
             return Err("bad_command: interrupted by the user".into());
         }
+        // Frames are held: nothing acts on the desktop until they flow (#17).
+        if self.hold.is_some() {
+            return Err("stale_target".into());
+        }
         let via = self.b.input.open(&target)?;
         Ok(json!({ "via": via, "open": target.kind() }))
     }
