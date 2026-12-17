@@ -9,6 +9,7 @@ import httpx
 
 from ._http import _safe_error_text, _sse_lines, client, read_to_end
 from .base import Frame, Message, ProviderError, StreamTiming
+from .cutoff import ReplyCutOff
 
 
 def image_part(frame: Frame):
@@ -66,7 +67,7 @@ class OpenAIResponses:
                 # rate_limit_exceeded); keys are scrubbed from it.
                 reason = _safe_error_text(await response.aread(), limit=200)
                 raise ProviderError(f"HTTP {response.status_code} from {host}" + (f": {reason}" if reason else ""))
-            saw_event = False
+            saw_event = wrote = False
             lines = _sse_lines(response)
             async for line in lines:
                 if not line.startswith("data:"):
@@ -83,6 +84,7 @@ class OpenAIResponses:
                 kind = event.get("type") if isinstance(event, dict) else None
                 if kind == "response.output_text.delta":
                     self.timing.mark_token()
+                    wrote = wrote or not str(event["delta"]).isspace()
                     yield event["delta"]
                 elif kind == "response.completed":
                     self.timing.mark_done()
@@ -91,6 +93,9 @@ class OpenAIResponses:
                     self.timing.output_tokens = usage.get("output_tokens")
                     await read_to_end(lines, self.base_url)
                     return
+                elif kind == "response.incomplete" and wrote and _incomplete_reason(event) == "max_output_tokens":
+                    # Every delta of the reply has been yielded; its last line may be unfinished.
+                    raise ReplyCutOff("OpenAI reply cut off at the token limit (max_output_tokens)")
                 elif kind in (
                     "error",
                     "response.failed",
@@ -102,6 +107,12 @@ class OpenAIResponses:
                 kind = response.headers.get("content-type", "").split(";")[0] or "no content type"
                 raise ProviderError(f"{host} sent no stream events (reply type {kind})")
             raise ProviderError("Responses stream ended prematurely")
+
+
+def _incomplete_reason(event: dict) -> str | None:
+    response = event.get("response")
+    details = response.get("incomplete_details") if isinstance(response, dict) else None
+    return details.get("reason") if isinstance(details, dict) else None
 
 
 def _event_reason(event: dict) -> str:

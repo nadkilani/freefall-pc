@@ -6,6 +6,7 @@ from typing import AsyncIterator, Sequence
 
 from ._http import read_to_end, sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .cutoff import ReplyCutOff
 
 API_VERSION = "2023-06-01"
 
@@ -58,6 +59,7 @@ class AnthropicProvider:
         events = sse_json(
             f"{self.base_url}/messages", headers=headers, payload=payload, timing=self.timing, base_url=self.base_url
         )
+        cut_off = wrote = False
         async for ev in events:
             kind = ev.get("type")
             if kind == "content_block_delta":
@@ -71,17 +73,23 @@ class AnthropicProvider:
                     raise ProviderError("Anthropic sent an invalid content block delta")
                 if text:
                     self.timing.mark_token()
+                    wrote = wrote or not text.isspace()
                     yield text
             elif kind == "message_start":
                 usage = ev.get("message", {}).get("usage", {})
                 self.timing.input_tokens = usage.get("input_tokens")
             elif kind == "message_delta":
                 self.timing.output_tokens = ev.get("usage", {}).get("output_tokens")
+                delta = ev.get("delta")
+                # A reply cut at max_tokens still ends with message_stop.
+                cut_off = cut_off or (isinstance(delta, dict) and delta.get("stop_reason") == "max_tokens")
             elif kind == "error":
                 raise ProviderError(f"Anthropic error: {ev.get('error', {}).get('type', 'unknown')}")
             elif kind == "message_stop":
                 self.timing.mark_done()
                 await read_to_end(events, self.base_url)
+                if cut_off and wrote:  # an empty reply stays "no text"
+                    raise ReplyCutOff("Anthropic reply cut off at the token limit (max_tokens)")
                 return
         raise ProviderError("Anthropic stream ended before message_stop")
 
