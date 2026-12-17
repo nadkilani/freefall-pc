@@ -216,6 +216,43 @@ def test_mute_drops_startup_audio_and_allows_only_fresh_audio_after_unmute():
     assert sent == [b"dd"]
 
 
+def test_live_mute_and_end_discard_mic_frames_waiting_for_the_hub():
+    import asyncio
+    from freefall_pc.activity import Activity
+    from freefall_pc.context import TaskContext
+    from freefall_pc.features import live
+
+    class Socket:
+        request = close = None
+
+        async def __aiter__(self):
+            await asyncio.Event().wait()
+            yield b""
+
+    async def scenario():
+        ctx = TaskContext(live_request(), None)
+        activity = Activity(Socket(), ctx)
+        messages = activity.__aiter__()
+        activity.inject("ready")
+        try:
+            assert await anext(messages) == "ready"
+            live._state(ctx)["on"] = True
+            ctx.send_media_to_brain(2, b"before", 1)
+            activity.inject("control")
+            live.live_mute(ctx, {"muted": True})
+            live.live_mute(ctx, {"muted": False})
+            ctx.send_media_to_brain(2, b"fresh", 2)
+            assert await anext(messages) == "control"
+            assert (await anext(messages))[13:] == b"fresh"
+            ctx.send_media_to_brain(2, b"pending", 3)
+            live.live_stop(ctx, {})
+            assert json.loads(await anext(messages))["type"] == "live.stop"
+        finally:
+            await messages.aclose()
+
+    asyncio.run(asyncio.wait_for(scenario(), 3))
+
+
 def test_end_prevents_late_audio_and_typed_requests_during_live_startup():
     import asyncio
     from types import SimpleNamespace
