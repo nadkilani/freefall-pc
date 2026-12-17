@@ -245,6 +245,8 @@ Saved notes, revisions and recipes share a Windows-account-encrypted file at `%L
 
 ### File checkpoints
 
+Under **Files**, the heading shows how many of the 20 checkpoint slots are in use. **Delete checkpoint** frees one slot. When more than one checkpoint has the same stored path, **Clear this path** removes that group after confirmation. These actions leave files on disk unchanged. Copies in other checkpoints, renamed paths and separately saved notes may still contain earlier text.
+
 In **History** or **Files**, choose an earlier version and select **Recover changes**. Move between edits, select the earlier lines you want, then choose **Preview draft**. You can keep newer changes elsewhere in the document. **Use draft** leaves the saved note or external file untouched. Review and save separately. File recovery stops if the file was replaced or changes during review.
 
 In a side-by-side review, **Next change** (F7) and **Previous change** (Shift + F7) jump between changed lines in both columns. The complete text stays visible. Large rewrites may appear as a single block. The same shortcuts work when reviewing a note version, recipe, suggested edit or team draft.
