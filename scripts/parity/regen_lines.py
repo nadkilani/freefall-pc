@@ -87,6 +87,10 @@ EXTRA_LINES: list[tuple] = [
     ("press 10 left", False, 30),
     ("press 10", False),
     ("press 1", False, 30),
+    # An answer or card that is only a link has no text.
+    ('answer "[](https://example.org)"', False),
+    ('card 5 5 "[](https://example.org) "', False),
+    ('answer "[doc](https://example.org)"', False),
 ]
 
 # Streamed sessions appended when missing: the feeds (a None is a flush; a

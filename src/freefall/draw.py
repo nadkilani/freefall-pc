@@ -227,6 +227,9 @@ def _text(raw: str, verb: str) -> str | Bad:
         if any(not (c.isprintable() or c in "\n\t") for c in text):
             return Bad(f"{verb} text has control characters")
         text = strip_links(text)
+        if not text.strip():
+            # Only a link ("[](https://example.org)"): nothing is left to show.
+            return Bad(f"{verb} needs text")
     else:
         text = " ".join(text.split())
         limit = MAX_TEXT if verb == "text" else MAX_LABEL
