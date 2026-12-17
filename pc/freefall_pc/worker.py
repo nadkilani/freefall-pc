@@ -223,24 +223,57 @@ async def session(req, ctx, cfg, stop):
         if ctx.stopping:
             report("stopped", "Stopped.")
             return "stopped"
+        # A Live session: command failures were the model's to handle while it ran
+        # (it told the person or tried again), and a step not done was shown when
+        # it happened (features/live.py). Its end is one plain line.
+        live = isinstance(req.get("live"), dict)
         stopped = False
         for line in out.decode(errors="replace").splitlines():
-            if line.startswith("log: confirm false"):
-                report("error", "A step was declined because it needs a separate approval.")
-            elif line.startswith("stopped:"):
+            if line.startswith("stopped:"):
                 stopped = True
                 log("client " + line[:200])  # why: Esc twice, or input in the shared app
+            elif live or not_a_problem(line):
+                log("client " + line[:200])
+            elif line.startswith("log: confirm false"):
+                report("error", "A step was declined because it needs a separate approval.")
             elif " ok=false" in line or line.startswith(("capture:", "first capture", "log: error")):
                 report("error", line)
+        why = live_end(ctx) if live else None
+        if why and not stopped:
+            report("error", why)
+            return "error"
         if proc.returncode:
             detail = err.decode(errors="replace").splitlines()
-            report("error", next((s[7:] for s in detail if s.startswith("error: ")), "The Windows client could not complete this task."))
+            said = next((s[7:] for s in detail if s.startswith("error: ")), None)
+            if live:
+                log("client error: " + (said or "")[:300])
+                said = live_plain(ctx, said or "")
+            report("error", said or "The Windows client could not complete this task.")
             return "error"
         elif stopped:
             report("stopped", "Stopped with Esc.")
             return "stopped"
         report("done", "Task finished.")
         return "done"
+
+
+def not_a_problem(line):
+    """A client exit line that is news, not an error: the whole-desktop frame
+    follows the window in front to another display."""
+    return "the window in front is on display" in line
+
+
+def live_end(ctx):
+    """Why a Live session ended by itself, in one plain line, or None."""
+    from .features import live as live_mode
+    return live_mode.ending(ctx)
+
+
+def live_plain(ctx, said):
+    """The client's own Live exit error ("Live mode ended: ...") in one plain line."""
+    from .features import live as live_mode
+    started = bool(ctx.state.get("live", {}).get("seen_on"))
+    return live_mode.plain_end(ctx.request["live"].get("provider"), said.split(":", 1)[-1], started=started)
 
 
 def parent_gone():
