@@ -63,7 +63,7 @@ def test_the_end_of_speech_wait_comes_from_config(monkeypatch):
     import freefall.live as live
     from freefall.server.session import Session
 
-    assert Config().live_silence_ms == 300
+    assert Config().live_silence_ms == 700
     monkeypatch.setenv("FREEFALL_LIVE_SILENCE_MS", "180")
     from freefall.config import load_config
 

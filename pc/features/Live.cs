@@ -66,7 +66,7 @@ partial class Desktop {
         public int LiveProvider;              // LiveRules.Providers: 0 Gemini live
         public string LiveKey="";             // "" uses the saved Gemini or OpenAI key
         public bool LiveSpeak=true, LiveHeadphones;
-        public int LiveSilence;               // LiveRules.SilenceMs: 0 Quick (300 ms, as before)
+        public int LiveSilence=1;             // LiveRules.SilenceMs: 1 Balanced (700 ms) unless chosen
     }
 
     bool liveStarting;                        // the next Run is a Live session

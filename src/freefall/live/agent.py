@@ -1439,7 +1439,10 @@ class LiveAgent:
             nav = all(_NAV_LINE.match(line) for line in key)
             if (
                 last is not None
-                and last[0] == key
+                # The same act, or the same lines a different number of times:
+                # one model pressed a button 12 times by sending "click #12"
+                # once and twice in turn, each form passing as a new act.
+                and (last[0] == key or (not nav and set(last[0]) == set(key)))
                 and last[2] == self.user_inputs
                 # One rule: within the window. After it the same act runs
                 # again, also when no new frame went out (the person waits
@@ -1447,7 +1450,8 @@ class LiveAgent:
                 and self.s.clock.now() - last[3] < (self.NAV_REPEAT_WINDOW_S if nav else self.REPEAT_WINDOW_S)
                 # A scroll or page key again after a new screen list went out
                 # is the model reading on, not repeating itself.
-                and not (nav and self._lists_sent() != getattr(self, "_lists_at_act", 0))
+                # So is one after a scroll that moved the page.
+                and not (nav and (self._lists_sent() != getattr(self, "_lists_at_act", 0) or getattr(self, "_nav_moved", False)))
             ):
                 if not nav:
                     self._last_act = (last[0], last[1], last[2], self.s.clock.now())
@@ -1488,7 +1492,9 @@ class LiveAgent:
                             self.denials += 1
                         return {"ok": False, "done": done, "error": status}
             scrolled = all(_SCROLL_LINE.match(line) for line in key)
+            self._nav_moved = False
             if scrolled:
+                shown = self.resolver.screen.last_text if self.resolver is not None else None
                 # Send the list of what scrolled into view before the result,
                 # so the model reads it instead of pressing again blind.
                 try:
@@ -1498,6 +1504,7 @@ class LiveAgent:
                     errors = getattr(getattr(self, "metrics", None), "errors", None)
                     if errors is not None:
                         errors.append(f"screen list after scroll: {exc}"[:200])
+                self._nav_moved = self.resolver is not None and self.resolver.screen.last_text != shown
             self._lists_at_act = self._lists_sent()
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
         planned = getattr(self.s, "mode", None) == "dry-run"

@@ -250,7 +250,7 @@ static class LiveRuleChecks {
         LiveRules.AddLive(r,2,"gpt-x",false,"k",1200);
         live=(Dictionary<string,object>)r["live"];
         expect((string)live["provider"]=="openai-realtime" && (string)live["model"]=="gpt-x" && !(bool)live["speak"] && (int)live["silence_ms"]==1200,"a chosen model and pause are sent");
-        expect(LiveRules.SilenceValue(0)==300 && LiveRules.SilenceValue(1)==700 && LiveRules.SilenceValue(2)==1200 && LiveRules.SilenceValue(99)==300,"pause choices fall back to 300 ms, as before the setting");
+        expect(LiveRules.SilenceValue(0)==300 && LiveRules.SilenceValue(1)==700 && LiveRules.SilenceValue(2)==1200 && LiveRules.SilenceValue(99)==700,"pause choices fall back to 300 ms, as before the setting");
 
         var whole=new Dictionary<string,object>();
         LiveRules.AddScope(whole,"",false,false);

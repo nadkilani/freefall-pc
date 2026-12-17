@@ -249,3 +249,34 @@ def test_the_model_is_told_a_spoken_request_is_new_even_in_the_same_words():
 
     assert "that is a new request" in ACT_DONE and "even if the screen looks the same" in ACT_DONE
     assert "separate lines of one act" in ACT_REPEATED
+
+
+def test_the_same_line_sent_once_and_twice_in_turn_is_still_a_repeat():
+    # Seen once against the real service: after "do that again two more
+    # times" the model sent ['click #12', 'click #12'] and ['click #12'] in
+    # turn, and each form ran because only the last batch was compared.
+    a, act = agent()
+
+    async def run():
+        first = await a.tool_act(['click @"Plus"', 'click @"Plus"'])
+        ran = act.await_count
+        again = await a.tool_act(['click @"Plus"'])
+        twice = await a.tool_act(['click @"Plus"', 'click @"Plus"'])
+        return first, ran, again, twice
+
+    first, ran, again, twice = asyncio.run(run())
+    assert first["note"] == ACT_DONE
+    assert act.await_count == ran, "neither form ran again"
+    assert again.get("note") != ACT_DONE and twice.get("note") != ACT_DONE
+
+
+def test_a_different_act_between_two_equal_ones_is_not_a_repeat():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(['click @"File"'])
+        await a.tool_act(['click @"Save"'])
+        return await a.tool_act(['click @"File"'])
+
+    assert asyncio.run(run())["note"] == ACT_DONE
+    assert act.await_count == 3

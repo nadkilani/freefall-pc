@@ -34,7 +34,10 @@ class WS:
 
 
 def session():
-    s = Session(Config(provider="fake:scripted", decider="local", grounder="", live_provider="fake:spoken"))
+    # 300 ms: the clip below is followed by half a second of silence.
+    s = Session(
+        Config(provider="fake:scripted", decider="local", grounder="", live_provider="fake:spoken", live_silence_ms=300)
+    )
     s.ws, s.local = WS(), False
     s.ring.push(Frame(jpeg(), 1280, 831, s.clock.now()))
     return s
