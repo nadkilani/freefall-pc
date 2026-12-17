@@ -14,6 +14,9 @@ from ..redact import redact_provider_text
 from .base import ProviderError, StreamTiming
 
 DEFAULT_TIMEOUT = httpx.Timeout(connect=10.0, read=60.0, write=30.0, pool=10.0)
+# A model server on this computer (Ollama, LM Studio) can take minutes before
+# its first token on a CPU-only PC, especially with a screenshot to read.
+LOOPBACK_TIMEOUT = httpx.Timeout(connect=10.0, read=300.0, write=30.0, pool=10.0)
 USER_AGENT = "freefall/0.1"
 
 # base URL -> (event loop, pooled client). An httpx.AsyncClient belongs to
@@ -29,6 +32,13 @@ def _origin(url: str) -> str:
     return f"{target.scheme}://{target.netloc.decode('ascii')}"
 
 
+def _timeout_for(base_url: str) -> httpx.Timeout:
+    """A longer read for a loopback model server; remote hosts keep 60 s."""
+    if base_url and _is_loopback(httpx.URL(base_url).host):
+        return LOOPBACK_TIMEOUT
+    return DEFAULT_TIMEOUT
+
+
 def client(base_url: str = "") -> httpx.AsyncClient:
     """One pooled client per base URL and event loop so TLS sessions are reused."""
     loop = asyncio.get_running_loop()
@@ -36,7 +46,7 @@ def client(base_url: str = "") -> httpx.AsyncClient:
     if entry is None or entry[0] is not loop or entry[1].is_closed:
         # Match doctor: a local model should not require NO_PROXY to be reachable.
         c = httpx.AsyncClient(
-            timeout=DEFAULT_TIMEOUT,
+            timeout=_timeout_for(base_url),
             headers={"user-agent": USER_AGENT},
             trust_env=not _is_loopback(httpx.URL(base_url).host),
         )

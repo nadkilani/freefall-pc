@@ -43,6 +43,21 @@ def test_only_loopback_clients_ignore_environment():
     asyncio.run(check())
 
 
+def test_a_loopback_model_server_gets_a_longer_read_timeout():
+    # A local vision model on a CPU-only PC can think for minutes before its
+    # first token; a remote provider still fails after 60 s of silence.
+    async def check():
+        try:
+            for base in ("http://127.0.0.1:11434/v1", "http://localhost:1234/v1", "http://[::1]:8000/v1"):
+                assert client(base).timeout.read == 300.0
+            for base in ("https://openrouter.ai/api/v1", "https://localhost.example.com/v1", ""):
+                assert client(base).timeout.read == 60.0
+        finally:
+            await aclose_all()
+
+    asyncio.run(check())
+
+
 def test_loopback_skips_proxy_but_remote_still_uses_it(monkeypatch):
     class Handler(_Handler):
         def do_POST(self):
