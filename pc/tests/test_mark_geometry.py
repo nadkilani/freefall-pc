@@ -1,0 +1,166 @@
+"""Where Guide marks and pinned answers land (#12, #13), checked on Linux.
+
+pc/features/MarkGeometry.cs is pure arithmetic. This test compiles it with a
+small driver (C# 5, .NET 8 SDK, offline) and checks it against numbers worked
+out here: marks given in a frame's pixels land on the control at 100%, 125%,
+150% and 200% scaling, follow a moved window and a scaling change, and are
+removed (none) when the window was resized, the mark is outside the frame or
+the shared window, or a number is not finite. The WPF drawing itself runs on
+the Windows runner (Check_Marks in pc/features/Marks.cs)."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+PC = Path(__file__).resolve().parents[1]
+DOTNET = os.environ.get("DOTNET") or shutil.which("dotnet") or "/opt/dotnet/dotnet"
+
+PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>5</LangVersion>
+    <UseAppHost>false</UseAppHost>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="{geometry}" />
+    <Compile Include="Driver.cs" />
+  </ItemGroup>
+</Project>
+"""
+
+DRIVER = """using System;
+using System.Globalization;
+
+static class Driver {
+    static Box B(double[] n,int i){return new Box(n[i],n[i+1],n[i+2],n[i+3]);}
+    static int Main(){
+        string line;
+        while((line=Console.In.ReadLine())!=null){
+            var p=line.Split(' ');
+            var n=new double[p.Length-1];
+            for(int i=1;i<p.Length;i++)n[i-1]=Double.Parse(p[i],CultureInfo.InvariantCulture);
+            Box r=null;
+            switch(p[0]){
+                case "place": r=MarkGeometry.Place(n[0],n[1],B(n,2),B(n,6),B(n,10),n[14],B(n,15),n[19]); break;
+                case "follow": r=MarkGeometry.Follow(B(n,0),B(n,4),n[8],B(n,9),n[13]); break;
+                case "screen": r=MarkGeometry.FrameToScreen(n[0],n[1],B(n,2),B(n,6)); break;
+                case "anchor": r=MarkGeometry.Anchor(n[0],n[1],B(n,2),B(n,6),B(n,10)); break;
+                case "beside": r=MarkGeometry.Beside(B(n,0),B(n,4),n[8],n[9],n[10],n[11]); break;
+            }
+            Console.WriteLine(r==null?"none":r.ToString());
+        }
+        return 0;
+    }
+}
+"""
+
+
+@pytest.fixture(scope="module")
+def geometry(tmp_path_factory):
+    if not Path(DOTNET).exists() and not shutil.which(DOTNET):
+        pytest.skip("no .NET SDK")
+    work = tmp_path_factory.mktemp("geometry")
+    (work / "geometry.csproj").write_text(PROJECT.format(geometry=PC / "features" / "MarkGeometry.cs"), encoding="utf-8")
+    (work / "Driver.cs").write_text(DRIVER, encoding="utf-8")
+    env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
+    build = subprocess.run([DOTNET, "build", str(work / "geometry.csproj"), "-v", "q", "-o", str(work / "out")],
+                           capture_output=True, text=True, env=env, timeout=600)
+    assert build.returncode == 0, build.stdout + build.stderr
+
+    def run(*cases):
+        def num(v):
+            v = float(v)
+            return "NaN" if v != v else "Infinity" if v == float("inf") else "-Infinity" if v == -float("inf") else repr(v)
+        lines = "\n".join(" ".join([c[0]] + [num(v) for v in c[1:]]) for c in cases)
+        out = subprocess.run([DOTNET, str(work / "out" / "geometry.dll")], input=lines + "\n",
+                             capture_output=True, text=True, env=env, timeout=60)
+        assert out.returncode == 0, out.stderr
+        return [None if s == "none" else [float(v) for v in s.split()] for s in out.stdout.split("\n") if s]
+    return run
+
+
+def near(got, want):
+    assert got is not None and want is not None, (got, want)
+    assert all(abs(a - b) < 0.011 for a, b in zip(got, want)), (got, want)
+
+
+# A 1000 x 600 window (physical pixels) at 200, 100 on the primary screen; the
+# client captured it with 16 px padding and sent the frame at `frame` size.
+@pytest.mark.parametrize("scale", [1.0, 1.25, 1.5, 2.0])
+@pytest.mark.parametrize("frame", [(1032, 632), (800, 490)])
+def test_a_mark_lands_on_its_control_at_every_scaling(geometry, scale, frame):
+    window = [200 * scale, 100 * scale, 1000 * scale, 600 * scale]
+    region = [window[0] - 16, window[1] - 16, window[2] + 32, window[3] + 32]
+    fw, fh = frame
+    # The control: physical 40 x 20 at window offset (300, 50) * scale.
+    control = [window[0] + 300 * scale, window[1] + 50 * scale, 40 * scale, 20 * scale]
+    sx, sy = fw / region[2], fh / region[3]
+    mark = [(control[0] - region[0]) * sx, (control[1] - region[1]) * sy, control[2] * sx, control[3] * sy]
+    got = geometry(("place", fw, fh, *region, *mark, *window, scale, *window, scale))[0]
+    near(got, [v / scale for v in control])
+    # In device independent pixels the control is where WPF draws it at 100%.
+    near(got, [200 + 300, 100 + 50, 40, 20])
+
+
+def test_a_mark_follows_a_moved_window_and_a_scaling_change(geometry):
+    window = [200, 100, 1000, 600]
+    mark = [500, 150, 40, 20]
+    moved, rescaled, resized = [260, 40, 1000, 600], [300, 150, 1500, 900], [200, 100, 1200, 600]
+    out = geometry(("follow", *mark, *window, 1.0, *moved, 1.0),
+                   ("follow", *mark, *window, 1.0, *rescaled, 1.5),
+                   ("follow", *mark, *window, 1.0, *resized, 1.0),
+                   ("follow", *mark, *window, 1.0, *rescaled, 1.0),
+                   ("follow", *mark, *window, 1.0, 200, 100, 1001, 599, 1.0))
+    near(out[0], [560, 90, 40, 20])
+    near(out[1], [300 + 300 * 1.5, 150 + 50 * 1.5, 60, 30])
+    assert out[2] is None and out[3] is None, "a resize the scaling does not explain removes the mark"
+    near(out[4], [500, 150, 40, 20])  # a pixel of rounding is not a resize
+
+
+def test_marks_outside_the_frame_or_the_shared_app_are_refused(geometry):
+    region, window = [184, 84, 1032, 632], [200, 100, 1000, 600]
+    out = geometry(("anchor", 1032, 632, *region, 1020, 600, 30, 10, *window),   # runs past the frame
+                   ("anchor", 1032, 632, *region, 2, 2, 8, 8, *window),          # in the padding, not the app
+                   ("anchor", 1032, 632, *region, 10, 10, 40, 40, *window),      # centre inside: clipped to the app
+                   ("anchor", 1032, 632, *region, -1, 5, 4, 4, *window),
+                   ("anchor", 0, 632, *region, 10, 10, 4, 4, *window),
+                   ("anchor", 1032, 632, *region, float("nan"), 5, 4, 4, *window),
+                   ("anchor", 1032, 632, *region, 10, 10, -4, 4, *window))
+    assert out[0] is None and out[1] is None
+    near(out[2], [200, 100, 34, 34])
+    assert out[3:] == [None, None, None, None]
+
+
+def test_a_step_is_a_point(geometry):
+    region, window = [0, 0, 1920, 1080], [0, 0, 1920, 1080]
+    got = geometry(("place", 1280, 720, *region, 640, 360, 0, 0, *window, 1.5, *window, 1.5))[0]
+    near(got, [640, 360, 0, 0])
+
+
+def test_scales_out_of_range_are_refused(geometry):
+    window = [0, 0, 100, 100]
+    out = geometry(("follow", 1, 1, 2, 2, *window, 0.0, *window, 1.0),
+                   ("follow", 1, 1, 2, 2, *window, 1.0, *window, float("inf")),
+                   ("screen", 100, 100, 0, 0, 0, 100, 1, 1, 2, 2))
+    assert out == [None, None, None]
+
+
+def test_a_pinned_answer_goes_beside_the_window_in_the_work_area(geometry):
+    work = [0, 0, 1920, 1040]
+    out = geometry(("beside", 100, 100, 800, 600, *work, 320, 200, 0, 12),       # room on the right
+                   ("beside", 1100, 100, 800, 600, *work, 320, 200, 0, 12),      # only on the left
+                   ("beside", 0, 0, 1920, 1040, *work, 320, 200, 0, 12),         # maximized: inside the right edge
+                   ("beside", 100, 100, 800, 600, *work, 320, 200, 400, 12),     # below the cards already there
+                   ("beside", 100, 100, 800, 600, *work, 320, 200, 1000, 12))    # never past the bottom
+    near(out[0], [912, 100, 320, 200])
+    near(out[1], [768, 100, 320, 200])
+    near(out[2], [1588, 0, 320, 200])
+    near(out[3], [912, 400, 320, 200])
+    near(out[4], [912, 840, 320, 200])

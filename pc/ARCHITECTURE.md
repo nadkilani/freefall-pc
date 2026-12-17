@@ -40,6 +40,9 @@ Add a row when you add an op or a kind.
 | worker to UI | `error` | `text` | Something failed; shown as an Issue | core |
 | worker to UI | `stopped` | `text` | The task was stopped (Stop, Esc twice) | core |
 | worker to UI | `done` | `text` | The task finished | core |
+| worker to UI | `mark_frame` | `seq`, `width`, `height`, `region`, `display` | A frame the client captured, in physical pixels; marks name it by `seq` | marks |
+| worker to UI | `mark` | `text` (label), `op` add/erase/clear, `shape` circle/box/step, `x`, `y`, `w`, `h`, `n`, `id`, `keep`, `seq` | A Guide mark in frame pixels | marks |
+| UI to worker | `marks` | `event` cleared/dismissed, `ids` | The person removed marks; told to the brain as a `draw.event` | marks |
 
 Request fields today: `vendor model key task context instructions desktop mode app identity approved`. Any other field is refused unless a Python feature declares it with `hooks.request_field`.
 
@@ -63,6 +66,7 @@ One feature is one Python file and one C# file, both new:
 | `@memory_lines` | `fn(ctx)` returns `str`, a list or `None` | Extra lines for the brain's memory text (not for Local commands) |
 | `@on_start` | `fn(ctx)` | The request is accepted, before the client starts |
 | `@on_end` | `fn(ctx, outcome)` | `"done"`, `"stopped"` or `"error"` |
+| `@client_args` | `fn(ctx)` returns a list of flags or `None` | Extra client flags, only those in `hooks.CLIENT_FLAGS` (today `--marks`) |
 
 A message hook returns `None` to pass the event on, `hooks.DROP` (or `[]`) to drop it, a dict to replace it, or a list of dicts to replace it with several (inject before or after). To hold a message, drop it, keep it in `ctx.state`, and send it later. Binary frames and the first `session.create` are never hooked. A hook that raises is logged and the message goes on unchanged, so a safety hook must not raise: catch and return `DROP`.
 
@@ -123,7 +127,7 @@ All in `pc/Extensions.cs` unless noted. Call the `Add*` methods from your `Init_
 | Companion | `AddCompanionCard(int order, Func<FrameworkElement> build)` | Under the reply in the expanded companion; built when it first opens. Wrap in `Ui.Card` |
 | Caption | `SetState(source, text, priority)`, `ClearState(source)` | The companion caption shows the highest state. Core: `StateIdle` 0, `StateAttention` 100, `StateBusy` 200, `StateListening` 300 |
 | Tray | `AddTrayItem(string text, Action click)` | Above Exit. No tray in `--check` |
-| Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing` | C# events: `TaskEnded += r => ...` |
+| Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing`, `MarksCleared` (Esc, "clear drawings", a new task), `ConversationCleared` (the plus button) | C# events: `TaskEnded += r => ...` |
 
 Worked example, `pc/features/StepLimit.cs` (pairs with the Python file above):
 

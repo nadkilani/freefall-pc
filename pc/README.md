@@ -21,6 +21,13 @@ Click **Open companion** or press **Ctrl + Space** to bring up the orb. Hover ov
 - Model sessions can include recent requests and short results for up to ten minutes on the same provider, model and target. Scope changes, Settings, the plus button and Clear reset this in-memory context. The model may receive these notes and your optional custom instructions. Keep secrets out of both.
 - Say or type “clear drawings” and submit to dismiss arrows. Guide can display several named pointers at once on the primary display. Labels expire after 12 seconds.
 
+## Marks and pinned answers
+
+- In Guide, with pointers on in Settings, a vision model can circle a control, draw a box around an area or number the steps on the app you shared. Marks sit over that app only, follow it when it moves or its display scaling changes, hide while another app is in front and go when it changes size or closes. They never take a click: the app underneath works as usual. Freefall hides them over a password field.
+- Dismiss one mark from the list beside the activity, or press Esc, say "clear drawings" or click **Clear marks** to remove them all. Stop, a scope change and closing Freefall remove them too.
+- Click **Pin answer** to keep the last answer as a card beside the shared app. Pin several to compare them. Drag a card to move it and use its close button or **Close all** to remove it. Cards hide while the app is minimized or behind another app and while Windows is locked. A scope change, the plus button and closing Freefall remove them. Settings has larger text and higher contrast for cards.
+- Marks and cards stay in memory, are left out of every screen capture and never reach the model.
+
 ## Local commands
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Freefall’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.

@@ -36,7 +36,7 @@ partial class Desktop {
             if((viaKey && (GetAsyncKeyState(hot)>=0 || GetAsyncKeyState(17)>=0 || GetAsyncKeyState(18)>=0)) ||
                (DateTime.UtcNow-began).TotalSeconds>45) EndVoice();
         };
-        hide.Tick+=delegate{ClearMark();};
+        hide.Tick+=delegate{ClearPointers();};
         Mic.ToolTip="Hold to talk. Windows turns speech into text on this PC; check it before you run the task.";
         Mic.PreviewMouseLeftButtonDown+=(s,e)=>{e.Handled=true;Mic.CaptureMouse();BeginVoice(false);};
         Mic.PreviewMouseLeftButtonUp+=(s,e)=>{e.Handled=true; Mic.ReleaseMouseCapture();EndVoice();};
@@ -139,6 +139,11 @@ partial class Desktop {
     }
     readonly System.Collections.Generic.Queue<Window> arrows=new System.Collections.Generic.Queue<Window>();
     void ClearMark(){
+        ClearPointers();
+        Raise(MarksCleared);
+    }
+    // The pointer rings only: what the fade timer removes.
+    void ClearPointers(){
         hide.Stop();
         while(arrows.Count>0)arrows.Dequeue().Close();
     }
@@ -154,7 +159,7 @@ partial class Desktop {
         bool left=at.X>SystemParameters.PrimaryScreenWidth-w+half;
         bool down=at.Y<h-half;
         double ox=left?w-half:half, oy=down?half:h-half;
-        if(mode!=1 || label.Length==0)ClearMark();
+        if(mode!=1 || label.Length==0)ClearPointers();
         while(arrows.Count>=5)arrows.Dequeue().Close();
         var canvas=new Canvas{IsHitTestVisible=false};
         var ring=new Ellipse{Width=Theme.MarkRing,Height=Theme.MarkRing,StrokeThickness=Theme.MarkStroke};
