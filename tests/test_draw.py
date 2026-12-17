@@ -490,3 +490,16 @@ def test_a_plain_answer_may_hold_an_apostrophe():
         assert cmd.verb == "answer" and cmd.args["text"] == text, cmd
     assert parse_line("Answer I don't know", width=100, height=100) is None  # prose stays prose
     assert parse_line("answer 'unterminated", width=100, height=100).reason == "unterminated quoted string"
+
+
+def test_a_step_line_stays_a_point_on_the_wire():
+    """The rectangle a step may carry is never in its line (old clients
+    accept only `step K X Y`)."""
+    from freefall.commands import Command, parse_line
+
+    cmd = parse_line('step 2 30 40 "Save" @s keep', width=100, height=100)
+    assert isinstance(cmd, Command) and cmd.args["x"] == 30 and cmd.args["y"] == 40
+    cmd.args["rect"] = [10, 30, 50, 20]
+    assert draw.format_line(cmd) == 'step 2 30 40 "Save" @s keep'
+    for bad in ("step 2 30 40 50 20", "step 2 30"):
+        assert not isinstance(parse_line(bad, width=100, height=100), Command), bad

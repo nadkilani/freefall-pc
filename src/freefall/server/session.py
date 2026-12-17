@@ -1563,8 +1563,10 @@ class Session:
         finally:
             self.acting, self.acting_owner = False, None
 
-    async def live_act(self, lines):
+    async def live_act(self, lines, rects=None):
         """Live tool `act`: the same path as MCP act (safety gate, modes).
+        `rects`: line index -> the rectangle of the element a `step` line's
+        point came from (Live draw), for the app to outline.
 
         Takes the one acting turn before the first await. Otherwise a typed
         task, an instant command, or `task` delegate can start while this
@@ -1582,7 +1584,7 @@ class Session:
                 return [self.held_message()]
             await self.fresh()
             try:
-                return await self.brain().raw(lines)
+                return await self.brain().raw(lines, rects=rects)
             finally:
                 await self.label("Listening")
 

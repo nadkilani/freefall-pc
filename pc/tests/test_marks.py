@@ -182,3 +182,30 @@ def test_mark_events_match_the_brain_parser():
     assert marks.mark_event(cmd, 9) == dict(op="add", seq=9, label="Save", keep=True, id="s4", shape="step",
                                             n=4, x=20, y=30, w=0, h=0)
     assert json.dumps(marks.mark_event(parse_line("erase 1 2 3 4", width=100, height=100), 9))
+
+
+def test_a_step_with_its_controls_rectangle_is_outlined():
+    ctx = Ctx({7: META})
+    msg = wire('step 2 130 45 "Save"')
+    msg["data"]["cmds"][0]["rect"] = [100, 30, 60, 30]
+    marks.commands(ctx, msg)
+    assert [(e["shape"], e["n"], e["x"], e["y"], e["w"], e["h"]) for e in ctx.events] == [("step", 2, 100, 30, 60, 30)]
+
+
+@pytest.mark.parametrize("rect", [None, "100 30 60 30", [100, 30, 60], [100, 30, 0, 30], [100, 30, 60.5, 30],
+                                  [-1, 30, 60, 30], [790, 30, 60, 30], [0, 0, 20, 20], [100, 30, True, 30]])
+def test_a_step_without_a_usable_rectangle_stays_a_ring(rect):
+    ctx = Ctx({7: META})
+    msg = wire('step 2 130 45 "Save"')
+    if rect is not None:
+        msg["data"]["cmds"][0]["rect"] = rect
+    marks.commands(ctx, msg)
+    assert [(e["x"], e["y"], e["w"], e["h"]) for e in ctx.events] == [(130, 45, 0, 0)]
+
+
+def test_only_a_step_takes_a_rectangle():
+    ctx = Ctx({7: META})
+    msg = wire("circle 130 45 10")
+    msg["data"]["cmds"][0]["rect"] = [100, 30, 60, 30]
+    marks.commands(ctx, msg)
+    assert [(e["x"], e["y"], e["w"], e["h"]) for e in ctx.events] == [(120, 35, 20, 20)]

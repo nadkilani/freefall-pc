@@ -350,6 +350,10 @@ class WireSink(Executor):
         )
         if point := target(cmd, frame):
             item["target"] = point
+        if cmd.verb == "step" and cmd.args.get("rect"):
+            # The control a step points at (frame pixels): the Windows app
+            # outlines it. Older readers ignore the field and draw a ring.
+            item["rect"] = list(cmd.args["rect"])
         if cmd.verb == "copy":
             # The picture is cut from the frame the model looked at, so it is
             # exactly what it asked for and nothing the client did not send.
@@ -847,7 +851,9 @@ class SessionBrain(Brain):
         await self.report_updates()
         return result
 
-    async def raw(self, lines):
+    async def raw(self, lines, rects=None):
+        """Run direct command lines. `rects`: line index -> (x, y, w, h), the
+        rectangle of the element a `step` line points at, in frame pixels."""
         frame = self.ring.newest()
         if not frame or not lines:
             raise ValueError("need a frame and at least one command")
@@ -857,6 +863,9 @@ class SessionBrain(Brain):
         commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")
+        for i, rect in (rects or {}).items():
+            if 0 <= i < len(commands) and commands[i].verb == "step":
+                commands[i].args["rect"] = list(rect)
         self.task = "Direct commands"
         # The app keys go to, as a planner turn reads it at its start (the
         # gate's editor exemption): a Live act is one direct command at a time.

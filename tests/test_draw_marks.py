@@ -12,6 +12,7 @@ from freefall.providers.fake import FakeProvider
 
 from brain_host import as_brain_host
 from test_draw import answer_all, client
+from test_protocol_spec import envelope, errors
 from test_elements import FIELD, RESULT, SEARCH, SEND, payload
 from test_server import send, until
 
@@ -90,5 +91,35 @@ def test_full_draw_wins_over_marks(monkeypatch):
             await send(ws, "input.text.append", text="where")
             lines = await answer_all(ws, 2)
             assert lines[0] == 'arrow 1 1 40 40 "There"'
+
+    asyncio.run(run())
+
+
+def test_a_step_on_a_control_carries_the_controls_rectangle(monkeypatch):
+    """The model writes `step K X Y`; the line stays a point, and the command
+    takes the rectangle of the control-sized element under it from the
+    turn's table, for the app to outline. Nowhere near one, or on a pane,
+    it stays a point."""
+    as_brain_host(monkeypatch, "windows")
+    pane = dict(n=5, role="AXGroup", title="Pane", id="pane", x=0, y=50, w=128, h=46)  # frame 128x96
+    planner = FakeProvider(
+        script=['step 1 44 18 "Type"\nstep 2 110 85 "Then"\nstep 3 120 5 "Last"\ndone "Shown"\n']
+    )
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+
+    async def run():
+        async with client(capabilities=("ax.query", "ax.elements", "draw.marks"), platform="windows") as (ws, s):
+            await send(ws, "ax.elements", **payload(FIELD, SEARCH, SEND, RESULT, pane))
+            await asyncio.sleep(0.05)
+            await send(ws, "input.text.append", text="how do I search")
+            cmds = []
+            for _ in range(3):
+                c = (await until(ws, "computer.commands"))["cmds"][0]
+                cmds.append(c)
+                await send(ws, "computer.command.results", results=[dict(cmd_id=c["cmd_id"], at=1, ok=True)])
+            assert [c["line"] for c in cmds] == ['step 1 44 18 "Type"', 'step 2 110 85 "Then"', 'step 3 120 5 "Last"']
+            assert cmds[0]["rect"] == [4, 10, 80, 16]
+            assert "rect" not in cmds[1] and "rect" not in cmds[2]
+            assert not errors(envelope("computer.commands", {"cmds": cmds}))  # the protocol knows `rect`
 
     asyncio.run(run())

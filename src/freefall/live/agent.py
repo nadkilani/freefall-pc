@@ -32,7 +32,7 @@ from ..commands import POINTER, VERB_ALIASES, VERBS, Command, Rejected, element_
 from ..decide.base import Question
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
-from .resolve import Found, Resolver, by_role_and_name, centre, confirm, role_and_name
+from .resolve import Found, Resolver, by_role_and_name, centre, confirm, rect_of, role_and_name
 from ..brain.prompt import named
 from ..platforms import resolve_platform
 
@@ -55,7 +55,7 @@ Tools:
 - draw(lines): draw on the user's screen to show where, never acting, one line per item:
     circle @"target" 30    step 1 @"target" "Type here"    label @"target" "This one"    arrow 40 40 @"target"
     answer "a written answer with details"    clear
-  @"target" becomes the target's centre. Drawings fade after a few seconds; Esc clears them.
+  @"target" becomes the target's centre; a step on a listed element (#12) or a found target outlines that whole element. Drawings fade after a few seconds; Esc clears them.
 - task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
 
 If what the user asks for is not in the list and not visible, it may be further down or up: press pagedown (or pageup) and read the next list, up to three times, before you say it is not there.
@@ -1262,7 +1262,8 @@ class LiveAgent:
             return None, f"#{n} ({entry.describe()}) is no longer on screen; {fresh}"
         x, y = centre(c)
         r.stats["list"] += 1
-        f = Found(x, y, entry.describe(), "list", (time.perf_counter() - t0) * 1000, 1.0, c.get("role", ""))
+        ms = (time.perf_counter() - t0) * 1000
+        f = Found(x, y, entry.describe(), "list", ms, 1.0, c.get("role", ""), rect_of(c))
         self._timed(f)
         return f, None
 
@@ -1283,6 +1284,7 @@ class LiveAgent:
                 x, y = centre(c)
                 f = Found(x, y, f"{rn[0]} {quote(rn[1][:60])}", "list", (time.perf_counter() - t0) * 1000, 1.0)
                 f.role = c.get("role", "")
+                f.rect = rect_of(c)
                 self._timed(f)
                 return f, None
         f = await r.find(desc)
@@ -1291,15 +1293,20 @@ class LiveAgent:
         self._timed(f)
         return f, None
 
-    async def _target(self, m: re.Match) -> tuple[str | None, str | None]:
-        """One TARGET match as "x y", or an error."""
+    async def _target(self, m: re.Match, found: list | None = None) -> tuple[str | None, str | None]:
+        """One TARGET match as "x y", or an error. `found` collects the
+        element it named (a Found, or None for a raw point)."""
         desc, single, quoted_n, n, px, py, at_n, ref = m.groups()
         if px is not None:
+            if found is not None:
+                found.append(None)
             return f"{int(px)} {int(py)}", None  # a point: checked like any raw point
         if ref is not None:
             f = self.refs.get(ref)
             if f is None:
                 return None, f"unknown ref {ref}"
+            if found is not None:
+                found.append(f)
             return f"{f.x} {f.y}", None
         if desc is not None or single is not None:
             text = re.sub(r"\\(.)", r"\1", desc) if desc is not None else single
@@ -1309,14 +1316,23 @@ class LiveAgent:
         if f is None:
             return None, err
         self._ref(f)
+        if found is not None:
+            found.append(f)
         return f"{f.x} {f.y}", None
 
     async def _targets(
-        self, line: str, *, start: int = 0, only_at: int | None = None, bare: bool = False
+        self,
+        line: str,
+        *,
+        start: int = 0,
+        only_at: int | None = None,
+        bare: bool = False,
+        found: list | None = None,
     ) -> tuple[str | None, str | None]:
         """Replace each target in `line` (from `start`) with its centre.
         `only_at`: only the target at that index (Guide's point). `bare`: a
-        quoted word right at `start` with no @ is a target (click "Send")."""
+        quoted word right at `start` with no @ is a target (click "Send").
+        `found`: collects what each target named, in order (_target)."""
         if bare and (b := _BARE_TARGET.match(line, start)):
             at = b.start() + len(b.group()) - len(b.group().lstrip())
             line = line[:at] + "@" + line[at:]
@@ -1328,7 +1344,7 @@ class LiveAgent:
                 continue  # inside quoted text
             if only_at is not None and m.start() != only_at:
                 continue
-            xy, err = await self._target(m)
+            xy, err = await self._target(m, found)
             if err:
                 return None, err
             parts.append(line[pos : m.start()] + xy)
@@ -1533,7 +1549,10 @@ class LiveAgent:
 
     async def tool_draw(self, lines: list[str] | str = ()) -> dict:
         """Draw lines only (draw.py), through the same path as act: the brain's
-        draw limits, the client's checks. @"target" becomes its centre."""
+        draw limits, the client's checks. @"target" becomes its centre. A
+        step whose one target is an element the resolver already holds (#N,
+        an exact name, an AX match) also carries that element's rectangle,
+        so the app outlines the whole control (no extra client query)."""
         # Taken before any target lookup: an act denied while this draw waits
         # for one drops the draw too.
         denials = self._denials_at_queue()
@@ -1543,19 +1562,23 @@ class LiveAgent:
             return {"ok": False, "error": "no lines"}
         frame = self.s.ring.newest()
         ready: list[str] = []
+        rects: dict[int, tuple[int, int, int, int]] = {}
         for line in lines[:12]:
-            line, err = await self._targets(line.strip())
+            found: list[Found | None] = []
+            line, err = await self._targets(line.strip(), found=found)
             if err:
                 return {"ok": False, "error": err}
             p = parse_line(line, width=frame.width if frame else None, height=frame.height if frame else None)
             if not isinstance(p, Command) or p.verb not in draw.ALL_DRAW_VERBS:
                 reason = p.reason if isinstance(p, Rejected) else "not a draw line"
                 return {"ok": False, "error": f"{line!r}: {reason}"}
+            if p.verb == "step" and len(found) == 1 and found[0] is not None and found[0].rect is not None:
+                rects[len(ready)] = found[0].rect
             ready.append(p.raw)
         async with self.act_lock:
             if self.denials != denials:
                 return {"ok": False, "done": [], "error": QUEUED_AFTER_DENY}
-            out = await self.s.live_act(ready)
+            out = await self.s.live_act(ready, rects=rects) if rects else await self.s.live_act(ready)
             if any(act_denied(o) for o in out):
                 self.denials += 1
         failed = any(

@@ -30,6 +30,12 @@ Coordinates are screenshot pixels like every other line (or the 0-1000 grid,
 converted by `to_frame`). Every point must be inside the screenshot. `#N` is
 an element of the turn's accessibility table: the client draws on the
 element's frame, read again when it draws, and the drawing follows it.
+
+A `step K X Y` line stays a point on the wire. When the brain knows the
+control at that point (Live's resolver for #N or a name, else the smallest
+control-sized element of the turn's table under X Y) it puts the control's
+rectangle in `args["rect"]` (frame pixels, never in the line) and the
+command goes out with `rect` beside the line, for the app to outline.
 """
 
 from __future__ import annotations
