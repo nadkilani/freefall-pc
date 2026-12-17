@@ -21,6 +21,12 @@ window is opened by an act (Explorer, Settings, Paint or Task Manager) it
 also records every list that arrives from that act until the expected content
 is listed (or 20 s): one `list_timeline` RESULT line and the whole timeline,
 with the worker's log lines of that interval, in shots/lists/<app>-timeline.txt.
+Each of these apps is then opened a second time, after it was closed
+(`*_again` steps, <app>-timeline-again.txt), to tell a first start from every
+start. The worker child reports every message between the brain and the
+native client (`test_beat`, every 250 ms), so a timeline shows whether
+everything stalled or only the lists. The client's own log is printed only
+when it ends; it is saved to shots/lists/client-log.txt at the end of the run.
 
 It gates nothing. Every app has its own time limit and closes what it
 opened, a failure in one app never stops the next, the whole run stops after
@@ -57,6 +63,10 @@ TIMELINE_S = 20.0  # how long a list timeline follows an act that opens a window
 TIMELINE_CHARS = 1500  # the list_timeline RESULT line's detail
 ERR_KEEP = 5000  # worker stderr lines kept (their times are searched per timeline)
 LOG_WORDS = re.compile(r"time ?out|timed out|not read|uia|budget|stale", re.I)
+BEAT_S = 0.25  # the worker child reports the brain <-> client messages it passed this often
+BEAT_MAX = 80  # messages named per beat (the rest are counted)
+# Extra seconds for the apps that are opened twice (warm against cold).
+CASE_EXTRA_S = {"explorer": 35.0, "settings": 30.0, "extra_app": 30.0}
 NO_WINDOW = ldt.NO_WINDOW
 
 # ------------------------------------------------------------ act templates
@@ -176,7 +186,72 @@ def log_hits(items, t0, t1):
     return [(t, line) for t, line in items if t0 <= t <= t1 and LOG_WORDS.search(line)]
 
 
-def timeline_text(app, act_line, base_n, entries, logs, t0, note=""):
+def beat_events(beats):
+    """(time, name) of every brain <-> client message the beats name, oldest
+    first: a beat that arrived at t says each message came `ago` ms before."""
+    out = []
+    for t, data in beats:
+        for item in data.get("ev") or []:
+            try:
+                name, ago = str(item[0]), float(item[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            out.append((t - ago / 1000, name))
+    return sorted(out)
+
+
+def longest_gap(times, t0, t1):
+    """(gap ms, from ms, to ms) of the longest gap between two of these times
+    within t0..t1, the ms counted from t0; None with fewer than two."""
+    inside = sorted(t for t in times if t0 <= t <= t1)
+    if len(inside) < 2:
+        return None
+    a, b = max(zip(inside, inside[1:]), key=lambda ab: ab[1] - ab[0])
+    return int(round((b - a) * 1000)), int(round((a - t0) * 1000)), int(round((b - t0) * 1000))
+
+
+def gap_text(gap, what="any two worker events"):
+    if gap is None:
+        return f"longest gap between {what} = n/a (fewer than two in the interval)"
+    return f"longest gap between {what} = {gap[0]} ms (from t={gap[1]} to t={gap[2]})"
+
+
+def beat_lines(beats, t0, t1):
+    """One line per beat in t0..t1: when it came, the newest message so far
+    (any kind) and what it named."""
+    out, newest = [], None
+    for t, data in beats:
+        evs = beat_events([(t, data)])
+        if evs:
+            newest = evs[-1]
+        if t < t0 or t > t1:
+            continue
+        kinds = {}
+        for _, name in evs:
+            kinds[name] = kinds.get(name, 0) + 1
+        said = ", ".join(f"{k} x{n}" for k, n in sorted(kinds.items(), key=lambda kn: -kn[1])) or "nothing"
+        last = f"t={int(round((newest[0] - t0) * 1000))} ({newest[1]})" if newest else "none yet"
+        more = f" (+{data.get('dropped')} more)" if data.get("dropped") else ""
+        out.append(f"t={int(round((t - t0) * 1000))} newest worker event {last}; since the last beat: {said}{more}")
+    return out
+
+
+def gap_report(beats, list_times, t0, t1):
+    """The gaps lines: any message or list, each kind on its own, and the beats
+    themselves (a long one: the worker process itself stalled)."""
+    evs = beat_events(beats)
+    times = [t for t, _ in evs] + list(list_times)
+    lines = ["gaps: " + gap_text(longest_gap(times, t0, t1))]
+    names = sorted({n for _, n in evs})
+    for name in names:
+        lines.append("  " + gap_text(longest_gap([t for t, n in evs if n == name] + [t0], t0, t1),
+                                     f"{name} messages (and t=0)"))
+    lines.append("  " + gap_text(longest_gap(list(list_times) + [t0], t0, t1), "screen lists (and t=0)"))
+    lines.append("  " + gap_text(longest_gap([t for t, _ in beats], t0, t1), "worker beats (every 250 ms)"))
+    return lines
+
+
+def timeline_text(app, act_line, base_n, entries, logs, t0, note="", beats=None, gaps=None):
     """The whole timeline as the text of shots/lists/<app>-timeline.txt."""
     out = [
         f"{app}: every screen list from the act {act_line!r} (t=0) until the expected content was listed "
@@ -191,6 +266,12 @@ def timeline_text(app, act_line, base_n, entries, logs, t0, note=""):
                    f"fg={e['fg']!r} roles={e['roles']}")
     if not entries:
         out.append("(no list arrived)")
+    if gaps:
+        out += [""] + gaps
+    if beats is not None:
+        out += ["", "worker events every 250 ms (messages between the brain and the native client: c: from the "
+                "client, b: from the brain):"]
+        out += beats or ["(no beat arrived: the worker reported nothing)"]
     out += ["", "worker log lines in this interval that mention a timeout, not read, uia, budget or stale:"]
     out += [f"t={int((t - t0) * 1000)} ms {line}" for t, line in logs] or ["(none)"]
     out += ["", "(the native client's own output reaches this script only through the worker when the client "
@@ -206,12 +287,18 @@ class Timeline:
     def __init__(self, worker, marks=(), foreground=None):
         self.worker, self.marks, self.foreground = worker, tuple(marks), foreground
         self.seen = []  # (time, test_list line, foreground title)
+        self.beats = []  # (time, test_beat data)
         self.created_t = time.monotonic()
         self.base = worker.newest_list() if hasattr(worker, "newest_list") else None
         self.open = True
         worker.watch(self._on)
 
     def _on(self, t, line):
+        if ldt.kind(line, "test_beat"):
+            self.beats.append((t, ldt.event(line)))
+            return
+        if not ldt.kind(line, "test_list"):
+            return
         fg = ""
         if self.foreground is not None:
             try:
@@ -269,11 +356,89 @@ def queued_turn(report, acts):
     return turn
 
 
+MESSAGE_TYPE = re.compile(r'"type"\s*:\s*"([^"]{1,60})"')
+
+
+def message_name(direction, msg):
+    """`c:client.state`, `b:computer.commands`, `c:binary`: a message between
+    the brain and the native client by direction (c: from the client, b: from
+    the brain) and type, read from its first characters without parsing it."""
+    if isinstance(msg, (bytes, bytearray, memoryview)):
+        return direction + ":binary"
+    m = MESSAGE_TYPE.search(str(msg)[:300])
+    return direction + ":" + (m.group(1) if m else "?")
+
+
+class Probe:
+    """In the worker child: notes each message the worker passes between the
+    brain and the native client, and every BEAT_S reports them as one
+    `test_beat` line (`ev`: [name, ms before the beat]), from a thread of its
+    own, so beats go on while the worker's event loop is stuck."""
+
+    def __init__(self, report):
+        self.report = report
+        self.lock = threading.Lock()
+        self.pending = []
+        self.total = 0
+
+    def note(self, name):
+        with self.lock:
+            self.pending.append((time.monotonic(), name))
+            self.total += 1
+
+    def beat(self):
+        with self.lock:
+            items, self.pending = self.pending, []
+            total = self.total
+        now = time.monotonic()
+        ev = [[name, int((now - t) * 1000)] for t, name in items[-BEAT_MAX:]]
+        self.report("test_beat", "", ev=ev, n=total, dropped=max(0, len(items) - BEAT_MAX))
+
+    def run(self):
+        while True:
+            time.sleep(BEAT_S)
+            try:
+                self.beat()
+            except Exception:  # noqa: BLE001 - measurement only
+                pass
+
+
+PROBE = []
+
+
+def install_probe(report):
+    """Wrap the worker's pass-through (freefall_pc.activity.Activity) in this
+    child only, once: messages pass unchanged, each is noted by the Probe."""
+    if PROBE:
+        return PROBE[0]
+    from freefall_pc import activity
+
+    probe = Probe(report)
+    PROBE.append(probe)
+    passed_on, sent = activity.Activity._from_client, activity.Activity.send
+
+    async def _from_client(self, msg):
+        probe.note(message_name("c", msg))
+        return await passed_on(self, msg)
+
+    async def send(self, msg):
+        probe.note(message_name("b", msg))
+        return await sent(self, msg)
+
+    activity.Activity._from_client, activity.Activity.send = _from_client, send
+    threading.Thread(target=probe.run, daemon=True).start()
+    return probe
+
+
 def apps_backend(report, silence_ms, acts):
     """The scripted Live backend: every request runs the next queued act.
     Every list it is sent is saved whole (the event holds 4000 characters)."""
     from freefall.live.fake import FakeLiveBackend
 
+    try:
+        install_probe(report)
+    except Exception as exc:  # noqa: BLE001 - the session runs without beats
+        report("test_probe", f"no probe: {type(exc).__name__}: {exc}"[:300])
     lists = Path(acts) / "lists"
     lists.mkdir(parents=True, exist_ok=True)
     count = [0]
@@ -359,7 +524,7 @@ class Worker:
             return list(self.err.items)
 
     def _on_line(self, line):
-        if self.watchers and ldt.kind(line, "test_list"):
+        if self.watchers:
             t = time.monotonic()
             for fn in list(self.watchers):
                 try:
@@ -651,18 +816,18 @@ class Case:
         self.timelines.append(tl)
         return tl
 
-    def list_timeline(self, tl, act, test):
+    def list_timeline(self, tl, act, test, step="list_timeline"):
         """Report the lists `tl` saw from the act's line until the first that
         passes test (or TIMELINE_S): one list_timeline step and
         shots/lists/<app>-timeline.txt. Never raises: a measurement only."""
         tl.close()
         try:
-            return self._list_timeline(tl, act, test)
+            return self._list_timeline(tl, act, test, step)
         except Exception as exc:  # noqa: BLE001 - the app's other steps still run
-            self.step("list_timeline", False, detail=f"{type(exc).__name__}: {exc}")
+            self.step(step, False, detail=f"{type(exc).__name__}: {exc}")
             return []
 
-    def _list_timeline(self, tl, act, test):
+    def _list_timeline(self, tl, act, test, step):
         t0 = (act or {}).get("act_t")
         note = ""
         if not t0:
@@ -688,15 +853,32 @@ class Case:
         stop = t0 + (first / 1000 if first is not None else TIMELINE_S)
         logs = log_hits(self.worker.err_items() if hasattr(self.worker, "err_items") else [], t0, stop)
         act_line = " ; ".join((act or {}).get("lines") or []) or "(no act)"
-        path = self.lists_dir / f"{self.name}-timeline.txt"
+        list_times = [t for t, _, _ in tl.seen if t0 <= t <= stop]
+        gaps = gap_report(tl.beats, list_times, t0, stop)
+        beats = beat_lines(tl.beats, t0, stop)
+        suffix = step.removeprefix("list_timeline")
+        path = self.lists_dir / f"{self.name}-timeline{suffix.replace('_', '-')}.txt"
         try:
             self.lists_dir.mkdir(parents=True, exist_ok=True)
-            path.write_text(timeline_text(self.name, act_line, base_n, rows, logs, t0, note), encoding="utf-8")
+            path.write_text(timeline_text(self.name, act_line, base_n, rows, logs, t0, note, beats, gaps),
+                            encoding="utf-8")
         except OSError as exc:
             self.step("save_timeline", False, detail=str(exc))
-        detail = format_timeline(rows) + (f" | {len(logs)} worker log hits" if logs else "")
-        self.step("list_timeline", True, first, detail, limit=TIMELINE_CHARS + 40)
+        detail = format_timeline(rows) + " | " + gaps[0] + (f" | {len(logs)} worker log hits" if logs else "")
+        self.step(step, True, first, detail, limit=TIMELINE_CHARS + 200)
         return rows
+
+    def again(self, line, seen_step, test, marks, show=None):
+        """Open the window again after it was closed (warm against cold): the
+        act `open_again`, `seen_step` and `list_timeline_again`. Its text or None."""
+        if self.left() < 15:
+            self.step("open_again", False, detail="no time left for the second open")
+            return None
+        tl = self.timeline(marks)
+        opened = self.act("open_again", [line])
+        text = self.seen(seen_step, test, opened, timeout=20, show=show)
+        self.list_timeline(tl, opened, test, "list_timeline_again")
+        return text
 
     def finish(self):
         for tl in self.timelines:
@@ -728,7 +910,8 @@ def run_cases(cases, report, make_worker, total_deadline, app_timeout=APP_TIMEOU
                     worker.stop()
                     worker = None
                     continue
-            case = Case(name, report, worker, timeout=min(app_timeout, total_deadline - time.monotonic()),
+            limit = app_timeout + CASE_EXTRA_S.get(name, 0.0)
+            case = Case(name, report, worker, timeout=min(limit, total_deadline - time.monotonic()),
                         lists_dir=lists_dir)
             try:
                 fn(case)
@@ -1247,6 +1430,19 @@ def wait_for(test, timeout):
 
 
 EXPLORER_FILES = ("alpha-report.txt", "beta-notes.txt", "gamma-data.csv")
+EXPLORER_FILES_AGAIN = ("delta-plan.txt", "omega-list.csv")
+
+
+def make_folder(temp, prefix, files):
+    folder = temp / f"{prefix}-{uuid.uuid4().hex[:6]}"
+    folder.mkdir()
+    for name in files:
+        (folder / name).write_text(f"{name}\n", encoding="utf-8")
+    return folder
+
+
+def names_in(text, stems):
+    return [s for s in stems if s.casefold() in (text or "").casefold()]
 
 
 class ExplorerPoll:
@@ -1297,16 +1493,13 @@ class ExplorerPoll:
             case.step("files_listed_after_act", True, ms(found[1]) if found else None, "ms from the act line")
 
 
-def case_explorer(case, temp):
-    folder = temp / f"jm-explorer-{uuid.uuid4().hex[:6]}"
-    folder.mkdir()
-    for name in EXPLORER_FILES:
-        (folder / name).write_text(f"{name}\n", encoding="utf-8")
+def explorer_first(case, temp):
+    folder = make_folder(temp, "jm-explorer", EXPLORER_FILES)
     stems = [Path(n).stem for n in EXPLORER_FILES]
     in_title = lambda t: folder.name.casefold() in t.casefold()  # noqa: E731
 
     def names_found(text):
-        return [s for s in stems if s.casefold() in (text or "").casefold()]
+        return names_in(text, stems)
 
     def all_found(t):
         return len(names_found(t)) == len(stems)
@@ -1339,6 +1532,26 @@ def case_explorer(case, temp):
         closed = win().close(in_title)
         gone = window_gone(in_title, 5)
         case.step("closed", gone, detail=f"WM_CLOSE to {closed} window(s); gone={gone}")
+
+
+def case_explorer(case, temp):
+    explorer_first(case, temp)
+    explorer_again(case, temp)
+
+
+def explorer_again(case, temp):
+    """A second folder, after the first window closed: warm against cold."""
+    folder = make_folder(temp, "jm-explorer-again", EXPLORER_FILES_AGAIN)
+    stems = [Path(n).stem for n in EXPLORER_FILES_AGAIN]
+    in_title = lambda t: folder.name.casefold() in t.casefold()  # noqa: E731
+    try:
+        case.again(f"open {q(folder)}", "files_listed_again", lambda t: len(names_in(t, stems)) == len(stems),
+                   (folder.name, *EXPLORER_FILES_AGAIN, *stems),
+                   show=lambda t: "found " + ", ".join(names_in(t, stems)) + "; " + describe_list(t, 3))
+    finally:
+        closed = win().close(in_title)
+        gone = window_gone(in_title, 5)
+        case.step("closed_again", gone, detail=f"WM_CLOSE to {closed} window(s); gone={gone}")
 
 
 SETTINGS_NAV = ("Home", "System", "Bluetooth & devices", "Network & internet", "Personalization", "Apps",
@@ -1386,6 +1599,13 @@ def case_settings(case, temp):
     finally:
         new = kill_new("SystemSettings.exe", before)
         case.step("closed", True, detail=f"killed {len(new)} SystemSettings processes")
+    time.sleep(1.0)  # the killed window leaves the screen
+    try:
+        case.again('open "Settings"', "nav_listed_again", nav, SETTINGS_MARKS,
+                   show=lambda t: "found " + ", ".join(settings_listed(t)))
+    finally:
+        new = kill_new("SystemSettings.exe", before)
+        case.step("closed_again", True, detail=f"killed {len(new)} SystemSettings processes")
 
 
 def run_dialog(text):
@@ -1462,7 +1682,8 @@ def case_extra(case, temp):
     before = pids(image)
     ready = lambda t: fill([target], t) is not None  # noqa: E731
     marks = ("Untitled - Paint", "Paint") if image == "mspaint.exe" else ("Task Manager",)
-    try:
+
+    def first():
         tl = case.timeline(marks)
         opened = case.act("open", [f"open {q(app)}"])
         text = case.seen("listed", ready, opened, timeout=20, show=lambda t: describe_list(t, 6))
@@ -1473,9 +1694,18 @@ def case_extra(case, temp):
         click = case.act("click", [f"click {target}"])
         if click["ok"]:
             case.seen("click_seen", lambda t: t != text, click, timeout=6, show=lambda t: describe_list(t, 4))
+
+    try:
+        first()
     finally:
         new = kill_new(image, before)
         case.step("closed", bool(new), detail=f"killed {len(new)} {image} processes")
+    time.sleep(1.0)  # the killed window leaves the screen
+    try:
+        case.again(f"open {q(app)}", "listed_again", ready, marks, show=lambda t: describe_list(t, 6))
+    finally:
+        new = kill_new(image, before)
+        case.step("closed_again", bool(new), detail=f"killed {len(new)} {image} processes")
 
 
 CASES = [
@@ -1489,6 +1719,34 @@ CASES = [
     ("settings", case_settings),
     ("extra_app", case_extra),
 ]
+
+
+def client_log_lines(items):
+    """The native client's output as the worker logged it when the client
+    ended (`freefall_pc: client ...`), without the prefix."""
+    return [line.split("freefall_pc: ", 1)[1] for _, line in items if "freefall_pc: client" in line]
+
+
+def save_client_log(report, worker, lists_dir=LISTS_DIR, wait_s=2.0):
+    """The client prints its log only when it ends (clients/core runner.rs),
+    and the worker reads it then (worker.py, proc.communicate): save it once
+    the worker stopped, untimed, to client-log.txt."""
+    if worker is None or not hasattr(worker, "err_items"):
+        return
+    time.sleep(wait_s)  # the worker's stderr is read to its end on a thread
+    lines = client_log_lines(worker.err_items())
+    hits = [x for x in lines if LOG_WORDS.search(x)]
+    path = lists_dir / "client-log.txt"
+    try:
+        lists_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text("The native client's log, printed when it ended (no times: the client does not stream it "
+                        "while it runs):\n" + "\n".join(lines) + "\n", encoding="utf-8")
+    except OSError as exc:
+        report.add("all", "client_log", False, detail=str(exc))
+        return
+    report.add("all", "client_log", bool(lines),
+               detail=f"{len(lines)} lines in {path}; {len(hits)} mention a timeout, not read, uia, budget or "
+               f"stale: " + " / ".join(hits[:5]), limit=600)
 
 
 def main(total_s=TOTAL_S):
@@ -1520,7 +1778,8 @@ def main(total_s=TOTAL_S):
     timer.start()
     cases = [(name, lambda case, fn=fn: fn(case, temp)) for name, fn in CASES]
     try:
-        run_cases(cases, report, Worker, started + total_s)
+        worker = run_cases(cases, report, Worker, started + total_s)
+        save_client_log(report, worker)
     finally:
         timer.cancel()
         kill_started()
