@@ -262,6 +262,11 @@
   "verb": "inspect"
  },
  {
+  "line": "open \"C:\\\\Users\\\\me\"",
+  "verb": "open",
+  "text": "C:\\Users\\me"
+ },
+ {
   "line": "press backspace",
   "verb": "press",
   "keys": 1

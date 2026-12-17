@@ -22,6 +22,11 @@ from freefall.commands import Command, parse_line
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "clients/core/tests/fixtures/brain_lines.json"
+# Which Windows key the brain's gate reads for each name, on a Windows brain
+# and on any other: clients/windows/tests/brain_keys.rs checks the Windows
+# client presses that key, or refuses a name the two hosts read differently.
+KEY_FIXTURE = ROOT / "clients/core/tests/fixtures/brain_keys.txt"
+KEY_NAMES = ["delete", "Delete", "backspace", "bksp", "del", "forwarddelete", "return", "escape", "tab", "a"]
 
 # As models write them; the brain sends each one as cleaned, not rewritten.
 MODEL_LINES = [
@@ -69,6 +74,7 @@ MODEL_LINES = [
     'done "finished"',
     'note "remember"',
     "inspect 10 10 20 20",
+    'open "C:\\\\Users\\\\me"',
 ]
 # Instant commands, as instant.plan writes them.
 SPOKEN = [
@@ -123,6 +129,28 @@ def render() -> list[dict]:
     return [expected(c) for c in lines]
 
 
+def render_keys(monkeypatch) -> str:
+    """name<TAB>key on a Windows brain<TAB>key on a Mac or Linux brain, as hex virtual keys."""
+    from brain_host import as_brain_host
+
+    from freefall.act import keys
+    from freefall.act.windows import VK_NAMES
+
+    read = {}
+    for host in ("windows", "macos"):
+        as_brain_host(monkeypatch, host)
+        read[host] = {name: VK_NAMES[keys.normalize_key(name)] for name in KEY_NAMES}
+    rows = [f"{name}\t{read['windows'][name]:#04x}\t{read['macos'][name]:#04x}" for name in KEY_NAMES]
+    return "# Written by tests/test_client_line_roundtrip.py; checked by clients/windows/tests/brain_keys.rs\n" + \
+        "\n".join(rows) + "\n"
+
+
+def test_the_windows_key_fixture_is_what_the_brain_reads(monkeypatch):
+    assert KEY_FIXTURE.read_text(encoding="utf-8") == render_keys(monkeypatch), (
+        "regenerate: python tests/test_client_line_roundtrip.py"
+    )
+
+
 def dump(rows: list[dict]) -> str:
     return json.dumps(rows, ensure_ascii=False, indent=1) + "\n"
 
@@ -146,5 +174,7 @@ if __name__ == "__main__":
     as_brain_host(mp, "windows")
     FIXTURE.parent.mkdir(parents=True, exist_ok=True)
     FIXTURE.write_text(dump(render()), encoding="utf-8")
+    mp.undo()
+    KEY_FIXTURE.write_text(render_keys(mp), encoding="utf-8")
     mp.undo()
     print(f"wrote {FIXTURE.relative_to(ROOT)}")

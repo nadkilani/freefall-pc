@@ -63,8 +63,15 @@ pub fn wheel_units(px: i64) -> Option<i32> {
 /// Ctrl for `hold control`) is told apart from the other side.
 pub const MODIFIER_VKS: [u16; 8] = [0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0x5B, 0x5C];
 
+/// The refusal for the bare word `delete`. The brain reads it as Backspace
+/// on a Mac or Linux host and as the forward Delete key on Windows
+/// (src/freefall/act/keys.py), so either key could differ from the one its
+/// gate checked. The client presses neither; the planner writes `backspace`
+/// or `del`, which every host reads alike (tests/brain_keys.rs).
+pub const AMBIGUOUS_DELETE: &str =
+    "ambiguous_key: delete means Backspace on some computers and Delete on others; write backspace or del";
+
 const NAMED: &[(&str, u16)] = &[
-    ("delete", 0x08),
     ("backspace", 0x08),
     ("tab", 0x09),
     ("return", 0x0D),
@@ -130,6 +137,9 @@ pub enum Vk {
 
 pub fn virtual_key(key: &str) -> Result<Vk, String> {
     let k = key.to_ascii_lowercase();
+    if k == "delete" {
+        return Err(AMBIGUOUS_DELETE.into());
+    }
     if let Some((_, vk)) = NAMED.iter().find(|(n, _)| *n == k) {
         return Ok(Vk::Code(*vk));
     }
