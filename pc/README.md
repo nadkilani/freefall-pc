@@ -115,7 +115,7 @@ Guide pointers, marks and pinned answers appear on whichever display shows the s
 
 While Local commands is selected, Jump Master keeps one worker ready for the next request. It uses memory while waiting. It starts no screen capture, client or microphone until a request arrives. Each worker handles one task and exits. The normal sharing and review prompts still apply.
 
-Choose one app and try **list controls**. Use **find controls save** to narrow the list to names containing “save”. The desktop and expanded companion list up to five unique, enabled controls. Guide also points to them by number. Searching never clicks, even in Background or Drive.
+Choose one app and press **Ctrl + L** in the empty task box to switch to Guide and list controls. You can also type **list controls** or **find controls save** to search for names containing “save”. The desktop and expanded companion show five results at a time. **Next** and **Previous** browse up to 50 results locally, without another screen read. Guide points to the first five. Changing pages clears those marks and the number shortcuts follow the visible page. Searching never clicks, even in Background or Drive.
 
 If you ask for “the Add star button” or mistype “Add tsar”, Jump Master can suggest **Add star**. A close match never clicks or points on its own, even in Drive.
 
@@ -157,7 +157,7 @@ Windows English speech recognition runs locally. The provider gets accepted requ
 
 Starting **Live** uses your Live voice service even when **Local commands** is selected. It shares microphone audio and the chosen screen or app with that service, and the sharing notice names that service before the microphone starts. Local commands without Live stay offline.
 
-Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays.
+Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays. **Pause before acting** sets how long you can pause before the model answers: Quick (300 ms, the default), Balanced (700 ms) or Patient (1200 ms). A longer pause lets you stop mid-sentence without Live acting on half a request, and each reply starts that much later. Gemini full duplex decides turns itself and ignores it.
 
 Click **Live** on the home screen or in the companion, or press the talk shortcut once a Live key is set. It uses the mode and scope you chose, like a task. The first time for each service and kind of scope, Jump Master says what is shared and with whom, and remembers your answer. You can speak at once: the companion says **Listening** as soon as the microphone is open, and what you say while the session connects is kept on this PC and sent first when it is up (the last 15 seconds). With a Live key saved, Jump Master keeps the next worker loaded so Live starts sooner; it shares nothing and holds no microphone until you start Live. A session has no time limit. **Mute** stops sending your voice; **End**, Stop or Esc twice ends the session. Live voice is the only feature that sends your voice to a model.
 
@@ -266,6 +266,8 @@ Open **Workspace** at the top of the window while no task is running. The previe
 
 ### Parallel model tasks
 
+Choose **Run only** under one task to start it by itself or retry it after a stop. Only that task uses a request when you choose a model. Other results and edits stay in place. With the same brief, a failed or stopped run keeps the previous result. If you change the shared brief, run the whole team to keep the source comparison consistent.
+
 To use your own server, first choose Ollama or LM Studio in Settings and enter the model name. Team supports HTTP on 127.0.0.1 or localhost with a /v1 base path. It shows the destination port before you approve. Choose the server in Team, check the input and edit the three instructions. Each worker sends the brief and its own instruction. A server can forward text or process requests sequentially. Check how yours is configured. The app sends no screen images, history or keys in this mode.
 
 The three text workers run as your Windows account. They have no desktop-control tools. Their outputs are editable text. Stop closes the selected client process. A server that already received a request might still finish it. There are no guest operating systems or unattended jobs in this preview.
@@ -277,6 +279,10 @@ Saved notes, revisions and recipes share a Windows-account-encrypted file at `%L
 **Check draft** runs only in the open workspace and starts off every time. It flags repeated lines, unresolved inputs, simple decimal additions and dates written as YYYY-MM-DD followed by an English weekday. It can miss mistakes. Corrections require review.
 
 ### File checkpoints
+
+In **History** or **Files**, choose an earlier version and select **Recover changes**. Move between edits, select the earlier lines you want, then choose **Preview draft**. You can keep newer changes elsewhere in the document. **Use draft** leaves the saved note or external file untouched. Review and save separately. File recovery stops if the file was replaced or changes during review.
+
+In a side-by-side review, **Next change** (F7) and **Previous change** (Shift + F7) jump between changed lines in both columns. The complete text stays visible. Large rewrites may appear as a single block. The same shortcuts work when reviewing a note version, recipe, suggested edit or team draft.
 
 Under Workspace, choose **Files**. **Read into draft** reads a selected local UTF-8 .txt or .md file of up to 32,000 characters. To update an existing file, choose **Update from draft**, select the destination, inspect both versions and confirm. No Save note operation writes to a source file.
 

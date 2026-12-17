@@ -1,0 +1,106 @@
+"""Tests for frame-aware grounding cache and UI synonym AX matching in live.resolve."""
+
+from __future__ import annotations
+
+import asyncio
+
+from freefall.live.resolve import Resolver, match_ax
+from freefall.types import Frame
+
+
+def _frame(tag: bytes, seq: int = 1) -> Frame:
+    return Frame(jpeg=tag, width=1000, height=600, seq=seq, t=float(seq))
+
+
+class _CountingGrounder:
+    name = "stub"
+
+    def __init__(self, points: dict[bytes, tuple[int, int] | None]):
+        self.points = points
+        self.calls = 0
+
+    async def locate(self, target: str, frame: Frame) -> tuple[int, int] | None:
+        self.calls += 1
+        return self.points.get(frame.jpeg)
+
+
+def test_ax_synonym_matching_resolves_common_ui_aliases():
+    cands = [
+        {"role": "button", "title": "Preferences", "x": 10, "y": 10, "w": 80, "h": 30},
+        {"role": "button", "title": "Close", "x": 100, "y": 10, "w": 80, "h": 30},
+        {"role": "field", "placeholder": "Search", "x": 200, "y": 10, "w": 120, "h": 30},
+        {"role": "button", "title": "Reload", "x": 340, "y": 10, "w": 80, "h": 30},
+    ]
+    assert match_ax("settings button", cands)[0]["title"] == "Preferences"
+    assert match_ax("dismiss button", cands)[0]["title"] == "Close"
+    assert match_ax("find field", cands)[0]["placeholder"] == "Search"
+    assert match_ax("refresh", cands)[0]["title"] == "Reload"
+
+
+def test_ax_exact_match_always_outranks_synonym():
+    cands = [
+        {"role": "button", "title": "Dismiss", "x": 10, "y": 10, "w": 80, "h": 30},
+        {"role": "button", "title": "Close", "x": 100, "y": 10, "w": 80, "h": 30},
+    ]
+    assert match_ax("Close", cands)[0]["title"] == "Close"
+    assert match_ax("Dismiss", cands)[0]["title"] == "Dismiss"
+
+
+def test_grounding_cache_hits_on_identical_frame_and_invalidates_on_change():
+    f1 = _frame(b"frame-1", seq=1)
+    f2 = _frame(b"frame-2", seq=2)
+    current = [f1]
+    grounder = _CountingGrounder({b"frame-1": (120, 240), b"frame-2": (300, 400)})
+    resolver = Resolver(ax_query=None, grounder=grounder, frame=lambda: current[0])
+
+    async def go():
+        first = await resolver.find("blue Save button")
+        assert first is not None and (first.x, first.y) == (120, 240)
+        assert first.via == "grounder:stub" and grounder.calls == 1
+
+        # Same frame, different whitespace/case -> 0-ms cache hit, no extra model call.
+        second = await resolver.find("  Blue   save  BUTTON ")
+        assert second is not None and (second.x, second.y) == (120, 240)
+        assert second.via == "grounder-cache:stub" and grounder.calls == 1
+        assert resolver.stats["grounder_cache"] == 1
+
+        # Screen changed -> cache invalidated immediately, never returns stale coordinates.
+        current[0] = f2
+        third = await resolver.find("blue Save button")
+        assert third is not None and (third.x, third.y) == (300, 400)
+        assert third.via == "grounder:stub" and grounder.calls == 2
+
+    asyncio.run(go())
+
+
+def test_grounding_cache_never_caches_misses():
+    f1 = _frame(b"frame-miss", seq=1)
+    grounder = _CountingGrounder({b"frame-miss": None})
+    resolver = Resolver(ax_query=None, grounder=grounder, frame=lambda: f1)
+
+    async def go():
+        assert await resolver.find("missing icon") is None
+        assert await resolver.find("missing icon") is None
+        assert grounder.calls == 2 and resolver.stats["grounder_cache"] == 0
+
+    asyncio.run(go())
+
+
+def test_ax_exact_name_wins_over_synonym_even_with_a_role_word():
+    cands = [
+        {"role": "button", "title": "Exit", "x": 10, "y": 10, "w": 80, "h": 30},
+        {"role": "button", "title": "Close", "x": 100, "y": 50, "w": 80, "h": 30},
+    ]
+    assert match_ax("close button", cands)[0]["title"] == "Close"
+    assert match_ax("exit button", cands)[0]["title"] == "Exit"
+
+
+def test_ax_synonym_never_picks_between_two_that_fit():
+    cands = [
+        {"role": "button", "title": "Preferences", "x": 10, "y": 10, "w": 80, "h": 30},
+        {"role": "button", "title": "Options", "x": 100, "y": 50, "w": 80, "h": 30},
+    ]
+    assert match_ax("settings", cands) is None
+    assert match_ax("settings button", cands) is None
+    assert match_ax("second settings button", cands) is None
+    assert match_ax("settings", cands[:1])[0]["title"] == "Preferences"

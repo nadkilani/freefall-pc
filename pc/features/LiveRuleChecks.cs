@@ -247,9 +247,10 @@ static class LiveRuleChecks {
         var live=r["live"] as Dictionary<string,object>;
         expect(live!=null && (string)live["provider"]=="gemini-live" && (bool)live["speak"] && !live.ContainsKey("model"),"live carries the provider and speak");
         expect((string)r["live_key"]=="gem-key" && (string)r["task"]=="" && (string)r["mode"]=="drive","a live request has no task and keeps its mode");
-        LiveRules.AddLive(r,2,"gpt-x",false,"k");
+        LiveRules.AddLive(r,2,"gpt-x",false,"k",1200);
         live=(Dictionary<string,object>)r["live"];
-        expect((string)live["provider"]=="openai-realtime" && (string)live["model"]=="gpt-x" && !(bool)live["speak"],"a chosen model is sent");
+        expect((string)live["provider"]=="openai-realtime" && (string)live["model"]=="gpt-x" && !(bool)live["speak"] && (int)live["silence_ms"]==1200,"a chosen model and pause are sent");
+        expect(LiveRules.SilenceValue(0)==300 && LiveRules.SilenceValue(1)==700 && LiveRules.SilenceValue(2)==1200 && LiveRules.SilenceValue(99)==300,"pause choices fall back to 300 ms, as before the setting");
 
         var whole=new Dictionary<string,object>();
         LiveRules.AddScope(whole,"",false,false);

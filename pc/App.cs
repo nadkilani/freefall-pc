@@ -284,7 +284,7 @@ partial class Desktop {
     void Back(){
         Secret.Clear(); Prefs.Visibility=Visibility.Collapsed; Home.Visibility=Visibility.Visible;
         Provider.IsEnabled=true;
-        Hint.Text=cfg.Vendor==7?"Try list controls":"Or type it here";
+        Hint.Text=cfg.Vendor==7?"Ctrl + L to list controls":"Or type it here";
         ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo;
         Apps(); SetMode(Demo?0:cfg.Mode);
         Forget(); Feed.Children.Clear(); activity=false; Raise(HomeReset);

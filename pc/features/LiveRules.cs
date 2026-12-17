@@ -22,12 +22,22 @@ static class LiveRules {
         return vendorKeys!=null && v<vendorKeys.Length && !String.IsNullOrWhiteSpace(vendorKeys[v])?vendorKeys[v].Trim():"";
     }
 
+    // Pause before acting (`live.silence_ms`, the provider's end-of-speech silence):
+    // 0 Quick (300 ms, the default and what Live used before this setting), 1 Balanced
+    // (700 ms), 2 Patient (1200 ms). Each longer choice waits that much longer after
+    // you stop speaking before the model answers.
+    public static readonly int[] SilenceMs={300,700,1200};
+    public static readonly string[] SilenceNames={"Quick (300 ms)","Balanced (700 ms)","Patient (1200 ms)"};
+    public static int SilenceIndex(int saved){return saved>=0 && saved<SilenceMs.Length?saved:0;}
+    public static int SilenceValue(int saved){return SilenceMs[SilenceIndex(saved)];}
+
     // ---- the request
     // A Live session: no task text, the `live` field and its key. The rest
     // (mode, scope, model service) is the same request as a typed task.
-    public static void AddLive(Dictionary<string,object> request,int provider,string model,bool speak,string key){
+    public static void AddLive(Dictionary<string,object> request,int provider,string model,bool speak,string key,int silenceMs=0){
         var live=new Dictionary<string,object>{{"provider",Providers[ProviderIndex(provider)]},{"speak",speak}};
         if(!String.IsNullOrWhiteSpace(model))live["model"]=model.Trim();
+        if(silenceMs>0)live["silence_ms"]=silenceMs;
         request["live"]=live;
         request["live_key"]=key??"";
         request["task"]="";

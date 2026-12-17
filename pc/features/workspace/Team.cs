@@ -18,7 +18,7 @@ partial class Desktop {
             public TextBlock State;
             public TextBox Request,Output;
             public TextWorker Worker;
-            public Button Stop,Use;
+            public Button Stop,Use,Run;
         }
         partial void InitTeam(){ActionButton("Team",OpenTeam);}
         static bool Confirm(Window view,string text){
@@ -92,6 +92,8 @@ partial class Desktop {
                 DockTop(col,Ui.Text(lane.Role,Theme.BodyStrong,Token.Ink));
                 DockTop(col,lane.Request);DockTop(col,lane.State);
                 var buttons=new WrapPanel{Margin=Theme.Above};
+                lane.Run=Ui.Plain("Run only","Run only this task",null);
+                buttons.Children.Add(lane.Run);
                 lane.Stop=Ui.Plain("Stop","Stop "+lane.Role,delegate{
                     if(lane.Worker!=null){lane.Worker.Stop();lane.State.Text="Stopping";}
                 });
@@ -128,57 +130,72 @@ partial class Desktop {
             });
             take.IsEnabled=stop.IsEnabled=false;
             BriefEvidence evidence=null;
+            string evidenceSource=null;
             var review=Ui.Secondary("Check sources","Check results against the original brief",delegate{
                 if(evidence!=null)CheckBrief(view,evidence,lanes);
             });
             review.IsEnabled=false;
             var start=Ui.Primary("Run team","Run team",null);
             foreach(var b in new[]{start,stop,review,take}){b.Margin=Theme.After;toolbar.Children.Add(b);}
-            start.Click+=async delegate{
+            Func<Lane,Task> run=async single=>{
                 if(running)return;
                 if(String.IsNullOrWhiteSpace(source.Text)){feedback.Text="Add a brief first.";return;}
-                bool ai=choice.SelectedIndex==1;
-                if(ai && (String.IsNullOrWhiteSpace(model) || lanes.Any(l=>String.IsNullOrWhiteSpace(l.Request.Text)))){
-                    feedback.Text="Choose a model and fill in all three tasks.";return;
+                var selected=single==null?lanes.ToArray():new[]{single};
+                bool changed=source.Text!=evidenceSource;
+                if(single!=null && changed && lanes.Any(l=>l.Output.Text.Length>0)){
+                    feedback.Text="The brief changed. Restore it or run the whole team so all results use the same source.";return;
                 }
-                if(lanes.Any(l=>l.Output.Text.Length>0) && !Confirm(view,"Replace the current results with new ones?"))return;
-                if(ai && !Confirm(view,"Send the visible brief and three tasks to "+Names[vendor]+" on 127.0.0.1:"+port+" using "+model+"?"))return;
+                bool ai=choice.SelectedIndex==1;
+                if(ai && (String.IsNullOrWhiteSpace(model) || selected.Any(l=>String.IsNullOrWhiteSpace(l.Request.Text)))){
+                    feedback.Text="Choose a model and fill in the tasks you want to run.";return;
+                }
+                if(selected.Any(l=>l.Output.Text.Length>0) && !Confirm(view,single==null?
+                    "Replace the current results with new ones?":"Replace only the result for "+single.Role+"?"))return;
+                string tasks=single==null?"three tasks":"the task for "+single.Role;
+                if(ai && !Confirm(view,"Send the visible brief and "+tasks+" to "+Names[vendor]+" on 127.0.0.1:"+port+" using "+model+"?"))return;
                 host.UsageMeasure();
-                if(ai && (host.usage.Check()!=null || (host.usage.RequestLimit>0 && host.usage.RequestsLeft<3))){
+                if(ai && (host.usage.Check()!=null || (host.usage.RequestLimit>0 && host.usage.RequestsLeft<selected.Length))){
                     var meter=host.usage;
                     if(host.usageInterrupted!=null){feedback.Text="Resume or stop the paused task from the main window first.";return;}
-                    int extra=meter.RequestLimit==0?0:Math.Max(0,3-meter.RequestsLeft);
+                    int extra=meter.RequestLimit==0?0:Math.Max(0,selected.Length-meter.RequestsLeft);
                     bool time=meter.MinuteLimit>0 && meter.SecondsLeft<=0;
-                    if(!Confirm(view,"Increase this session limit by "+extra+" requests"+
+                    if(!Confirm(view,"Increase this session limit by "+extra+(extra==1?" request":" requests")+
                         (time?" and "+meter.MinuteLimit+" minutes":"")+" for this run?"))return;
                     meter.RequestAllowance+=extra;
                     if(time)meter.SecondAllowance=meter.ActiveSeconds+meter.MinuteLimit*60.0;
                     meter.Paused=null;host.ClearState("usage");host.UsageShow();
                 }
                 var original=source.Text;
-                evidence=new BriefEvidence(original);review.IsEnabled=false;
+                evidenceSource=original;evidence=new BriefEvidence(original);review.IsEnabled=false;
                 running=true;
+                foreach(var l in lanes){
+                    l.Run.IsEnabled=l.Use.IsEnabled=false;
+                    if(changed)l.Output.Clear();
+                }
                 start.IsEnabled=take.IsEnabled=choice.IsEnabled=source.IsEnabled=false;
                 stop.IsEnabled=true;
-                feedback.Text="Working on three tasks. Stop any one to keep the others running.";
+                feedback.Text=single==null?"Working on three tasks. Stop any one to keep the others running.":
+                    "Running "+single.Role+" only. Your other results stay here.";
                 int limit=ai && host.usage.MinuteLimit>0?(int)Math.Min(95000,host.usage.SecondsLeft*1000):95000;
-                var jobs=lanes.Select(l=>DoJob(l,original,ai?Vendors[vendor]:"offline",model,port,limit)).ToArray();
+                var jobs=selected.Select(l=>DoJob(l,original,ai?Vendors[vendor]:"offline",model,port,limit)).ToArray();
                 await Task.WhenAll(jobs);
                 if(closing)return;
                 running=false;
                 stop.IsEnabled=false;
                 choice.IsEnabled=source.IsEnabled=start.IsEnabled=true;
                 review.IsEnabled=take.IsEnabled=lanes.Any(l=>l.Output.Text.Length>0);
-                foreach(var l in lanes)l.Use.IsEnabled=l.Output.Text.Length>0;
-                feedback.Text="Edit any result, use one as a new brief, or collect the results into a draft.";
+                foreach(var l in lanes){l.Run.IsEnabled=true;l.Use.IsEnabled=l.Output.Text.Length>0;}
+                feedback.Text="Edit any result, run one task again, or collect the results into a draft.";
             };
+            start.Click+=async delegate{await run(null);};
+            foreach(var l in lanes)l.Run.Click+=async delegate{await run(l);};
             view.Closing+=(sender,e)=>{
                 if(!taken && (running || lanes.Any(l=>l.Output.Text.Length>0) || source.Text!=editor.Text)
                     && !Confirm(view,"Stop all tasks and discard the team drafts?")){e.Cancel=true;return;}
                 closing=true;
                 foreach(var l in lanes)if(l.Worker!=null)l.Worker.Stop();
             };
-            if(teamTest!=null)teamTest(view,source,start,take,review);
+            if(teamTest!=null)teamTest(view,source,start,take,review,lanes.ToArray());
             view.ShowDialog();
             if(carry!=null){
                 editor.SelectAll();editor.SelectedText=carry;
@@ -190,7 +207,7 @@ partial class Desktop {
             var call=Guid.NewGuid().ToString("N");
             bool ai=vendor!="offline";
             lane.Worker=new TextWorker();
-            lane.Output.Clear();lane.Output.IsReadOnly=true;lane.Use.IsEnabled=false;
+            lane.Output.IsReadOnly=true;lane.Use.IsEnabled=false;
             lane.Stop.IsEnabled=true;lane.Request.IsEnabled=false;lane.State.Text="Working";
             try{
                 if(ai){host.workspaceCalls++;host.usage.Start(call,0);host.UsageMeasure();}
@@ -198,7 +215,8 @@ partial class Desktop {
                     new{approved=true,role=lane.Role,task=lane.Request.Text,source=source,vendor=vendor,model=model,port=port},limit);
                 lane.Output.Text=text;lane.State.Text="Ready to edit";
             }catch(Exception){
-                lane.State.Text=lane.Worker.Stopped?"Stopped":"Failed. Check the service.";
+                lane.State.Text=Ui.Facts(lane.Worker.Stopped?"Stopped":"Failed. Check the service.",
+                    lane.Output.Text.Length>0?"Previous result kept":null);
             }finally{
                 if(ai){host.workspaceCalls--;host.usage.End(call,null,null);host.UsageMeasure();host.UsageShow();}
                 lane.Output.IsReadOnly=false;lane.Request.IsEnabled=true;lane.Stop.IsEnabled=false;lane.Worker=null;

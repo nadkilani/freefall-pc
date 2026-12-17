@@ -129,3 +129,17 @@ def test_a_refused_request_is_reported_at_once(tmp_path):
     assert time.monotonic() - started < 20
     assert row["errors"][0].startswith("Live did not turn on: ") and "whole desktop" in row["errors"][0], row
     assert row["act"] is None and row["stderr_tail"] is not None
+
+
+def test_live_silence_ms_is_validated_and_forwarded():
+    from freefall_pc.request import configure
+
+    base = dict(approved=True, desktop=True, vendor="gemini", model="gemini-3.5-flash", key="k",
+                mode="drive", whole=True, task="", live_key="k")
+    cfg = configure(dict(base, live={"provider": "gemini-live", "speak": True, "silence_ms": 700}))
+    assert cfg.live_silence_ms == 700
+    cfg_patient = configure(dict(base, live={"provider": "openai-realtime", "speak": False, "silence_ms": 1200}))
+    assert cfg_patient.live_silence_ms == 1200
+    for bad in (0, 100, 5000, True, "700", None):
+        with pytest.raises(ValueError, match="pause before acting"):
+            configure(dict(base, live={"provider": "gemini-live", "silence_ms": bad}))

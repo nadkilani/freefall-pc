@@ -12,6 +12,9 @@ using System.Windows.Threading;
 partial class Desktop {
     readonly List<StackPanel> controlLists=new List<StackPanel>();
     readonly List<KeyValuePair<string,string>> listedControls=new List<KeyValuePair<string,string>>();
+    readonly List<KeyValuePair<string,string>> controlMatches=new List<KeyValuePair<string,string>>();
+    const int PageSize=5,MaxControls=50;
+    int firstControl,controlTotal;
     readonly DispatcherTimer listExpiry=new DispatcherTimer{Interval=TimeSpan.FromMinutes(1)};
     string listIdentity;
     bool listingControls;
@@ -29,7 +32,10 @@ partial class Desktop {
         On("control_list",e=>{
             object data;
             if(!listingControls || !e.Data.TryGetValue("items",out data))return;
-            ReadControlList(data as IEnumerable);
+            object more,total;
+            e.Data.TryGetValue("more",out more);
+            e.Data.TryGetValue("total",out total);
+            ReadControlList(data as IEnumerable,more as IEnumerable,total is int?(int)total:0);
         });
         TaskEnded+=result=>{
             listingControls=false;
@@ -54,25 +60,48 @@ partial class Desktop {
         return card;
     }
 
-    void ReadControlList(IEnumerable rows){
-        listedControls.Clear();
+    void ReadControlList(IEnumerable rows,IEnumerable more=null,int total=0){
+        controlMatches.Clear();
+        AddControlRows(rows);
+        AddControlRows(more);
+        controlTotal=Math.Max(total,controlMatches.Count);
+        SelectControlPage(0);
+    }
+
+    void AddControlRows(IEnumerable rows){
         if(rows==null)return;
         foreach(var row in rows){
+            if(controlMatches.Count>=MaxControls)break;
             var entry=row as Dictionary<string,object>;
             object name,role;
             if(entry==null || !entry.TryGetValue("name",out name) || !entry.TryGetValue("role",out role))continue;
             var label=name as string;
             if(String.IsNullOrWhiteSpace(label) || label.Length>48 || !(role is string))continue;
-            listedControls.Add(new KeyValuePair<string,string>(label,(string)role));
-            if(listedControls.Count==5)break;
+            controlMatches.Add(new KeyValuePair<string,string>(label,(string)role));
         }
+    }
+
+    void SelectControlPage(int start){
+        firstControl=start;
+        listedControls.Clear();
+        for(int i=start;i<Math.Min(start+PageSize,controlMatches.Count);i++)listedControls.Add(controlMatches[i]);
+    }
+
+    void TurnControlPage(int direction){
+        int start=firstControl+PageSize*direction;
+        if(!listExpiry.IsEnabled || Busy || listingControls || start<0 || start>=controlMatches.Count)return;
+        ClearMark(); // Numbered marks refer to the original page.
+        ForgetGuideTargets();
+        SelectControlPage(start);
+        DrawControlLists();
     }
 
     void ClearControlList(){
         listExpiry.Stop();
         listIdentity=null;
         listingControls=false;
-        listedControls.Clear();
+        controlMatches.Clear();listedControls.Clear();
+        firstControl=controlTotal=0;
         DrawControlLists();
     }
 
@@ -96,6 +125,19 @@ partial class Desktop {
                 row.Children.Add(point);row.Children.Add(button);
                 panel.Children.Add(row);
             }
+            if(controlMatches.Count>PageSize){
+                var pages=new DockPanel();
+                var back=Ui.Plain("Previous","Previous controls",delegate{TurnControlPage(-1);});
+                var next=Ui.Plain("Next","Next controls",delegate{TurnControlPage(1);});
+                back.IsEnabled=firstControl>0;
+                next.IsEnabled=firstControl+PageSize<controlMatches.Count;
+                DockPanel.SetDock(next,Dock.Right);DockPanel.SetDock(back,Dock.Right);
+                pages.Children.Add(next);pages.Children.Add(back);
+                pages.Children.Add(Ui.FactLine((firstControl+1)+"–"+(firstControl+listedControls.Count)+" of "+controlTotal));
+                panel.Children.Add(pages);
+                if(!next.IsEnabled && controlTotal>controlMatches.Count)
+                    panel.Children.Add(Ui.Note("Use find controls followed by part of the name to narrow the list."));
+            }
         }
     }
 
@@ -112,6 +154,17 @@ partial class Desktop {
     }
 
     async void PointByNumber(object sender,KeyEventArgs e){
+        if(e.Key==Key.L && !e.Handled && !e.IsRepeat && Keyboard.Modifiers==ModifierKeys.Control && cfg.Vendor==7){
+            if(Busy || reviewing || live || liveStarting || paused || recording || speech!=null || speechPending ||
+                workspaceOpen || replacing || !String.IsNullOrEmpty(Prompt.Text))return;
+            e.Handled=true;
+            int index=Scope.SelectedIndex;
+            if(index<0 || ScreenAt(index)){Add("Issue","Choose one app to list its controls.");return;}
+            SetMode(1);
+            Prompt.Text="List controls";
+            await Run();
+            return;
+        }
         if(e.Handled || e.IsRepeat || Keyboard.Modifiers!=ModifierKeys.Control ||
             listingControls || listedControls.Count==0 || (sender==draft && !expanded))return;
         int i=(int)e.Key-(int)Key.D1;
@@ -151,11 +204,21 @@ partial class Desktop {
         var priorMode=mode;
         if(PointSpokenChoice(plan)!=null || plan.Mode!=1 || plan.Task!="Show me Save_as")
             throw new Exception("Spoken choice did not point in Guide");
+        var rows=new List<object>();
+        for(int i=1;i<=54;i++)rows.Add(new Dictionary<string,object>{{"name","item "+i},{"role","button"}});
+        ReadControlList(rows.GetRange(0,5),rows.GetRange(5,49),54);
+        TurnControlPage(1);
+        plan.Task="show me number two";
+        if(controlMatches.Count!=MaxControls || listedControls.Count!=PageSize ||
+            PointSpokenChoice(plan)!=null || plan.Task!="Show me item 7")
+            throw new Exception("A numbered choice used the wrong page");
+        TurnControlPage(-1);
+        if(listedControls[0].Key!="item 1" || Busy)throw new Exception("Browsing started a task or lost the first page");
         SetMode(priorMode);
         ClearControlList();
         plan.Task="show me number one";
         if(PointSpokenChoice(plan)==null)throw new Exception("A stale number was accepted");
-        if(controlLists[0].Children.Count!=0)throw new Exception("Control choices remained");
+        if(controlLists[0].Children.Count!=0 || controlMatches.Count!=0)throw new Exception("Control choices remained");
         return Task.FromResult(true);
     }
 }

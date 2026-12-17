@@ -7,6 +7,7 @@ import re
 FIELDS = ("title", "label", "placeholder")
 ROLES = {"button", "link", "tab", "menuitem", "checkbox", "radio", "combobox", "slider", "field"}
 LIMIT = 5
+PICKER_LIMIT = 50
 
 
 def available(el):
@@ -99,7 +100,7 @@ def guide_script(matches, mode):
     if not matches:
         lines.append('say "No unique controls matched. Try list controls."')
     elif len(matches) > LIMIT:
-        lines.append('say "Showing five matches. Try find controls followed by part of a name."')
+        lines.append('say "Showing the first five matches. Use the next page to see more."')
     else:
         lines.append('say "Use show me followed by a name from the list."')
     return "\n".join(lines) + '\ndone "Control search finished"\n'

@@ -39,7 +39,7 @@ class UsageMeter {
     public void Reset(int requestLimit,int minuteLimit){
         Requests=Reported=Unreported=Images=0;InputTokens=OutputTokens=0;ChecksUncounted=false;
         ActiveSeconds=ListeningSeconds=0;Paused=null;started.Clear();ended.Clear();live.Clear();
-        liteReported=0;liteUsd=0;
+        liteReported=0;liteUsd=0;liveCost.Clear();
         RequestLimit=Math.Max(0,requestLimit);MinuteLimit=Math.Max(0,minuteLimit);
         RequestAllowance=RequestLimit;SecondAllowance=MinuteLimit*60.0;
     }
@@ -74,7 +74,8 @@ class UsageMeter {
     // are the newest totals, not added again. Tokens the service stopped
     // reporting keep their last known count. False when nothing changed.
     readonly Dictionary<string,long[]> live=new Dictionary<string,long[]>(StringComparer.Ordinal);
-    public bool Live(string call,long? input,long? output,int frames){
+    readonly Dictionary<string,decimal> liveCost=new Dictionary<string,decimal>(StringComparer.Ordinal);
+    public bool Live(string call,long? input,long? output,int frames,decimal? costUsd=null){
         if(String.IsNullOrEmpty(call))return false;
         long[] was;
         bool known=input.HasValue && output.HasValue && input.Value>=0 && output.Value>=0;
@@ -94,13 +95,30 @@ class UsageMeter {
             InputTokens+=input.Value;OutputTokens+=output.Value;
             was[0]=input.Value;was[1]=output.Value;changed=true;
         }
+        if(costUsd.HasValue && costUsd.Value>0){
+            decimal prev;
+            if(!liveCost.TryGetValue(call,out prev) || prev!=costUsd.Value){
+                liveCost[call]=costUsd.Value;changed=true;
+            }
+        }
         return changed;
+    }
+
+    static string FormatUsd(decimal usd){
+        return usd>0 && usd<0.0001m?"under $0.0001":"$"+usd.ToString("0.0000",CultureInfo.InvariantCulture);
     }
 
     public string Estimate(){
         if(liteReported==0)return null;
-        string amount=liteUsd>0 && liteUsd<0.0001m?"under $0.0001":"$"+liteUsd.ToString("0.0000",CultureInfo.InvariantCulture);
-        return "Flash-Lite estimate "+amount+" USD"+(liteReported==Requests?"":" for "+liteReported+" of "+Requests+" requests");
+        return "Flash-Lite estimate "+FormatUsd(liteUsd)+" USD"+(liteReported==Requests?"":" for "+liteReported+" of "+Requests+" requests");
+    }
+
+    public string LiveEstimate(){
+        if(liveCost.Count==0)return null;
+        decimal total=0;
+        foreach(var v in liveCost.Values)total+=v;
+        if(total<=0)return null;
+        return "Live estimate "+FormatUsd(total)+" USD";
     }
 
     // ---- the limit
@@ -150,6 +168,8 @@ class UsageMeter {
         if(Requests>0)f.Add(Count(Requests,"model request","model requests"));
         f.Add(Tokens());
         if(liteReported>0)f.Add(Estimate());
+        var liveEst=LiveEstimate();
+        if(liveEst!=null)f.Add(liveEst);
         if(Images>0)f.Add(Count(Images,"screenshot to the model","screenshots to the model"));
         if(ChecksUncounted)f.Add("step checks not counted");
         if(ListeningSeconds>=1)f.Add("listening "+Clock(ListeningSeconds));
