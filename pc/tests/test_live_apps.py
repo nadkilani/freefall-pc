@@ -170,6 +170,10 @@ def test_a_live_session_runs_queued_acts_by_list_number(tmp_path):
         missing = case.act("missing", ["click {checkbox:I agree}"], wait_s=1)
         assert click["ok"] and typed["ok"] and not missing["ok"], out
         assert "no screen list named every target" in report.rows[-1][4]
+        # The worker child names every message it passes between brain and client, in beats.
+        beats = [lat.ldt.event(x) for x in case.worker.out.lines() if lat.ldt.kind(x, "test_beat")]
+        names = {e[0] for b in beats for e in b["ev"]}
+        assert len(beats) >= 4 and "c:ax.elements" in names and "b:computer.commands" in names, names
 
     lat.run_cases([("standin", app)], report, lambda: lat.Worker(client=client, env=env, log=lambda *a: None),
                   time.monotonic() + 120, lists_dir=tmp_path / "lists")
@@ -353,7 +357,8 @@ def test_list_timeline_from_the_act_to_the_content(tmp_path):
     assert step[1] == "list_timeline" and step[2] and step[3] == 2300
     assert step[4].startswith("t=310 n=10 new=no fg=Program Manager; t=1290 n=11 new=name:jm-explorer-1 "
                               "fg=jm-explorer-1, x; t=2300"), step[4]
-    assert step[4].endswith("CONTENT | 1 worker log hits")
+    assert step[4].endswith("CONTENT | gaps: longest gap between any two worker events = 1010 ms "
+                            "(from t=1290 to t=2300) | 1 worker log hits"), step[4]
     saved = (tmp_path / "explorer-timeline.txt").read_text(encoding="utf-8")
     assert "lines in the newest list before the act: 10" in saved
     assert "t=1290 ms n=11 new=name:jm-explorer-1 content=no fg='jm-explorer-1; x' roles=button:10,text:1" in saved
@@ -376,3 +381,80 @@ def test_timeline_helpers():
     report = lat.Report(lambda _: None)
     report.add("a", "b", True, 1, "x" * 2000, limit=1540)
     assert len(report.rows[0][4]) == 1540
+
+
+def test_beats_and_gaps():
+    out = []
+    probe = lat.Probe(lambda kind, text="", **f: out.append((kind, f)))
+    probe.note(lat.message_name("c", '{"type": "media.frame.meta", "data": {"seq": 3}}'))
+    probe.note(lat.message_name("b", b"\x01binary"))
+    probe.note(lat.message_name("c", "not json"))
+    probe.beat()
+    probe.beat()
+    assert out[0][0] == "test_beat" and [e[0] for e in out[0][1]["ev"]] == [
+        "c:media.frame.meta", "b:binary", "c:?"]
+    assert out[0][1]["n"] == 3 and out[1][1]["ev"] == [] and out[1][1]["n"] == 3
+    t0 = 100.0
+    beats = [(t0 + 0.25, {"ev": [["c:media.frame.meta", 100], ["c:client.state", 50]]}),
+             (t0 + 0.5, {"ev": []}),
+             (t0 + 9.5, {"ev": [["c:media.frame.meta", 0]]}),  # the worker itself stalled 9 s
+             (t0 + 9.75, {"ev": [["b:computer.commands", 10, "x"], ["bad"]], "dropped": 2})]
+    evs = lat.beat_events(beats)
+    assert [n for _, n in evs] == ["c:media.frame.meta", "c:client.state", "c:media.frame.meta",
+                                   "b:computer.commands"]
+    assert lat.longest_gap([t for t, _ in evs] + [t0 + 9.6], t0, t0 + 10) == (9300, 200, 9500)
+    assert lat.longest_gap([t0 + 1], t0, t0 + 10) is None
+    gaps = lat.gap_report(beats, [t0 + 9.6], t0, t0 + 10)
+    assert gaps[0] == "gaps: longest gap between any two worker events = 9300 ms (from t=200 to t=9500)"
+    assert any("c:media.frame.meta messages (and t=0) = 9350 ms" in g for g in gaps), gaps
+    assert any("screen lists (and t=0) = 9600 ms (from t=0 to t=9600)" in g for g in gaps), gaps
+    assert any("worker beats (every 250 ms) = 9000 ms" in g for g in gaps), gaps
+    lines = lat.beat_lines(beats, t0, t0 + 10)
+    assert lines[0] == "t=250 newest worker event t=200 (c:client.state); since the last beat: " \
+                       "c:media.frame.meta x1, c:client.state x1"
+    assert lines[1] == "t=500 newest worker event t=200 (c:client.state); since the last beat: nothing"
+    assert lines[3].endswith("b:computer.commands x1 (+2 more)")
+
+
+def test_client_log_is_saved_at_the_end(tmp_path):
+    class Done(FakeWorker):
+        def err_items(self):
+            return [(1, "freefall_pc: client log: window in front not read: uia timeout"),
+                    (2, "freefall_pc: something else"), (3, "freefall_pc: client session s1 with b")]
+
+    report = lat.Report(lambda _: None)
+    lat.save_client_log(report, Done(), lists_dir=tmp_path, wait_s=0)
+    text = (tmp_path / "client-log.txt").read_text(encoding="utf-8")
+    assert "client log: window in front not read: uia timeout\nclient session s1 with b\n" in text
+    row = report.rows[-1]
+    assert row[1] == "client_log" and row[2] and "2 lines" in row[4] and "1 mention" in row[4]
+    lat.save_client_log(report, None, lists_dir=tmp_path, wait_s=0)  # no worker: nothing
+    assert len(report.rows) == 1
+
+
+def test_opened_again_has_its_own_timeline(tmp_path):
+    class AgainWorker(WatchWorker):
+        def act(self, lines, wait_s=10.0, result_s=20.0):
+            t = time.monotonic()
+            self.arrive(t + 0.1, listed([dict(role="button", title="Icon", x=0, y=0, w=8, h=8)]))
+            self.arrive(t + 0.2, listed([dict(role="row", title="delta-plan.txt", x=0, y=0, w=8, h=8)]))
+            return dict(ok=True, lines=lines, ms=3, index=0, act_t=t, result_t=t + 0.05, reason="")
+
+        def wait_list(self, test, after=0, timeout=10.0):
+            for text in self.texts.values():
+                if test(text):
+                    return 0, time.monotonic(), text
+            return None
+
+    report = lat.Report(lambda _: None)
+    case = lat.Case("explorer", report, AgainWorker(), timeout=30, lists_dir=tmp_path)
+    text = case.again('open "C:\\\\x"', "files_listed_again", lambda t: "delta-plan" in t, ("delta-plan.txt",))
+    assert "delta-plan.txt" in text
+    steps = [r[1] for r in report.rows]
+    assert steps == ["open_again", "files_listed_again", "list_timeline_again"], steps
+    assert report.rows[-1][3] == 200 and "gaps: longest gap" in report.rows[-1][4]
+    saved = (tmp_path / "explorer-timeline-again.txt").read_text(encoding="utf-8")
+    assert "t=200 ms n=1 new=name:delta-plan.txt content=yes" in saved
+    assert "worker events every 250 ms" in saved
+    short = lat.Case("explorer", report, AgainWorker(), timeout=5, lists_dir=tmp_path)
+    assert short.again("open x", "s", lambda t: True, ()) is None and report.rows[-1][1] == "open_again"
