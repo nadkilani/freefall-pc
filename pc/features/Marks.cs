@@ -288,12 +288,21 @@ partial class Desktop {
     // ---- following the app: every Theme.MarkTrack while marks or pinned answers are up.
     // Windows can briefly report no foreground window during an app switch.
     // Do not leave an app's answers or instructions over an unknown window.
+    // A gap shorter than Theme.ForegroundSwitch keeps them as they are (no
+    // flicker on every switch); a longer one hides them until an app is known.
+    const int SwitchingFront=-1;
+    DateTime frontUnknownSince=DateTime.MinValue;
     static bool CanShowOverApp(int frontPid,int appPid){
-        return frontPid>0 && (frontPid==appPid || frontPid==SelfPid);
+        return frontPid==SwitchingFront || (frontPid>0 && (frontPid==appPid || frontPid==SelfPid));
+    }
+    int FrontForOverlays(int pid,DateTime now){
+        if(pid!=0){frontUnknownSince=DateTime.MinValue;return pid;}
+        if(frontUnknownSince==DateTime.MinValue)frontUnknownSince=now;
+        return now-frontUnknownSince<Theme.ForegroundSwitch?SwitchingFront:0;
     }
     void TrackOverlays(){
         IntPtr front=Overlay.GetForegroundWindow();
-        TrackForForeground(front==IntPtr.Zero?0:Overlay.ProcessOf(front));
+        TrackForForeground(FrontForOverlays(front==IntPtr.Zero?0:Overlay.ProcessOf(front),DateTime.UtcNow));
     }
     void TrackForForeground(int frontPid){
         // Every display as it is now: a mark goes through the display under it (#23, MonitorMap.cs).
@@ -516,6 +525,13 @@ partial class Desktop {
             await Pause();
             Expect(screenMarks.Count==5 && screenMarks.All(m=>m.View.IsVisible),"5 marks on screen, got "+screenMarks.Count(m=>m.View.IsVisible));
             Expect(pinned.Count==1 && pinned[0].View.IsVisible,"missing pinned answer before the app switch");
+            // A brief gap during a switch keeps the overlays; one that lasts hides them.
+            var t0=DateTime.UtcNow;frontUnknownSince=DateTime.MinValue;
+            Expect(FrontForOverlays(0,t0)==SwitchingFront && FrontForOverlays(0,t0+Theme.ForegroundSwitch)==0 &&
+                FrontForOverlays(SelfPid,t0)==SelfPid && FrontForOverlays(0,t0)==SwitchingFront,"foreground gap timing");
+            frontUnknownSince=DateTime.MinValue;
+            TrackForForeground(SwitchingFront);
+            Expect(screenMarks.All(m=>m.View.IsVisible) && pinned[0].View.IsVisible,"overlays flickered during a brief app switch");
             foreach(int frontPid in new[]{0,SelfPid+1}){
                 TrackForForeground(frontPid);
                 Expect(screenMarks.All(m=>!m.View.IsVisible) && !pinned[0].View.IsVisible,
