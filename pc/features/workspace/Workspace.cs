@@ -1,0 +1,213 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+
+partial class Desktop {
+    void Init_Workspace(){
+        string lastReply=null,replyIdentity=null;
+        On("reply",e=>lastReply=e.Text);
+        TaskStarting+=plan=>{lastReply=null;replyIdentity=plan.Identity;};
+        HomeReset+=delegate{lastReply=null;};
+        ConversationCleared+=delegate{lastReply=null;};
+        ScopeChanged+=delegate{
+            if(!listing && cfg.ScopeIdentity!=replyIdentity)lastReply=null;
+        };
+        win.Closing+=(s,e)=>{
+            if(!workspaceOpen)return;
+            e.Cancel=true;
+            foreach(Window w in win.OwnedWindows)if(w is Workspace)w.Activate();
+        };
+        Ui.Role(WorkspaceButton,Ui.RolePlain);
+        WorkspaceButton.Click+=delegate{
+            if(workspaceOpen || Busy || live || reviewing || paused){Add("Issue","Finish the current task before opening the workspace.");return;}
+            try{
+                workspaceOpen=true;
+                using(var book=new Notebook(Folder)){
+                    var index=Scope.SelectedIndex;
+                    var room=new Workspace(this,book,index>=0 && index<identities.Count &&
+                        identities[index]==replyIdentity?lastReply:null);
+                    room.ShowDialog();
+                }
+            }catch(Exception){Add("Issue","Could not open the workspace. Close other copies and check the data folder.");}
+            finally{workspaceOpen=false;}
+        };
+    }
+
+    bool workspaceOpen;
+    sealed partial class Workspace : Window {
+        readonly Desktop host;
+        readonly Notebook book;
+        readonly bool standalone;
+        readonly TextBox search=Ui.TextField("Search notes",160), title=Ui.TextField("Note title",100),
+            editor=Ui.TextArea("Note text",32000);
+        readonly StackPanel results=new StackPanel(), extras=new StackPanel();
+        readonly WrapPanel actions=new WrapPanel();
+        readonly TextBlock status=Ui.Note("");
+        Notebook.Note active;
+        string editSource="Editor";
+
+        public Workspace(Desktop parent,Notebook store,string lastReply=null,bool preview=false){
+            book=store;standalone=preview;host=parent;if(!preview)Owner=parent.win;
+            Title=preview?"Jump Master preview":"Jump Master workspace";
+            Width=Math.Min(Theme.PageWidth+Theme.CardWidth,SystemParameters.WorkArea.Width);
+            Height=Math.Min(Theme.PageWidth+Theme.S8,SystemParameters.WorkArea.Height);
+            MinWidth=Theme.PracticeWidth;MinHeight=Theme.DialogWidth;
+            WindowStartupLocation=preview?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner;UseLayoutRounding=true;
+            StyleWindow(this);
+            var root=new DockPanel{Margin=Theme.WindowPad};
+            Content=root;
+            var sidebar=new DockPanel{Width=Theme.CardWidth-Theme.S8*2,Margin=Theme.After};
+            DockPanel.SetDock(sidebar,Dock.Left);root.Children.Add(sidebar);
+            DockTop(sidebar,Ui.Text("Project memory",Theme.Say,Token.Ink));
+            DockTop(sidebar,Ui.Note("Saved on this PC and encrypted for your Windows account."));
+            DockTop(sidebar,Ui.Field("Search notes",search));
+            DockTop(sidebar,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
+            DockTop(sidebar,Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief));
+            DockTop(sidebar,Ui.Secondary("Files","Import, update or restore a file",OpenFiles));
+            DockTop(sidebar,Ui.Secondary("Project recall","Search selected files",Recall));
+            var clear=Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);});
+            DockPanel.SetDock(clear,Dock.Bottom);sidebar.Children.Add(clear);
+            sidebar.Children.Add(ScrollArea(results));
+            var main=new DockPanel{Margin=Theme.Before};root.Children.Add(main);
+            DockTop(main,Ui.Text("Workspace",Theme.SayLarge,Token.Ink));
+            DockTop(main,actions);
+            DockTop(main,Ui.Field("Title",title));
+            var bottom=new StackPanel();
+            DockPanel.SetDock(bottom,Dock.Bottom);main.Children.Add(bottom);
+            bottom.Children.Add(extras);
+            var controls=new WrapPanel{Margin=Theme.Above};
+            controls.Children.Add(Ui.Primary("Save note","Save note",SaveNote));
+            controls.Children.Add(Ui.Plain("Delete","Delete this note",delegate{Delete(false);}));
+            bottom.Children.Add(controls);bottom.Children.Add(status);
+            editor.Height=Double.NaN;editor.VerticalAlignment=VerticalAlignment.Stretch;
+            main.Children.Add(editor);
+            if(!preview)ActionButton("Last answer",delegate{
+                if(String.IsNullOrWhiteSpace(lastReply)){Tell("No answer to bring in yet.");return;}
+                Draft("Last answer",lastReply);
+            });
+            search.TextChanged+=delegate{RefreshNotes();};
+            Closing+=(s,e)=>{if(!Discard())e.Cancel=true;};
+            InitHistory();InitTeaching();InitCoach();InitTeam();
+            RefreshNotes();Tell(preview?"Offline preview. Start with a sample brief.":"Start a note or bring in the last answer.");
+        }
+        partial void InitHistory();
+        partial void InitTeaching();
+        partial void InitCoach();
+        partial void InitTeam();
+        void StyleWindow(Window view){
+            Ui.Paint(view,Window.BackgroundProperty,Token.Ground);
+            Ui.Paint(view,Window.ForegroundProperty,Token.Ink);
+            view.SetResourceReference(Window.FontFamilyProperty,"FontSans");view.FontSize=Theme.SizeBody;
+            view.SourceInitialized+=delegate{host.Chrome(view);};
+        }
+        static ScrollViewer ScrollArea(UIElement child){
+            return new ScrollViewer{Content=child,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+        }
+        static void DockTop(DockPanel pane,FrameworkElement row){
+            row.Margin=Theme.Below;DockPanel.SetDock(row,Dock.Top);pane.Children.Add(row);
+        }
+        void ActionButton(string label,Action action){
+            var b=Ui.Secondary(label,label,action);b.Margin=Theme.After;actions.Children.Add(b);
+        }
+        void Tell(string text){status.Text=text;}
+        void SampleBrief(){
+            Draft("Monday briefing","# Launch plan\r\nAction due tomorrow. Maya will review the budget.\r\n"+
+                "Risk. Venue approval is pending.\r\n\r\n# Budget\r\n120 + 80 = 210\r\n"+
+                "Owner needed for travel.\r\nWhich team will confirm the venue?");
+        }
+        bool Ask(string text){
+            return MessageBox.Show(this,text,Title,MessageBoxButton.YesNo,MessageBoxImage.Question,
+                MessageBoxResult.No)==MessageBoxResult.Yes;
+        }
+        void ResetUndo(){
+            foreach(var field in new[]{editor,title}){
+                field.IsUndoEnabled=false;
+                field.IsUndoEnabled=true;
+            }
+        }
+        bool Dirty(){
+            return title.Text.Trim()!=(active==null?"":active.Title) || editor.Text!=(active==null?"":active.Body);
+        }
+        bool Discard(){return !Dirty() || Ask("Discard your unsaved edits?");}
+        void RefreshNotes(){
+            results.Children.Clear();
+            foreach(var note in book.Find(search.Text)){
+                var item=Ui.Plain(note.Title,note.Title,delegate{OpenNote(note);});
+                item.Content=Ui.Text(note.Title,Theme.BodyStrong,Token.Ink);
+                item.HorizontalContentAlignment=HorizontalAlignment.Left;
+                item.ToolTip=note.Title+Environment.NewLine+DateTime.Parse(note.Updated).ToLocalTime().ToString("g");
+                results.Children.Add(item);
+            }
+            if(results.Children.Count==0)results.Children.Add(Ui.Note(search.Text==""?"No saved notes yet.":"No matching notes."));
+        }
+        void OpenNote(Notebook.Note note){
+            if(!Discard())return;
+            active=note;
+            editSource="Editor";
+            title.Text=note==null?"":note.Title;
+            editor.Text=note==null?"":note.Body;
+            ResetUndo();
+            Tell(note==null?"New note.":"Saved on this PC.");
+            if(note==null)title.Focus();else editor.Focus();
+        }
+        void Draft(string name,string body){
+            if(body.Length>editor.MaxLength){Tell("This answer is too long for a note.");return;}
+            if(!Discard())return;
+            active=null;editSource="Imported draft";title.Text=name;editor.Text=body;ResetUndo();
+            Tell("Review this draft and save it to keep it.");
+        }
+        void SaveNote(){
+            if(String.IsNullOrWhiteSpace(title.Text)){Tell("Give the note a title.");title.Focus();return;}
+            if(!Dirty()){Tell("No changes to save.");return;}
+            if(!ReviewEdit())return;
+            try{
+                active=book.Save(active,title.Text,editor.Text,editSource);
+                editSource="Editor";
+                title.Text=active.Title;search.Clear();RefreshNotes();Tell("Saved version "+active.Number+" on this PC.");
+            }catch(Exception){Tell("Could not save. Your draft is still open. Check storage or shorten the note.");}
+        }
+        bool ReviewEdit(){
+            bool allow=true;
+            PreviewChange(ref allow);
+            return allow;
+        }
+        partial void PreviewChange(ref bool allow);
+        void Delete(bool all){
+            if(!all && active==null){Tell("Open a saved note first.");return;}
+            if(!Ask(all?"Permanently delete all saved notes and history? Recipes and unsaved edits stay here.":
+                "Permanently delete this saved note and its history? Unsaved edits stay in a new draft."))return;
+            try{
+                bool keep=Dirty();
+                book.Remove(all?null:active);
+                active=null;editSource="Editor";
+                if(!keep){title.Clear();editor.Clear();}
+                ResetUndo();
+                search.Clear();RefreshNotes();Tell(keep?"Deleted. Your unsaved draft is still open.":"Deleted from the workspace.");
+            }catch(Exception){Tell("Could not delete. Check storage and try again.");}
+        }
+    }
+    async Task Check_Workspace(){
+        string folder=Path.Combine(Path.GetTempPath(),"workspace-"+Guid.NewGuid().ToString("N"));
+        try{
+            using(var first=new Notebook(folder)){
+                first.Save(null,"Monday","sample private phrase");
+                if(System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(folder,"workspace.dat"))).Contains("sample private phrase"))
+                    throw new Exception("Plain text note");
+            }
+            using(var book=new Notebook(folder)){
+                var note=book.Find("MONday phrase").Single();
+                var room=new Workspace(this,book);
+                try{room.Show();await Task.Delay(180);Snapshot("workspace",room);room.CheckWalkthrough();}
+                finally{room.Close();}
+                book.Remove(null);
+                if(book.Find("").Any())throw new Exception("Deleted note remained");
+            }
+        }finally{
+            foreach(var file in new[]{"workspace.dat","workspace.dat.lock"})File.Delete(Path.Combine(folder,file));
+            if(Directory.Exists(folder))Directory.Delete(folder);
+        }
+    }
+}

@@ -159,6 +159,7 @@ partial class Desktop {
         if(!closing && Floating)await Run();
     }
     void Compact(){
+        if(workspaceOpen)return;
         if(Prefs.Visibility==Visibility.Visible || reviewing)return;
         if(bubble==null)CreateCompanion();
         PositionBar();bubble.Show();SetWindowDisplayAffinity(new WindowInteropHelper(bubble).Handle,Demo?0u:0x11u);win.Hide();bubble.Activate();Expand(true);

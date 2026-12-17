@@ -175,6 +175,7 @@
     <TextBlock Text="Jump Master" Margin="{DynamicResource Before}" VerticalAlignment="Center" FontWeight="SemiBold"/>
    </StackPanel>
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+    <Button Name="WorkspaceButton" Content="Workspace" Margin="{DynamicResource After}"/>
     <Button Name="OpenBar" Content="Open companion" Margin="{DynamicResource After}"/>
     <Button Name="Settings" Content="&#xE713;"/>
    </StackPanel>
