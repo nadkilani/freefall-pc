@@ -68,12 +68,12 @@ partial class Desktop {
         if(!TaskChange.SameTask(correctionPlan.Identity,correctionPlan.Mode,chosen,mode))return false;
         if(!TargetStillThere()){Add("Issue","The app closed, so the task stopped.");Stop();return true;}
         if(ChangeTooLong(text)){
-            // The omitted words might prohibit the next step. Stop the old
-            // plan too, and consume Submit so it cannot start a replacement.
-            Stop();
+            // Never send a shortened, different change (its last words might
+            // forbid the next step). The task goes on as it was; Stop is there.
+            // Consume Submit so it cannot stop the task and start a new one.
             if(Prompt.Text.Length==0)Prompt.Text=text;
             workTyping=true;
-            Add("Issue","Stopping the task. No change sent. Shorten your change to 500 characters or fewer and check the app before restarting.");
+            Add("Issue","No change sent. Shorten your change to 500 characters or fewer. The task goes on as planned; Stop ends it.");
             return true;
         }
         string id="change-"+(++correctionSeq);

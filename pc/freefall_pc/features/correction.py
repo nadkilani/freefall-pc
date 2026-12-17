@@ -299,10 +299,9 @@ def correct(ctx, msg):
     if ctx.stopping:
         return
     if isinstance(msg.get("text"), str) and len(msg["text"].strip()) > MAX_TEXT:
-        # Older clients can bypass desktop validation. Never apply a prefix
-        # or let the prior plan continue after losing a possible constraint.
-        _refuse(ctx, token, "Stopping the task. Shorten your change to 500 characters or fewer.")
-        ctx.stop()
+        # Older clients can bypass desktop validation. Never apply a prefix:
+        # refuse it whole, like any other change that cannot be taken.
+        _refuse(ctx, token, "No change sent. Shorten your change to 500 characters or fewer.")
     elif text is None:
         _refuse(ctx, token, "Type the change first.")
     elif not _enabled(ctx):

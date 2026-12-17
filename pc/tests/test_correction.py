@@ -375,12 +375,12 @@ def test_the_request_is_text_with_no_risk_words():
     assert correction.clean(None) is None and correction.clean("") is None
 
 
-def test_long_change_stops_without_applying_a_prefix(ctx):
+def test_long_change_is_refused_whole_and_the_task_goes_on(ctx):
     started(ctx)
     edge = "x" * 499 + "\U0001F680"
     assert correction.clean(edge) == edge
     assert correction.clean(edge + "!") is None
     correction.correct(ctx, {"op": "correct", "id": "t", "text": edge + " do not click"})
-    assert ctx.stopping and not ctx.sent
+    assert not ctx.stopping and not ctx.sent
     assert not correction._state(ctx)["texts"] and not changes_of(ctx, "held")
     assert "500" in changes_of(ctx, "refused")[0]["text"]
