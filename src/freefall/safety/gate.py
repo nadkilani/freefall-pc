@@ -192,9 +192,18 @@ _BETWEEN = (
     rf"(?:(?!{_OPEN}|{_STARTER})[^;&|\r\n]"
     r"|(?:\$\(|<\(|(?<![\w\]])=\()[^)]*+\)|`[^`]*+`)*?"
 )
+# Inside a substitution, the scan for the fetch stops where another shell
+# word opens a substitution of its own with nothing in between that its
+# match could not cross (`eval $(eval $(...`): that start finds the same
+# fetch, so stopping only skips the rescan that made `eval $(` repeated
+# take time with the square of its length. A backtick never stops it (it
+# ends the scan anyway), nor a fetch word, ; & | ) or a line break between
+# the shell word and its substitution (that start would not match).
+_SUB_OPEN = r"(?:\$\(|<\(|(?<![\w\]])=\()"
+_NEXT_START = rf"{_STARTER}(?:(?!{_OPEN}|{_STARTER}|{_FETCH})[^;&|\r\n)`])*?{_SUB_OPEN}"
 _REMOTE_SCRIPT = (
     rf"{_FETCH}(?:(?!{_FETCH})[^\r\n])*?(?:{_PIPE}|>\()\s*+{_TARGET}"
-    rf"|{_STARTER}{_BETWEEN}{_OPEN}[^)`]*?{_FETCH}"
+    rf"|{_STARTER}{_BETWEEN}{_OPEN}(?:(?!{_NEXT_START})[^)`])*?{_FETCH}"
     rf"|{_FETCH}\s++[^|\s](?:(?!{_FETCH})[^\r\n])*?(?:{_PIPE}|>\()\s*+{_INTERP_TARGET}"
     rf"|{_INTERP_RUNS}"
 )

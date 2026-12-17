@@ -186,7 +186,14 @@
   "call ",
   "$x=",
   "!x!",
-  "eval `"
+  "eval `",
+  "eval $(",
+  "sh $(",
+  ". $(",
+  "source <(",
+  "eval =(",
+  "bash -c $(",
+  "eval $(sh $("
  ],
  "sizes": [
   10,
