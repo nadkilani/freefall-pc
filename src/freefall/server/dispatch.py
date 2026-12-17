@@ -439,8 +439,10 @@ RECOVERY_HINTS = {
     # Windows open (#18): nothing was opened for any of these.
     "open_not_approved": "the user did not name that in the request or approve it, so it was not opened. Do "
     "the task in the shared app, or ask the user with say to name what to open.",
-    "open_refused": "that cannot be opened on this PC: only an app by the name Start shows, a folder, or an "
-    "https link. Never a shell, a script, a file, a network path or another kind of link.",
+    # What clients/core/src/open.rs `classify` lets through.
+    "open_refused": "that cannot be opened on this PC: only an app by the name Start shows, a folder, an "
+    "http or https link, or a mailto: address (a draft, never sent). Never a shell, a script, a file, a "
+    "network path or another kind of link.",
     "open_unavailable": "this session cannot open apps, folders or links. Do the task in the shared app, or "
     "tell the user with say what to open.",
     # Windows keys: "delete" means Backspace in some places and Delete in others.
