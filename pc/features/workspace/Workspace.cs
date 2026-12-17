@@ -94,6 +94,7 @@ partial class Desktop {
             DockTop(sidebar,Ui.Text("Project memory",Theme.SayLarge,Token.Ink));
             DockTop(sidebar,Ui.Note("Saved on this PC and encrypted for your Windows account."));
             DockTop(sidebar,Ui.Field("Search notes",search));
+            InitNoteSearch(sidebar);
             DockTop(sidebar,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
             DockTop(sidebar,Link(Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief)));
             DockTop(sidebar,Ui.Secondary("Files","Import, update or restore a file",OpenFiles));
@@ -188,7 +189,7 @@ partial class Desktop {
         void RefreshNotes(){
             results.Children.Clear();
             foreach(var note in book.Find(search.Text)){
-                var item=Ui.Plain(note.Title,note.Title,delegate{OpenNote(note);});
+                var item=Ui.Plain(note.Title,note.Title,delegate{OpenSearchResult(note);});
                 item.Content=Ui.Text(note.Title,Theme.BodyStrong,Token.Ink);
                 Link(item);
                 item.ToolTip=note.Title+Environment.NewLine+DateTime.Parse(note.Updated).ToLocalTime().ToString("g");
