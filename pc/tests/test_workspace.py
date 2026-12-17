@@ -182,6 +182,30 @@ def test_coach_reasons_and_exact_replacement_spans(tmp_path):
     ""","EditorHints.cs")
 
 
+def test_coach_locates_pasted_totals_and_skips_ambiguous_ranges(tmp_path):
+    run_checks(tmp_path, r"""
+        const string header="Project\tHours\tCost\r\n";
+        const string data="West\t2\t10.50\r\nEast\t3\t-2.25\r\n";
+        const string body="Report\r\n"+header+data+"Total\t  6 \t 9.00 \r\nDone";
+        var first=EditorHint.Check(body,0);
+        Expect(first.Reason.Contains("Column 2") && first.Reason.Contains("lines 3 to 4"));
+        Expect(first.Replacement=="5" && body.Substring(first.Start,first.Length)=="6");
+        var second=EditorHint.Check(body,first.Start+first.Length);
+        Expect(second.Replacement=="8.25" && body.Substring(second.Start,second.Length)=="9.00");
+        Expect(EditorHint.Check(body,second.Start+second.Length)==null);
+        var fixedText=body.Remove(second.Start,second.Length).Insert(second.Start,second.Replacement)
+            .Remove(first.Start,first.Length).Insert(first.Start,first.Replacement);
+        Expect(fixedText.EndsWith("Total\t  5 \t 8.25 \r\nDone") && EditorHint.Check(fixedText,0)==null);
+        foreach(var cell in new[]{"","$20","1,200","=A1+A2","3%","1e3","12:00"})
+            Expect(EditorHint.Check(header+data.Replace("10.50",cell)+"Total\t5\t0",0)==null);
+        Expect(EditorHint.Check(header+data+"Total\t0\t0\nNext\t3\t2",0)==null);
+        Expect(EditorHint.Check(header+data.Replace("West","Subtotal")+"Total\t0\t0",0)==null);
+        Expect(EditorHint.Check(header+data.Replace("East\t3","East")+"Total\t0\t0",0)==null);
+        Expect(EditorHint.Check("Team\tCount\nRed\t2\nRed\t2\nTotal\t4",0)==null);
+        Expect(EditorHint.Check("Report\nReport",0).Replacement=="");
+    ""","EditorHints.cs")
+
+
 def test_blank_lines_and_later_edits_of_substituted_text(tmp_path):
     run_checks(tmp_path, r"""
         var steps=new Notebook.Lesson();

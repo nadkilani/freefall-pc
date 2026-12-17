@@ -276,6 +276,8 @@ Saved notes, revisions and recipes share a Windows-account-encrypted file at `%L
 
 **Check draft** runs only in the open workspace and starts off every time. It flags repeated lines, unresolved inputs, simple decimal additions and dates written as YYYY-MM-DD followed by an English weekday. It can miss mistakes. Corrections require review.
 
+Paste a spreadsheet range into the draft to check column totals. Include a header, at least two labeled rows and a final row labeled **Total**. Keep the tabs between cells. The hint shows the column number, line range and sum. Choose **Locate** to select the suspect value or **Review fix** to preview a change to that cell in the draft. Columns with blanks, formulas, currency symbols or thousands separators are skipped. The original spreadsheet stays untouched.
+
 ### File checkpoints
 
 Under Workspace, choose **Files**. **Read into draft** reads a selected local UTF-8 .txt or .md file of up to 32,000 characters. To update an existing file, choose **Update from draft**, select the destination, inspect both versions and confirm. No Save note operation writes to a source file.
