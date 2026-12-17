@@ -93,11 +93,18 @@ pub struct FakeAccessibility {
     /// What `focus` answers, and for which target it was asked.
     pub focus: Rc<RefCell<Option<Focus>>>,
     pub focus_reads: Rc<RefCell<Vec<TargetBinding>>>,
+    /// The next this many tree reads fail, as a hung app's would.
+    pub fail_trees: Rc<RefCell<u32>>,
 }
 
 impl Accessibility for FakeAccessibility {
     fn tree(&mut self, target: TargetBinding, _region: [f64; 4], _frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
         self.reads.borrow_mut().push(target);
+        let mut fail = self.fail_trees.borrow_mut();
+        if *fail > 0 {
+            *fail -= 1;
+            return Err("UIA: element not available (0x80040201) at C:\\Users\\me (fake)".into());
+        }
         Ok(self.tree.borrow().clone())
     }
     fn act(&mut self, _target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
@@ -226,6 +233,7 @@ pub struct FakeHandles {
     pub pointer: Rc<RefCell<Option<Point>>>,
     pub frontmost: Rc<RefCell<Option<TargetBinding>>>,
     pub opened: Rc<RefCell<Vec<OpenTarget>>>,
+    pub fail_trees: Rc<RefCell<u32>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -260,6 +268,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         pointer: input.pointer.clone(),
         frontmost: probe.frontmost.clone(),
         opened: input.opened.clone(),
+        fail_trees: ax.fail_trees.clone(),
     };
     (
         Backends {

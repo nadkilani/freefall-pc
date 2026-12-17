@@ -251,7 +251,10 @@ def match(
                     link = retry
             if link:
                 return Intent("open", text=link)
-    s = request.replace("’", "'").rstrip(" .!").strip()
+    whole = request.replace("’", "'").rstrip()
+    s = whole.rstrip(" .!").strip()
+    if s.endswith("+") and len(whole) > len(s) and not whole[len(s)].isspace():
+        s += whole[len(s)]  # "press ctrl+." names the period key; only a dot after it ends the sentence
     if not s:
         return None
     low = s.lower()

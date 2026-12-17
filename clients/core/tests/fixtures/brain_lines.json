@@ -302,6 +302,11 @@
   "keys": 2
  },
  {
+  "line": "press control+.",
+  "verb": "press",
+  "keys": 2
+ },
+ {
   "line": "press backtick",
   "verb": "press",
   "keys": 1

@@ -1672,6 +1672,7 @@ fn failing_ax_session() -> (
             reads: h.ax_reads.clone(),
             focus: h.focus.clone(),
             focus_reads: h.focus_reads.clone(),
+            fail_trees: h.fail_trees.clone(),
         },
         fails: fails.clone(),
     });

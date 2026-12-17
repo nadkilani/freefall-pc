@@ -607,7 +607,7 @@ impl<T: Transport> Client<T> {
         let target = self.binding().ok_or("no_target_app")?;
         self.b.capture.refresh();
         let display = self.cfg.scope.display();
-        let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
+        let bounds = self.b.capture.display_bounds(display).ok_or("stale_target")?;
         let plan = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows())
             .map_err(|_| "stale_target")?;
         let (_, mapping) = self.frames.iter().find(|(n, _)| *n == seq).ok_or("stale_target")?;
@@ -615,11 +615,13 @@ impl<T: Transport> Client<T> {
         if mapping.region != plan.region || *serial != self.table_serial {
             return Err("stale_target".into());
         }
-        let fresh = self.b.capture.grab(display, &plan)?;
+        let fresh = self.b.capture.grab(display, &plan);
+        let fresh = fresh.map_err(|why| read_failed(&mut self.log, "grab", why))?;
         if !self.guard.allow(fresh.owner, self.b.probe.as_ref()) || fresh.jpeg != *jpeg {
             return Err("stale_target".into());
         }
-        let tree = self.b.ax.tree(target, plan.region, mapping.frame)?;
+        let tree = self.b.ax.tree(target, plan.region, mapping.frame);
+        let tree = tree.map_err(|why| read_failed(&mut self.log, "table", why))?;
         let table = privacy::element_table(&tree, target, mapping.frame).0;
         if self.last_table.as_ref() != Some(&(table, mapping.frame)) {
             return Err("stale_target".into());
@@ -855,14 +857,15 @@ impl<T: Transport> Client<T> {
         if self.scoped_takeover {
             self.b.capture.refresh();
             let display = self.cfg.scope.display();
-            let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
+            let bounds = self.b.capture.display_bounds(display).ok_or("stale_target")?;
             let plan = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows()).map_err(|_| "stale_target")?;
             let planned = self.frames.iter().find(|(seq, _)| Some(*seq) == c.frame_seq).ok_or("stale_target")?;
             if planned.1.region != plan.region || m.region != plan.region {
                 return Err("stale_target".into());
             }
         }
-        let tree = self.b.ax.tree(target, m.region, m.frame)?;
+        let tree = self.b.ax.tree(target, m.region, m.frame);
+        let tree = tree.map_err(|why| read_failed(&mut self.log, "table", why))?;
         let (now, _) = privacy::element_table(&tree, target, m.frame);
         let same = |e: &AxElement| {
             e.role == el.role
@@ -1085,6 +1088,15 @@ impl<T: Transport> Drop for Client<T> {
     }
 }
 
+/// A screen or element re-read the OS failed for a moment, right before
+/// acting: nothing is posted, and the command is refused as stale_target,
+/// which the brain answers with a fresh frame. The OS's own words stay in
+/// the local log: they can name paths or windows and are no model input.
+fn read_failed(log: &mut Vec<String>, what: &str, why: String) -> String {
+    log.push(format!("re-read failed ({what}): {why}"));
+    "stale_target".into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1127,3 +1139,4 @@ mod tests {
         assert_eq!(refusal_hint(&mixed), None, "both families: no guess");
     }
 }
+

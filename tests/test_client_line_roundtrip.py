@@ -85,6 +85,7 @@ SPOKEN = [
     "press plus",
     "press comma",
     "press ctrl+,",
+    "press ctrl+.",
     "press backtick",
     "press ctrl+`",
     "press ctrl shift t",
