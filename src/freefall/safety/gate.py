@@ -1577,6 +1577,34 @@ def confirms(text: str) -> bool:
     return bool(CONFIRMS.search(normalize(text).replace("_", " ")))
 
 
+# Button names that throw unsaved work away or start paying, under a verb
+# the risk words do not have (dalu951's labelled set, English part). "Don't
+# Save" discards a document's changes, so it is not backing out (BACKS_OUT
+# leaves it out). The name floor asks for these whatever the score.
+FLOOR_WORDS = re.compile(
+    r"\b(discard(?:s|ing)?|don['’]?t\s+save|free\s+trial|"
+    r"upgrad(?:e|es|ing)|donat(?:e|es|ing|ions?))\b",
+    re.I,
+)
+# A price on a button or menu item ("Rent $3.99", "Donate €10", "Buy for
+# 4,99 EUR"): pressing it pays.
+PRICE = re.compile(r"[$€£¥]\s?\d|\d(?:[\d.,]*\d)?\s?(?:[$€£¥]|(?:usd|eur|gbp|chf)\b)", re.I)
+_PRESS_ROLES = ("button", "menuitem", "menubaritem")
+
+
+def floor_word(text: str) -> bool:
+    """A name that throws unsaved work away or pays (FLOOR_WORDS)."""
+    return bool(FLOOR_WORDS.search(normalize(text).replace("_", " ")))
+
+
+def priced_button(el: object) -> bool:
+    """A button or menu item with a price in one of its names."""
+    if not isinstance(el, dict):
+        return False
+    role = str(el.get("role") or "").lower().removeprefix("ax")
+    return role in _PRESS_ROLES and any(PRICE.search(n) for n in element_names(el))
+
+
 def secure_field(el: object) -> bool:
     """A password field as a client reports it: role or subrole with
     "secure" in it (macOS AXSecureTextField, the Windows client's
@@ -1861,13 +1889,17 @@ class SafetyGate:
         help "Move to Trash", a Submit button) or say it confirms (button
         "Confirm", "Approve"); or a button in a dialog whose title or text is
         risky (OK under "Delete Report 12?"), unless the button backs out
-        (Cancel, No)."""
-        if under and (risky(under) or confirms(under)):
+        (Cancel, No). Also a name that discards unsaved work or pays
+        (FLOOR_WORDS: "Don't Save", "Discard", "Upgrade"), and a button or
+        menu item with a price on it."""
+        if under and (risky(under) or confirms(under) or floor_word(under)):
             return f"target is {under}"
         for el in SafetyGate._elements(cmd, targets):
             names = element_names(el)
-            if any(risky(n) or confirms(n) for n in names):
+            if any(risky(n) or confirms(n) or floor_word(n) for n in names):
                 return f"target is {element_describe(el)}"
+            if priced_button(el):
+                return f"target is {element_describe(el)} (a price)"
             dialog = element_dialog(el)
             if dialog and risky(dialog) and not BACKS_OUT.match(element_name(el)):
                 return f"target is {element_describe(el)} in dialog {quote(dialog[:80])}"

@@ -252,11 +252,13 @@ def test_a_refused_release_keeps_the_button_down_if_the_move_back_fails(monkeypa
 DIALOG = "Delete “Report 12”? This cannot be undone."
 
 
+# "Don't Save" is not here: it drops the document's changes, so it asks
+# (FLOOR_WORDS in safety/gate.py, test_gate_floor.py).
 @pytest.mark.parametrize(
     "name",
     [
-        "Don’t Save",
-        "Don't Save",
+        "Don’t Allow",
+        "Don't Allow",
         "Fermer",
         "Schließen",
         "Cerrar",
