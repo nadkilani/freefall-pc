@@ -589,6 +589,18 @@ impl<'a> RunEnd<'a> {
     }
 }
 
+fn next_refresh<T: Transport>(c: &Client<T>, interval: Duration) -> Duration {
+    if c.refresh_due { interval.min(c.fastest_refresh()) } else { interval }
+}
+
+// An otherwise quiet connection should wake for the next frame. Still poll
+// for stop and completion before capturing, even if the frame is overdue.
+fn frame_poll(remaining: Duration, since_frame: Duration, due: Duration) -> Duration {
+    remaining
+        .min(Duration::from_millis(100))
+        .min(due.saturating_sub(since_frame).max(Duration::from_millis(1)))
+}
+
 /// Serve a Live session: send frames and run the commands the Live model's
 /// tools send, until the brain reports Live off (an error when it says why,
 /// such as a provider that could not connect), the person presses Esc twice,
@@ -605,7 +617,8 @@ fn wait_for_live<T: Transport>(
     let mut idle = 0;
     let mut interval = c.refresh_interval(&mut idle);
     loop {
-        let remaining = budget.saturating_sub(elapsed());
+        let now = elapsed();
+        let remaining = budget.saturating_sub(now);
         if remaining.is_zero() {
             output("live: the time limit was reached".into());
             return Ok(());
@@ -614,7 +627,8 @@ fn wait_for_live<T: Transport>(
         if c.stopped() {
             return Ok(());
         }
-        let event = match c.pump(remaining.min(Duration::from_millis(100))) {
+        let wait = frame_poll(remaining, now.saturating_sub(last_frame), next_refresh(c, interval));
+        let event = match c.pump(wait) {
             Ok(event) => event,
             Err(e) => return closed_or(c, e, &mut output),
         };
@@ -638,7 +652,8 @@ fn wait_for_live<T: Transport>(
         if now >= budget {
             continue; // said at the top of the loop
         }
-        let due = if c.refresh_due { interval.min(c.fastest_refresh()) } else { interval };
+        // A command handled by pump may have moved the deadline forward.
+        let due = next_refresh(c, interval);
         if now.saturating_sub(last_frame) >= due {
             c.refresh_due = false;
             interval = match c.capture_once() {
@@ -688,7 +703,8 @@ fn wait_for_task<T: Transport>(
     let mut idle = 0;
     let mut interval = c.refresh_interval(&mut idle);
     loop {
-        let remaining = budget.saturating_sub(elapsed());
+        let now = elapsed();
+        let remaining = budget.saturating_sub(now);
         if remaining.is_zero() {
             break;
         }
@@ -696,7 +712,8 @@ fn wait_for_task<T: Transport>(
         if c.stopped() {
             return Ok(());
         }
-        let event = c.pump(remaining.min(Duration::from_millis(100)))?;
+        let wait = frame_poll(remaining, now.saturating_sub(last_frame), next_refresh(c, interval));
+        let event = c.pump(wait)?;
         for hint in c.ink_hints.drain(..) {
             output(format!("guide (frame pixels, no overlay): {hint}"));
         }
@@ -711,7 +728,7 @@ fn wait_for_task<T: Transport>(
         if now >= budget {
             break;
         }
-        let due = if c.refresh_due { interval.min(c.fastest_refresh()) } else { interval };
+        let due = next_refresh(c, interval);
         if now.saturating_sub(last_frame) >= due {
             c.refresh_due = false;
             interval = if c.capture_once()? {
@@ -844,6 +861,17 @@ mod tests {
             assert!(h.posted.borrow().is_empty());
             assert!(h.acted.borrow().is_empty());
         }
+    }
+
+    #[test]
+    fn frame_polls_end_at_the_first_deadline() {
+        let ms = Duration::from_millis;
+        assert_eq!(frame_poll(ms(500), ms(219), ms(250)), ms(31));
+        assert_eq!(frame_poll(ms(500), ms(219), ms(1500)), ms(100));
+        assert_eq!(frame_poll(ms(500), ms(1497), ms(1500)), ms(3));
+        assert_eq!(frame_poll(ms(500), ms(251), ms(250)), ms(1));
+        assert_eq!(frame_poll(ms(8), ms(219), ms(250)), ms(8));
+        assert_eq!(frame_poll(ms(500), ms(499), ms(560)), ms(61));
     }
 
     #[test]
