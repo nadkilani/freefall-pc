@@ -42,7 +42,45 @@ FIXTURE = t.FIXTURE
 
 # Lines appended to the fixture when missing: (line, windows key names).
 # Parsed at 1280 x 800, index 0, without an element table.
-EXTRA_LINES: list[tuple[str, bool]] = []
+EXTRA_LINES: list[tuple[str, bool]] = [
+    # A second command on the same line is refused; notes and key words are not commands.
+    *(
+        (line, False)
+        for line in (
+            "move 10 20 click 30 40",
+            "double 10 20 press return",
+            "drag 1 2 3 4 click 5 6",
+            "scroll 10 20 0 -5 click 30 40",
+            "wait 500 click 10 20",
+            "press return click 10 20",
+            "press ctrl+a click 1 2",
+            "hold shift click 10 20",
+            "release shift click 10 20",
+            "release all click 10 20",
+            "hold mouse left click 10 20",
+            "inspect 10 10 20 20 click 1 1",
+            "copy 10 10 20 20 click 1 1",
+            "move 10 20 to open the menu",
+            "move 10 20 then CLICK",
+            "press enter key",
+            "hold shift key",
+            "press tab twice",
+            "wait 500 ms",
+            "release all now",
+            "move 10 72 [release where pressed]",
+            "move 10 72 [release where pressed, click is noted]",
+            'drag 10 16 70 74 (button "Open (PDF)" in dialog "Save")',
+            'drag 10 16 70 74 (button "it\'s" [x]) click 1 2',
+            "press enter (to submit) then type x",
+            'move 10 20 "(click"',
+            "move 10 20 'click",
+            "move 10 20 (click",
+            "hold mouse left  [release where pressed]",
+            "inspect 1 2 3 4  [box]",
+            "scroll 10 20 0 300 then rect 1 2 3 4",
+        )
+    ),
+]
 
 # Streamed sessions appended when missing: the feeds (a None is a flush; a
 # flush always ends the session), parsed at 1280 x 800 in pixels unless the
