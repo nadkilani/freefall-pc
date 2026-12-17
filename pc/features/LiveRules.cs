@@ -64,9 +64,35 @@ static class LiveRules {
     public static bool SendMicrophone(bool muted,bool headphones,bool replyPlaying){
         return !muted && (headphones || !replyPlaying);
     }
-    // What the companion says while a Live session runs.
+    // What the companion says while a Live session runs. "Listening" from the
+    // moment the microphone is open, while the session still connects too:
+    // what is said then is kept and heard (EarlyAudio).
     public static string MicState(bool microphoneOpen,bool muted){
-        return muted?"Muted":microphoneOpen?"Live \u00B7 mic on":"Live";
+        return muted?"Muted":microphoneOpen?"Listening":"Live";
+    }
+
+    // ---- starting and ending
+    public const int Start=0, End=1, Ignore=2;
+    // What the Live control or the talk shortcut does now. While a start is
+    // under way (from the press until the worker runs) a repeated press does
+    // nothing: it can neither start a second session nor end the one starting.
+    public static int Press(bool sessionOn,bool starting){
+        if(starting)return Ignore;
+        return sessionOn?End:Start;
+    }
+    // The last start, after the press, as one plain line for the Live
+    // control's tooltip: each stage that was reached, in ms. Null when none.
+    public static readonly string[] Stages={"listening","worker_ready","client_connected","first_frame","live_on","first_audio"};
+    static readonly string[] StageNames={"microphone open","worker ready","screen client connected","first screen frame","Live connected","model hearing you"};
+    public static string StartSummary(IDictionary<string,double> ms){
+        if(ms==null)return null;
+        var parts=new List<string>();
+        for(int i=0;i<Stages.Length;i++){
+            double v;
+            if(ms.TryGetValue(Stages[i],out v) && v>=0 && !Double.IsNaN(v) && !Double.IsInfinity(v))
+                parts.Add(StageNames[i]+" "+Math.Round(v).ToString("0",System.Globalization.CultureInfo.InvariantCulture)+" ms");
+        }
+        return parts.Count==0?null:"Last start, after the press: "+String.Join(", ",parts)+".";
     }
 
     // ---- the pointer marker (`cursor {x, y, state}` in physical pixels)

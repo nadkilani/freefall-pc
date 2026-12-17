@@ -394,6 +394,18 @@ partial class Desktop {
         On("stopped",e=>{cancelled=true;});
         On("done",e=>{finished=true;});
     }
+    // The key under which the dialog about what is shared is remembered for this scope and service.
+    string SharedKeyFor(int index,bool liveRun){
+        string service=cfg.Vendor==7?Current:Current+" "+cfg.Models[cfg.Vendor];
+        if(liveRun)service=LiveName+" and "+service;
+        return LiveRules.SharedKey(service,LiveRules.ScopeKind(identities[index],MonitorMap.Prefix));
+    }
+    // The worker's command line; `warm` starts it ahead of its request (features/WarmWorker.cs).
+    static ProcessStartInfo WorkerStart(bool warm){
+        return new ProcessStartInfo(Path.Combine(Root,"runtime","python.exe"),"-I -B bridge.py"+(warm?" --warm":"")){
+            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.Combine(Root,"runtime"),
+            RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8 };
+    }
     async Task Run(bool resume=false){
         if(paused && !resume)return;
         bool inSession=live;
@@ -427,9 +439,7 @@ partial class Desktop {
         if(!Demo){
             if(NeedsKey(cfg.Vendor) && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
             // What is shared and with which service is asked once per service and kind of scope, then remembered.
-            string service=cfg.Vendor==7?Current:Current+" "+cfg.Models[cfg.Vendor];
-            if(liveRun)service=LiveName+" and "+service;
-            string sharedKey=LiveRules.SharedKey(service,LiveRules.ScopeKind(identities[index],MonitorMap.Prefix));
+            string sharedKey=SharedKeyFor(index,liveRun);
             if(!LiveRules.Seen(cfg.SharedSeen,sharedKey)){
                 string shown=scope.Replace("   ·   "," · ");
                 string sees=ScreenAt(index)?ShareWords(index,1):"the visible windows and controls of the app you share.";
@@ -475,9 +485,6 @@ partial class Desktop {
         plan.Task=task; Raise(TaskStarting,plan);
         Status.Text=Ui.Facts(Demo?"Running offline demo":cfg.Vendor==7?"Reading "+name+" on this PC":"Sharing "+(ScreenAt(index)?ShareWords(index,3):name)+" with "+(liveRun?LiveName:Current),"Esc twice to stop");
         if(liveRun)Add("Live",LiveName);else Add("Request",task);
-        var start=new ProcessStartInfo(Path.Combine(Root,"runtime","python.exe"),"-I -B bridge.py"){
-            UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.Combine(Root,"runtime"),
-            RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8 };
         try{
             var fields=new Dictionary<string,object>{{"vendor",Vendors[cfg.Vendor]},{"model",cfg.Models[cfg.Vendor]},{"key",cfg.Keys[cfg.Vendor]},
                 {"task",task},{"context",prior},{"instructions",cfg.Instructions},{"desktop",true},{"mode",Modes[mode]},{"app",name},
@@ -485,7 +492,8 @@ partial class Desktop {
             foreach(var fill in requestHooks)fill(plan,fields);
             var request=json.Serialize(fields);
             if(live){CancelPreview();dispatchAt=speechClock.ElapsedMilliseconds;}
-            using(worker=Process.Start(start)){
+            // The worker started ahead, if one is waiting (it has loaded everything), else a new one.
+            using(worker=TakeSpare()??Process.Start(WorkerStart(false))){
                 PauseState();if(Floating)Expand(false);else UpdateFloat();
                 var errors=worker.StandardError.ReadToEndAsync();
                 var bytes=Encoding.UTF8.GetBytes(request+"\n");

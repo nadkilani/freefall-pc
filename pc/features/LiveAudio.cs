@@ -124,6 +124,49 @@ sealed class PcmChunker {
     }
 }
 
+// Microphone audio heard before the worker takes it (Live.cs holds it from the
+// click until the worker says worker_ready): kept in order, the newest
+// `Seconds` only, and given back joined into lines of at most `max` bytes.
+// The worker keeps what comes after that the same way until the session is up.
+sealed class EarlyAudio {
+    public const int Seconds=15;
+    readonly Queue<byte[]> parts=new Queue<byte[]>();
+    readonly int limit;
+    public int Bytes {get; private set;}       // kept now
+    public long Dropped {get; private set;}    // let go from the oldest end
+    public long Kept {get; private set;}       // ever kept
+    public EarlyAudio(int seconds){limit=LivePcm.BytesPerSecond*Math.Max(1,seconds);}
+    public EarlyAudio():this(Seconds){}
+    public int Limit{get{return limit;}}
+    public void Add(byte[] pcm){
+        if(pcm==null || pcm.Length==0)return;
+        parts.Enqueue(pcm);Bytes+=pcm.Length;Kept+=pcm.Length;
+        while(Bytes>limit){var old=parts.Dequeue();Bytes-=old.Length;Dropped+=old.Length;}
+    }
+    // Everything kept, oldest first, in lines of at most `max` bytes (an even
+    // number). Empties the buffer.
+    public List<byte[]> Drain(int max){
+        max=Math.Max(2,max&~1);
+        var output=new List<byte[]>();
+        var now=new MemoryStream();
+        while(parts.Count>0){
+            var part=parts.Dequeue();
+            if(now.Length>0 && now.Length+part.Length>max){output.Add(now.ToArray());now.SetLength(0);}
+            int at=0;
+            while(part.Length-at+now.Length>max){
+                int take=max-(int)now.Length;
+                now.Write(part,at,take);at+=take;
+                output.Add(now.ToArray());now.SetLength(0);
+            }
+            now.Write(part,at,part.Length-at);
+        }
+        if(now.Length>0)output.Add(now.ToArray());
+        Bytes=0;
+        return output;
+    }
+    public void Clear(){parts.Clear();Bytes=0;}
+}
+
 // What the speaker has queued, by the clock: the voice plays until `Until`.
 // The echo rule asks it whether the reply is still playing (plus a short tail
 // for the room), and an interrupt sets it back to now.

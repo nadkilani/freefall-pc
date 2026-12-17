@@ -24,6 +24,13 @@ using System.Windows.Shapes;
 //
 // Start: the Live control on the home screen or in the companion, the talk
 // shortcut when a Live key is set, or the wake word in a hands-free session.
+// The microphone opens on the press and the companion says "Listening" at
+// once; what is said while the worker and the Live session start is kept in
+// order (EarlyAudio: the newest 15 s here until the worker says worker_ready,
+// then in the worker until the session is up) and heard first. Only when the
+// first-time dialog about what is shared will ask does the microphone wait
+// for it. A press while a start is under way does nothing (LiveRules.Press).
+// A worker is started ahead when a Live key is saved (WarmWorker.cs).
 // End: End, Stop, Esc twice (the native client) or the worker ending. No time
 // limit and no dialog per session: what is shared is shown once (App.cs).
 //
@@ -45,12 +52,19 @@ partial class Desktop {
     bool liveStarting;                        // the next Run is a Live session
     ILiveMicrophone liveMic;
     LiveVoice liveVoice;
-    bool liveOn, liveMuted;                   // a Live session runs; its microphone is muted
+    bool liveOn, liveMuted;                   // a Live session runs (from the press); its microphone is muted
+    bool livePending;                         // from the press until the worker runs (or the start is given up)
+    bool liveWorkerReady;                     // the worker takes audio (live_timing worker_ready)
+    readonly EarlyAudio liveEarly=new EarlyAudio();
     long liveSeq;
     readonly Stopwatch liveClock=Stopwatch.StartNew();
-    // Seams: the self-test gives a WAV microphone and a null speaker.
+    // The start's stages in ms after the press (LiveRules.StartSummary).
+    readonly Stopwatch liveStart=new Stopwatch();
+    readonly Dictionary<string,double> liveStages=new Dictionary<string,double>();
+    // Seams: the self-test gives a WAV microphone and a null speaker, and sees the audio lines.
     Func<ILiveMicrophone> newLiveMicrophone=delegate{return new WaveInMicrophone();};
     Func<ILiveSpeaker> newLiveSpeaker=delegate{return new WaveOutSpeaker();};
+    Func<Dictionary<string,object>,bool> sendLiveAudio;
 
     ComboBox liveProviderBox;
     PasswordBox liveKeyBox;
@@ -83,7 +97,8 @@ partial class Desktop {
         AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){
             if(plan.Live)LiveRules.AddLive(request,cfg.LiveProvider,"",cfg.LiveSpeak,LiveKeyNow);
         });
-        TaskStarting+=delegate(RunPlan plan){if(plan.Live)OpenLive();};
+        sendLiveAudio=fields=>Send("audio",fields);
+        TaskStarting+=delegate(RunPlan plan){if(plan.Live){livePending=false;OpenLive();}};
         TaskEnded+=delegate(TaskResult r){
             bool wasLive=liveOn;
             CloseLive();
@@ -98,6 +113,7 @@ partial class Desktop {
             LiveShow();
         });
         On("live_text",e=>LiveText(e.Data));
+        On("live_timing",e=>LiveTiming(e.Data));
         On("cursor",e=>CursorMark(e.Data));
 
         // The Live control on the home screen, beside the microphone.
@@ -121,9 +137,12 @@ partial class Desktop {
     async void StartOrEndLive(){
         try{await StartLiveVoice();}catch(Exception e){Add("Issue",e.Message);}
     }
-    // Start a Live session, or end the one running.
+    // Start a Live session, or end the one running. A press while one is
+    // starting is ignored: one session, and never one without its microphone.
     async Task StartLiveVoice(){
-        if(liveOn){EndLiveVoice();return;}
+        int press=LiveRules.Press(liveOn,livePending);
+        if(press==LiveRules.Ignore)return;
+        if(press==LiveRules.End){EndLiveVoice();return;}
         if(Busy || paused || reviewing || speech!=null || recording)return;
         if(!LiveReady){
             Restore();Edit();
@@ -131,23 +150,47 @@ partial class Desktop {
             return;
         }
         if(live)Disconnect("");   // hands-free gives the microphone to Live
-        liveStarting=true;
-        try{await Run();}finally{liveStarting=false;}
+        livePending=true;
+        liveStages.Clear();liveStart.Restart();
+        try{
+            // The microphone opens now, unless the first-time dialog will ask first:
+            // then it opens when the person allows it (TaskStarting).
+            if(!LiveAsksFirst())OpenLive();
+            liveStarting=true;
+            await Run();
+        }finally{
+            livePending=liveStarting=false;
+            // The session is over, or it never started (the dialog was declined,
+            // a check refused it): the microphone closes and what was kept goes.
+            CloseLive();
+            LiveShow();
+        }
     }
     void EndLiveVoice(){
         if(!liveOn)return;
+        if(!Busy){CloseLive();LiveShow();return;}
         Send("live_stop");
         Stop();
     }
+    // Would Run show the dialog about what is shared before this Live session?
+    bool LiveAsksFirst(){
+        int index=Scope.SelectedIndex;
+        if(index<0 || index>=identities.Count)return true;
+        return !LiveRules.Seen(cfg.SharedSeen,SharedKeyFor(index,true));
+    }
 
     // ---- devices
+    // Open the session's devices: on the press, or when the run starts. Opening twice keeps the first.
     void OpenLive(){
-        liveOn=true;liveMuted=false;liveSeq=0;
-        ILiveSpeaker speaker;
-        try{speaker=newLiveSpeaker();}
-        catch(Exception e){speaker=new NullSpeaker();Add("Voice","Replies are not spoken: "+e.Message);}
-        liveVoice=new LiveVoice(speaker,()=>liveClock.Elapsed.TotalMilliseconds);
+        if(!liveOn){
+            liveOn=true;liveMuted=false;liveSeq=0;liveWorkerReady=false;liveEarly.Clear();
+            ILiveSpeaker speaker;
+            try{speaker=newLiveSpeaker();}
+            catch(Exception e){speaker=new NullSpeaker();Add("Voice","Replies are not spoken: "+e.Message);}
+            liveVoice=new LiveVoice(speaker,()=>liveClock.Elapsed.TotalMilliseconds);
+        }
         OpenLiveMic();
+        if(liveMic!=null && liveMic.Open)LiveStage("listening");
         LiveShow();
     }
     void OpenLiveMic(){
@@ -170,7 +213,8 @@ partial class Desktop {
     }
     // When a Live worker ends, for any reason: the microphone and the speaker close.
     void CloseLive(){
-        liveOn=liveMuted=false;
+        liveOn=liveMuted=liveWorkerReady=false;
+        liveEarly.Clear();
         CloseLiveMic();
         var v=liveVoice;liveVoice=null;
         if(v!=null)try{v.Dispose();}catch(Exception){}
@@ -182,11 +226,35 @@ partial class Desktop {
         if(liveMuted)CloseLiveMic();else OpenLiveMic();
         LiveShow();
     }
-    // One microphone chunk to the worker, unless muted or the reply is playing on speakers.
+    // One microphone chunk to the worker, unless muted or the reply is playing on
+    // speakers. Before the worker takes audio it is kept here, in order.
     bool LiveAudioOut(byte[] pcm){
-        if(!liveOn || !Busy || liveVoice==null)return false;
+        if(!liveOn || liveVoice==null)return false;
         if(!LiveRules.SendMicrophone(liveMuted,cfg.LiveHeadphones,liveVoice.Playing))return false;
-        return Send("audio",new Dictionary<string,object>{{"pcm",Convert.ToBase64String(pcm)},{"seq",++liveSeq}});
+        if(!liveWorkerReady){liveEarly.Add(pcm);return true;}
+        return LiveAudioLine(pcm);
+    }
+    bool LiveAudioLine(byte[] pcm){
+        return sendLiveAudio(new Dictionary<string,object>{{"pcm",Convert.ToBase64String(pcm)},{"seq",++liveSeq}});
+    }
+    // `live_timing`: one stage of the start. At worker_ready the worker reads
+    // audio lines, so what was kept goes first, oldest first.
+    void LiveTiming(Dictionary<string,object> data){
+        object stage;
+        if(!data.TryGetValue("stage",out stage) || !(stage is string))return;
+        LiveStage((string)stage);
+        if((string)stage!="worker_ready" || !liveOn || liveWorkerReady)return;
+        liveWorkerReady=true;
+        foreach(var line in liveEarly.Drain(LivePcm.MaxChunkBytes))LiveAudioLine(line);
+    }
+    void LiveStage(string stage){
+        if(!liveStart.IsRunning || liveStages.ContainsKey(stage))return;
+        liveStages[stage]=liveStart.Elapsed.TotalMilliseconds;
+        string summary=LiveRules.StartSummary(liveStages);
+        if(summary==null)return;
+        string tip="Start or end live voice. "+summary;
+        if(liveHome!=null)liveHome.ToolTip=tip;
+        if(liveBar!=null)liveBar.ToolTip=tip;
     }
     void LiveVoiceIn(Dictionary<string,object> data){
         object pcm;
@@ -301,6 +369,7 @@ partial class Desktop {
         // The request a Live session sends, through the same hooks as a task.
         int savedProvider=cfg.LiveProvider;bool savedSpeak=cfg.LiveSpeak;string savedKey=cfg.LiveKey,savedGemini=cfg.Keys[3];
         var savedMic=newLiveMicrophone;var savedSpeaker=newLiveSpeaker;bool savedHeadphones=cfg.LiveHeadphones;
+        var savedSend=sendLiveAudio;
         var sink=new NullSpeaker();
         try{
             cfg.LiveProvider=0;cfg.LiveSpeak=true;cfg.LiveKey="";cfg.Keys[3]="gem-check";
@@ -314,12 +383,32 @@ partial class Desktop {
             foreach(var fill in requestHooks)fill(new RunPlan{Task="scroll down",Scope="notepad   \u00B7   1",App="notepad",Identity="1-1",Mode=3,Vendor=3},typed);
             expect(!typed.ContainsKey("live") && !typed.ContainsKey("live_key") && !typed.ContainsKey("whole"),"a typed task in one app sends no live and no whole");
 
-            // The session's devices, with a WAV microphone and a null speaker.
-            newLiveMicrophone=delegate{return new WavMicrophone(LivePcm.FromWav(LiveRuleChecks.Tone(16000,1,400)),true);};
+            // What is said before the worker takes audio: kept, then sent first, in order.
+            var heard=LivePcm.FromWav(LiveRuleChecks.Tone(16000,1,400));
+            var sent=new List<Dictionary<string,object>>();
+            sendLiveAudio=fields=>{sent.Add(fields);return true;};
+            newLiveMicrophone=delegate{return new WavMicrophone(heard,false);};
             newLiveSpeaker=delegate{return sink;};
+            liveStages.Clear();liveStart.Restart();
             OpenLive();
             expect(liveOn && liveMic!=null && liveMic.Open && liveVoice!=null,"Live opened its devices");
-            expect(states.ContainsKey("live") && states["live"].Item1=="Live \u00B7 mic on","the companion says the microphone is on");
+            expect(states.ContainsKey("live") && states["live"].Item1=="Listening","the companion says it is listening as soon as the microphone is open");
+            await Settle();   // the WAV source gave all its chunks at once; they reach LiveAudioOut on the dispatcher
+            expect(sent.Count==0 && liveEarly.Bytes==heard.Length,"before the worker takes audio it is kept: "+liveEarly.Bytes+" of "+heard.Length);
+            OpenLive();
+            expect(liveEarly.Bytes==heard.Length,"opening again keeps the session and what it heard");
+            Dispatch(new Dictionary<string,object>{{"kind","live_timing"},{"stage","worker_ready"},{"ms",1.5}});
+            var joined=new System.IO.MemoryStream();long lastSeq=0;bool ordered=true;
+            foreach(var line in sent){
+                var b=Convert.FromBase64String((string)line["pcm"]);joined.Write(b,0,b.Length);
+                long seq=Convert.ToInt64(line["seq"]);ordered&=seq==lastSeq+1;lastSeq=seq;
+            }
+            expect(joined.ToArray().SequenceEqual(heard) && ordered,"at worker_ready what was heard goes first, in order: "+sent.Count+" lines");
+            expect(sent.All(l=>Convert.FromBase64String((string)l["pcm"]).Length<=LivePcm.MaxChunkBytes),"every line fits the worker's limit");
+            int before=sent.Count;
+            expect(LiveAudioOut(new byte[LivePcm.ChunkBytes]) && sent.Count==before+1 && liveEarly.Bytes==0,"after worker_ready audio goes straight to the worker");
+            expect(liveStages.ContainsKey("listening") && liveStages.ContainsKey("worker_ready") && liveHome.ToolTip is string && ((string)liveHome.ToolTip).Contains("worker ready"),"the start's stages are on the Live control");
+            sendLiveAudio=savedSend;
             for(int i=0;i<10;i++)Dispatch(new Dictionary<string,object>{{"kind","voice"},{"pcm",Convert.ToBase64String(new byte[LivePcm.ChunkBytes])},{"seq",i}});
             expect(sink.Chunks==10 && liveVoice.Playing,"voice lines play");
             cfg.LiveHeadphones=false;
@@ -341,8 +430,15 @@ partial class Desktop {
         }finally{
             CloseLive();
             cfg.LiveProvider=savedProvider;cfg.LiveSpeak=savedSpeak;cfg.LiveKey=savedKey;cfg.Keys[3]=savedGemini;cfg.LiveHeadphones=savedHeadphones;
-            newLiveMicrophone=savedMic;newLiveSpeaker=savedSpeaker;
+            newLiveMicrophone=savedMic;newLiveSpeaker=savedSpeaker;sendLiveAudio=savedSend;
         }
+
+        // A press while a start is under way neither starts a second session nor ends it.
+        livePending=true;
+        try{
+            await StartLiveVoice();
+            expect(!liveOn && !Busy,"a press while Live starts does nothing");
+        }finally{livePending=false;}
 
         // The pointer marker: one click-through window, moved to the point, never activated.
         int savedMode=mode;bool savedMarks=cfg.Marks;int savedVendor=cfg.Vendor;
