@@ -341,8 +341,8 @@ partial class Desktop {
         if(parts.Length!=2 || !Int32.TryParse(parts[0],out pid) || !Int64.TryParse(parts[1],out started))return null;
         try{
             using(var p=Process.GetProcessById(pid))
-                if(p.StartTime.ToFileTimeUtc()!=started)return plan.App+" is no longer running. Refresh the app list and choose it again.";
-        }catch(Exception){return plan.App+" is no longer running. Refresh the app list and choose it again.";}
+                if(p.StartTime.ToFileTimeUtc()!=started)return plan.App+" is no longer running. Choose it again from the app list.";
+        }catch(Exception){return plan.App+" is no longer running. Choose it again from the app list.";}
         bool? elevated=SetupNative.Elevated(pid);
         if(elevated!=true)return null;
         return plan.App+" runs as administrator. Turn on run as administrator in Settings, under full access, to work in this app.";

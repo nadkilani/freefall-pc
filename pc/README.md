@@ -11,7 +11,7 @@ Close the old app before installing Jump Master. The per-user MSI replaces the p
 ## First run
 
 1. Open the app. Start JumpMaster.exe from the unpacked portable folder, or install JumpMaster-Setup-x64.msi and open Jump Master from Start. If you use the portable folder, keep the runtime folder, JumpMasterPractice.exe and freefall-windows.exe beside JumpMaster.exe.
-2. Click **Run demo**. The demo uses a simulated screen, simulated input and a fixed script. It needs no API key and sends nothing. A task you type in demo mode can get the same example back.
+2. Click **Run the demo first** under Try (or type a task and press Enter). The demo uses a simulated screen, simulated input and a fixed script. It needs no API key and sends nothing. A task you type in demo mode can get the same example back.
 3. Choose a model. Click **Offline demo** or the gear to open Settings. **Local commands** handles simple tasks with no model and no network. For tasks that need ordinary language or reading the screen, choose OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, a custom server or your ChatGPT plan (see Models and services). Replace the suggested ID with a model that can read images and that your account or server actually serves. Hosted models need their own API key and may charge you. Local servers use localhost on port 11434 for Ollama or 1234 for LM Studio.
 4. Choose what to share. Open an app with nothing private in it, click refresh, and select it in the list. The number beside the name is its process ID. Sharing one app can include every visible window of that app. If several copies are open, Jump Master keeps to the copy you selected, and a closed or replaced copy is never swapped for another. Restore a minimized window before sharing it. Windows Terminal cannot be chosen. Store apps that Windows draws inside a shared frame, such as Calculator and Settings, cannot be chosen yet. **Whole desktop** shares the display with the window in front, on any of your displays, including other applications.
 5. Start with **Dry run** and a request like “Find the Name field and show me the steps to fill it.” Read the sharing dialog before you approve it. A real session can send screen images, the text of the app's controls and your request to the provider you chose, even in Dry run. Keep sensitive windows closed. Password fields are blacked out in every screen image and their values are left out of the text, but only in apps that mark them as password fields. Other secrets on screen can still be sent (see Hidden apps and password fields).
@@ -28,7 +28,7 @@ Close the old app before installing Jump Master. The per-user MSI replaces the p
 
 ## The floating companion
 
-Click **Open companion** or press **Ctrl + Space** to bring up the companion. Hover over the button to see the active shortcut. If another program has claimed Ctrl + Space, Jump Master tries Ctrl + Shift + Space and then Alt + Shift + Space. To pick another one, go to Settings, **Shortcut to open the companion**: choose a preset, record your own, or choose tray and button only. Jump Master refuses a shortcut that uses Esc, Ctrl + Enter, Ctrl + D, the talk shortcut or a common Windows shortcut such as Ctrl + C, and says why. Settings refuses one that another program already owns. If a program takes it later, the home screen says so; the tray menu always works and shows the shortcut. One Esc leaves a draft with text where it is. Esc twice within one second stops a running task.
+Press **Ctrl + Space**, or choose **Open companion** in the tray menu, to bring up the companion. The tray menu shows the active shortcut. If another program has claimed Ctrl + Space, Jump Master tries Ctrl + Shift + Space and then Alt + Shift + Space. To pick another one, go to Settings, **Shortcut to open the companion**: choose a preset, record your own, or choose tray and button only. Jump Master refuses a shortcut that uses Esc, Ctrl + Enter, Ctrl + D, the talk shortcut or a common Windows shortcut such as Ctrl + C, and says why. Settings refuses one that another program already owns. If a program takes it later, the home screen says so; the tray menu always works and shows the shortcut. One Esc leaves a draft with text where it is. Esc twice within one second stops a running task.
 
 - Drag the orb toward a top corner to dock it. Click it or the chevron to collapse and expand. Use the square to stop, X to minimize when idle and the pop-out icon to return to the main window.
 - Press Enter to submit. Ctrl + D or the microphone button toggles local dictation, in the companion and the main window. The microphone stops after 45 seconds at most. Review the draft before submitting.
@@ -221,7 +221,7 @@ The output is under dist. The desktop and MSI share the release number in pc/VER
 
 ## Jump Master workspace preview
 
-Open **Workspace** beside **Open companion** while no task is running. The preview is for local documents. It never starts a model, watches another window or opens a microphone on its own.
+Open **Workspace** at the top of the window while no task is running. The preview is for local documents. It never starts a model, watches another window or opens a microphone on its own.
 
 ### A Monday briefing without a key
 

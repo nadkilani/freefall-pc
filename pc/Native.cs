@@ -62,12 +62,11 @@ partial class Desktop {
         if(hot!=0)foreach(int key in new[]{hot,86,70,32}.Distinct()){
             if(testing || RegisterHotKey(handle,102,0x4003,(uint)key)){hot=key;ok=true;break;}
         }
-        // The shortcut is shown once, next to the microphone it works.
+        // The shortcut is shown once, beside Start Live (App.cs ShowHome).
         string talk=ok?"Ctrl + Alt + "+(hot==32?"Space":((char)hot).ToString()):"";
         UnregisterHotKey(handle,103);
         string open=RegisterOpen();   // pc/features/Shortcuts.cs
-        Hotkey.Text=talk;
-        OpenBar.ToolTip=open==""?"Open the companion":"Open the companion ("+open+")";
+        talkKeys=talk;ShowHome();
         // The tray menu shows it too (pc/features/Shortcuts.cs, trayOpenItem).
         if(trayOpenItem!=null)trayOpenItem.ShortcutKeyDisplayString=open;
         summon=open;

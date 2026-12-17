@@ -36,6 +36,8 @@ PROPER = {
     # The Local commands model choice (Names in App.cs), and the practice window's Add star
     # button, which the practice launcher's first task names (features/PracticeLauncher.cs)
     "Local", "Add",
+    # The app the home screen's first example request names (App.cs TryOne)
+    "Notepad",
 }
 BANNED = re.compile(r"\b(?:ai-powered|smart|magic|seamless(?:ly)?|insights?|supercharge|unlock)\b", re.I)
 # One word per thing (DESIGN.md section 4): the words on the left of its table, not these.
@@ -163,9 +165,9 @@ def test_the_lint_catches_what_it_should():
     assert sentence_case_problems("Open Companion") == ["Companion"]
     assert sentence_case_problems("Share and act in notepad") == []
     assert sentence_case_problems("Press Esc twice or use Stop.") == []
-    assert prose("Run demo") and prose("Stop") and not prose("JumpMaster.exe") and not prose("-I -B bridge.py") and not prose("WScript.Shell")
+    assert prose("Start Live") and prose("Stop") and not prose("JumpMaster.exe") and not prose("-I -B bridge.py") and not prose("WScript.Shell")
     assert not prose(r"Software\Microsoft\Windows") and not prose("{op}")
     assert BANNED.search("A smart assistant") and not BANNED.search("smartphone")
     assert csharp_literals('x="a \\"b\\"";// "c"\nc=\'"\';y=@"d""e";') == ['a "b"', 'd"e']
     assert "The task timed out." in [s for _, s in collected()]
-    assert "Run demo" in [s for _, s in collected()]
+    assert "Start Live" in [s for _, s in collected()]

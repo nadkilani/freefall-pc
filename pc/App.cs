@@ -137,12 +137,20 @@ partial class Desktop {
         CoreEvents();
         Settings.Click += delegate { if(Home.IsVisible) Edit(); else ReturnHome(); };
         Provider.Click += delegate {Edit();};
-        OpenBar.Click += delegate { Compact(); };
         Scope.SelectionChanged+=delegate{ShowScope();RememberScope();ClearMark();Raise(ScopeChanged);};
         Save.Click += delegate { Store(); };
         Cancel.Click += delegate { ReturnHome(); };
         Prompt.TextChanged += delegate { Hint.Visibility=Show(Prompt.Text.Length==0);SyncDraft(); };
-        Go.Click += async delegate { if(Busy || paused) Stop(); else await Run(); };
+        // Start Live; End while Live runs or starts; Stop while a typed task runs or is paused.
+        Go.Click += delegate { if(liveOn || livePending || (!Busy && !paused && !taskLive)) StartOrEndLive(); else Stop(); };
+        SendTask.Click += async delegate { if(!Busy && !paused) await Run(); };
+        Prompt.KeyDown += async (s,e)=>{
+            if(e.Key!=System.Windows.Input.Key.Enter || System.Windows.Input.Keyboard.Modifiers!=System.Windows.Input.ModifierKeys.None)return;
+            e.Handled=true;
+            if(!e.IsRepeat && !Busy && !paused) await Run();
+        };
+        TryFirst.Click += delegate { TryRequest(TryOne); };
+        TrySecond.Click += async delegate { if(Demo && !LiveReady) await RunDemo(); else TryRequest(TryTwo); };
         win.PreviewKeyDown += async (s,e)=>{
             if(e.Key==System.Windows.Input.Key.Enter && System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control && !Busy && Home.IsVisible){
                 e.Handled=true; await Run();
@@ -151,7 +159,6 @@ partial class Desktop {
         };
         ModeMenu.Click += delegate { ChooseMode(ModeMenu); };
         AppMenu.Click += delegate { ChooseTarget(AppMenu); };
-        Refresh.Click += delegate { Apps(); };
         Clear.Click += delegate { NewChat(); };
         win.SourceInitialized += delegate { NativeSetup(); };
         // Follow Windows: light or dark (and the accent colour, for look C) when the setting changes.
@@ -184,38 +191,96 @@ partial class Desktop {
     static bool Acting(int m){return m>=2;}
     // Roles for the buttons declared in Main.xaml (Ui.Role).
     void StyleCore(){
-        Ui.Role(Go,Ui.RolePrimary); Ui.Role(Save,Ui.RolePrimary); Ui.Role(Cancel,Ui.RoleSecondary);
-        foreach(var b in new[]{OpenBar,Provider,ModeMenu,AppMenu,Clear})Ui.Role(b,Ui.RolePlain);
+        Ui.Large(Ui.Role(Go,Ui.RolePrimary)); Ui.Role(Save,Ui.RolePrimary); Ui.Role(Cancel,Ui.RoleSecondary);
+        Ui.Large(Ui.Role(MuteLive,Ui.RoleSecondary)); Ui.Large(PauseTask);
+        MuteLive.FontWeight=PauseTask.FontWeight=FontWeights.Medium;
+        foreach(var b in new[]{Provider,ModeMenu,AppMenu,Clear,TryFirst,TrySecond})Ui.Role(b,Ui.RolePlain);
+        // The footer's choices: plain words, a little heavier than the line they sit on.
+        foreach(var b in new[]{Provider,ModeMenu,AppMenu}){b.FontWeight=FontWeights.Medium;b.MinHeight=Theme.FootHeight;}
+        foreach(var b in new[]{TryFirst,TrySecond}){b.FontSize=Theme.SizeField;b.Padding=Theme.TryPad;b.MinHeight=0;}
         Ui.AsGlyph(Ui.Role(Settings,Ui.RolePlain),"Settings");
         Ui.AsGlyph(Ui.Role(Mic,Ui.RolePlain),"Hold to talk");
-        Ui.AsGlyph(Ui.Role(Refresh,Ui.RolePlain),"Refresh open apps");
-        Provider.ToolTip="Change the model in Settings";
+        Ui.AsGlyph(Ui.Role(SendTask,Ui.RoleSecondary),"Run it (Enter)");
+        SendTask.Padding=Theme.NoBorder;SendTask.MinWidth=SendTask.MinHeight=0;SendTask.Width=SendTask.Height=Theme.SendSize;
+        Prompt.Resources["RadiusControl"]=Theme.RadiusSurface;
         ModeMenu.ToolTip="Choose how Jump Master helps";
         AppMenu.ToolTip="Choose the app to share";
-        Go.ToolTip="Ctrl + Enter";
+        MuteLive.ToolTip="Mute or unmute the microphone";
+        TryFirst.ToolTip=TrySecond.ToolTip="Put this in the task field";
     }
-    // Live: the status line, its dot and the Stop button take the signal colour. Nothing else does.
-    // (`live` is the hands-free session, HandsFree.cs.)
+    // The home screen's two example requests (Main.xaml TryBlock). A click puts one in the field.
+    const string TryOne="Open Notepad and write a shopping list", TryTwo="Where do I change the margins?";
+    static string Quoted(string s){return "\u201C"+s+"\u201D";}
+    void TryRequest(string text){
+        if(Busy || paused)return;
+        Prompt.Text=text;Prompt.Focus();Prompt.CaretIndex=Prompt.Text.Length;
+    }
+    // "Run the demo first": the offline demo's example task.
+    async Task RunDemo(){
+        if(Busy || paused || !Demo)return;
+        Prompt.Clear();
+        try{await Run();}catch(Exception e){Add("Issue",e.Message);}
+    }
+    // The talk shortcut as text (Native.cs RegisterTalk), shown beside Start Live when a Live key is set.
+    string talkKeys="";
+    const string IdleStatus="Nothing shared yet";
+    // Live: the status line, its dot, the level meter and the End or Stop button take the signal
+    // colour. Nothing else does. (`live` is the hands-free session, HandsFree.cs.)
     bool taskLive, activity;
-    // "Clear activity" is there only when there is activity and no task is running.
-    void ShowClear(){Clear.Visibility=Show(activity && !taskLive);}
+    // "Clear activity" is there only when there is activity and nothing runs.
+    void ShowClear(){Clear.Visibility=Show(activity && !taskLive && !liveOn && !livePending);}
     void SetLive(bool on){
-        taskLive=on;ShowClear();
-        Ui.Role(Go,taskLive?Ui.RoleLive:Ui.RolePrimary);
-        Ui.Paint(Dot,Shape.FillProperty,taskLive?Token.Signal:Token.InkFaint);
-        Ui.Paint(Status,TextBlock.ForegroundProperty,taskLive?Token.Signal:Token.InkSoft);
+        taskLive=on;ShowHome();
+    }
+    // The home screen for its state (Main.xaml): before you start, a typed task (running,
+    // paused or done) or Live. One filled button: Start Live, or End and Stop in the signal colour.
+    void ShowHome(){
+        if(Go==null)return;
+        // Live from the moment the microphone opens (a start still waiting on the first-time
+        // dialog is not Live yet); Go ends a start under way either way (Go.Click).
+        bool liveNow=liveOn, task=Busy || paused || taskLive, stop=liveNow || task;
+        bool hot=taskLive || liveNow;
+        LiveMeter.Visibility=Show(liveOn);
+        Headline.Text=liveNow?liveWord:paused?"Paused":task?"Working":"What do you want done?";
+        Said.Visibility=Show(liveNow && (SaidYou.Text.Length>0 || SaidReply.Text.Length>0));
+        TaskField.Visibility=Show(!liveNow);
+        bool fresh=!activity && !task && !liveNow;
+        TryBlock.Visibility=Show(fresh);
+        Scroll.Visibility=Show(!fresh);
+        // Before you start the buttons sit under the heading; during Live, under the activity.
+        Grid.SetRow(StartRow,liveNow?6:2);
+        StartRow.Margin=liveNow?Theme.LiveStartGap:Theme.StartGap;
+        GoText.Text=liveNow?"End":task?"Stop":"Start Live";
+        GoGlyph.Visibility=Show(!stop);
+        Go.Padding=stop?Theme.LargeTextPad:Theme.LargePad;
+        Ui.Role(Go,stop?Ui.RoleLive:Ui.RolePrimary);
+        System.Windows.Automation.AutomationProperties.SetName(Go,GoText.Text);
+        MuteLive.Visibility=Show(liveOn);
+        MuteLive.Content=liveMuted?"Unmute":"Mute";
+        // One hint beside the button: the talk shortcut, why Live cannot start yet, or how to stop.
+        Hotkey.Text=liveNow?"Esc twice stops everything":task?"":LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
+        TryFirst.Content=Quoted(TryOne);
+        TrySecond.Content=Demo && !LiveReady?"Run the demo first":Quoted(TryTwo);
+        TrySecond.ToolTip=Demo && !LiveReady?"Run the offline demo. Nothing is sent.":"Put this in the task field";
+        // The footer: the Live or model service, the mode, the scope. The demo has no mode or scope to choose.
+        Provider.Content=LiveReady?LiveName:Current;
+        Provider.ToolTip=LiveReady?Ui.Facts("Live voice: "+LiveName,"Typed tasks: "+Current,"Change them in Settings"):"Change the model in Settings";
+        SepMode.Visibility=ModeMenu.Visibility=SepScope.Visibility=AppMenu.Visibility=Show(!Demo);
+        Dot.Visibility=Show(hot);
+        Ui.Paint(Dot,Shape.FillProperty,hot?Token.Signal:Token.InkFaint);
+        Ui.Paint(Status,TextBlock.ForegroundProperty,hot?Token.Signal:Token.InkSoft);
+        ShowClear();
     }
     void Back(){
         Secret.Clear(); Prefs.Visibility=Visibility.Collapsed; Home.Visibility=Visibility.Visible;
-        OpenBar.IsEnabled=Provider.IsEnabled=true;
-        Provider.Content=Current;
-        Hint.Text=cfg.Vendor==7?"Try list controls":"Describe a task";
-        ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo; Refresh.Visibility=Show(!Demo);
+        Provider.IsEnabled=true;
+        Hint.Text=cfg.Vendor==7?"Try list controls":"Or type it here";
+        ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo;
         Apps(); SetMode(Demo?0:cfg.Mode);
         Forget(); Feed.Children.Clear(); activity=false; Raise(HomeReset);
-        Add("Ready",Demo?"Plans one click and some typing. Nothing is sent.":"Describe a task above. You see what is shared before it starts.");
+        // No "Ready" row: the Try block says what a first task looks like.
         SetLive(false);
-        Status.Text=Demo?Ui.Facts("Nothing shared","No network"):"Nothing shared";
+        Status.Text=IdleStatus;
         shownDemo=Demo;
     }
     // Back from Settings: the mode, the scope, the activity and recent context stay. Only a
@@ -224,24 +289,23 @@ partial class Desktop {
     void ReturnHome(){
         if(Demo!=shownDemo){Back();return;}
         Secret.Clear(); Prefs.Visibility=Visibility.Collapsed; Home.Visibility=Visibility.Visible;
-        OpenBar.IsEnabled=Provider.IsEnabled=true;
-        Provider.Content=Current;
-        ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo; Refresh.Visibility=Show(!Demo);
+        Provider.IsEnabled=true;
+        ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo;
         Apps(); SetMode(Demo?0:cfg.Mode);
-        if(!Busy && !paused)Status.Text=Demo?Ui.Facts("Nothing shared","No network"):"Nothing shared";
+        if(!Busy && !paused && !liveOn)Status.Text=IdleStatus;
+        ShowHome();
         UpdateFloat();
     }
     void SetMode(int n){
         if(n<0 || n>=Modes.Length)n=0;
         mode=n;
         if(!Demo && cfg.Mode!=n){cfg.Mode=n;SaveProfile();}
-        ModeMenu.Content=ModeNames[mode]+(Demo?"":"  ⌄");
-        Go.Content=Demo?"Run demo":"Run";
+        ModeMenu.Content=ModeNames[mode];
     }
     // The fact line shows the shared app: "notepad · 4312".
     void ShowScope(){
         var item=Scope.SelectedItem==null?"Choose app":Scope.SelectedItem.ToString().Replace("   ·   "," · ");
-        AppMenu.Content=item+(Demo?"":"  ⌄");
+        AppMenu.Content=item;
     }
     // The scope list: the whole desktop first, then each display (with more than one), then
     // the open apps. The last choice is remembered; an app that has closed falls back to the
@@ -315,7 +379,7 @@ partial class Desktop {
         // A long Live session: the newest rows only.
         while(Feed.Children.Count>FeedRows)Feed.Children.RemoveAt(0);
         if(label!="Ready")activity=true;
-        ShowClear();
+        ShowHome();
         Scroll.ScrollToEnd();
     }
     const int FeedRows=300;
@@ -335,7 +399,7 @@ partial class Desktop {
     }
     void NewChat(){
         if(Busy || paused)return;
-        Forget(); Prompt.Clear(); Feed.Children.Clear();activity=false;ShowClear();Silence();UpdateFloat();
+        Forget(); Prompt.Clear(); Feed.Children.Clear();activity=false;ShowHome();Silence();UpdateFloat();
         Raise(ConversationCleared);
     }
     // The approval dialog: what will be done and to which app as a fact line, the
@@ -431,7 +495,7 @@ partial class Desktop {
         // A Live key alone starts Live: the model service the request names (features/Live.cs).
         int vendor=liveRun?LivePlanner():cfg.Vendor;
         if(liveRun && Demo)SetMode(cfg.Mode);   // from the offline demo: the saved mode, on the whole desktop
-        if(index<0 || (ScreenAt(index) && vendor==7)){Add("Issue","Choose one app from the list. Use the refresh button if it’s missing.");return;}
+        if(index<0 || (ScreenAt(index) && vendor==7)){Add("Issue","Choose one app from the list. Open the list again if it’s missing.");return;}
         string scope=(string)Scope.SelectedItem, name=ScreenAt(index)?"":scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
         var plan=new RunPlan{Task=task,Scope=scope,App=name,Identity=identities[index],Mode=mode,Vendor=vendor,Live=liveRun};
         foreach(var check in runChecks){
@@ -492,10 +556,11 @@ partial class Desktop {
         if(prior==""){Feed.Children.Clear();activity=false;}
         ClearMark(); Silence();
         finished=failed=cancelled=false;
-        Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=false;
-        Go.Content="Stop"; SetLive(true);
+        Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=SendTask.IsEnabled=false;
+        SetLive(true);
         plan.Task=task; Raise(TaskStarting,plan);
-        Status.Text=Ui.Facts(vendor==0?"Running offline demo":vendor==7?"Reading "+name+" on this PC":"Sharing "+(ScreenAt(index)?ShareWords(index,3):name)+" with "+(liveRun?LiveName:service),"Esc twice to stop");
+        Status.Text=liveRun?LiveSharing(index,name):
+            Ui.Facts(vendor==0?"Running offline demo":vendor==7?"Reading "+name+" on this PC":"Sharing "+(ScreenAt(index)?ShareWords(index,3):name)+" with "+service,"Esc twice to stop");
         if(liveRun)Add("Live",LiveName);else Add("Request",task);
         try{
             var fields=new Dictionary<string,object>{{"vendor",Vendors[vendor]},{"model",model},{"key",key},
@@ -532,7 +597,7 @@ partial class Desktop {
             if(cancelled){ClearMark();Silence();response="";}
             if(failed && Prompt.Text=="")Prompt.Text=task;
             if(Floating && !replacing)Expand(true);
-            Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=true;
+            Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=SendTask.IsEnabled=true;
             SetLive(false);if(!paused)SetMode(Demo?0:mode);
             Status.Text=Ui.Facts(cancelled?"Stopped":failed?"Problem, see above":"Finished","Nothing shared");
             if(live && (failed || cancelled || paused)){

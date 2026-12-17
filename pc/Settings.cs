@@ -62,7 +62,7 @@ partial class Desktop {
         EndVoice(); Silence();
         Home.Visibility=Visibility.Collapsed; Prefs.Visibility=Visibility.Visible;
         LoadSettings(cfg);
-        OpenBar.IsEnabled=Provider.IsEnabled=false;
+        Provider.IsEnabled=false;
     }
     void SelectVendor(){
         int v=Vendor.SelectedIndex; if(v<0)return;
