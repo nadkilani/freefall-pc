@@ -201,4 +201,13 @@ partial class Desktop {
         trayItems.Add(Tuple.Create(text,click));
         if(trayMenu!=null)trayMenu.Items.Insert(trayMenu.Items.Count-1,new Forms.ToolStripMenuItem(text,null,delegate{click();}));
     }
+
+    // ---- dictation
+    // A feature that records and transcribes speech itself instead of Windows speech.
+    // Native.cs asks it first. voiceBegin(viaKey): true when it took this dictation
+    // (started, or showed why not). voiceEnd(): true when the dictation was its own and
+    // is now finishing. voiceDrop(): discard its recording at once.
+    Func<bool,bool> voiceBegin;
+    Func<bool> voiceEnd;
+    Action voiceDrop;
 }

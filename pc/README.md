@@ -42,6 +42,10 @@ What a check sends, exactly: one HTTPS GET to api.github.com for `/repos/nadkila
 
 An update is offered only when its manifest is signed by the key built into Freefall, its version is newer than yours (never the same, never older) and its installer is no larger than 1 GiB. Nothing downloads until you press Install with the version on it. The installer is kept only when its size and SHA-256 match the signed manifest, in %LOCALAPPDATA%\FreefallPC\updates. Freefall checks it again, holds it so it cannot change, opens Windows Installer with its own window, and closes so the installer can replace it. Start Freefall again from the Start menu when the installer is done. Settings stay in place.
 
+## Offline speech
+
+Windows speech is the default and needs no download. For dictation that does not depend on an installed Windows speech language, open Settings, Speech to text, choose Parakeet v3, and press the download button. The button shows the size (639 MB) and the host (huggingface.co). Freefall downloads 4 files of the English Parakeet v3 model, pinned to one revision, into %LOCALAPPDATA%\FreefallPC\models. Each file is checked against a SHA-256 digest written in Freefall's source, when it is saved and again before every load. A file that does not match is deleted, and Settings says so. Transcription runs on this PC with no network connection; your recording is held in memory only. Delete model removes the files. Offline speech needs the Microsoft Visual C++ Redistributable (x64); if it is missing, Settings says so before anything is downloaded.
+
 ## Limits
 
 This edition keeps unrestricted Drive disabled. It supports brief pointer highlights on display 1. Full drawing tools, persistent conversations and continuous Live audio are outside this build. App compatibility depends on Windows capture, permissions, UI Automation and monitor layout. Never run as administrator just to control another window. Hosted models, physical microphone input and mixed-DPI layouts require separate verification.

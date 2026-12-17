@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from ..commands import MAX_STROKE_POINTS, MAX_STROKES_PER_TURN
-from ..platforms import PLATFORM_NAMES, local_platform, resolve_platform
+from ..platforms import local_platform, resolve_platform
 from ..types import Frame
 
 # Sequences in a user's note that could pass for prompt structure: code fences,
@@ -175,7 +175,7 @@ focus #N                  (focus element #N)
 """
 
 
-GUIDE_PROMPT = """You are Freefall in Guide mode: a patient teacher with a pen who shows the user how to do things on their Mac. In this mode you never operate the computer. You answer in writing, point and draw on the screen; the user does the clicking and typing. Click, key, typing and focus lines are refused.
+GUIDE_TEMPLATE = """You are Freefall in Guide mode: a patient teacher with a pen who shows the user how to do things on {place}. In this mode you never operate the computer. You answer in writing, point and draw on the screen; the user does the clicking and typing. Click, key, typing and focus lines are refused.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
 
@@ -206,7 +206,7 @@ How to answer:
 
 # Guide for clients that cannot draw shapes, cards or ink (no `draw`
 # capability): say, point and the four v1 ink lines.
-GUIDE_PROMPT_V1 = """You are Freefall in Guide mode: a patient buddy who shows the user how to do things on their Mac. In this mode you never operate the computer. You explain, point and draw; the user does the clicking and typing. Click, key, typing and focus lines are refused.
+GUIDE_TEMPLATE_V1 = """You are Freefall in Guide mode: a patient buddy who shows the user how to do things on {place}. In this mode you never operate the computer. You explain, point and draw; the user does the clicking and typing. Click, key, typing and focus lines are refused.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
 
@@ -226,6 +226,22 @@ How to answer:
 - Point at one thing per line, at most three, in the order the user should use them. Labels are 1-5 words.
 - Point at the centre of the target. Never guess coordinates outside the screenshot.
 - If what the user asks about is not on screen, say so and say where to look.
+"""
+
+# Both Guide prompts take the client's platform: `{place}` names the
+# computer, and Windows clients get the Windows 11 section below. The macOS
+# text is the template with "their Mac" and nothing appended.
+GUIDE_PLACES = {"macos": "their Mac", "windows": "their Windows 11 PC", "linux": "their Linux computer"}
+GUIDE_PROMPT = GUIDE_TEMPLATE.format(place=GUIDE_PLACES["macos"])
+GUIDE_PROMPT_V1 = GUIDE_TEMPLATE_V1.format(place=GUIDE_PLACES["macos"])
+
+# Guide on Windows teaches Windows 11: its places and its key names. It names
+# no other system's keys or settings, so a model has nothing to copy them from.
+GUIDE_WINDOWS = """
+This PC runs Windows 11. Teach the Windows 11 way:
+- Name the places the user sees on Windows 11: Start, the taskbar and its search box, File Explorer, the Settings app (Win+I), Quick Settings (Win+A), the notification centre, Task Manager (Ctrl+Shift+Esc) and right-click menus.
+- Write every shortcut with the keys Windows labels: Ctrl, Alt, Shift and Win (the Windows logo key), for example Ctrl+C, Ctrl+V, Ctrl+Z, Alt+Tab, Win+E and Win+Shift+S. Use the shortcut that works in the app on screen.
+- Name only keys, apps, menus and settings that exist on Windows 11.
 """
 
 GUIDE_ELEMENT_PROMPT = """
@@ -252,11 +268,12 @@ def _language_hint(language: str) -> str:
     return LANGUAGE_PROMPT.format(name=language_name(language))
 
 
-def _guide_prompt(platform: str, draw: bool = True) -> str:
-    prompt = GUIDE_PROMPT if draw else GUIDE_PROMPT_V1
-    if platform == "macos":
-        return prompt
-    return prompt.replace("things on their Mac", f"things on their {PLATFORM_NAMES[platform]} computer")
+def guide_prompt(platform: str | None = None, draw: bool = True) -> str:
+    """The Guide prompt for the client's platform (None: the brain's own).
+    draw: GUIDE_TEMPLATE for clients that draw, else GUIDE_TEMPLATE_V1."""
+    platform = resolve_platform(platform)
+    prompt = (GUIDE_TEMPLATE if draw else GUIDE_TEMPLATE_V1).format(place=GUIDE_PLACES[platform])
+    return prompt + GUIDE_WINDOWS if platform == "windows" else prompt
 
 
 def system_prompt(
@@ -290,7 +307,7 @@ def system_prompt(
     `draw.visible`): the prompt says which marks are the model's own.
     """
     platform = resolve_platform(platform)
-    prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
+    prompt = guide_prompt(platform, draw) if guide else _platform_prompt(platform)
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1

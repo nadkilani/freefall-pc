@@ -124,6 +124,7 @@ All in `pc/Extensions.cs` unless noted. Call the `Add*` methods from your `Init_
 | Caption | `SetState(source, text, priority)`, `ClearState(source)` | The companion caption shows the highest state. Core: `StateIdle` 0, `StateAttention` 100, `StateBusy` 200, `StateListening` 300 |
 | Tray | `AddTrayItem(string text, Action click)` | Above Exit. No tray in `--check` |
 | Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing` | C# events: `TaskEnded += r => ...` |
+| Dictation | `voiceBegin` (`Func<bool,bool>`), `voiceEnd` (`Func<bool>`), `voiceDrop` (`Action`) | Take over push to talk from Windows speech (Native.cs asks these first). Used by offline speech (`pc/features/OfflineSpeech.cs`) |
 
 Worked example, `pc/features/StepLimit.cs` (pairs with the Python file above):
 

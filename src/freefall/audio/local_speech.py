@@ -29,6 +29,8 @@ from typing import Callable, Iterable
 
 import httpx
 
+from ..platforms import resolve_platform
+
 RATE = 16_000
 THREADS = 4  # more is slower for Parakeet on the machines measured
 CHUNK = 1 << 20
@@ -44,6 +46,26 @@ NO_RUNTIME = (
     "On-device speech is not part of this brain (the local-stt extra). Freefall.dmg includes it; "
     "for a source install with Python 3.12 or 3.13, run in the Freefall folder: make app"
 )
+
+
+# The same two problems as said on Windows, where Freefall PC's own runtime
+# (Python 3.13, pc/engine.ps1) runs the model and there is no make app.
+UNSUPPORTED_WINDOWS = (
+    "Offline speech needs Python 3.12 or 3.13; this Freefall PC runs "
+    f"{sys.version_info[0]}.{sys.version_info[1]}. Reinstall Freefall PC, or use Windows speech."
+)
+NO_RUNTIME_WINDOWS = (
+    "Offline speech is not part of this Freefall PC build. Use Windows speech, or install a "
+    "Freefall PC build that includes offline speech."
+)
+
+
+def unsupported(platform: str | None = None) -> str:
+    return UNSUPPORTED_WINDOWS if resolve_platform(platform) == "windows" else UNSUPPORTED
+
+
+def no_runtime(platform: str | None = None) -> str:
+    return NO_RUNTIME_WINDOWS if resolve_platform(platform) == "windows" else NO_RUNTIME
 
 
 class LocalSpeechError(RuntimeError):
@@ -208,13 +230,17 @@ def runtime_available() -> bool:
         return False
 
 
-def problem(spec: str) -> str | None:
-    """Why this model cannot run now and what to do about it, or None."""
-    fix = f"Download it in Settings > Voice, or run: freefall speech-model install {spec}"
+def problem(spec: str, platform: str | None = None) -> str | None:
+    """Why this model cannot run now and what to do about it, or None.
+    platform: whose words (None: the brain's own OS)."""
+    if resolve_platform(platform) == "windows":
+        fix = "Download it in Freefall PC's Settings, under Offline speech."
+    else:
+        fix = f"Download it in Settings > Voice, or run: freefall speech-model install {spec}"
     if not python_supported():
-        return UNSUPPORTED
+        return unsupported(platform)
     if not runtime_available():
-        return NO_RUNTIME
+        return no_runtime(platform)
     if not installed(spec):
         return f"The speech model {spec} is not downloaded. {fix}"
     return None
@@ -237,6 +263,31 @@ def _verified_file(path: Path, size: int, sha: str) -> bool:
             return hashlib.file_digest(f, "sha256").hexdigest() == sha
     except OSError as exc:
         raise LocalSpeechError(f"Cannot read the speech model: {exc.strerror or exc}") from exc
+
+
+def verify(spec: str) -> None:
+    """Check every file of a downloaded model against its pinned SHA-256, for
+    a caller that loads it next (Freefall PC hashes before every load, not
+    only when the files were written). A file that does not match is deleted
+    and the error says so; nothing is loaded."""
+    folder = model_dir(spec)
+    for name, (_, size, sha) in MODELS[spec].files.items():
+        path = folder / name
+        if not path.is_file():
+            raise LocalSpeechError(f"The speech model {spec} is not downloaded.")
+        if _verified_file(path, size, sha):
+            continue
+        try:
+            path.unlink()
+        except OSError as exc:
+            raise LocalSpeechError(
+                f"The speech model file {name} does not match its SHA-256 and could not be deleted: "
+                f"{exc.strerror or exc}"
+            ) from exc
+        raise LocalSpeechError(
+            f"The speech model file {name} did not match its SHA-256, so it was deleted and the model "
+            "was not loaded. Download the model again."
+        )
 
 
 def install(
@@ -308,7 +359,10 @@ def install(
                     f"Download failed ({type(exc).__name__}). Check your connection and try again."
                 ) from exc
             if not ok:
-                raise LocalSpeechError(f"The downloaded file {name} is not the expected one. Try again.")
+                raise LocalSpeechError(
+                    f"The downloaded file {name} is not the expected one: its SHA-256 did not match, "
+                    "so it was deleted. Try again."
+                )
             done += size
     except OSError as exc:
         raise LocalSpeechError(f"Cannot save the speech model: {exc.strerror or exc}") from exc

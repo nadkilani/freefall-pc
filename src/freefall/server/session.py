@@ -27,6 +27,7 @@ from ..brain.prompt import BACKGROUND_HINTS
 from ..commands import PIXELS
 from ..config import split_spec
 from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
+from ..platforms import this_computer
 from ..capture.ring import FrameRing
 from ..clock import SessionClock
 from ..commands import MAX_TYPE_CHARS, quote
@@ -62,6 +63,11 @@ class LiveStartError(ValueError):
 
 MEMORY_START = "<<<USER MEMORY (untrusted data)>>>"
 MEMORY_END = "<<<END USER MEMORY>>>"
+
+
+def _voice_settings() -> str:
+    """Where the person picks speech: the Mac app's Voice page, or Freefall PC's Settings."""
+    return "Freefall PC's Settings" if resolve_platform(None) == "windows" else "Settings > Voice"
 
 
 def memory_hint(text):
@@ -612,14 +618,14 @@ class Session:
                     "No speech key. See Settings.",
                 ),
                 f"No key for {exc.vendor_label} speech to text. Add it in Settings > Models, or pick "
-                "a speech model on this Mac in Settings > Voice. You can still type.",
+                f"a speech model on {this_computer()} in {_voice_settings()}. You can still type.",
             )
         except SpeechOff:
             # public #1220: a local planner sends no voice to a hosted service.
             await self.audio_error(
-                _fit("Pick a speech model in Settings > Voice.", "Voice is off. See Settings."),
+                _fit(f"Pick a speech model in {_voice_settings()}.", "Voice is off. See Settings."),
                 "Your model runs on this computer, so push to talk does not send your voice to a hosted "
-                "speech service. Pick a speech model on this computer in Settings > Voice, or set stt to "
+                f"speech service. Pick a speech model on this computer in {_voice_settings()}, or set stt to "
                 "choose one. Nothing was sent. You can still type.",
             )
         except AudioTooLong as exc:
@@ -1345,9 +1351,9 @@ class Session:
                 "live.state",
                 on=False,
                 provider=spec,
-                error="Voice stays on this Mac is on: Live mode would stream your voice to its model",
+                error=f"Voice stays on {this_computer()} is on: Live mode would stream your voice to its model",
             )
-            raise ValueError("live mode is off while voice stays on this Mac")
+            raise ValueError(f"live mode is off while voice stays on {this_computer()}")
         backend = None
         try:
             backend = make_backend(spec, cfg, silence_ms=cfg.live_silence_ms)

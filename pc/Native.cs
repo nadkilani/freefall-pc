@@ -91,6 +91,7 @@ partial class Desktop {
     }
     void BeginVoice(bool key,System.IO.Stream testAudio=null){
         if(recording || speech!=null || reviewing)return;
+        if(testAudio==null && voiceBegin!=null && voiceBegin(key))return;
         try{
             Silence();
             var available=SpeechRecognitionEngine.InstalledRecognizers();
@@ -120,11 +121,13 @@ partial class Desktop {
         }catch(Exception e){ DisposeVoice(); Add("Voice","Could not use the microphone. Check Windows speech and microphone permissions. "+e.Message); }
     }
     void DisposeVoice(){
+        if(voiceDrop!=null)voiceDrop();
         timer.Stop();recording=false;audioLevel=0;Mic.Background=Brushes.Transparent;
         var old=speech;speech=null;if(old!=null)old.Dispose(); UpdateFloat();
     }
     void EndVoice(){
         if(!recording)return;
+        if(voiceEnd!=null && voiceEnd())return;
         timer.Stop();recording=false;Status.Text="Finishing dictation";
         try{speech.RecognizeAsyncStop();}catch{DisposeVoice();}
     }

@@ -19,6 +19,12 @@ def local_platform() -> str:
     return "windows" if sys.platform == "win32" else "macos"
 
 
+def this_computer(platform: str | None = None) -> str:
+    """How user-facing text names the computer the brain runs on: "this PC"
+    on Windows, else "this Mac" (unchanged text on macOS)."""
+    return "this PC" if resolve_platform(platform) == "windows" else "this Mac"
+
+
 def resolve_platform(platform: str | None) -> str:
     if platform is None:
         return local_platform()
