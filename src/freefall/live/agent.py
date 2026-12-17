@@ -50,8 +50,7 @@ Tools:
   To fill a field: click it (#12 or @"the field"), then type "text", then press enter if it should submit.
   A step meant to happen twice goes twice in one act; the same act sent again is not run.
 - find(target): check whether an element exists and where; returns a ref like t1.
-- check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
-- say(text): show a short message on screen (for things the user must read).
+{check}- say(text): show a short message on screen (for things the user must read).
 - draw(lines): draw on the user's screen to show where, never acting, one line per item:
     circle @"target" 30    step 1 @"target" "Type here"    label @"target" "This one"    arrow 40 40 @"target"
     answer "a written answer with details"    clear
@@ -71,18 +70,59 @@ This is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.
 - Open apps are on the taskbar at the bottom; files are in File Explorer (press win+e)."""
 
 
-def live_prompt(platform: str | None = None) -> str:
+CHECK_LINE = (
+    "- check(question): yes/no question about the current screen, answered by a fast verifier. "
+    "Use it to confirm an outcome instead of guessing.\n"
+)
+
+
+def live_prompt(platform: str | None = None, checks: bool = True) -> str:
     """The Live system prompt for the client's OS (platforms.py): Windows wording
-    for a Windows client, the Mac prompt otherwise."""
+    for a Windows client, the Mac prompt otherwise. `checks`: the session has a
+    decider that answers a `check` question (`answers_checks`); without one the
+    tool is not offered."""
+    check = CHECK_LINE if checks else ""
     if resolve_platform(platform) == "windows":
-        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS)
-    return _PROMPT.format(computer="Mac", mod="cmd", keys="")
+        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check)
+    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check)
+
+
+def answers_checks(decider) -> bool:
+    """Whether `decider` answers a yes/no question about a screen frame: a
+    model that sees images. The offline decider answers none ("no verdict",
+    then `check` only waited and said "no answer"), and a text-only model
+    cannot see the frame. A wrapper (floored:) is judged by what it wraps."""
+    inner = decider
+    for _ in range(4):
+        nxt = getattr(inner, "inner", None)
+        if nxt is None:
+            break
+        inner = nxt
+    if inner is None or getattr(inner, "text_only", False):
+        return False
+    return getattr(inner, "name", "") not in ("local", "")
+
+
+def live_tools(checks: bool = True) -> list[ToolSpec]:
+    """TOOLS, without `check` when the session cannot answer one."""
+    return [t for t in TOOLS if checks or t.name != "check"]
 
 
 LIVE_PROMPT = live_prompt()
 
 ACT_LINE_LIMIT = 12
 ACT_DONE = "Done: these steps ran. Do not run them again; the next frame shows the result."
+ACT_PLANNED = (
+    "Planned, not run: Dry run. Nothing on the screen changed. Tell the user what these steps would do; "
+    "do not send them again."
+)
+# Told once when Live starts in a mode that does not act.
+MODE_NOTES = {
+    "dry-run": "\n\nThis session is a Dry run: act lines are only planned, never run, and the screen does not "
+    "change. Say what you would do, show it with draw, and do not repeat a step to make it happen.",
+    "guide": "\n\nThis session is in Guide mode: you cannot act on the screen. act is refused; point the user "
+    "to things with draw and tell them what to do with say. Never use act.",
+}
 ACT_REPEATED = (
     "Not run again: this step already ran and succeeded. The screen is being refreshed; "
     "look at the new frame before acting."
@@ -559,14 +599,24 @@ class LiveAgent:
         # Set by a spoken "stop" until the user speaks again: the agent's
         # voice is dropped and its tool calls (duplex ones come late) refused.
         self.heard_stop = False
+        self.checks = True  # set in start(): whether `check` is offered (answers_checks)
         # Per stream ("audio", "frame"): since when every send has failed.
         self._failing_since: dict[str, float] = {}
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
-        prompt = live_prompt(getattr(self.s, "platform", None))
+        checks = self.checks = answers_checks(self.decider)
+        prompt = live_prompt(getattr(self.s, "platform", None), checks)
         prompt = named(prompt, getattr(getattr(self.s, "cfg", None), "assistant_name", None))
-        await self.backend.connect(prompt, TOOLS)
+        prompt += MODE_NOTES.get(getattr(self.s, "mode", None), "")
+        memory = getattr(self.s, "memory", "")
+        if isinstance(memory, str) and memory.strip():
+            # The person's saved instructions and recent context, as the
+            # planner gets them: capped, fenced and marked untrusted.
+            from ..server.session import memory_hint
+
+            prompt += "\n\n" + memory_hint(memory)
+        await self.backend.connect(prompt, live_tools(checks))
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
             asyncio.create_task(self._events()),
@@ -1321,7 +1371,8 @@ class LiveAgent:
                             self.denials += 1
                         return {"ok": False, "done": done, "error": status}
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
-        return {"ok": True, "done": done, "note": ACT_DONE}
+        planned = getattr(self.s, "mode", None) == "dry-run"
+        return {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
 
     async def _repeated(self, batch) -> dict:
         """The same act again within REPEAT_WINDOW_S of its success, with no
@@ -1372,6 +1423,9 @@ class LiveAgent:
         return {"ok": not failed, "done": out}
 
     async def tool_check(self, question: str = "") -> dict:
+        if not getattr(self, "checks", True):
+            # Not offered (live_tools); a model that calls it anyway is told at once.
+            return {"ok": False, "error": "check is not available here; look at the newest frame instead"}
         if self.last_act_t is not None:
             # look at a frame taken after the last action
             await self.s.ring.wait_for(lambda f: f.t > self.last_act_t + 0.15, timeout=1.2)
