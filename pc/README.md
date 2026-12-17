@@ -1,6 +1,6 @@
-# Jump Master • 0.5.4 • Windows 11 x64
+# Jump Master • 0.5.5 • Windows 11 x64
 
-This guide describes Jump Master 0.5.4, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet.
+This guide describes Jump Master 0.5.5, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet.
 
 Jump Master (formerly Freefall PC) is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 

@@ -1,6 +1,14 @@
-Jump Master 0.5.4 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
+Jump Master 0.5.5 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
 
 Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. On that Windows machine a script in place of the model clicked, typed and scrolled in Chrome, Edge, Firefox, Notepad, File Explorer, Paint, the Run dialog and Settings through Live's own path. Nobody has tried Live voice or Drive by hand on a real PC yet. Use it on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+
+### New since 0.5.4
+
+- An answer of more than 500 characters to a question from Jump Master stays in the box for you to shorten. The note about its length shows beside the question, and Enter stays on the answer.
+- A request pasted into the companion keeps its last line. A task of more than 3,000 characters is refused with a message. It used to be cut without a word.
+- Workspace: matches in saved notes stay in view in a short window, and matches that overlap are found.
+- Checked on the real Gemini Live service: after "click the plus button" and "do that again two more times", it pressed exactly three times in 20 of 20 tries. In 0.5.2 one try in five pressed twelve times.
+- Still failing on the real service: "open the link" on a browser page chose the address bar or one of the browser's own links in 10 of 10 tries, and a row that needs scrolling to reach was opened in 5 of 10. Two changes for these are in this build and switched off, because no real model has been measured with them yet. One lists rows that are scrolled out of view and scrolls to them on a click. The other marks which lines of the list are inside the web page.
 
 ### New since 0.5.3
 
@@ -71,4 +79,4 @@ Its automated tests pass on Linux and on a Windows test machine in GitHub's clou
 - The installer is not signed, so Windows shows a warning. The update check stays off until releases are signed.
 - Speech and built-in commands are English only.
 
-See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.4/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
+See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.5/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
