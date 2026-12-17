@@ -10,7 +10,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 
-// FreefallPC.exe --check: drives the app with the offline demo, asserts what it
+// JumpMaster.exe --check: drives the app with the offline demo, asserts what it
 // does and how it looks, and writes <look>-<palette>-<state>.png snapshots and
 // check.log in the working folder. pc/verify.ps1 runs it on the Windows runner.
 partial class Desktop {
@@ -69,7 +69,7 @@ partial class Desktop {
         Button accept;
         var review=Approval("Find where this document is saved",Ui.Facts("Background","notepad · 4312","OpenAI gpt-4.1-mini"),
             "OpenAI will receive your task and the visible windows and controls of this app.\n\n"+
-            "Freefall will click and type in this app for this task only. Sensitive steps require separate approval.\n\n"+
+            "Jump Master will click and type in this app for this task only. Sensitive steps require separate approval.\n\n"+
             "To stop, press Esc twice or use Stop. Esc may not work over an administrator window.","Share and act in notepad",out accept);
         review.Show();
         await Settle();

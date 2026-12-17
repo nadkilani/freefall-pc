@@ -163,7 +163,7 @@ static class Ui {
 
     // A step in a task: label, text, optional figure (a time or count the worker
     // reported, or "Simulated" for the demo). Planned steps are InkSoft; steps
-    // that ran are Ink. What Freefall says is in the Say style.
+    // that ran are Ink. What Jump Master says is in the Say style.
     public static FrameworkElement Row(string label,string text,string figure=null,bool planned=false,TextStyle style=null){
         var g=new Grid();
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(Theme.RowLabelWidth)});

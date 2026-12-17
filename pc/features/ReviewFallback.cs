@@ -10,7 +10,7 @@ using System.Windows.Controls;
 // Where the review of one sensitive action (issue 1, Session.cs ReviewAction) appears.
 // Beside the shared app when the worker sent its screen region and the app is on the
 // primary screen and not minimized. Otherwise (no region, minimized, off screen,
-// another display) beside Freefall's own window: the companion when it is open, else
+// another display) beside Jump Master's own window: the companion when it is open, else
 // the main window, else the middle of the primary screen, with one line saying why.
 // The window, its single-use token, its 45 s expiry and the recheck before the step
 // runs are the same either way. It is always on top, so an app covering the shared
@@ -49,7 +49,7 @@ partial class Desktop {
         }catch(Exception){return false;}
     }
     // Place the review window once it is loaded. True when it sits beside the app;
-    // false when it fell back to Freefall's own window (then `why` says so).
+    // false when it fell back to Jump Master's own window (then `why` says so).
     bool PlaceReview(Window w,IList region,TextBlock why,string scope){
         var area=SystemParameters.WorkArea;
         double x,y,right;

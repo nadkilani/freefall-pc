@@ -5,7 +5,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 
-// Apps Freefall never shares (#17). The native client blacks out password
+// Apps Jump Master never shares (#17). The native client blacks out password
 // fields before a frame is encoded, but only fields an app marks as password
 // fields through UI Automation. For apps that hold secrets anywhere else
 // (password managers, authenticators, banking apps), this list hides their
@@ -58,12 +58,12 @@ partial class Desktop {
     }
 
     void Init_HiddenApps(){
-        AddSettingsSection("Apps Freefall never shares",320,delegate{
-            hiddenText=Ui.TextArea("Apps Freefall never shares",HiddenCommandChars);
+        AddSettingsSection("Apps Jump Master never shares",320,delegate{
+            hiddenText=Ui.TextArea("Apps Jump Master never shares",HiddenCommandChars);
             var s=new StackPanel();
             s.Children.Add(Ui.Field("Program names, one per line",hiddenText,Ui.Note(
-                "When Freefall shares your primary screen, the windows of these apps are blacked out, and none of them can be the shared app. "+
-                "Freefall also hides password fields, but only where an app marks them as password fields. It cannot recognise a password or other secret anywhere else, so add any app that shows one.")));
+                "When Jump Master shares your primary screen, the windows of these apps are blacked out, and none of them can be the shared app. "+
+                "Jump Master also hides password fields, but only where an app marks them as password fields. It cannot recognise a password or other secret anywhere else, so add any app that shows one.")));
             return s;
         },delegate(Profile p){
             hiddenText.Text=String.Join("\n",p.HiddenApps??new string[0]);
@@ -78,10 +78,10 @@ partial class Desktop {
             if(names.Length>0)request["exclude_apps"]=names;
         });
         AddRunCheck(delegate(RunPlan plan){
-            return IsHidden(plan.App)?"This app is on your list of apps Freefall never shares. Remove it in Settings to share it.":null;
+            return IsHidden(plan.App)?"This app is on your list of apps Jump Master never shares. Remove it in Settings to share it.":null;
         });
         AddApprovalLine(delegate(RunPlan plan){
-            string fields="Password fields are blacked out only where the app marks them as password fields. Freefall cannot recognise other secrets on screen.";
+            string fields="Password fields are blacked out only where the app marks them as password fields. Jump Master cannot recognise other secrets on screen.";
             int n=(cfg.HiddenApps??new string[0]).Length;
             if(!String.IsNullOrEmpty(plan.App) || n==0)return fields;
             return fields+(n==1?" The app on your hidden list is blacked out.":" The "+n+" apps on your hidden list are blacked out.");

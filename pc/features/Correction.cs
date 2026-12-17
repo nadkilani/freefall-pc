@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 using System.Windows.Threading;
 
 // Change a running task (issue 7). Text typed in the companion while a task runs,
-// or said after "Freefall" in a hands-free session, goes to the running worker as
+// or said after "Jump Master" in a hands-free session, goes to the running worker as
 // a change of that task (control op `correct`, pc/freefall_pc/features/correction.py)
 // instead of stopping it and starting another. The worker holds the steps that have
 // not run at once and answers `correction`: held, then applied with what was kept,
@@ -13,7 +13,7 @@ using System.Windows.Threading;
 // A change is text for the same task, app, mode and model. It approves nothing, and
 // it is only offered when the app and mode chosen now are the running task's:
 // anything else stops the task and starts a new one, with its own approval.
-// While Freefall waits for an answer to its question, text is the answer.
+// While Jump Master waits for an answer to its question, text is the answer.
 partial class Desktop {
     readonly Dictionary<string,string> correctionTexts=new Dictionary<string,string>();
     int correctionSeq;
@@ -38,7 +38,7 @@ partial class Desktop {
         correctionPlan=null;
         if(liveAnswer==correctionVoice)liveAnswer=null;
     }
-    // Hands-free (HandsFree.cs, Hear): a request after "Freefall" while this task runs is a
+    // Hands-free (HandsFree.cs, Hear): a request after "Jump Master" while this task runs is a
     // change of it. Approval words are never directed (Spoken.Classify), so none reaches here.
     void ArmCorrectionVoice(){
         if(liveAnswer==null && correctionPlan!=null && CorrectionOffered())liveAnswer=correctionVoice;
@@ -121,7 +121,7 @@ partial class Desktop {
         var plan=new RunPlan{Task="Make a chart",Identity="1-1",Mode=2,Vendor=1};
         liveAnswer=null;CorrectionStarting(plan);
         if(liveAnswer!=correctionVoice)throw new Exception("Hands-free does not take a change");
-        if(correctionVoice("Freefall approve"))throw new Exception("A change was taken with no task running");
+        if(correctionVoice("Jump Master approve"))throw new Exception("A change was taken with no task running");
         CorrectionEnded();
         if(liveAnswer!=null)throw new Exception("Hands-free still takes a change after the task");
         CorrectionStarting(new RunPlan{Task="Find the save button",Identity="1-1",Mode=1,Vendor=1});

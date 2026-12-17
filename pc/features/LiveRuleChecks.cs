@@ -5,7 +5,7 @@ using System.Linq;
 
 // Scripted cases for LiveRules.cs and the audio seam in LiveAudio.cs, with no
 // device and no window. The same cases run in pc/check/live (any OS, .NET 8)
-// and in Check_Live (FreefallPC.exe --check). `expect(ok, what)` counts a
+// and in Check_Live (JumpMaster.exe --check). `expect(ok, what)` counts a
 // failure when ok is false.
 static class LiveRuleChecks {
     // A WAV file in memory: a tone, `rate` Hz, `channels`, 16 bit, `ms` long.

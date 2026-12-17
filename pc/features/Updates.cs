@@ -119,7 +119,7 @@ partial class Desktop {
                 throw new Exception("The download has no size, so it was refused");
             updateStatus="Checking "+version;ShowUpdate();
             var held=OpenVerifiedInstaller(UpdateField(r,"path"),dir,UpdateField(r,"sha256"),size);
-            // Held open with read sharing only until Freefall closes: the file cannot change
+            // Held open with read sharing only until Jump Master closes: the file cannot change
             // between this check and Windows Installer reading it.
             var start=new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"msiexec.exe"),"/i \""+held.Name+"\""){UseShellExecute=false};
             Process.Start(start).Dispose();
@@ -202,7 +202,7 @@ partial class Desktop {
         string full=Path.GetFullPath(path);
         if(!String.Equals(Path.GetDirectoryName(full),Path.GetFullPath(dir),StringComparison.OrdinalIgnoreCase) ||
            !String.Equals(Path.GetFileName(full),UpdateInstaller,StringComparison.Ordinal))
-            throw new Exception("The download is not where Freefall put it, so it was refused");
+            throw new Exception("The download is not where Jump Master put it, so it was refused");
         var held=new FileStream(full,FileMode.Open,FileAccess.Read,FileShare.Read);
         try{
             if((File.GetAttributes(full)&FileAttributes.ReparsePoint)!=0)throw new Exception("The download is a link, so it was refused");

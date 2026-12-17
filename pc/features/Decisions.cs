@@ -8,7 +8,7 @@ using System.Windows.Controls;
 // #20: who checks each step (the offline check, or a fast model), the model's
 // speed, and an optional pointer server. Python side:
 // pc/freefall_pc/features/decisions.py. Model speed is not action pacing: it
-// changes how long the model thinks, never how fast Freefall clicks or types.
+// changes how long the model thinks, never how fast Jump Master clicks or types.
 partial class Desktop {
     public partial class Profile {
         // "local", "decisions" (OpenAI Decisions) or a service id from Vendors.
@@ -61,7 +61,7 @@ partial class Desktop {
             pointerServer=Ui.TextField("Pointer server",300);
             return Ui.Rows(
                 Ui.Field("Model speed",speedChoice,Ui.Note("Fast asks Claude models to think less. Other models run at their default.")),
-                Ui.Field("Step checks by",checkerChoice,Ui.Note("A model checks each step and whether the task is done. It can make Freefall ask you more often, never less.")),
+                Ui.Field("Step checks by",checkerChoice,Ui.Note("A model checks each step and whether the task is done. It can make Jump Master ask you more often, never less.")),
                 checkerModelRow,
                 Ui.Field("Pointer server",pointerServer,Ui.Note("Optional. Used only when you share one app, for controls without names.")));
         },delegate(Profile p){

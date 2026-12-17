@@ -521,8 +521,8 @@ partial class Desktop {
         // Stay awake: Windows takes the request and the release.
         if(!FullAccessNative.Awake(true) || !FullAccessNative.Awake(false))throw new Exception("Stay awake was refused");
         // The task definition is what schtasks reads back.
-        var parsed=FullAccessRules.ParseTask(FullAccessRules.TaskXml(@"C:\Program Files\Jump Master\FreefallPC.exe","S-1-5-21-1",true));
-        if(!parsed.Exists || !parsed.Enabled || parsed.Command!=@"C:\Program Files\Jump Master\FreefallPC.exe" || parsed.Arguments!="--tray")
+        var parsed=FullAccessRules.ParseTask(FullAccessRules.TaskXml(@"C:\Program Files\Jump Master\JumpMaster.exe","S-1-5-21-1",true));
+        if(!parsed.Exists || !parsed.Enabled || parsed.Command!=@"C:\Program Files\Jump Master\JumpMaster.exe" || parsed.Arguments!="--tray")
             throw new Exception("The task definition does not read back");
     }
 }

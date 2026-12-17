@@ -42,7 +42,7 @@ partial class Desktop {
             var s=new StackPanel();
             s.Children.Add(Ui.Field("Most model requests per session",usageRequestsBox));
             var minutes=Ui.Field("Most minutes in use per session",usageMinutesBox,
-                Ui.Note("Freefall pauses before going past either and asks you before going on. Leave empty for no limit. A session starts again when you clear the activity."));
+                Ui.Note("Jump Master pauses before going past either and asks you before going on. Leave empty for no limit. A session starts again when you clear the activity."));
             minutes.Margin=Theme.NoteGap;
             s.Children.Add(minutes);
             return s;
@@ -75,7 +75,7 @@ partial class Desktop {
             var left=new List<string>();
             if(usage.RequestLimit>0)left.Add(UsageMeter.Count(usage.RequestsLeft,"model request","model requests"));
             if(usage.MinuteLimit>0)left.Add(UsageMeter.Clock(usage.SecondsLeft)+" in use");
-            return "Your usage limit leaves "+String.Join(" and ",left)+" in this session. Freefall pauses before going past it.";
+            return "Your usage limit leaves "+String.Join(" and ",left)+" in this session. Jump Master pauses before going past it.";
         });
         On("usage",e=>{
             object call;e.Data.TryGetValue("call",out call);
@@ -177,7 +177,7 @@ partial class Desktop {
         }
         if(Dashboard!=null)Dashboard.Visibility=Show(Dashboard.Children.OfType<UIElement>().Any(c=>c.Visibility==Visibility.Visible));
     }
-    // The model and where its figures come from. No price is shown: Freefall has no price list.
+    // The model and where its figures come from. No price is shown: Jump Master has no price list.
     string UsageService(){
         if(Demo)return "Offline demo on this PC";
         if(cfg.Vendor==7)return "Local commands, no model";

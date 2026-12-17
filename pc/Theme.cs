@@ -186,7 +186,7 @@ static class Theme {
 
     public static SolidColorBrush Brush(Color c){var b=new SolidColorBrush(c);b.Freeze();return b;}
 
-    // ---- type (DESIGN.md section 3): Say for what Freefall tells you, Body and
+    // ---- type (DESIGN.md section 3): Say for what Jump Master tells you, Body and
     // Small for what you act on, Figure for times, counts and coordinates.
     public static readonly FontFamily Sans=new FontFamily("Segoe UI Variable Text, Segoe UI");
     public static readonly FontFamily Serif=Look=="C"?Sans:new FontFamily("Sitka Text, Georgia");

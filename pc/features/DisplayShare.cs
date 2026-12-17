@@ -142,7 +142,7 @@ partial class Desktop {
             var dip=MonitorMap.ToDip(all,target);
             DisplayExpect(dip!=null,"no place for a window on "+m.Physical);
             var probe=new Window{WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,ShowInTaskbar=false,ShowActivated=false,
-                Topmost=true,WindowStartupLocation=WindowStartupLocation.Manual,Left=dip.X,Top=dip.Y,Width=dip.W,Height=dip.H,Title="Freefall display check"};
+                Topmost=true,WindowStartupLocation=WindowStartupLocation.Manual,Left=dip.X,Top=dip.Y,Width=dip.W,Height=dip.H,Title="Jump Master display check"};
             try{
                 probe.Show();
                 await Settle();

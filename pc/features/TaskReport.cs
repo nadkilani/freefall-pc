@@ -70,7 +70,7 @@ partial class Desktop {
             using(var k=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
                 if(k!=null && k.GetValue("CurrentBuildNumber") is string)build=(string)k.GetValue("CurrentBuildNumber");
         }catch(Exception){}
-        return body+"Freefall PC: "+(String.IsNullOrEmpty(exe) || exe=="0.0.0.0"?"unknown":exe)+"\nWindows build: "+build+"\n";
+        return body+"Jump Master: "+(String.IsNullOrEmpty(exe) || exe=="0.0.0.0"?"unknown":exe)+"\nWindows build: "+build+"\n";
     }
     static void WriteReport(string path,string text){
         File.WriteAllText(path,text,new UTF8Encoding(false));
@@ -98,7 +98,7 @@ partial class Desktop {
         var cancel=Ui.Secondary("Don't save","Don't save the report",delegate{dialog.DialogResult=false;});
         cancel.IsCancel=true;cancel.IsDefault=true;cancel.Margin=Theme.After;
         var save=Ui.Primary("Save report","Save report",delegate{
-            var pick=new Microsoft.Win32.SaveFileDialog{FileName="freefall-report-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt",
+            var pick=new Microsoft.Win32.SaveFileDialog{FileName="jump-master-report-"+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".txt",
                 DefaultExt=".txt",Filter="Text file|*.txt",AddExtension=true,OverwritePrompt=true};
             if(pick.ShowDialog(dialog)!=true)return;
             try{WriteReport(pick.FileName,preview.Text);dialog.DialogResult=true;}
@@ -123,7 +123,7 @@ partial class Desktop {
         if(plain.Contains(sentinel) || plain.Contains("hello from Freefall"))throw new Exception("The default report holds typed text");
         if(!full.Contains(sentinel) || !full.Contains("hello from Freefall"))throw new Exception("The detailed report lacks the task or typed text");
         if(!plain.Contains("screen to model ") || !plain.Contains("Model: demo"))throw new Exception("The report lacks timings or the model");
-        string path=Path.Combine(Path.GetTempPath(),"freefall-report-check.txt");
+        string path=Path.Combine(Path.GetTempPath(),"jump-master-report-check.txt");
         try{
             WriteReport(path,plain);
             if(File.ReadAllText(path,Encoding.UTF8)!=plain || File.ReadAllBytes(path).Length!=new UTF8Encoding(false).GetByteCount(plain))
