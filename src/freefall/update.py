@@ -434,6 +434,7 @@ def check(
     feed: Feed | None = None,
     timeout: float = TIMEOUT,
     max_bytes: int = MAX_ASSET_BYTES,
+    name: str | None = None,
 ) -> dict:
     """Ask GitHub once and say whether a verified newer release exists.
 
@@ -452,7 +453,7 @@ def check(
             "message": "This build has no update key, so it cannot verify updates. Download new versions "
             "from the releases page.",
         }
-    found = _find(feed, current, platform, keys, timeout, max_bytes)
+    found = _find(feed, current, platform, keys, timeout, max_bytes, name)
     if isinstance(found, dict):
         return {**base, **found}
     return found.as_json(current_version, feed)
@@ -465,6 +466,7 @@ def _find(
     keys: list[bytes],
     timeout: float,
     max_bytes: int = MAX_ASSET_BYTES,
+    name: str | None = None,
 ):
     raw = fetch(feed, feed.releases_api, MAX_API_BYTES, accept="application/vnd.github+json", timeout=timeout)
     try:
@@ -494,6 +496,8 @@ def _find(
         }
     if asset.size > max_bytes:
         raise UpdateError(f"The installer for {m.version} is larger than allowed, so the update was refused.")
+    if name is not None and asset.name != name:
+        raise UpdateError(f"The signed release names {asset.name}, not {name}, so the update was refused.")
     return Found(m, asset, feed.download_base + f"/{feed.repo}/releases/tag/{tag}")
 
 
@@ -506,6 +510,7 @@ def download(
     timeout: float = TIMEOUT,
     progress: Callable[[int, int], None] | None = None,
     max_bytes: int = MAX_ASSET_BYTES,
+    name: str | None = None,
 ) -> dict:
     """Check again, then stream the installer into `to_dir` with the
     manifest's size as a hard cap and keep it only when its SHA-256 matches.
@@ -516,7 +521,7 @@ def download(
     keys = load_keys(feed.keys_file)
     if not keys:
         raise UpdateError("This build has no update key, so it cannot verify updates.")
-    found = _find(feed, current, platform, keys, timeout, max_bytes)
+    found = _find(feed, current, platform, keys, timeout, max_bytes, name)
     if isinstance(found, dict):
         raise UpdateError(found["message"])
     try:
