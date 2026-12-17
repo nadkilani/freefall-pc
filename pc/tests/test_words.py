@@ -15,7 +15,7 @@ PC = Path(__file__).resolve().parents[1]
 
 # Words that keep their capital inside a sentence. Keep this short and say why.
 PROPER = {
-    # The product (its new name, Jump Master) and the platform
+    # The product, Jump Master, and the platform
     "Freefall", "Jump", "Master", "PC", "Windows",
     # Model services (Names in App.cs) and the model the approval example names
     "OpenAI", "Anthropic", "Google", "Gemini", "OpenRouter", "Ollama", "LM", "Studio",
@@ -33,8 +33,9 @@ PROPER = {
     "English",
     # The fixture control name in the hands-free self-test's synthetic phrases (Preparation.cs)
     "Export",
-    # The product's new name (Full access, pc/features/FullAccess.cs, writes it first)
-    "Jump", "Master",
+    # The Local commands model choice (Names in App.cs), and the practice window's Add star
+    # button, which the practice launcher's first task names (features/PracticeLauncher.cs)
+    "Local", "Add",
 }
 BANNED = re.compile(r"\b(?:ai-powered|smart|magic|seamless(?:ly)?|insights?|supercharge|unlock)\b", re.I)
 # One word per thing (DESIGN.md section 4): the words on the left of its table, not these.

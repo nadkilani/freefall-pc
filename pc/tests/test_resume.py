@@ -116,14 +116,14 @@ def test_a_change_never_moves_the_task_to_another_app_or_mode(rules):
 
 
 def test_a_spoken_change_goes_the_typed_way_and_never_approves(rules):
-    out = rules(("heard", "Freefall put the legend on the right", 0.9, 0),
+    out = rules(("heard", "Jump Master put the legend on the right", 0.9, 0),
                 # With no review open, a line that starts with "approve" is an ordinary task.
-                ("heard", "Freefall approve", 0.9, 0),
-                ("heard", "Freefall yes go ahead", 0.9, 0),
-                ("heard", "Freefall allow it", 0.9, 0),
+                ("heard", "Jump Master approve", 0.9, 0),
+                ("heard", "Jump Master yes go ahead", 0.9, 0),
+                ("heard", "Jump Master allow it", 0.9, 0),
                 # While an approval or review is open nothing spoken is taken, not even a change.
-                ("heard", "Freefall put the legend on the right", 0.9, 1),
-                ("heard", "Freefall approve", 0.9, 1))
+                ("heard", "Jump Master put the legend on the right", 0.9, 1),
+                ("heard", "Jump Master approve", 0.9, 1))
     assert out[:4] == ["Directed Answer put the legend on the right", "Directed Answer approve",
                        "Directed Answer yes go ahead", "Directed Answer allow it"]
     assert out[4].split()[:2] == ["Directed", "Ignore"]

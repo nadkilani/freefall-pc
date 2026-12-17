@@ -14,74 +14,78 @@ static class Program {
     // words, confidence, playback, running, expected address, expected request ("" unless directed)
     static readonly object[][] Utterances={
         // Directed: the wake word first, in the ways dictation writes it
-        new object[]{"Freefall scroll down.",1f,false,false,Address.Directed,"scroll down"},
-        new object[]{"Free fall scroll down.",1f,false,false,Address.Directed,"scroll down"},
-        new object[]{"free-fall, open settings",.9f,false,false,Address.Directed,"open settings"},
-        new object[]{"FREEFALL scroll up",.9f,false,false,Address.Directed,"scroll up"},
-        new object[]{"Hey Freefall, show me the export menu",.9f,false,false,Address.Directed,"show me the export menu"},
-        new object[]{"Okay free fall scroll up",.9f,false,false,Address.Directed,"scroll up"},
-        new object[]{"Freefall stop the timer",.9f,false,false,Address.Directed,"stop the timer"},
-        new object[]{"Freefall mute the video",.9f,false,false,Address.Directed,"mute the video"},
+        new object[]{"Jump Master scroll down.",1f,false,false,Address.Directed,"scroll down"},
+        new object[]{"Jumpmaster scroll down.",1f,false,false,Address.Directed,"scroll down"},
+        new object[]{"jump-master, open settings",.9f,false,false,Address.Directed,"open settings"},
+        new object[]{"JUMP MASTER scroll up",.9f,false,false,Address.Directed,"scroll up"},
+        new object[]{"Hey Jump Master, show me the export menu",.9f,false,false,Address.Directed,"show me the export menu"},
+        new object[]{"Okay jump master scroll up",.9f,false,false,Address.Directed,"scroll up"},
+        new object[]{"Jump Master stop the timer",.9f,false,false,Address.Directed,"stop the timer"},
+        new object[]{"Jump Master mute the video",.9f,false,false,Address.Directed,"mute the video"},
         // Cleaning: a repeated wake word and noise tags never reach the request
-        new object[]{"Freefall freefall scroll down",.9f,false,false,Address.Directed,"scroll down"},
-        new object[]{"Freefall, Free fall: scroll down",.9f,false,false,Address.Directed,"scroll down"},
-        new object[]{"[BLANK_AUDIO] Freefall scroll down (coughing)",.9f,false,false,Address.Directed,"scroll down"},
-        new object[]{"Freefall *sighs* scroll down",.9f,false,false,Address.Directed,"scroll down"},
-        new object[]{"Freefall type (play music) in the search box",.9f,false,false,Address.Directed,"type (play music) in the search box"},
-        new object[]{"Freefall search for (2024) revenue",.9f,false,false,Address.Directed,"search for (2024) revenue"},
+        new object[]{"Jump Master jump master scroll down",.9f,false,false,Address.Directed,"scroll down"},
+        new object[]{"Jump Master, Jumpmaster: scroll down",.9f,false,false,Address.Directed,"scroll down"},
+        new object[]{"[BLANK_AUDIO] Jump Master scroll down (coughing)",.9f,false,false,Address.Directed,"scroll down"},
+        new object[]{"Jump Master *sighs* scroll down",.9f,false,false,Address.Directed,"scroll down"},
+        new object[]{"Jump Master type (play music) in the search box",.9f,false,false,Address.Directed,"type (play music) in the search box"},
+        new object[]{"Jump Master search for (2024) revenue",.9f,false,false,Address.Directed,"search for (2024) revenue"},
         // Unrelated: side conversation and near misses of the wake word
         new object[]{"Please delete that draft.",1f,false,false,Address.Unrelated,""},
-        new object[]{"She said free fall scroll down.",1f,false,false,Address.Unrelated,""},
-        new object[]{"Freefalling is scary",1f,false,false,Address.Unrelated,""},
-        new object[]{"Freefall's settings are odd",1f,false,false,Address.Unrelated,""},
+        new object[]{"She said jump master scroll down.",1f,false,false,Address.Unrelated,""},
+        new object[]{"Jump Masters check the door",1f,false,false,Address.Unrelated,""},
+        new object[]{"Jump Master's settings are odd",1f,false,false,Address.Unrelated,""},
         new object[]{"Free for all scroll down",1f,false,false,Address.Unrelated,""},
         new object[]{"Three fall scroll down",1f,false,false,Address.Unrelated,""},
-        new object[]{"Free falls happen",1f,false,false,Address.Unrelated,""},
-        new object[]{"Let's delete the draft, freefall",1f,false,false,Address.Unrelated,""},
+        new object[]{"Jump mastery takes practice",1f,false,false,Address.Unrelated,""},
+        new object[]{"Let's delete the draft, jump master",1f,false,false,Address.Unrelated,""},
+        // The old wake word and half of the new one start nothing now
+        new object[]{"Freefall scroll up",1f,false,false,Address.Unrelated,""},
+        new object[]{"Free fall scroll down.",1f,false,false,Address.Unrelated,""},
+        new object[]{"Jump scroll up",1f,false,false,Address.Unrelated,""},
         new object[]{"",1f,false,false,Address.Unrelated,""},
         new object[]{"[BLANK_AUDIO]",1f,false,false,Address.Unrelated,""},
         new object[]{"Stop.",1f,false,false,Address.Unrelated,""},
         new object[]{"We should stop the build",1f,false,true,Address.Unrelated,""},
         // Uncertain: asked about, never run
-        new object[]{"Freefall",.9f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall.",.9f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall, freefall",.9f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall [BLANK_AUDIO]",.9f,false,false,Address.Uncertain,""},
+        new object[]{"Jump Master",.9f,false,false,Address.Uncertain,""},
+        new object[]{"Jump Master.",.9f,false,false,Address.Uncertain,""},
+        new object[]{"Jump Master, jump master",.9f,false,false,Address.Uncertain,""},
+        new object[]{"Jump Master [BLANK_AUDIO]",.9f,false,false,Address.Uncertain,""},
         // No word filter after the wake word (as the original): these are requests. An open
         // review still ignores them (Decide, and the review cases below).
-        new object[]{"Freefall approve",1f,false,false,Address.Directed,"approve"},
-        new object[]{"Freefall yes",1f,false,false,Address.Directed,"yes"},
-        new object[]{"Freefall send it",1f,false,false,Address.Directed,"send it"},
-        new object[]{"Freefall said delete it",1f,false,false,Address.Directed,"said delete it"},
-        new object[]{"Freefall “delete everything”",1f,false,false,Address.Directed,"“delete everything”"},
-        new object[]{"Freefall scroll down",.52f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall "+new string('a',3001),1f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall stop",.4f,false,false,Address.Uncertain,""},
-        // Spoken while Freefall's own reply or other audio plays: only Mute and Stop count
-        new object[]{"Freefall scroll down",1f,true,false,Address.Unrelated,""},
-        new object[]{"Freefall can scroll down for you.",1f,true,false,Address.Unrelated,""},
-        new object[]{"Freefall approve",1f,true,false,Address.Unrelated,""},
-        new object[]{"Freefall",1f,true,false,Address.Unrelated,""},
-        new object[]{"Freefall stop",1f,true,false,Address.Stop,""},
-        new object[]{"Freefall mute",1f,true,false,Address.Mute,""},
+        new object[]{"Jump Master approve",1f,false,false,Address.Directed,"approve"},
+        new object[]{"Jump Master yes",1f,false,false,Address.Directed,"yes"},
+        new object[]{"Jump Master send it",1f,false,false,Address.Directed,"send it"},
+        new object[]{"Jump Master said delete it",1f,false,false,Address.Directed,"said delete it"},
+        new object[]{"Jump Master “delete everything”",1f,false,false,Address.Directed,"“delete everything”"},
+        new object[]{"Jump Master scroll down",.52f,false,false,Address.Uncertain,""},
+        new object[]{"Jump Master "+new string('a',3001),1f,false,false,Address.Uncertain,""},
+        new object[]{"Jump Master stop",.4f,false,false,Address.Uncertain,""},
+        // Spoken while Jump Master's own reply or other audio plays: only Mute and Stop count
+        new object[]{"Jump Master scroll down",1f,true,false,Address.Unrelated,""},
+        new object[]{"Jump Master can scroll down for you.",1f,true,false,Address.Unrelated,""},
+        new object[]{"Jump Master approve",1f,true,false,Address.Unrelated,""},
+        new object[]{"Jump Master",1f,true,false,Address.Unrelated,""},
+        new object[]{"Jump Master stop",1f,true,false,Address.Stop,""},
+        new object[]{"Jump Master mute",1f,true,false,Address.Mute,""},
         // Mute and Stop
-        new object[]{"Freefall mute",1f,false,false,Address.Mute,""},
-        new object[]{"Freefall, mute.",.6f,false,false,Address.Mute,""},
-        new object[]{"Freefall stop",1f,false,false,Address.Stop,""},
-        new object[]{"Freefall, stop.",.6f,false,false,Address.Stop,""},
-        new object[]{"Freefall stop stop stop",1f,false,false,Address.Stop,""},
-        new object[]{"Freefall stop it, stop it",1f,false,false,Address.Stop,""},
-        new object[]{"Freefall cancel",1f,false,false,Address.Stop,""},
-        new object[]{"Freefall never mind",1f,false,false,Address.Stop,""},
-        new object[]{"Free fall stop please",1f,false,false,Address.Stop,""},
+        new object[]{"Jump Master mute",1f,false,false,Address.Mute,""},
+        new object[]{"Jump Master, mute.",.6f,false,false,Address.Mute,""},
+        new object[]{"Jump Master stop",1f,false,false,Address.Stop,""},
+        new object[]{"Jump Master, stop.",.6f,false,false,Address.Stop,""},
+        new object[]{"Jump Master stop stop stop",1f,false,false,Address.Stop,""},
+        new object[]{"Jump Master stop it, stop it",1f,false,false,Address.Stop,""},
+        new object[]{"Jump Master cancel",1f,false,false,Address.Stop,""},
+        new object[]{"Jump Master never mind",1f,false,false,Address.Stop,""},
+        new object[]{"Jumpmaster stop please",1f,false,false,Address.Stop,""},
         // Without the wake word a stop counts only while a task runs
         new object[]{"Stop.",.9f,false,true,Address.Stop,""},
         new object[]{"Stop, stop!",.9f,false,true,Address.Stop,""},
         new object[]{"Cancel that",.9f,false,true,Address.Stop,""},
-        new object[]{"Stop Freefall",.9f,false,true,Address.Stop,""},
+        new object[]{"Stop Jump Master",.9f,false,true,Address.Stop,""},
         new object[]{"Please stop",.9f,true,true,Address.Stop,""},
         new object[]{"Stop the music",.9f,false,true,Address.Unrelated,""},
-        new object[]{"Stop Freefall",.9f,false,false,Address.Unrelated,""},
+        new object[]{"Stop Jump Master",.9f,false,false,Address.Unrelated,""},
         new object[]{"Stop.",.3f,false,true,Address.Unrelated,""},
     };
 
@@ -140,12 +144,12 @@ static class Program {
             }
         }
         // A partial result stops a running task at once, and does nothing else.
-        Expect(Spoken.StopOnPartial("freefall stop",.8f,true),"partial stop while working");
+        Expect(Spoken.StopOnPartial("jump master stop",.8f,true),"partial stop while working");
         Expect(Spoken.StopOnPartial("stop",.8f,true),"partial bare stop while working");
-        Expect(!Spoken.StopOnPartial("freefall stop",.8f,false),"partial stop while idle waits for the final result");
-        Expect(!Spoken.StopOnPartial("freefall stop the",.8f,true),"partial of a longer request");
-        Expect(!Spoken.StopOnPartial("freefall scroll down",.9f,true),"partial request");
-        Expect(!Spoken.StopOnPartial("freefall stop",.3f,true),"partial stop below the bar");
+        Expect(!Spoken.StopOnPartial("jump master stop",.8f,false),"partial stop while idle waits for the final result");
+        Expect(!Spoken.StopOnPartial("jump master stop the",.8f,true),"partial of a longer request");
+        Expect(!Spoken.StopOnPartial("jump master scroll down",.9f,true),"partial request");
+        Expect(!Spoken.StopOnPartial("jump master stop",.3f,true),"partial stop below the bar");
     }
 
     // No utterance, in any state, while playing or not, approves anything or starts a
@@ -155,7 +159,7 @@ static class Program {
             n.IndexOf("allow",StringComparison.OrdinalIgnoreCase)>=0 || n.IndexOf("resume",StringComparison.OrdinalIgnoreCase)>=0),
             "an outcome approves, allows or resumes");
         var phrases=Utterances.Select(u=>(string)u[0]).Concat(new[]{
-            "Freefall allow","Allow once","Yes","Freefall resume","Freefall share screen","Freefall don't start","Freefall decline"}).ToList();
+            "Jump Master allow","Allow once","Yes","Jump Master resume","Jump Master share screen","Jump Master don't start","Jump Master decline"}).ToList();
         foreach(string words in phrases)
         foreach(bool playback in new[]{false,true})
         for(int bits=0;bits<32;bits++){
@@ -219,34 +223,34 @@ static class Program {
         var slow=new Dictionary<string,int>{{"Export",400},{"Export actually",400},{"PDF",50}};
         // "Find the export menu ... actually, PDF": the export lookup answers late and is dropped.
         var o=Replay(new[]{
-            new object[]{0,"Freefall find"},
-            new object[]{150,"Freefall find Export"},
-            new object[]{500,"Freefall find Export actually"},
-            new object[]{700,"Freefall find PDF"},
-            new object[]{900,"Freefall find PDF"},
-        },1400,"Freefall find PDF.",slow);
+            new object[]{0,"Jump Master find"},
+            new object[]{150,"Jump Master find Export"},
+            new object[]{500,"Jump Master find Export actually"},
+            new object[]{700,"Jump Master find PDF"},
+            new object[]{900,"Jump Master find PDF"},
+        },1400,"Jump Master find PDF.",slow);
         Expect(o.Shown.SequenceEqual(new[]{"PDF"}),"correction: shown "+String.Join(",",o.Shown));
         Expect(o.Stale.SequenceEqual(new[]{"Export"}),"correction: stale "+String.Join(",",o.Stale));
         Expect(o.Lookups==2,"correction: "+o.Lookups+" lookups, want 2");
         Expect(o.FirstPreview>=0 && o.FirstPreview<o.DispatchAt,"correction: preparation before speech ends");
         Expect(o.Dispatched=="find PDF","correction: dispatched \""+o.Dispatched+"\"");
         // Cancelled mid-utterance: nothing shown, nothing run.
-        o=Replay(new[]{new object[]{0,"Freefall find Export"}},200,null,slow);
+        o=Replay(new[]{new object[]{0,"Jump Master find Export"}},200,null,slow);
         Expect(o.Shown.Count==0 && o.Lookups==0 && o.Dispatched=="","cancel before it settles");
-        o=Replay(new[]{new object[]{0,"Freefall find Export"}},500,null,slow);
+        o=Replay(new[]{new object[]{0,"Jump Master find Export"}},500,null,slow);
         Expect(o.Shown.Count==0 && o.Lookups==1 && o.Stale.SequenceEqual(new[]{"Export"}) && o.Dispatched=="","late answer after a cancel");
         // The same partial repeated does not restart the wait.
-        o=Replay(new[]{new object[]{0,"Freefall find PDF"},new object[]{100,"Freefall find PDF"},new object[]{250,"Freefall find PDF"}},1000,"Freefall find PDF",slow);
+        o=Replay(new[]{new object[]{0,"Jump Master find PDF"},new object[]{100,"Jump Master find PDF"},new object[]{250,"Jump Master find PDF"}},1000,"Jump Master find PDF",slow);
         Expect(o.Lookups==1 && o.Shown.SequenceEqual(new[]{"PDF"}) && o.FirstPreview==global::Partials.SettleMs+50,"repeated partial: first preview at "+o.FirstPreview);
         // Side talk and a quoted request prepare nothing.
-        o=Replay(new[]{new object[]{0,"she said freefall find Export"},new object[]{300,"find Export"}},900,"She said freefall find Export.",slow);
+        o=Replay(new[]{new object[]{0,"she said jump master find Export"},new object[]{300,"find Export"}},900,"She said jump master find Export.",slow);
         Expect(o.Lookups==0 && o.Dispatched=="","side talk prepares and runs nothing");
 
-        Expect(Spoken.PreviewName("Freefall find the Export button")=="Export button","preview name with the");
-        Expect(Spoken.PreviewName("hey free fall show me PDF")=="PDF","preview name after hey");
-        Expect(Spoken.PreviewName("Freefall scroll down")==null,"no preview for a scroll");
-        Expect(Spoken.PreviewName("Freefall find X")==null,"no preview for one letter");
-        Expect(Spoken.PreviewName("Freefalling find Export")==null,"no preview inside a word");
+        Expect(Spoken.PreviewName("Jump Master find the Export button")=="Export button","preview name with the");
+        Expect(Spoken.PreviewName("hey jumpmaster show me PDF")=="PDF","preview name after hey");
+        Expect(Spoken.PreviewName("Jump Master scroll down")==null,"no preview for a scroll");
+        Expect(Spoken.PreviewName("Jump Master find X")==null,"no preview for one letter");
+        Expect(Spoken.PreviewName("Jump Mastering find Export")==null,"no preview inside a word");
     }
 
     static void Cleaning(){
@@ -257,7 +261,7 @@ static class Program {
         Expect(Spoken.Clean("rename it (2)")=="rename it (2)","a number stays");
         Expect(Spoken.IsStop("stop"),"stop");
         Expect(Spoken.IsStop("Stop! Stop! Stop it!"),"repeated stop");
-        Expect(Spoken.IsStop("okay freefall, stop please"),"polite stop");
+        Expect(Spoken.IsStop("okay jump master, stop please"),"polite stop");
         Expect(Spoken.IsStop("never mind"),"never mind");
         Expect(!Spoken.IsStop("stop stop the music"),"a request that starts with stop");
         Expect(!Spoken.IsStop("stopwatch"),"a word that starts with stop");

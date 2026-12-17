@@ -118,7 +118,7 @@ class GeminiProvider:
         retried = False
         while True:
             yielded = False
-            cut_off = wrote = False
+            cut_off = wrote = finished = False
             try:
                 async for ev in sse_json(
                     url, headers=headers, payload=payload, timing=self.timing, base_url=self.base_url
@@ -133,10 +133,14 @@ class GeminiProvider:
                         # Otherwise the brain only says "the planner returned no text".
                         raise ProviderError(f"Gemini blocked the prompt ({str(block)[:40]})")
                     for cand in ev.get("candidates", []):
+                        reason = cand.get("finishReason")
                         # The cut can come with the last fragment: yield it, then say so.
-                        cut_off = cut_off or cand.get("finishReason") == "MAX_TOKENS"
+                        cut_off = cut_off or reason == "MAX_TOKENS"
                         if cut_off:
                             self.timing.truncated = True
+                        if reason is not None:
+                            finished = True
+                            self.timing.allow_final_line &= reason == "STOP"
                         for part in cand.get("content", {}).get("parts", []):
                             text = part.get("text")
                             if text and not part.get("thought"):
@@ -159,6 +163,7 @@ class GeminiProvider:
                 raise
             if retried and yielded:
                 self.thinking = None
+            self.timing.allow_final_line &= finished
             self.timing.mark_done()
             if cut_off and wrote:  # an empty reply stays "no text"
                 raise ReplyCutOff("Gemini reply cut off at the token limit (MAX_TOKENS)")

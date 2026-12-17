@@ -86,6 +86,7 @@ class AnthropicProvider:
         if not self._key:
             raise ProviderError("no Anthropic API key (set ANTHROPIC_API_KEY)")
         self.timing = StreamTiming()
+        finished = False
         headers = {"x-api-key": self._key, "anthropic-version": API_VERSION, "content-type": "application/json"}
         payload = build_payload(self.model, messages, images, max_tokens)
         if self.effort:
@@ -115,13 +116,18 @@ class AnthropicProvider:
             elif kind == "message_delta":
                 self.timing.output_tokens = ev.get("usage", {}).get("output_tokens")
                 delta = ev.get("delta")
+                reason = delta.get("stop_reason") if isinstance(delta, dict) else None
                 # A reply cut at max_tokens still ends with message_stop.
-                cut_off = cut_off or (isinstance(delta, dict) and delta.get("stop_reason") == "max_tokens")
+                cut_off = cut_off or reason == "max_tokens"
                 if cut_off:
                     self.timing.truncated = True
+                if reason is not None:
+                    finished = True
+                    self.timing.allow_final_line &= reason in ("end_turn", "stop_sequence")
             elif kind == "error":
                 raise ProviderError(f"Anthropic error: {ev.get('error', {}).get('type', 'unknown')}")
             elif kind == "message_stop":
+                self.timing.allow_final_line &= finished
                 self.timing.mark_done()
                 await read_to_end(events, self.base_url)
                 if cut_off and wrote:  # an empty reply stays "no text"

@@ -31,7 +31,7 @@ partial class Desktop {
     // under it (state, mode, app) and, when expanded, the reply and feature blocks.
     // Same palette as the main window. No orb, no shadow.
     void CreateCompanion(){
-        bubble=new Window{Title="Freefall companion",Width=Theme.CompanionWidth,SizeToContent=SizeToContent.Height,
+        bubble=new Window{Title="Jump Master companion",Width=Theme.CompanionWidth,SizeToContent=SizeToContent.Height,
             WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,
             Background=null,Topmost=true,ShowInTaskbar=true,UseLayoutRounding=true};
         bubble.SetResourceReference(Window.FontFamilyProperty,"FontSans");bubble.FontSize=Theme.SizeBody;
@@ -70,8 +70,8 @@ partial class Desktop {
         var input=new Grid();bar.Children.Add(input);
         draft=new TextBox{Background=Brushes.Transparent,BorderThickness=Theme.NoBorder,Padding=Theme.NoBorder,
             TextWrapping=TextWrapping.Wrap,MaxHeight=Theme.DraftMax,MaxLength=3000,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-        System.Windows.Automation.AutomationProperties.SetName(draft,"Ask Freefall");
-        watermark=Ui.Text("Ask Freefall",Theme.Body,Token.InkFaint);watermark.Margin=Theme.CaretNudge;watermark.IsHitTestVisible=false;
+        System.Windows.Automation.AutomationProperties.SetName(draft,"Ask Jump Master");
+        watermark=Ui.Text("Ask Jump Master",Theme.Body,Token.InkFaint);watermark.Margin=Theme.CaretNudge;watermark.IsHitTestVisible=false;
         input.Children.Add(draft);input.Children.Add(watermark);
         draft.TextChanged+=delegate{
             watermark.Visibility=Show(draft.Text.Length==0);
@@ -87,7 +87,7 @@ partial class Desktop {
         companionHost=new StackPanel();panel.Children.Add(companionHost);FillCompanion();
 
         var options=new DockPanel{Margin=Theme.NoteGap};body.Children.Add(options);
-        var home=Ui.Glyph("\uE8A7","Open Freefall PC",Restore);
+        var home=Ui.Glyph("\uE8A7","Open Jump Master",Restore);
         DockPanel.SetDock(home,Dock.Right);options.Children.Add(home);
         var clear=Ui.Glyph("\uE710","New task",delegate{if(!Busy){NewChat();Expand(true);}});
         DockPanel.SetDock(clear,Dock.Right);options.Children.Add(clear);
@@ -96,7 +96,7 @@ partial class Desktop {
         options.Children.Add(facts);
         caption=Ui.Text("Ready",Theme.Small,Token.InkSoft);caption.MaxWidth=Theme.CompanionWidth/3;
         facts.Children.Add(caption);
-        actionMode=Ui.Plain("Dry run","Choose how Freefall helps",ChooseMode);actionMode.Padding=Theme.NoBorder;
+        actionMode=Ui.Plain("Dry run","Choose how Jump Master helps",ChooseMode);actionMode.Padding=Theme.NoBorder;
         target=Ui.Plain("Screen","Choose the app to share",ChooseTarget);target.Padding=Theme.NoBorder;target.MaxWidth=Theme.CompanionWidth/3;
         facts.Children.Add(Sep());facts.Children.Add(actionMode);facts.Children.Add(Sep());facts.Children.Add(target);
         foreach(var b in new[]{actionMode,target})b.FontSize=Theme.SizeSmall;
@@ -199,7 +199,7 @@ partial class Desktop {
         target.ToolTip=Demo?"The offline demo uses a simulated screen":"Choose the app to share";
         actionMode.IsEnabled=target.IsEnabled=!Busy && !paused && !Demo;
         result.Text=lastError!=""?lastError:response;result.Visibility=Show(result.Text.Length>0);
-        watermark.Text=Busy?"Change the task":finished?"Ask a follow-up":"Ask Freefall";
+        watermark.Text=Busy?"Change the task":finished?"Ask a follow-up":"Ask Jump Master";
         if(recording)Ui.Paint(listen,Control.BackgroundProperty,Token.Line);else listen.Background=Brushes.Transparent;
         LiveControls();LiveBarShow();
         submit.ToolTip=Busy?"Change the steps still to come (Enter)":"Send (Enter)";

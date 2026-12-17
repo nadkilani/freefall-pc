@@ -144,7 +144,7 @@ partial class Desktop {
         if(ask==null)return null;
         GuideTarget chosen;string want;
         var say=GuideActRules.Resolve(guideTargets,ask,out chosen,out want);
-        if(say!=null){Add("Freefall",say);plan.Task="";return null;}
+        if(say!=null){Add("Jump Master",say);plan.Task="";return null;}
         if(chosen==null)return null;
         var expired=GuideActRules.Expired(chosen,plan.Identity??"",GuideAlive(chosen.Identity),GuideWindow(chosen.Identity),DateTime.UtcNow);
         if(expired!=null){ForgetGuideTargets();return expired;}

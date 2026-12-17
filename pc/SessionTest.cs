@@ -69,9 +69,9 @@ partial class Desktop {
             try{
                 testStream=first;
                 OpenStream();UpdateFloat();
-                first.QueuePhrase("Free fall scroll up.");
+                first.QueuePhrase("Jump Master scroll up.");
                 await WaitForTurn("scroll up");
-                first.QueuePhrase("Free fall scroll down.");
+                first.QueuePhrase("Jump Master scroll down.");
                 await WaitForTurn("scroll down");
                 ToggleMute();
                 int reads=first.Reads;
@@ -79,7 +79,7 @@ partial class Desktop {
                 Prompt.Text="typed follow-up";await SubmitBar();
                 if(first.Reads!=reads || !finished || currentTask!="typed follow-up")throw new Exception("Mute failed");
                 testStream=second;ToggleMute();
-                second.QueuePhrase("Free fall scroll up.");
+                second.QueuePhrase("Jump Master scroll up.");
                 await WaitForTurn("scroll up");
                 Disconnect("");
                 int last=second.Reads;

@@ -113,7 +113,7 @@ class OpenAICompatibleProvider:
         if not self.base_url:
             raise ProviderError(f"no base URL for {self.vendor}")
         self.timing = StreamTiming()
-        cut_off = wrote = thought = False
+        cut_off = wrote = thought = finished = False
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
             headers=self.headers(),
@@ -126,9 +126,13 @@ class OpenAICompatibleProvider:
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"{self.vendor} error: {redact_provider_text(msg)[:200]}")
             for choice in ev.get("choices") or []:
-                cut_off = cut_off or choice.get("finish_reason") in CUT_OFF_REASONS
+                reason = choice.get("finish_reason")
+                cut_off = cut_off or reason in CUT_OFF_REASONS
                 if cut_off:
                     self.timing.truncated = True
+                if reason is not None:
+                    finished = True
+                    self.timing.allow_final_line &= reason == "stop"
                 delta = choice.get("delta") or {}
                 thought = thought or bool(delta.get("reasoning_content") or delta.get("reasoning"))
                 text = delta.get("content")
@@ -140,6 +144,9 @@ class OpenAICompatibleProvider:
             if usage:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
+        # Some Chat Completions servers send [DONE] without a finish_reason.
+        # An explicit non-stop reason still vetoes the buffered command.
+        self.timing.allow_final_line &= finished or self.timing.saw_done_marker
         self.timing.mark_done()
         if not wrote:
             # Local and custom servers: say why the reply has no text (upstream pull request 1737).

@@ -2141,6 +2141,13 @@ class Brain:
                     raise ProviderError(
                         "the planner returned no text" + (f": {why}" if isinstance(why, str) and why else "")
                     )
+                elif parser.buffer.strip() and getattr(getattr(self.provider, "timing", None), "allow_final_line", True) is False:
+                    # Issue 57: a stream that ended without a normal stop (EOF,
+                    # content filter) leaves a last line that may be unfinished.
+                    self.print("stream ended without a normal stop; dropping the unfinished final line")
+                    self._log("reply_incomplete", turn=turn)
+                    parser.buffer = ""
+                    self.feedback.append("Your reply ended abnormally. The unfinished last line did not run.")
                 else:
                     handle(parser.flush(), self.clock.now(), line_start)
             queue.put_nowait(None)
