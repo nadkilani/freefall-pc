@@ -36,6 +36,46 @@ pub fn has_pixels(width: i32, height: i32) -> bool {
     width > 0 && height > 0
 }
 
+/// Buffers of a capture's frame pool: one frame waiting to be read, one
+/// being read, and one free for the next to arrive in. Windows drops a new
+/// frame when every buffer is held.
+pub const POOL_BUFFERS: i32 = 3;
+
+/// Whether a frame's content (`[width, height]`) is larger than the pool's
+/// buffers in either direction: its pixels past them were cut off. A
+/// smaller content is read as its part of the buffer.
+pub fn grew_past(content: [i32; 2], buffers: [i32; 2]) -> bool {
+    content[0] > buffers[0] || content[1] > buffers[1]
+}
+
+/// The newest captured frame nobody has read yet. Windows hands each frame
+/// over as it arrives (`put`, on its own thread); a read takes the newest
+/// (`take`). A frame that is replaced before anyone read it comes back from
+/// `put`, for the caller to hand its buffer back to the pool.
+pub struct NewestFrame<F>(std::sync::Mutex<Option<F>>);
+
+impl<F> Default for NewestFrame<F> {
+    fn default() -> Self {
+        NewestFrame(std::sync::Mutex::new(None))
+    }
+}
+
+impl<F> NewestFrame<F> {
+    fn slot(&self) -> std::sync::MutexGuard<'_, Option<F>> {
+        // A panic while holding the lock leaves a whole frame or none.
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Keep `frame`; the one it replaces, if any, is returned.
+    pub fn put(&self, frame: F) -> Option<F> {
+        self.slot().replace(frame)
+    }
+
+    pub fn take(&self) -> Option<F> {
+        self.slot().take()
+    }
+}
+
 impl Bgra {
     pub fn black(width: u32, height: u32) -> Bgra {
         let mut data = vec![0u8; width as usize * height as usize * 4];
@@ -222,6 +262,31 @@ pub fn capture_unavailable(session: Option<u32>, supported: Result<bool, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Review_4 cc93ef261f8a (upstream pull request 381, 9a2e23fa0): after
+    /// quick changes the read gets the last frame, and every frame it
+    /// replaced goes back to the pool at once.
+    #[test]
+    fn the_newest_frame_is_kept_and_older_ones_handed_back() {
+        let newest = NewestFrame::default();
+        assert_eq!(newest.take(), None::<u32>);
+        let mut handed_back = Vec::new();
+        for f in 1..=5 {
+            handed_back.extend(newest.put(f));
+        }
+        assert_eq!(handed_back, [1, 2, 3, 4]);
+        assert_eq!(newest.take(), Some(5));
+        assert_eq!(newest.take(), None, "a frame is read once");
+    }
+
+    #[test]
+    fn a_window_that_grew_past_the_buffers_is_cut_off() {
+        assert!(!grew_past([800, 600], [800, 600]));
+        assert!(!grew_past([640, 480], [800, 600]), "smaller: read as its part");
+        assert!(grew_past([801, 600], [800, 600]));
+        assert!(grew_past([800, 601], [800, 600]));
+        assert!(grew_past([600, 900], [800, 600]));
+    }
 
     #[test]
     fn empty_capture_frames_have_no_pixels() {
