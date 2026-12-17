@@ -142,9 +142,26 @@ ACT_REPEATED = (
 # An act made only of these lines moves around without changing anything, and
 # people do ask for it again and again without speaking (scrolling a page while
 # they read): it keeps the short repeat window.
+ACT_SCROLLED = (
+    "Scrolled. screen_list is what is visible now. If what the user asked for is in it, act on it by its "
+    "number now. If it is not, press pagedown again (up to three times) before you say it is not there."
+)
+_SCROLL_WORDS = re.compile(r"^\s*(?:press\s+)?(?:scroll\s+|page\s*)(down|up)\s*$", re.I)
+
+
+def _scroll_words(line: str) -> str:
+    """`scroll down`, `scroll up`, and a bare `pagedown` or `pageup` (all seen
+    from the Live models) are the page keys."""
+    m = _SCROLL_WORDS.match(line)
+    return f"press page{m.group(1).lower()}" if m else line
+
+
 _NAV_LINE = re.compile(
     r"^(scroll\b.*|wait\b.*|press (up|down|left|right|page ?up|page ?down|pgup|pgdn|home|end|tab|shift\+tab))$"
 )
+# The lines that bring another part of a page into view. After an act made only
+# of these the result carries the new screen list.
+_SCROLL_LINE = re.compile(r"^(scroll\b.*|press (page ?up|page ?down|pgup|pgdn|home|end))$")
 # A trailing word the model adds or drops between two wordings of one target
 # (click @"Send" and click @"Send button").
 _TARGET_TAIL = re.compile(r"\s+(button|link|field|icon|tab|box|menu|item)$")
@@ -598,6 +615,7 @@ class LiveAgent:
         self.frames_out = 0
         self.user_inputs = 0
         self._last_act: tuple[tuple[str, ...], int, int, float] | None = None
+        self._lists_at_act = 0
         self.repeats_skipped = 0
         self.stale_retries = 0
         # One user utterance counts as one input, however many transcript
@@ -1380,10 +1398,14 @@ class LiveAgent:
         queued = _DENIALS_AT_QUEUE.get()
         return self.denials if queued is None else queued
 
+    def _lists_sent(self) -> int:
+        return getattr(getattr(self, "metrics", None), "lists_sent", 0)
+
     async def tool_act(self, lines: list[str] | str = ()) -> dict:
         denials = self._denials_at_queue()
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
+        lines = [_scroll_words(str(l)) for l in lines]
         if not lines:
             return {"ok": False, "error": "no lines"}
         # Refuse an oversized batch before taking the turn or sending a line.
@@ -1413,6 +1435,9 @@ class LiveAgent:
                 # again, also when no new frame went out (the person waits
                 # for the model to press Next again, saying nothing).
                 and self.s.clock.now() - last[3] < (self.NAV_REPEAT_WINDOW_S if nav else self.REPEAT_WINDOW_S)
+                # A scroll or page key again after a new screen list went out
+                # is the model reading on, not repeating itself.
+                and not (nav and self._lists_sent() != getattr(self, "_lists_at_act", 0))
             ):
                 if not nav:
                     self._last_act = (last[0], last[1], last[2], self.s.clock.now())
@@ -1452,8 +1477,24 @@ class LiveAgent:
                         if act_denied(status):
                             self.denials += 1
                         return {"ok": False, "done": done, "error": status}
+            scrolled = all(_SCROLL_LINE.match(line) for line in key)
+            if scrolled:
+                # Send the list of what scrolled into view before the result,
+                # so the model reads it instead of pressing again blind.
+                try:
+                    await asyncio.sleep(0.15)
+                    await self.refresh_list()
+                except Exception as exc:
+                    errors = getattr(getattr(self, "metrics", None), "errors", None)
+                    if errors is not None:
+                        errors.append(f"screen list after scroll: {exc}"[:200])
+            self._lists_at_act = self._lists_sent()
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
         planned = getattr(self.s, "mode", None) == "dry-run"
+        if scrolled and not planned and self.resolver is not None and self.resolver.screen.last_text:
+            # The list itself, in the result: the model reads a tool result
+            # within the turn, but not a list sent as context beside it.
+            return {"ok": True, "done": done, "screen_list": self.resolver.screen.last_text, "note": ACT_SCROLLED}
         return {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
 
     async def _repeated(self, batch) -> dict:
