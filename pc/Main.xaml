@@ -60,6 +60,9 @@
     <TextBlock Name="Headline" FontSize="29" FontWeight="SemiBold" Text="What can I help with?"/>
     <TextBlock Name="Sub" Foreground="#ABB7C1" Margin="0,5,0,0"/>
    </StackPanel>
+   <Button Name="Practice" Content="Open practice window" Visibility="Collapsed" HorizontalAlignment="Right"
+     VerticalAlignment="Center" Background="#21423D" Foreground="#9CF4E3"
+     IsEnabled="{Binding IsEnabled, ElementName=Options}" ToolTip="Try Local commands on a sample window. No task starts automatically."/>
    <Border Grid.Row="1" Background="#1A1F26" BorderBrush="#3A4853" BorderThickness="1" CornerRadius="16" Padding="16,12">
     <Grid><Grid.RowDefinitions><RowDefinition Height="82"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <TextBox Name="Prompt" FontSize="18" Background="Transparent" Padding="1,2" BorderThickness="0" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="3000" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Task"/>

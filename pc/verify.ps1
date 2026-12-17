@@ -23,6 +23,17 @@ if ($Fixture) {
 }
 $test="$PWD\.tools\verify-$([guid]::NewGuid().ToString('N').Substring(0,6))"
 New-Item -Path $test -ItemType Directory | Out-Null
+if($Fixture) {
+    $practiceTest=Join-Path $PSScriptRoot 'practice_test.py'
+    Push-Location $test
+    try {
+        & $runtime -I -B -u $practiceTest
+        if($LASTEXITCODE){throw 'Practice control test failed'}
+        $launcher=Start-Process "$env:PC_STAGE\FreefallPC.exe" -ArgumentList '--check --practice-test' -WorkingDirectory $test -WindowStyle Hidden -PassThru
+        if(!$launcher.WaitForExit(30000)){$launcher.Kill();throw 'Practice launcher timed out'}
+        if($launcher.ExitCode){throw "Practice launcher failed. Check $test\check.log"}
+    } finally { Pop-Location }
+}
 foreach ($line in (Get-Content "$outDir\SHA256SUMS.txt")) {
     $digest,$name=$line -split "  "
     if ((Get-FileHash -LiteralPath "$outDir\$name").Hash -ne $digest){throw "Wrong checksum for $name"}
@@ -42,6 +53,7 @@ if($p.ExitCode){throw "MSI extraction failed ($($p.ExitCode)) in $test"}
 foreach ($flavor in 'admin','portable'){
     $exe=@(Get-ChildItem "$test\$flavor" -Recurse -Filter FreefallPC.exe)
     if($exe.Count -ne 1){throw "Missing $flavor executable"}
+    if(!(Test-Path -LiteralPath (Join-Path $exe[0].DirectoryName 'FreefallPractice.exe'))){throw "Missing $flavor practice window"}
     $process=Start-Process -FilePath $exe[0].FullName -WorkingDirectory "$test\$flavor" -ArgumentList '--check' -WindowStyle Hidden -PassThru
     if(!$process.WaitForExit(30000)){$process.Kill();throw 'App test timed out'}
     if($process.ExitCode){throw "$flavor smoke test failed"}

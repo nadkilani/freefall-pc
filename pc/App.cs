@@ -78,6 +78,9 @@ partial class Desktop {
                             await d.CheckVoice();
                             app.Shutdown(0);return;
                         }
+                        if(args.Contains("--practice-test")){
+                            await d.CheckPractice();app.Shutdown(0);return;
+                        }
                         d.Snapshot("home");
                         var reviewData=d.json.Deserialize<Dictionary<string,object>>("{\"region\":[110.0,120.0,440.0,200.0]}");
                         d.ReviewAction("Freefall Fixture","Send draft\n\nVisible fields\nrecipient@example.test","test",
@@ -166,6 +169,7 @@ partial class Desktop {
         };
         Dry.Click += delegate { SetMode(0); }; Guide.Click += delegate { SetMode(1); }; Background.Click += delegate { SetMode(2); };
         Refresh.Click += delegate { Apps(); };
+        Practice.Click += async delegate { await OpenPractice(); };
         Clear.Click += delegate { NewChat(); };
         win.SourceInitialized += delegate { NativeSetup(); };
         win.StateChanged += delegate { if(win.WindowState==WindowState.Minimized && !testing) win.Hide(); };
@@ -243,6 +247,8 @@ partial class Desktop {
         OpenBar.IsEnabled=Provider.IsEnabled=true;
         Provider.Content=Current+"   "+(char)0x2304;
         Guide.IsEnabled=Background.IsEnabled=Refresh.IsEnabled=Scope.IsEnabled=!Demo;
+        Practice.Visibility=Show(cfg.Vendor==7);
+        Waves.Visibility=Show(cfg.Vendor!=7);
         Apps(); SetMode(0);
         Forget(); Feed.Children.Clear();
         Add("Ready",Demo?"Run the demo to preview a click and a line of typing. Choose a provider above to work with your own apps.":"Select a screen or app and enter your request. You’ll review sharing before starting.");
@@ -259,6 +265,73 @@ partial class Desktop {
             new[]{"Preview the steps without clicking or typing.","Get guidance while you make the changes.","Allow actions inside one selected app."}[mode];
         Go.Content=Demo?"Run demo  →":new[]{"Preview  →","Guide me  →","Review  →"}[mode];
     }
+    Process practiceWindow;
+    bool openingPractice;
+    async Task CheckPractice(){
+        if(Practice.IsVisible)throw new Exception("Practice must start in Local commands only.");
+        cfg.Vendor=7;
+        Back();
+        Prompt.Text="Keep my draft";
+        await OpenPractice();
+        if(practiceWindow!=null || Prompt.Text!="Keep my draft")throw new Exception("Draft was replaced.");
+        Prompt.Clear();
+        using(var other=Process.Start(Path.Combine(Root,"FreefallPractice.exe"))){
+            try{
+                if(!other.WaitForInputIdle(5000))throw new Exception("Second sample did not open.");
+                await OpenPractice();
+                if(!Practice.IsVisible || Scope.SelectedIndex<1 || mode!=1 || Prompt.Text!="Show me Add star" ||
+                   !identities[Scope.SelectedIndex].StartsWith(practiceWindow.Id+"-") || Busy)
+                    throw new Exception("Wrong practice target, prompt or mode.");
+                Snapshot("practice-launcher");
+                Prompt.Clear();
+                var first=practiceWindow;
+                await OpenPractice();
+                if(first!=practiceWindow)throw new Exception("Duplicate practice process.");
+            }finally{
+                other.CloseMainWindow();
+                if(practiceWindow!=null && !practiceWindow.HasExited)practiceWindow.CloseMainWindow();
+            }
+        }
+    }
+    async Task OpenPractice(){
+        if(openingPractice || Busy || live || paused || reviewing || speech!=null || cfg.Vendor!=7)return;
+        if(!String.IsNullOrWhiteSpace(Prompt.Text)){
+            Add("Practice","Finish or clear the current draft before opening a practice window.");
+            return;
+        }
+        openingPractice=true;
+        int original=epoch;
+        try{
+            if(practiceWindow==null || practiceWindow.HasExited){
+                if(practiceWindow!=null)practiceWindow.Dispose();
+                practiceWindow=null;
+                practiceWindow=Process.Start(new ProcessStartInfo(Path.Combine(Root,"FreefallPractice.exe")){
+                    UseShellExecute=false,WorkingDirectory=Root
+                });
+            }
+            var p=practiceWindow;
+            for(int i=0;i<60 && !p.HasExited && p.MainWindowHandle==IntPtr.Zero;i++){
+                await Task.Delay(80);
+                p.Refresh();
+            }
+            // Never redirect an in-progress request or select an existing
+            // namesake. Only the instance launched here is a practice target.
+            if(closing || original!=epoch || Busy || live || paused || reviewing || speech!=null ||
+               !Home.IsVisible || cfg.Vendor!=7 || !String.IsNullOrWhiteSpace(Prompt.Text))return;
+            if(p.HasExited || p.MainWindowHandle==IntPtr.Zero)throw new InvalidOperationException();
+            string identity=p.Id+"-"+p.StartTime.ToFileTimeUtc();
+            Apps();
+            int index=identities.IndexOf(identity);
+            if(index<1)throw new InvalidOperationException();
+            Scope.SelectedIndex=index;
+            SetMode(1);
+            Prompt.Text="Show me Add star";
+            Add("Practice","Start with Guide. The practice window only counts stars. Bring it into view to see the pointer.");
+            Prompt.Focus();
+        }catch(Exception){
+            Add("Practice","Could not select the sample window. Check that FreefallPractice.exe is beside FreefallPC.exe and try again.");
+        }finally{openingPractice=false;}
+    }
     void Apps(){
         Scope.Items.Clear(); identities.Clear(); identities.Add("");
         Scope.Items.Add(Demo?"Simulated screen":cfg.Vendor==7?"Choose one app":"Primary screen"); Scope.SelectedIndex=0;
@@ -266,6 +339,7 @@ partial class Desktop {
         int selfId=Process.GetCurrentProcess().Id;
         foreach(var p in Process.GetProcesses()){
             using(p)try{
+                if(testing && p.ProcessName!="FreefallPractice")continue;
                 if(p.Id==selfId || p.MainWindowHandle==IntPtr.Zero ||
                     p.ProcessName.Equals("WindowsTerminal",StringComparison.OrdinalIgnoreCase)) continue;
                 string id=p.Id+"-"+p.StartTime.ToFileTimeUtc();

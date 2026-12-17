@@ -29,6 +29,8 @@ foreach ($coords in @('7 11 57 11 49 23 15 23','18 28 46 28 38 40 26 40','27 45 
 $ico=[Drawing.Icon]::FromHandle($img.GetHicon())
 $file=[IO.File]::Create("$PWD\.tools\app.ico")
 $ico.Save($file);$file.Close();$ico.Dispose();$g.Dispose();$img.Dispose()
+& "$fx\csc.exe" /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32icon:.tools\app.ico /resource:pc\Practice.xaml,Practice.xaml "/out:$stage\FreefallPractice.exe" /r:System.Xaml.dll "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" pc\Practice.cs
+if($LASTEXITCODE){throw "Practice build failed"}
 $flags=if($GestureTest){"/define:GESTURE_TEST"}else{"/define:STANDARD"}
 & "$fx\csc.exe" $flags /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32icon:.tools\app.ico /resource:pc\Main.xaml,Main.xaml "/out:$stage\FreefallPC.exe" /r:System.Xaml.dll /r:System.Security.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" "/r:$wpf\System.Speech.dll" "/r:$wpf\UIAutomationClient.dll" "/r:$wpf\UIAutomationTypes.dll" pc\App.cs pc\Native.cs pc\Companion.cs pc\Session.cs pc\HandsFree.cs pc\Playback.cs pc\Preparation.cs .tools\Bind.cs
 if($LASTEXITCODE){throw "Desktop build failed"}

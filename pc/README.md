@@ -25,6 +25,20 @@ Click **Open companion** or press **Ctrl + Space** to bring up the orb. Hover ov
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Freefall’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.
 
+### Practice on a real Windows control
+
+Choose **Local commands** in Settings, save and click **Open practice window** on the dashboard with an empty draft. Freefall selects the sample process, switches to Guide and fills in the first request. You still choose when to run it. Keep the sample visible beside Freefall.
+
+| Try this in Freefall PC | What to look for |
+|---|---|
+| Guide · **Show me Add star** | Approve local sharing. A pointer identifies the button and the count stays at zero. |
+| Background · **Click Add star** | Review the request. After approval the count increases by one. |
+| Background · **Click Send** | Decline the extra review. No receipt appears. Repeat and approve once to see a practice receipt. |
+
+![The sample window with a star counter, Add star, Send and Reset buttons](screenshots/practice.png)
+
+These requests use the normal Windows capture and control path. The sample has no account or messaging code. **Send** changes only its receipt label. **Reset** clears the counts. Closing the window discards the session. To switch to a personal app later, select it explicitly and start again in Guide.
+
 ## Hands-free requests
 
 Open the companion, select one app, choose Guide or Dry run and click **Hands-free**. Review the provider and sharing details. Say “Freefall, show me Name” and wait for the reply before the next request. Background requires an extra review for each task. The session expires after ten minutes. **Mute** closes speech input and leaves typing available. **End** stops the task and microphone. Hiding the companion, leaving it for the dashboard, losing the target, locking the PC or a failed session ends listening. Starting again requires a new opt-in.
