@@ -245,6 +245,8 @@ Saved notes, revisions and recipes share a Windows-account-encrypted file at `%L
 
 ### File checkpoints
 
+In **History** or **Files**, choose an earlier version and select **Recover changes**. Move between edits, select the earlier lines you want, then choose **Preview draft**. You can keep newer changes elsewhere in the document. **Use draft** leaves the saved note or external file untouched. Review and save separately. File recovery stops if the file was replaced or changes during review.
+
 In a side-by-side review, **Next change** (F7) and **Previous change** (Shift + F7) jump between changed lines in both columns. The complete text stays visible. Large rewrites may appear as a single block. The same shortcuts work when reviewing a note version, recipe, suggested edit or team draft.
 
 Under Workspace, choose **Files**. **Read into draft** reads a selected local UTF-8 .txt or .md file of up to 32,000 characters. To update an existing file, choose **Update from draft**, select the destination, inspect both versions and confirm. No Save note operation writes to a source file.
