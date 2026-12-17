@@ -60,8 +60,7 @@ Tools:
 - task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
 
 {out_of_view}If what the user asks for is not in the list and not visible, it may be further down or up: press pagedown (or pageup) and read the next list, up to three times, before you say it is not there.
-"The link", "the button" or "the field" means one inside the page or window the user is working in (a link line in the list), never the browser's address bar, tabs or toolbar, and never the address itself.
-
+{page}
 If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word.{keys}"""
 
 # Windows wording for a Windows client: the key names are ones the line parser
@@ -82,6 +81,18 @@ OUT_OF_VIEW_LINE = (
     "click it by its number like any other line, and it is scrolled into view first.\n"
 )
 
+# Which link "the link" is. With resolve.LIST_PAGE_MARK on the list says which
+# lines are inside the page, and the prompt points at that mark.
+PAGE_LINE = (
+    '"The link", "the button" or "the field" means one inside the page or window the user is working in '
+    "(a link line in the list), never the browser's address bar, tabs or toolbar, and never the address itself.\n"
+)
+PAGE_MARK_LINE = (
+    'A list line marked (in page) is inside the web page or document the user is looking at. "The link", '
+    '"the button" or "the field" means one of those lines, never the browser\'s address bar, tabs or toolbar, '
+    "and never the address itself.\n"
+)
+
 CHECK_LINE = (
     "- check(question): yes/no question about the current screen, answered by a fast verifier. "
     "Use it to confirm an outcome instead of guessing.\n"
@@ -99,11 +110,12 @@ def live_prompt(platform: str | None = None, checks: bool = True, out_of_view: b
     if out_of_view is None:
         out_of_view = resolve.LIST_OUT_OF_VIEW
     hidden = OUT_OF_VIEW_LINE if out_of_view else ""
+    page = PAGE_MARK_LINE if resolve.LIST_PAGE_MARK else PAGE_LINE
     if resolve_platform(platform) == "windows":
         return _PROMPT.format(
-            computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check, scroll_px=600, out_of_view=hidden
+            computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check, scroll_px=600, out_of_view=hidden, page=page
         )
-    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check, scroll_px=5, out_of_view=hidden)
+    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check, scroll_px=5, out_of_view=hidden, page=page)
 
 
 def answers_checks(decider) -> bool:

@@ -370,6 +370,16 @@ KNOWN_FRESH_S = 1.5  # elements read by ax.query count as the screen now for thi
 LIST_OUT_OF_VIEW = False
 if os.environ.get("FREEFALL_LIST_OUT_OF_VIEW", "").strip() == "1":
     LIST_OUT_OF_VIEW = True
+# Mark what sits inside a web page or document: `#43 link "Jump to the end"
+# (in page)`. On a real Edge list the model took "open the link" to mean the
+# address bar or the browser's own "Manage favorites now" link in 10 of 10
+# tries; the page's link was one line among fifty with nothing to tell it
+# apart. Off until a real Live model is measured with it;
+# FREEFALL_LIST_PAGE_MARK=1 turns it on (read once, here).
+LIST_PAGE_MARK = False
+if os.environ.get("FREEFALL_LIST_PAGE_MARK", "").strip() == "1":
+    LIST_PAGE_MARK = True
+PAGE_MIN_PX = 200  # a document smaller than this each way is a field, not a page
 LIST_OUT_OF_VIEW_MAX = 60  # out-of-view entries in one list, at most (the client sends no more)
 
 
@@ -423,10 +433,34 @@ class ListEntry:
         return f"{self.role} {quote(self.name[:LIST_NAME_CHARS])}" if self.name else self.role
 
 
-def list_line(n: int, c: dict, side: str = "") -> str:
+def page_rects(elements: Any) -> list[tuple[int, int, int, int]]:
+    """The rectangles of the web pages and documents among these elements,
+    only while LIST_PAGE_MARK is on; [] otherwise."""
+    if not LIST_PAGE_MARK:
+        return []
+    out = []
+    for c in elements or ():
+        if isinstance(c, dict) and _usable(c) and element_role(c) == "document":
+            r = rect_of(c)
+            if r is not None and r[2] >= PAGE_MIN_PX and r[3] >= PAGE_MIN_PX:
+                out.append(r)
+    return out
+
+
+def in_page(c: dict, pages: list[tuple[int, int, int, int]]) -> bool:
+    """Is this element inside one of the pages (its centre is), and not a
+    page itself?"""
+    if not pages or element_role(c) == "document":
+        return False
+    x, y = centre(c)
+    return any(px <= x < px + pw and py <= y < py + ph for px, py, pw, ph in pages)
+
+
+def list_line(n: int, c: dict, side: str = "", page: bool = False) -> str:
     """`#12 button "Send"`, with value, (disabled) and (in open menu) as
     ElementTable.lines writes them, and no coordinates. `side`: listed out
-    of view, `#57 row "Zebra settings" (below, out of view)`."""
+    of view, `#57 row "Zebra settings" (below, out of view)`. `page`: inside
+    a web page or document (LIST_PAGE_MARK), `#43 link "Jump" (in page)`."""
     name = element_name(c)
     line = f"#{n} {element_role(c)}"
     if name:
@@ -438,6 +472,8 @@ def list_line(n: int, c: dict, side: str = "") -> str:
         line += " (disabled)"
     if c.get("layer"):
         line += f" (in open {c['layer']})"
+    if page:
+        line += " (in page)"
     if side:
         line += f" ({side}, out of view)"
     return line
@@ -526,11 +562,12 @@ class ScreenList:
         lines: list[str] = []
         entries: dict[int, ListEntry] = {}
         size = len(LIST_HEADER)
+        pages = page_rects(elements)
         for key, count, c in _keyed(elements):
             if len(lines) >= LIST_MAX_LINES:
                 break
             n = self.numbers.get(key)
-            line = list_line(n or self.next_n, c)
+            line = list_line(n or self.next_n, c, page=in_page(c, pages))
             if size + 1 + len(line) > LIST_MAX_CHARS:
                 break
             if n is None:
@@ -548,7 +585,9 @@ class ScreenList:
                 if len(lines) + len(hidden) >= LIST_MAX_LINES:
                     break
                 n = self.numbers.get(key)
-                line = list_line(n or self.next_n, c, c["side"])
+                # What is scrolled out of a page is in that page: the page's
+                # rectangle is its view, so go by the scrolling side alone.
+                line = list_line(n or self.next_n, c, c["side"], page=bool(pages) and element_role(c) != "document")
                 if size + 1 + len(line) > LIST_MAX_CHARS:
                     break
                 if n is None:

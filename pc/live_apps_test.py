@@ -1752,6 +1752,9 @@ CASES = [
 # own, after the pass above (whose lists must hold no such line).
 OUT_OF_VIEW_ENV = "FREEFALL_LIST_OUT_OF_VIEW"
 OUT_OF_VIEW_S = 240.0
+# The same pass also turns on the mark for what is inside a web page
+# (resolve.LIST_PAGE_MARK), to see on real browsers which lines get it.
+PAGE_MARK_ENV = "FREEFALL_LIST_PAGE_MARK"
 OUT_OF_VIEW_MARK = re.compile(r"\((above|below|left|right), out of view\)\s*$")
 EXPLORER_MANY = 150  # files: far more than one Explorer window shows
 # Steps whose ms the two passes share, to compare list times.
@@ -1791,8 +1794,23 @@ def report_out_of_view(case, text, what):
         detail = f"{len(hidden)} out of view (" + ", ".join(f"{k}:{v}" for k, v in sorted(sides.items())) + ")"
     else:
         detail = f"none: {what} exposes nothing out of view here; " + describe_list(text, 4)
+    case.step("in_page_marked", True, *page_marked(text))
     case.step("out_of_view_listed", True, len(hidden), detail)
     return hidden
+
+
+def page_marked(text):
+    """(count, detail) of the list lines marked (in page): how many, the
+    first few, and whether the browser's own controls stayed unmarked."""
+    lines = [line for line in (text or "").splitlines() if line.startswith("#")]
+    marked = [line for line in lines if "(in page)" in line]
+    chrome = [line for line in marked if re.search(r'"(Address and search bar|Back|Refresh|Reload|New Tab|Start)', line)]
+    detail = f"{len(marked)} of {len(lines)} lines in page"
+    if marked:
+        detail += ": " + "; ".join(line[:60] for line in marked[:4])
+    if chrome:
+        detail += " | browser controls marked by mistake: " + "; ".join(line[:60] for line in chrome[:3])
+    return len(marked), detail
 
 
 def far_click(case, text, keep, seen):
@@ -1961,7 +1979,7 @@ def main(total_s=TOTAL_S, out_of_view_s=OUT_OF_VIEW_S):
         save_client_log(report, worker)
         check_off_pass(report, lists_of(workers))
         # The same apps with the switch on, for this worker only.
-        env = dict(os.environ, **{OUT_OF_VIEW_ENV: "1"})
+        env = dict(os.environ, **{OUT_OF_VIEW_ENV: "1", PAGE_MARK_ENV: "1"})
         oov = [(name, lambda case, fn=fn: fn(case, temp)) for name, fn in OUT_OF_VIEW_CASES]
         run_cases(oov, report, lambda: make_worker(env), time.monotonic() + out_of_view_s)
         compare_passes(report)
