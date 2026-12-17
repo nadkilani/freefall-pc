@@ -47,6 +47,16 @@ fn untrusted_place(path: &str) -> bool {
         || low.starts_with("\\\\")
 }
 
+/// A shell or terminal under a name the exact list does not hold: Windows
+/// PowerShell ISE (x86) (`powershell_ise.exe`), Git Bash and Git CMD,
+/// Windows Terminal Preview, a WSL distribution (`Ubuntu`, a Store app).
+fn shell_like(low: &str) -> bool {
+    ["powershell", "pwsh", "bash", "git-cmd", "git cmd", "command prompt", "terminal", "wsl", "ubuntu", "debian",
+     "kali-linux", "opensuse"]
+        .iter()
+        .any(|w| low.contains(w))
+}
+
 impl Entry {
     /// The program it runs, for a shortcut to one.
     fn exe(&self) -> Option<&str> {
@@ -61,7 +71,12 @@ impl Entry {
             return false;
         }
         let name = self.name.to_lowercase();
-        if NEVER_APPS.contains(&name.as_str()) || name.starts_with("uninstall") || name.starts_with("remove ") {
+        if NEVER_APPS.contains(&name.as_str())
+            || name.starts_with("uninstall")
+            || name.starts_with("remove ")
+            || shell_like(&name)
+            || shell_like(&self.id.to_lowercase())
+        {
             return false;
         }
         match (self.target.as_deref(), self.exe()) {
@@ -69,7 +84,7 @@ impl Entry {
                 let file = file_name(exe).to_ascii_lowercase();
                 let stem = file.trim_end_matches(".exe");
                 let removes = ["unins", "unwise", "msiexec."].iter().any(|p| file.starts_with(p));
-                !removes && !NEVER_APPS.contains(&stem) && !untrusted_place(exe)
+                !removes && !NEVER_APPS.contains(&stem) && !shell_like(stem) && !untrusted_place(exe)
             }
             // A target that is not a program: a document, a script, a link.
             (Some(t), None) => {
@@ -172,6 +187,11 @@ mod tests {
             e("Helper", "H", r"C:\Users\me\Downloads\helper.exe", false),
             e("Tmp Tool", "T", r"C:\Users\me\AppData\Local\Temp\x\tool.exe", false),
             e("Share Tool", "St", r"\\server\apps\tool.exe", false),
+            e("Windows PowerShell ISE (x86)", "Ise", r"C:\Windows\SysWOW64\WindowsPowerShell\v1.0\PowerShell_ISE.exe", false),
+            e("Git Bash", "Gb", r"C:\Program Files\Git\git-bash.exe", false),
+            e("Git CMD", "Gc", r"C:\Program Files\Git\git-cmd.exe", false),
+            e("Terminal Preview", "Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe!App", "", false),
+            e("Ubuntu", "CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc!ubuntu", "", false),
         ]
     }
 
@@ -193,6 +213,8 @@ mod tests {
             "Command Prompt", "cmd", "VS Prompt", "Windows PowerShell", "powershell", "Build Tools",
             "Website", "Manual", "Script", "Game", "Uninstall Suite", "Cleaner", "unins000", "Suite Setup",
             "msiexec", "Helper", "helper", "Tmp Tool", "Share Tool", "chrom", "",
+            "Windows PowerShell ISE (x86)", "powershell_ise", "Git Bash", "git-bash", "Git CMD", "git-cmd",
+            "Terminal Preview", "Ubuntu",
         ] {
             assert!(pick_app(name, &start()).is_err(), "{name:?} must not open");
         }
