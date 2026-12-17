@@ -142,6 +142,7 @@ class Activity:
         self.latest, self.elements = None, []
         self.reviewed = {}
         self.actions = {}
+        self.stale = False
         self.fresh = asyncio.Event()
         self.controls = controls
         self.memory = memory
@@ -161,6 +162,8 @@ class Activity:
                     report("paused" if event["data"]["scope"] == "user-input" else "stopped")
                 if event["type"] == "computer.command.results":
                     for result in event["data"]["results"]:
+                        if result.get("error") == "stale_target":
+                            self.stale = True
                         action = self.actions.pop(result["cmd_id"], None)
                         if action and result.get("ok"):
                             report("completed", action)
@@ -216,10 +219,10 @@ class Activity:
                 report("error", "Review cancelled or expired. The action was declined.")
             return
         if kind == "computer.commands" and self.reviewed:
-            for cmd in data["cmds"]:
-                seq = self.reviewed.pop(cmd["cmd_id"], None)
-                if seq is not None:
-                    cmd["reviewed_seq"] = seq
+            if len(data["cmds"]) != 1 or data["cmds"][0]["cmd_id"] not in self.reviewed:
+                raise RuntimeError("Review command changed")
+            cmd = data["cmds"][0]
+            cmd["reviewed_seq"] = self.reviewed.pop(cmd["cmd_id"])
             msg = json.dumps(event)
         if self.gesture and kind == "computer.commands":
             for cmd in data["cmds"]:
@@ -229,7 +232,7 @@ class Activity:
         await self.ws.send(msg)
         if kind == "say":
             report("reply", data["text"])
-        elif kind == "task.updated" and data.get("state") == "done" and data.get("notes"):
+        elif kind == "task.updated" and not self.stale and data.get("state") == "done" and data.get("notes"):
             report("summary", data["notes"][-1])
         elif kind == "error":
             report("error", data.get("message", "The task failed."))

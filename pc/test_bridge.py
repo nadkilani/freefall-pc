@@ -20,6 +20,8 @@ class DesktopPolicy(unittest.TestCase):
 
     def test_actions(self):
         self.reject(mode="drive")
+        self.reject(mode="background", gesture=42, desktop=True, app="notepad", identity="123-456")
+        self.reject(mode="background", gesture=42, app="freefall-fixture", identity="123-456")
         self.reject(mode="background")
         self.reject(mode="background",app="notepad")
         cfg=configure(self.req | dict(mode="background",app="notepad",identity="123-456"))

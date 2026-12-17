@@ -64,7 +64,7 @@ partial class Desktop {
             worker.StandardInput.BaseStream.Flush();
         }catch(Exception){Stop();}
     }
-    void ReviewAction(string scope,string description,string id,object[] region){
+    void ReviewAction(string scope,string description,string id,System.Collections.IList region){
         if(actionReview!=null){Stop();return;}
         Silence();ClearMark();reviewing=true;challenge=id;
         var w=actionReview=new Window{Title="Review one action",Width=398,SizeToContent=SizeToContent.Height,

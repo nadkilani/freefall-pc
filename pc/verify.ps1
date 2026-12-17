@@ -1,5 +1,5 @@
 # Add -Fixture to test private capture and background actions in a disposable Win32 window.
-param([switch]$Fixture)
+param([switch]$Fixture,[ValidatePattern("^[a-zA-Z0-9_-]+$")][string]$Channel="main")
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot "..")
 if(Test-Path .tools/cargo/bin/cargo.exe) {
@@ -8,7 +8,9 @@ if(Test-Path .tools/cargo/bin/cargo.exe) {
 }
 cargo test --locked --manifest-path clients/Cargo.toml -p freefall-windows -p freefall-client-core --lib
 if ($LASTEXITCODE) {throw 'Rust tests failed'}
-$runtime="$PWD\dist\FreefallPC\runtime\python.exe"
+$outDir=if($Channel -eq "main"){"$PWD\dist"}else{"$PWD\dist\$Channel"}
+$env:PC_STAGE="$outDir\FreefallPC"
+$runtime="$outDir\FreefallPC\runtime\python.exe"
 & $runtime -I -B pc/test_bridge.py
 if ($LASTEXITCODE) {throw 'Policy tests failed'}
 if ($Fixture) {
@@ -16,16 +18,18 @@ if ($Fixture) {
     if($LASTEXITCODE){throw 'Fixture build failed'}
     & $runtime -I -B -u pc/fixture_test.py
     if($LASTEXITCODE){throw 'Win32 test failed'}
+    & $runtime -I -B -u pc/review_test.py
+    if($LASTEXITCODE){throw 'Action review test failed'}
 }
 $test="$PWD\.tools\verify-$([guid]::NewGuid().ToString('N').Substring(0,6))"
 New-Item -Path $test -ItemType Directory | Out-Null
-foreach ($line in (Get-Content dist/SHA256SUMS.txt)) {
+foreach ($line in (Get-Content "$outDir\SHA256SUMS.txt")) {
     $digest,$name=$line -split "  "
-    if ((Get-FileHash -LiteralPath "dist\$name").Hash -ne $digest){throw "Wrong checksum for $name"}
+    if ((Get-FileHash -LiteralPath "$outDir\$name").Hash -ne $digest){throw "Wrong checksum for $name"}
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\FreefallPC-Portable-x64.zip","$test\portable")
-$msi="$PWD\dist\FreefallPC-Setup-x64.msi"
+[IO.Compression.ZipFile]::ExtractToDirectory("$outDir\FreefallPC-Portable-x64.zip","$test\portable")
+$msi="$outDir\FreefallPC-Setup-x64.msi"
 $pkg=New-Object -ComObject WindowsInstaller.Installer
 $db=$pkg.OpenDatabase($msi,0)
 $query=$db.OpenView('SELECT `Target` FROM `Shortcut` WHERE `Directory_`=''ProgramMenuFolder''')

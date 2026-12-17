@@ -105,6 +105,7 @@ partial class Desktop {
     void Disconnect(string reason){
         if(!live)return;
         live=muted=false;disconnected=true;health.Stop();CloseStream();Silence();
+        if(consentWindow!=null)consentWindow.Close();
         if(Busy || paused)Stop();
         if(reason.Length>0)lastError=reason;
         UpdateFloat();
@@ -151,6 +152,7 @@ partial class Desktop {
     }
     async Task CheckLive(){
         Compact();live=true;UpdateFloat();Snapshot("live",bubble);
+        using(var meter=new Playback())meter.Active();
         int missed=0, falseStarts=0;
         var clips=new[]{
             Tuple.Create("Free fall scroll down.",false,true),

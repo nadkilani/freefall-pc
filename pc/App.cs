@@ -30,6 +30,7 @@ partial class Desktop {
     bool closing;
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
     CheckBox gestures;
+    Window consentWindow;
     static EventWaitHandle wake;
     static Mutex unique;
     public class Profile {
@@ -78,6 +79,16 @@ partial class Desktop {
                             app.Shutdown(0);return;
                         }
                         d.Snapshot("home");
+                        var reviewData=d.json.Deserialize<Dictionary<string,object>>("{\"region\":[110.0,120.0,440.0,200.0]}");
+                        d.ReviewAction("Freefall Fixture","Send draft\n\nVisible fields\nrecipient@example.test","test",
+                            (System.Collections.IList)reviewData["region"]);
+                        d.Snapshot("review",d.actionReview);
+                        d.Decide(false);
+                        if(d.reviewing || d.challenge!=null)throw new Exception("Review did not close.");
+                        var pause=d.Run();d.PauseOrResume();await pause;
+                        if(!d.paused || d.Busy)throw new Exception("Pause did not stop worker.");
+                        d.Stop();
+                        if(d.paused)throw new Exception("Paused stop failed.");
                         d.Edit(); d.Snapshot("settings");
                         d.Vendor.SelectedIndex=5;
                         if(!d.Model.IsEnabled || d.Secret.IsEnabled)throw new Exception("Local settings failed");
@@ -330,9 +341,11 @@ partial class Desktop {
         accept.Background=Ink("#78EBD5");accept.Padding=new Thickness(14,10,14,10);
         buttons.Children.Add(cancel);buttons.Children.Add(accept);stack.Children.Add(buttons);review.Content=stack;
         review.Loaded+=delegate{cancel.Focus();};
-        return review.ShowDialog()==true;
+        consentWindow=review;
+        try{return review.ShowDialog()==true;}finally{consentWindow=null;}
     }
     void Stop(){
+        if(live){Disconnect("");return;}
         paused=false;
         if(!Busy){cancelled=true;Status.Text="Stopped";response="";PauseState();return;}
         StopWorker();
@@ -378,7 +391,7 @@ partial class Desktop {
         }
         if(inSession && (!live || !ScopeAlive()))return;
         long gesture=0;
-        if(!Demo && gestures!=null && gestures.IsChecked==true){
+        if(!inSession && !Demo && gestures!=null && gestures.IsChecked==true){
             try{
                 using(var p=Process.GetProcessById(Int32.Parse(identities[index].Split('-')[0]))){
                     var hwnd=p.MainWindowHandle;
@@ -417,15 +430,15 @@ partial class Desktop {
                     string kind=(string)data["kind"], msg=(string)data["text"];
                     switch(kind){
                         case "completed": completed=(msg+"\n"+completed);completed=completed.Substring(0,Math.Min(750,completed.Length));break;
-                        case "paused": paused=true;cancelled=true;DismissReview();break;
-                        case "review": ReviewAction(scope,msg,(string)data["id"],(object[])data["region"]);break;
+                        case "paused": paused=true;StopWorker();break;
+                        case "review": ReviewAction(scope,msg,(string)data["id"],(System.Collections.IList)data["region"]);break;
                         case "dismiss": if(challenge==(string)data["id"])DismissReview();break;
                         case "preview": Status.Text="Pointer preview  ·  "+msg; Caption(msg);break;
                         case "step": Add(mode==2?"Action":"Plan",msg); break;
                         case "summary": Add(mode==0?"Preview":"Result",Friendly(msg)); break;
                         case "reply": Add("Freefall",msg); if(cfg.Speak)ReadAloud(msg); break;
                         case "point": if(!Demo && cfg.Marks)Mark((int)data["x"],(int)data["y"],msg);break;
-                        case "error": failed=true; Add("Issue",msg);break;
+                        case "error": failed=true; Add("Issue",msg.Contains("stale_target")?"The screen or control changed. Check the app and try again.":msg);break;
                         case "stopped":cancelled=true;break;
                         case "done":finished=true;break;
                     }

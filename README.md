@@ -21,7 +21,9 @@ A Windows 11 x64 assistant for asking questions about the screen, pointing out c
 | Guide | Replies with explanations and temporary labeled arrows |
 | Background | Acts inside one approved app using Windows UI Automation and targeted input |
 
-Even read-only modes can share screenshots and control text when a real provider is selected. Start with a nonsensitive window. Use the square Stop button or double Esc during a task. Use Stop when an elevated window has focus. Unrestricted Drive stays disabled. Actions that require further confirmation are declined.
+Even read-only modes can share screenshots and control text when a real provider is selected. Start with a nonsensitive window. Use the square Stop button or double Esc during a task. Use Stop when an elevated window has focus. Unrestricted Drive stays disabled. Sensitive steps can request one-time approval. Background pauses when you interact directly with the selected app. Resume starts from a fresh screen and asks permission again.
+
+In the companion, choose one running app and **Hands-free** to try local English speech recognition. Start with “Freefall, show me Name” in Guide. Use **Mute** to switch to typing, or **End** to disconnect. Read [the sharing and microphone details](pc/README.md#hands-free-requests) before enabling it.
 
 ![Freefall PC dashboard and safe first-run demo](pc/screenshots/home.png)
 

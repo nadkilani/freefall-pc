@@ -1,6 +1,7 @@
 """A local Send button writes to stdout only. No email client or provider."""
 import asyncio
 import ctypes
+import json
 import os
 import subprocess
 
@@ -41,10 +42,32 @@ async def check():
                 await asyncio.wait_for(bridge.run(req, decisions), 20)
                 assert reviews[-1:] == [case]
             assert len(reviews) == 3 and changed == [1], changed
+            # Exercise the actual anonymous pipe, including wrong, late and missing decisions.
+            for case in ("closed", "declined", "approved"):
+                proc = await asyncio.create_subprocess_exec(sys.executable, "-I", "-B", str(Path(bridge.__file__)),
+                    stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
+                try:
+                    proc.stdin.write(json.dumps(dict(req, desktop=True)).encode()+b"\n")
+                    while True:
+                        packet = json.loads(await asyncio.wait_for(proc.stdout.readline(), 10))
+                        if packet["kind"] == "review":
+                            break
+                    proc.stdin.write(b'{"id":"wrong","approve":true}\n')
+                    if case == "closed":
+                        proc.stdin.close()
+                    else:
+                        decision = dict(id=packet["id"], approve=case=="approved")
+                        proc.stdin.write(json.dumps(decision).encode()+b"\n")
+                    status=await asyncio.wait_for(proc.wait(), 10)
+                    assert (status == 0) == (case == "approved"), (case,status)
+                finally:
+                    if proc.returncode is None:
+                        proc.kill()
+                        await proc.wait()
         finally:
             fixture.terminate()
             print(output := fixture.stdout.read())
-        assert output.splitlines() == [b"pressed name=changed"]
+        assert output.splitlines() == [b"pressed name=changed"]*2
 
 
 if __name__ == "__main__":
