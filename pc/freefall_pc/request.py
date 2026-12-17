@@ -32,7 +32,7 @@ GUARDED = ("provider", "decider", "confirmations", "drive_allowed", "log_session
 
 
 def control_script(text, elements, mode):
-    """Resolve exact, unique UI Automation labels only. All lines still go through Freefall."""
+    """Resolve exact, unique UI Automation labels only. All lines still go through Jump Master."""
     command = text.strip().rstrip(".!?")
     default = 'say "Try show me Name or click a named button. Use the exact label."\ndone "No matching command"\n'
     if not command.isprintable() or len(command)>200:
@@ -83,7 +83,8 @@ def core_config(req):
         raise ValueError("Enter a task.")
     provider = "fake:controls" if vendor == "controls" else vendor + ":" + model
     return Config(provider=provider, decider="local", grounder="", app_notes=False,
-                  log_sessions=False, confirmations=True, dry_run=mode not in ACTING)
+                  log_sessions=False, confirmations=True, dry_run=mode not in ACTING,
+                  assistant_name="Jump Master")
 
 
 def configure(req):

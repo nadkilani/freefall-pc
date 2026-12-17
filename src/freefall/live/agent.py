@@ -32,6 +32,7 @@ from ..decide.base import Question
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from .resolve import Found, Resolver
+from ..brain.prompt import named
 from ..platforms import resolve_platform
 
 _PROMPT = """You are Freefall, a voice and screen assistant on the user's {computer}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
@@ -372,7 +373,9 @@ class LiveAgent:
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
-        await self.backend.connect(live_prompt(getattr(self.s, "platform", None)), TOOLS)
+        prompt = live_prompt(getattr(self.s, "platform", None))
+        prompt = named(prompt, getattr(getattr(self.s, "cfg", None), "assistant_name", None))
+        await self.backend.connect(prompt, TOOLS)
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
             asyncio.create_task(self._events()),

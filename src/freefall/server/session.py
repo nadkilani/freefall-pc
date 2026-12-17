@@ -70,8 +70,8 @@ MEMORY_END = "<<<END USER MEMORY>>>"
 
 
 def _voice_settings() -> str:
-    """Where the person picks speech: the Mac app's Voice page, or Freefall PC's Settings."""
-    return "Freefall PC's Settings" if resolve_platform(None) == "windows" else "Settings > Voice"
+    """Where the person picks speech: the Mac app's Voice page, or Jump Master's Settings."""
+    return "Jump Master's Settings" if resolve_platform(None) == "windows" else "Settings > Voice"
 
 
 def memory_hint(text):
@@ -981,6 +981,7 @@ class Session:
                 draw_visible="draw.visible" in self.capabilities and not self.local,
                 # `draw.marks` alone: a subset (draw.MARK_VERBS), see BrainConfig.
                 draw_marks="draw.marks" in self.capabilities and "draw" not in self.capabilities,
+                assistant_name=getattr(cfg, "assistant_name", "Freefall"),
             ),
         )
         if planning and not self.local and self.mode == "background":
@@ -1031,7 +1032,7 @@ class Session:
 
     def expect_recheck(self, lines):
         """Steps that were sent but never acknowledged before the person changed
-        the running task (the Freefall PC worker, issue 7). Their effect is
+        the running task (the Jump Master worker, issue 7). Their effect is
         unknown, so an exact repeat of one asks the person first, whatever the
         risk and even with confirmations off. Only ever adds a question; a
         malformed list is refused whole."""

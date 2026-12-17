@@ -66,7 +66,7 @@ from ..tasks import TaskStore
 from ..telemetry import Telemetry
 from ..types import Frame
 from ..platforms import resolve_platform
-from .prompt import build_context, system_prompt
+from .prompt import build_context, named, system_prompt
 from .stream_guard import StreamGuard
 
 DEICTIC = re.compile(r"\b(this|that|these|those|here|there|it)\b", re.I)
@@ -218,6 +218,8 @@ class BrainConfig:
     # place, in one colour (the Windows app's Guide overlay). Other draw
     # lines are refused here with feedback. Needs draw on.
     draw_marks: bool = False
+    # What the prompt calls the assistant (Config.assistant_name).
+    assistant_name: str = "Freefall"
     # The Freefall app client runs the lines: it can `open "Name"` (prompt.py).
     app_client: bool = False
     # Background mode: input goes to one app's pid, so global shortcuts
@@ -1961,6 +1963,7 @@ class Brain:
             draw_visible=self.cfg.draw_visible,
             draw_marks=self.cfg.draw_marks,
         )
+        prompt = named(prompt, self.cfg.assistant_name)
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
