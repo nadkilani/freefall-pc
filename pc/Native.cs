@@ -76,7 +76,7 @@ partial class Desktop {
         if(launcher!=null)launcher.Text=open==""?"Use tray to open":"Open with "+open;
     }
     IntPtr OnMessage(IntPtr h,int msg,IntPtr p,IntPtr l,ref bool handled){
-        if(paused && msg==0x312 && p.ToInt32()==102)return IntPtr.Zero;
+        if((paused || live) && msg==0x312 && p.ToInt32()==102)return IntPtr.Zero;
         if(msg!=0x312 || Prefs.Visibility==Visibility.Visible || reviewing)return IntPtr.Zero;
         if(p.ToInt32()==103){
             handled=true;
@@ -148,6 +148,7 @@ partial class Desktop {
         catch(Exception e){Add("Voice",e.Message);}
     }
     void Restore(){
+        Disconnect("");
         if(Floating){EndVoice();bubble.Hide();}
         win.Show();win.WindowState=WindowState.Normal;win.Activate();Prompt.Focus();
     }
@@ -198,6 +199,11 @@ partial class Desktop {
         hide.Stop();hide.Interval=TimeSpan.FromSeconds(mode==1?12:2);hide.Start();
     }
     void Cleanup(){
+        Disconnect("");
+        if(!testing){
+            Microsoft.Win32.SystemEvents.SessionSwitch-=OnSession;
+            Microsoft.Win32.SystemEvents.PowerModeChanged-=OnPower;
+        }
         UnregisterHotKey(handle,102); UnregisterHotKey(handle,103); ClearMark();DisposeVoice();Silence();
         if(speaker!=null)speaker.Dispose();
         if(bubble!=null)bubble.Close();

@@ -84,7 +84,7 @@ partial class Desktop {
         halt.Background=Ink("#161B22");halt.Foreground=Brushes.White;halt.FontSize=11;halt.Padding=new Thickness(6,3,6,4);
         barPause=Tool("Pause","Pause or resume task",PauseOrResume,false);
         barPause.Padding=new Thickness(5,2,5,2);cap.Children.Add(barPause);
-        cap.Children.Add(halt);
+        cap.Children.Add(halt);VoiceSetup(cap);
         chevron=Tool("\uE70D","Expand or collapse",delegate{Expand(!expanded);});cap.Children.Add(chevron);
         cap.Children.Add(Tool("\uE711","Minimize to tray",HideCompanion));
         body.Children.Add(cap);
@@ -129,7 +129,7 @@ partial class Desktop {
             if(e.Key==Key.Enter && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}
             if(e.Key==Key.Escape){
                 e.Handled=true;ClearMark();Silence();
-                if(recording)EndVoice();else if(expanded)Expand(false);else if(!Busy)HideCompanion();
+                if(live)Disconnect("");else if(recording)EndVoice();else if(expanded)Expand(false);else if(!Busy)HideCompanion();
             }
         };
         bubble.Closing+=(s,e)=>{if(!closing){e.Cancel=true;HideCompanion();}};
@@ -182,6 +182,7 @@ partial class Desktop {
         menu.PlacementTarget=target;menu.IsOpen=true;
     }
     void ToggleTalk(){
+        if(live || paused)return;
         if(recording)EndVoice();else if(speech==null){Expand(true);BeginVoice(false);}
     }
     async Task SubmitBar(){
@@ -199,6 +200,7 @@ partial class Desktop {
         PositionBar();bubble.Show();SetWindowDisplayAffinity(new WindowInteropHelper(bubble).Handle,Demo?0u:0x11u);win.Hide();bubble.Activate();Expand(true);
     }
     void HideCompanion(){
+        Disconnect("");
         EndVoice();Silence();ClearMark();
         if(Busy){Expand(false);return;}
         bubble.Hide();
@@ -232,6 +234,7 @@ partial class Desktop {
         result.Foreground=Ink(lastError!=""?"#9F3628":"#253446");
         watermark.Text=Busy?"Change the request…":finished?"Ask a follow-up…":Demo?"Press Enter to try a demo…":"Ask Freefall…";
         listen.Background=recording?Ink("#F7C7C5"):Brushes.Transparent;
+        LiveControls();
         submit.ToolTip=Busy?"Replace the current task (Enter)":"Send request (Enter)";
     }
 }

@@ -30,5 +30,5 @@ $ico=[Drawing.Icon]::FromHandle($img.GetHicon())
 $file=[IO.File]::Create("$PWD\.tools\app.ico")
 $ico.Save($file);$file.Close();$ico.Dispose();$g.Dispose();$img.Dispose()
 $flags=if($GestureTest){"/define:GESTURE_TEST"}else{"/define:STANDARD"}
-& "$fx\csc.exe" $flags /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32icon:.tools\app.ico /resource:pc\Main.xaml,Main.xaml "/out:$stage\FreefallPC.exe" /r:System.Xaml.dll /r:System.Security.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" "/r:$wpf\System.Speech.dll" pc\App.cs pc\Native.cs pc\Companion.cs pc\Session.cs .tools\Bind.cs
+& "$fx\csc.exe" $flags /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32icon:.tools\app.ico /resource:pc\Main.xaml,Main.xaml "/out:$stage\FreefallPC.exe" /r:System.Xaml.dll /r:System.Security.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" "/r:$wpf\System.Speech.dll" pc\App.cs pc\Native.cs pc\Companion.cs pc\Session.cs pc\HandsFree.cs .tools\Bind.cs
 if($LASTEXITCODE){throw "Desktop build failed"}

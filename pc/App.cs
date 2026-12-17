@@ -341,6 +341,9 @@ partial class Desktop {
     }
     async Task Run(bool resume=false){
         if(paused && !resume)return;
+        bool inSession=live;
+        if(live && !ScopeAlive()){Disconnect("Select the app again.");return;}
+        disconnected=false;
         if(Busy || speech!=null || reviewing || replacing)return;
         var task=Prompt.Text.Trim();
         if(Demo && task=="")task="Show a simulated example";
@@ -356,7 +359,7 @@ partial class Desktop {
             prior=("Interrupted. Inspect the current screen. Preserve manual edits. Do not repeat acknowledged actions. If uncertain, ask. Completed steps: "+completed+"\n"+prior);
             prior=prior.Substring(0,Math.Min(1250,prior.Length));
         }
-        if(!Demo){
+        if(!Demo && (!live || mode==2 || resume)){
             if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
             string message=Current+" ("+cfg.Models[cfg.Vendor]+") will receive your request and "+(index==0?"screenshots of your entire primary display.":"visible windows and accessible controls of "+scope+".")+
              "\n\n"+(mode==2?"Allow Freefall to click and type in this app for this task? Sensitive steps require separate approval.":"This session cannot click or type.")+
@@ -370,6 +373,7 @@ partial class Desktop {
                 if(!ApproveTask(task,message))return;
             }finally{reviewing=false;}
         }
+        if(inSession && (!live || !ScopeAlive()))return;
         long gesture=0;
         if(!Demo && gestures!=null && gestures.IsChecked==true){
             try{
@@ -440,6 +444,12 @@ partial class Desktop {
             Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=true;
             Go.Background=Ink("#78EBD5");if(!paused)SetMode(mode);
             Status.Text=(cancelled?"Stopped":failed?"Check session activity":"Finished")+"  ·  Nothing is being shared";
+            if(live && (failed || cancelled || paused)){
+                bool keepPause=paused;
+                if(keepPause)paused=false;
+                Disconnect(failed?"Voice ended. Check session activity.":"");
+                paused=keepPause;
+            }
             PauseState();
         }
     }
