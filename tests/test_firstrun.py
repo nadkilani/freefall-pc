@@ -353,6 +353,32 @@ def test_serve_explains_a_busy_port_on_any_platform(monkeypatch, capsys):
     assert "port 8799 is already in use" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [
+        (OSError("the event loop failed"), None),
+        (PermissionError(13, "Permission denied"), "cannot listen on 127.0.0.1:80: Permission denied"),
+    ],
+)
+def test_serve_calls_only_a_busy_port_busy(monkeypatch, capsys, error, said):
+    """An OSError with no errno was reported as a busy port (upstream pull request 1751)."""
+    import freefall.server as server
+
+    async def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(server, "serve", fail)
+    argv = ["serve", "--host", "127.0.0.1", "--port", "80", "--provider", "fake:demo"]
+    if said is None:
+        with pytest.raises(OSError, match="the event loop failed"):
+            main(argv)
+        assert "already in use" not in capsys.readouterr().err
+    else:
+        assert main(argv) == 2
+        err = capsys.readouterr().err
+        assert said in err and "already in use" not in err
+
+
 def test_cli_refuses_live_with_scripted_model(capsys):
     assert main(["run", "--live", "--yes-live", "--provider", "fake:demo", "--text", "hi", "--no-tap"]) == 2
     assert "dry-run only" in capsys.readouterr().out
