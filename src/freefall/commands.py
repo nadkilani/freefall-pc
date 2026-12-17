@@ -774,6 +774,13 @@ class LineParser:
     in_fence: bool = False
     thinking: bool = field(default=False, init=False)  # inside a thinking block (THINK_OPEN): not the reply
     prose: list[str] = field(default_factory=list)
+    # Set when the reply starts over after its commands (a code fence opened
+    # after them, or prose and then the first command again): the lines
+    # before that point run, the rest of the reply is kept in `cut` unrun.
+    cut_why: str = field(default="", init=False)
+    cut: list[str] = field(default_factory=list, init=False)
+    _first: str | None = field(default=None, init=False)  # the reply's first command
+    _text_after: bool = field(default=False, init=False)  # a line that is not a command came after it
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
 
@@ -815,11 +822,21 @@ class LineParser:
                 return []
             line = line[end + len(THINK_CLOSE) :]
         stripped = line.strip()
+        if self.cut_why:
+            if stripped:
+                self.cut.append(stripped)
+            return []
         if stripped.startswith("```"):
-            self.in_fence = not self.in_fence
             rest = stripped.lstrip("`").strip()
             # ```text  -> language tag, ignore; ```click 1 2``` -> command
-            if not rest or re.fullmatch(r"[A-Za-z0-9_-]+", rest) and rest.lower() not in VERBS:
+            bare = not rest or bool(re.fullmatch(r"[A-Za-z0-9_-]+", rest)) and rest.lower() not in VERBS
+            if bare and not self.in_fence and self._first is not None:
+                # A fence opened after commands already went out: the model
+                # is writing its plan again ("Wait, no fences. Correcting:").
+                # Running the second copy would do everything twice.
+                return self._cut("a code fence after the commands", stripped)
+            self.in_fence = not self.in_fence
+            if bare:
                 return []
             line = rest
         if self.space == NORM1000:
@@ -832,9 +849,23 @@ class LineParser:
         if p is None:
             if stripped:
                 self.prose.append(stripped)
+                self._text_after = self._text_after or self._first is not None
             return []
+        if isinstance(p, Rejected):
+            self._text_after = self._text_after or self._first is not None
+        elif self._first is None:
+            self._first = p.raw
+        elif self._text_after and p.raw == self._first:
+            # Prose (or a line that is not a command) after the commands,
+            # then the first command again: the same plan a second time.
+            return self._cut("the plan written a second time", stripped)
         self.count += 1
         return [p]
+
+    def _cut(self, why: str, line: str) -> list[Parsed]:
+        self.cut_why = why
+        self.cut.append(line)
+        return []
 
 
 def parse_all(

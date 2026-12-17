@@ -2189,6 +2189,14 @@ class Brain:
             reordered_chunks=guard.reordered,
             restarts=guard.restarts,
         )
+        if parser.cut_why:
+            # The reply started over after its commands: the second copy never ran.
+            self.print(f"reply cut at {parser.cut_why}: {len(parser.cut)} line(s) not run")
+            self._log("reply_cut", turn=turn, why=parser.cut_why, lines=len(parser.cut))
+            self.feedback.append(
+                f"Your last reply went on after its commands with {parser.cut_why}; only the lines before that "
+                "ran. Look at the new screenshot and plan from there. Write each command once, with no code fences."
+            )
         if voided:
             shown = "; ".join(repr(raw[:60]) for raw in voided[:5])
             more = f" and {len(voided) - 5} more" if len(voided) > 5 else ""

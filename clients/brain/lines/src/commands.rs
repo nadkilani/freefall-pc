@@ -954,6 +954,15 @@ pub struct LineParser {
     /// Inside a thinking block (THINK_OPEN): not the reply.
     pub thinking: bool,
     pub prose: Vec<String>,
+    /// Set when the reply starts over after its commands (a code fence
+    /// opened after them, or prose and then the first command again): the
+    /// lines before that point run, the rest is kept in `cut` unrun.
+    pub cut_why: String,
+    pub cut: Vec<String>,
+    /// The reply's first command, and whether a line that is not a command
+    /// came after it.
+    first: Option<String>,
+    text_after: bool,
     pub space: String,
     pub elements: Option<Elements>,
     pub windows_keys: bool,
@@ -989,6 +998,10 @@ impl LineParser {
             in_fence: false,
             thinking: false,
             prose: vec![],
+            cut_why: String::new(),
+            cut: vec![],
+            first: None,
+            text_after: false,
             space: space.into(),
             elements,
             windows_keys,
@@ -1042,11 +1055,23 @@ impl LineParser {
             }
         }
         let stripped = strip(&line).to_string();
+        if !self.cut_why.is_empty() {
+            if !stripped.is_empty() {
+                self.cut.push(stripped);
+            }
+            return vec![];
+        }
         if stripped.starts_with("```") {
-            self.in_fence = !self.in_fence;
             let rest = strip(stripped.trim_start_matches('`')).to_string();
             // ```text -> language tag, ignore; ```click 1 2``` -> command
-            if rest.is_empty() || res().fence_tag.is_full(&rest) && !is_verb(&lower(&rest)) {
+            let bare = rest.is_empty() || res().fence_tag.is_full(&rest) && !is_verb(&lower(&rest));
+            if bare && !self.in_fence && self.first.is_some() {
+                // A fence opened after commands already went out: the plan
+                // written again. Running the second copy would do it twice.
+                return self.cut_at("a code fence after the commands", stripped);
+            }
+            self.in_fence = !self.in_fence;
+            if bare {
                 return vec![];
             }
             line = rest;
@@ -1078,13 +1103,31 @@ impl LineParser {
             None => {
                 if !stripped.is_empty() {
                     self.prose.push(stripped);
+                    self.text_after = self.text_after || self.first.is_some();
                 }
                 vec![]
             }
             Some(p) => {
+                match &p {
+                    Parsed::Rejected(_) => self.text_after = self.text_after || self.first.is_some(),
+                    Parsed::Command(c) => match &self.first {
+                        None => self.first = Some(c.raw.clone()),
+                        // Prose after the commands, then the first command again.
+                        Some(first) if self.text_after && *first == c.raw => {
+                            return self.cut_at("the plan written a second time", stripped);
+                        }
+                        Some(_) => {}
+                    },
+                }
                 self.count += 1;
                 vec![p]
             }
         }
+    }
+
+    fn cut_at(&mut self, why: &str, line: String) -> Vec<Parsed> {
+        self.cut_why = why.into();
+        self.cut.push(line);
+        vec![]
     }
 }

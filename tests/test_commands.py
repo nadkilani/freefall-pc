@@ -153,3 +153,33 @@ def test_code_fences_and_flush():
     out = parse_all(text)
     assert [c.verb for c in out] == ["click", "press", "done"]
     assert [c.index for c in out] == [0, 1, 2]
+
+
+def _feed_all(text):
+    from freefall.commands import LineParser
+
+    p = LineParser(width=1280, height=831)
+    out = p.feed(text) + p.flush()
+    return [c.raw for c in out if isinstance(c, Command)], p
+
+
+def test_a_reply_that_starts_over_runs_once():
+    # Seen on Windows: the plan, a fence, "Wait, no code fences.
+    # Correcting:", the plan again. Both copies ran: text typed twice.
+    plan = 'click 10 20\ntype "hello"\n'
+    ran, p = _feed_all(plan + "```\nWait, no code fences. Correcting:\n" + plan + "```\n")
+    assert ran == ["click 10 20", 'type "hello"'] and p.cut_why == "a code fence after the commands"
+    ran, p = _feed_all(plan + "Let me do that again.\n" + plan)
+    assert ran == ["click 10 20", 'type "hello"'] and p.cut_why == "the plan written a second time"
+    assert p.cut[0] == "click 10 20"
+
+
+def test_ordinary_replies_are_not_cut():
+    for text in (
+        "```\nclick 10 20\ntype \"hello\"\n```\n",  # one fenced plan
+        "```text\nclick 10 20\n```\n",
+        "press down\npress down\npress return\n",  # the same key again, no prose between
+        "I will open it.\nclick 10 20\nNow type.\ntype \"x\"\n",  # prose between different lines
+    ):
+        ran, p = _feed_all(text)
+        assert not p.cut_why and ran, text
