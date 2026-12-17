@@ -202,3 +202,23 @@ def meter_cases(tmp_path_factory):
 def test_meter_rules_run(meter_cases):
     assert meter_cases.returncode == 0, meter_cases.stdout + meter_cases.stderr
     assert "passed" in meter_cases.stdout
+
+
+def test_usd_spend_budget_validates_and_trips():
+    from freefall_pc import hooks
+    from freefall_pc.context import TaskContext
+    from freefall_pc.features import usage
+
+    base = dict(approved=True, vendor="fake", model="demo", mode="dry-run", task="demo")
+    hooks.registry().validate_fields(dict(base, usage_budget={"usd": 0.5}))
+    hooks.registry().validate_fields(dict(base, usage_budget={"requests": 5, "usd": 2}))
+    for bad in (-0.01, 1000.01, True, "1.0", float("nan"), float("inf")):
+        with pytest.raises(ValueError, match="usage limit"):
+            hooks.registry().validate_fields(dict(base, usage_budget={"usd": bad}))
+
+    emitted = []
+    ctx = TaskContext(dict(base, usage_budget={"usd": 0.25}), None)
+    ctx.emit = lambda kind, text="", **attrs: emitted.append((kind, text, attrs))
+    assert usage.check_cost(ctx, 0.10) is False and not ctx.stopping and emitted == []
+    assert usage.check_cost(ctx, 0.25) is True and ctx.stopping
+    assert emitted == [("usage_limit", "Paused at your usage limit.", {"limit": "cost"})]

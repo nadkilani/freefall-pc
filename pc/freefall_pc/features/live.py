@@ -526,6 +526,8 @@ def _usage(ctx):
                  lists=summary.get("lists_sent"), timing=timings.get("median_ms"),
                  timing_lines=(timings.get("lines") or [])[-5:],
                  seconds=round(time.monotonic() - s["started"], 1) if s["started"] else None)
+        from freefall_pc.features import usage as usage_feature
+        usage_feature.check_cost(ctx, summary.get("cost_usd"))
     except Exception as exc:  # noqa: BLE001 - usage is a report, never a reason to end Live
         events.log("live usage failed: " + repr(exc)[:200])
 
