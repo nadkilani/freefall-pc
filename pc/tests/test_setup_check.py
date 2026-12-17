@@ -99,3 +99,19 @@ def test_scrub_key_removes_every_piece():
     assert KEY[4:16] not in scrub_key("echo " + KEY[4:16], KEY)
     assert scrub_key("nothing here", KEY) == "nothing here"
     assert scrub_key("short", "abc") == "short"
+
+
+@posix
+def test_the_ping_for_a_custom_server_needs_the_address_settings_shows(bridge, tmp_path):
+    """SetupCheck.cs PingRequest: without base_url (what it sent before) the
+    custom server test is refused before any model is asked; with the address
+    and the key's address, the stand-in model answers."""
+    old, _ = ping(bridge, tmp_path, vendor="openai-compatible", model="m", key="",
+                  features=[recording_provider(tmp_path)])
+    assert old.finish() == 1 and old.kinds() == ["error"], old.events
+    url = "https://gw.example.com/v1"
+    w, marker = ping(bridge, tmp_path, vendor="openai-compatible", model="m", base_url=url, key_for=url,
+                     features=[recording_provider(tmp_path)])
+    assert w.finish() == 0, w.events
+    assert w.wait_kind("setup_ping")["ok"] is True
+    assert not marker.exists()
