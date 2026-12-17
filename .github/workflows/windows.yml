@@ -63,6 +63,13 @@ jobs:
             foreach ($l in (Get-Content verify.log -Tail 25 -ErrorAction SilentlyContinue)) { Write-Host "::error title=verify.log::$l" }
             throw
           }
+      - name: Collect screenshots of the app from the self-test
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force shots | Out-Null
+          foreach ($f in (Get-ChildItem .tools -Recurse -Include *.png,check.log -ErrorAction SilentlyContinue | Where-Object { $_.FullName -like "*verify-*" })) {
+            Copy-Item $f.FullName (Join-Path shots ("{0}-{1}" -f $f.Directory.Name, $f.Name)) -Force
+          }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         if: always()
         with:
@@ -73,8 +80,7 @@ jobs:
             dist/*.msi
             dist/*.zip
             dist/SHA256SUMS.txt
-            .tools/verify-*/**/*.png
-            .tools/verify-*/**/check.log
+            shots/**
             verify.log
 
   tests:
