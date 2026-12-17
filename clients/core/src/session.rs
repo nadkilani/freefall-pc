@@ -140,6 +140,16 @@ fn refusal_hint(events: &[plan::PlannedEvent]) -> Option<&'static str> {
     }
 }
 
+/// The unbroken run of identical private frames starting at `first`. Holding
+/// one copy lets an unchanged review survive frame-history eviction without
+/// keeping dozens of JPEGs in memory, and invalidates a change that reverts.
+struct StableView {
+    first: u32,
+    mapping: Mapping,
+    table: u32,
+    jpeg: Vec<u8>,
+}
+
 pub struct Client<T: Transport> {
     pub cfg: ClientConfig,
     t: T,
@@ -152,7 +162,7 @@ pub struct Client<T: Transport> {
     /// Captures in a row the OS failed; a frame sent resets it.
     capture_failures: u32,
     pub(crate) refresh_due: bool,
-    observations: VecDeque<(u32, Vec<u8>, u32)>,
+    stable: Option<StableView>,
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
     last_table: Option<(Vec<AxElement>, [u32; 2])>,
@@ -219,7 +229,7 @@ impl<T: Transport> Client<T> {
             frames: VecDeque::new(),
             capture_failures: 0,
             refresh_due: false,
-            observations: VecDeque::new(),
+            stable: None,
             guard,
             tables: VecDeque::new(),
             last_table: None,
@@ -362,6 +372,7 @@ impl<T: Transport> Client<T> {
         let (plan, secure) = match self.frame_plan(bounds, &windows) {
             Planned::Plan(plan, secure) => (plan, secure),
             Planned::Refused(why) => {
+                self.stable = None;
                 self.log.push(format!("no frame: {why:?}"));
                 return Ok(false);
             }
@@ -380,6 +391,7 @@ impl<T: Transport> Client<T> {
                 if let Some(target) = self.binding()
                     && !self.guard.allow(Some(target), self.b.probe.as_ref())
                 {
+                    self.stable = None;
                     self.log
                         .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
                     return Ok(false);
@@ -389,6 +401,7 @@ impl<T: Transport> Client<T> {
         };
         self.capture_failures = 0;
         if !self.guard.allow(frame.owner, self.b.probe.as_ref()) {
+            self.stable = None;
             self.log
                 .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
             return Ok(false);
@@ -400,6 +413,7 @@ impl<T: Transport> Client<T> {
         let after = self.b.ax.secure_fields_fresh(self.binding());
         let (before, now) = (self.layout(&windows), self.layout(&self.b.capture.windows()));
         if before != now || after.as_ref() != Ok(&secure) {
+            self.stable = None;
             // What changed, for the log: a frame that never arrives needs a reason.
             let what = if before != now {
                 format!("windows, {} before and {} after", before.len(), now.len())
@@ -445,9 +459,20 @@ impl<T: Transport> Client<T> {
         }
         if let Some(target) = self.binding() {
             self.send_table(target, seq, plan.region, size)?;
-            self.observations.push_back((seq, frame.jpeg, self.table_serial));
-            while self.observations.len() > KEEP_FRAMES {
-                self.observations.pop_front();
+            let mapping = Mapping {
+                region: plan.region,
+                frame: size,
+            };
+            let same = self.stable.as_ref().is_some_and(|view| {
+                view.mapping == mapping && view.table == self.table_serial && view.jpeg == frame.jpeg
+            });
+            if !same {
+                self.stable = Some(StableView {
+                    first: seq,
+                    mapping,
+                    table: self.table_serial,
+                    jpeg: frame.jpeg,
+                });
             }
         }
         Ok(true)
@@ -505,6 +530,7 @@ impl<T: Transport> Client<T> {
     /// `client.state` once the hold has lasted [`HOLD_REPORT_AFTER`]. The
     /// next capture comes sooner than after a failure.
     fn hold_frames(&mut self, why: String) -> Result<bool, String> {
+        self.stable = None;
         let now = self.now();
         let changed = match &mut self.hold {
             Some((held, _)) if *held == why => false,
@@ -592,14 +618,13 @@ impl<T: Transport> Client<T> {
         self.geometry_from = self.seq + 1;
         self.tables.clear();
         self.last_table = None;
-        self.observations.clear();
+        self.stable = None;
         self.refresh_due = true;
     }
 
     pub(crate) fn refresh_interval(&self, idle: &mut u32) -> Duration {
-        let mut recent = self.observations.iter().rev();
-        let Some((_, image, table)) = recent.next() else { return Duration::from_secs(1); };
-        let same = recent.next().is_some_and(|(_, before, prior)| image == before && prior == table);
+        let Some(view) = &self.stable else { return Duration::from_secs(1); };
+        let same = view.first < self.seq;
         *idle = if same { (*idle + 1).min(4) } else { 0 };
         // No capture queue. At most four scheduled grabs/s and roughly 2 MiB/s.
         let ms = [250, 350, 550, 900, 1500][*idle as usize];
@@ -609,7 +634,7 @@ impl<T: Transport> Client<T> {
     /// The shortest wait before the next scheduled frame, also after an
     /// action asked for a prompt one: the capture caps for the last frame's size.
     pub(crate) fn fastest_refresh(&self) -> Duration {
-        let bytes = self.observations.back().map_or(0, |(_, image, _)| image.len() as u64);
+        let bytes = self.stable.as_ref().map_or(0, |view| view.jpeg.len() as u64);
         MIN_REFRESH.max(Duration::from_millis(bytes * 1000 / MAX_FRAME_BYTES_PER_SEC))
     }
 
@@ -837,6 +862,15 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    fn mapping_for(&self, seq: u32) -> Option<Mapping> {
+        self.frames.iter().find(|(s, _)| *s == seq).map(|(_, m)| *m).or_else(|| {
+            self.stable
+                .as_ref()
+                .filter(|view| (view.first..=self.seq).contains(&seq))
+                .map(|view| view.mapping)
+        })
+    }
+
     // Re-read only the private surface. A missing observation, different layout,
     // changed form value or replaced process invalidates a reviewed action.
     fn recheck(&mut self, seq: u32) -> Result<(), String> {
@@ -850,14 +884,14 @@ impl<T: Transport> Client<T> {
         let Planned::Plan(plan, _) = self.frame_plan(bounds, &windows) else {
             return Err("stale_target".into());
         };
-        let (_, mapping) = self.frames.iter().find(|(n, _)| *n == seq).ok_or("stale_target")?;
-        let (_, jpeg, serial) = self.observations.iter().find(|(n, ..)| *n == seq).ok_or("stale_target")?;
-        if mapping.region != plan.region || *serial != self.table_serial {
+        let view = self.stable.as_ref().ok_or("stale_target")?;
+        let mapping = view.mapping;
+        if !(view.first..=self.seq).contains(&seq) || mapping.region != plan.region || view.table != self.table_serial {
             return Err("stale_target".into());
         }
         let fresh = self.b.capture.grab(display, &plan);
         let fresh = fresh.map_err(|why| read_failed(&mut self.log, "grab", why))?;
-        if !self.guard.allow(fresh.owner, self.b.probe.as_ref()) || fresh.jpeg != *jpeg {
+        if !self.guard.allow(fresh.owner, self.b.probe.as_ref()) || fresh.jpeg != view.jpeg {
             return Err("stale_target".into());
         }
         let tree = self.b.ax.tree(target, plan.region, mapping.frame);
@@ -908,16 +942,11 @@ impl<T: Transport> Client<T> {
         if seq < self.geometry_from {
             return Err("stale_target".into());
         }
-        let mapping = self
-            .frames
-            .iter()
-            .find(|(s, _)| *s == seq)
-            .map(|(_, m)| *m)
-            .ok_or("no_frame_mapping")?;
+        let mapping = self.mapping_for(seq).ok_or("no_frame_mapping")?;
         // A reviewed step was rechecked on the screen the person reviewed:
         // its coordinates must mean the same place there.
         if let Some(reviewed) = c.reviewed_seq
-            && self.frames.iter().find(|(s, _)| *s == reviewed).map(|(_, m)| *m) != Some(mapping)
+            && self.mapping_for(reviewed) != Some(mapping)
         {
             return Err("stale_target".into());
         }
@@ -1123,8 +1152,8 @@ impl<T: Transport> Client<T> {
             let display = self.cfg.scope.display();
             let bounds = self.b.capture.display_bounds(display).ok_or("stale_target")?;
             let plan = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows()).map_err(|_| "stale_target")?;
-            let planned = self.frames.iter().find(|(seq, _)| Some(*seq) == c.frame_seq).ok_or("stale_target")?;
-            if planned.1.region != plan.region || m.region != plan.region {
+            let planned = c.frame_seq.and_then(|seq| self.mapping_for(seq)).ok_or("stale_target")?;
+            if planned.region != plan.region || m.region != plan.region {
                 return Err("stale_target".into());
             }
         }
@@ -1416,11 +1445,21 @@ mod tests {
         // frame every time: the fastest the runner may go (runner.rs
         // wait_for_task takes the shorter of the two). One simulated minute
         // at each frame size, from a tiny frame to a 4K screenshot and more.
+        let dummy = Mapping {
+            region: [0.0, 0.0, 100.0, 100.0],
+            frame: [100, 100],
+        };
         for size in [1_000usize, 20_000, 300_000, 512_000, 900_000, 2_500_000, 8_000_000] {
             let (mut frames, mut bytes, mut t, mut n) = (0u64, 0u64, Duration::ZERO, 0u32);
             while t < Duration::from_secs(60) {
                 n += 1;
-                client.observations.push_back((n, vec![n as u8; size], n));
+                client.seq = n;
+                client.stable = Some(StableView {
+                    first: n,
+                    mapping: dummy,
+                    table: n,
+                    jpeg: vec![n as u8; size],
+                });
                 frames += 1;
                 bytes += size as u64;
                 let mut idle = 0;
@@ -1432,13 +1471,53 @@ mod tests {
             assert!(frames <= MAX_CAPTURES_PER_MINUTE, "{size}: {frames} frames");
             // The last frame may start just before the minute ends.
             assert!(bytes <= MAX_FRAME_BYTES_PER_MINUTE + size as u64, "{size}: {bytes} bytes");
-            client.observations.clear();
+            client.stable = None;
         }
         // A screen that stopped changing backs off to one frame every 1.5 s.
-        client.observations.push_back((1, vec![1; 1_000], 1));
-        client.observations.push_back((2, vec![1; 1_000], 1));
+        client.seq = 2;
+        client.stable = Some(StableView {
+            first: 1,
+            mapping: dummy,
+            table: 1,
+            jpeg: vec![1; 1_000],
+        });
         let mut idle = 4;
         assert_eq!(client.refresh_interval(&mut idle), Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn review_survives_history_eviction_only_while_unchanged() {
+        let (transport, _peer) = crate::transport::mem_pair();
+        let target = crate::runner::FAKE_TARGET;
+        let (b, h) = crate::fakes::backends(Some(target));
+        let mut cfg = ClientConfig::new("windows");
+        cfg.mode = Mode::Background;
+        cfg.scope = CaptureScope::Private { display: 1, binding: target, name: "Test".into() };
+        let mut c = Client::new(cfg, transport, b);
+        h.tree.borrow_mut().push(privacy::AxNode {
+            role: "button".into(),
+            title: Some("Test".into()),
+            enabled: true,
+            owner: Some(target),
+            rect: [10, 10, 80, 30],
+            ..Default::default()
+        });
+        let count = KEEP_FRAMES as u32 + 10;
+        for _ in 0..count {
+            assert!(c.capture_once().unwrap());
+        }
+        assert!(c.mapping_for(1).is_some());
+        assert!(c.mapping_for(0).is_none() && c.mapping_for(count + 1).is_none());
+        c.recheck(1).unwrap();
+        let saved = h.tree.borrow().clone();
+        assert!(!saved.is_empty());
+        h.tree.borrow_mut().clear();
+        assert!(c.capture_once().unwrap());
+        *h.tree.borrow_mut() = saved;
+        assert!(c.capture_once().unwrap());
+        assert!(c.mapping_for(1).is_none());
+        assert_eq!(c.recheck(1).unwrap_err(), "stale_target");
+        c.recheck(count + 2).unwrap();
     }
 
     #[test]
