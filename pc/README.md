@@ -216,3 +216,53 @@ Use PowerShell 7 in the checkout root, Git, Python 3.11+ with pip, a recent Rust
     ./pc/verify.ps1 -Fixture -Voice
 
 The output is under dist. The desktop and MSI share the release number in pc/VERSION. Rebuild the desktop after changing that file. The installer is per user. For another local build with the same MSI version, uninstall the old one first. Check SHA256SUMS.txt against Get-FileHash for file integrity. Omit -Fixture to skip the temporary window tests and -Voice to skip the synthetic speech checks. The fixture tests cover two simultaneous app instances, separate action review (Send, and Confirm with --confirm) and a loopback model with malformed and truncated responses. On a PC with English Windows speech installed, run JumpMaster.exe --check-voice from a writable test folder to transcribe synthetic speech into voice-check.txt without activating a microphone. Run JumpMaster.exe --check-live to test addressed speech, playback suppression, muted typing and late partial results with synthetic input. This test requires a default Windows audio output. Run JumpMaster.exe --check-session for a continuous synthetic English audio stream, two spoken turns, a muted typed request, unmute and end. This test does not open a microphone. The screen benchmark accepts two native executable paths, for example, runtime/python.exe -I -B pc/bench_screen.py OLD.exe NEW.exe from an appropriately staged checkout. It prints one row a client: the time from a change in the window to the first frame that shows it, the time from that frame to the action, and the frames and megabytes sent a minute while nothing changes, next to the client's caps of 240 frames and 123 MB a minute. Add --json results.json to keep the numbers. [QA-0.4.1.md](QA-0.4.1.md) and [QA-0.4.2.md](QA-0.4.2.md) list the Windows checks behind 0.4.1 and 0.4.2, with a slow review run (PC_SLOW_REVIEW=1 with pc/review_test.py) and a worker shutdown check (pc/check_workers.py, developer Python with psutil).
+
+## Jump Master workspace preview
+
+Open **Workspace** beside **Open companion** while no task is running. The preview is for local documents. It never starts a model, watches another window or opens a microphone on its own.
+
+### A Monday briefing without a key
+
+1. Select **Try a sample brief**. Turn on **Check draft**. The sum is wrong. Choose **Locate** to see where, then **Review fix**. Compare the two versions and apply the correction. **Save note** keeps the draft.
+2. Open **Team**. Read the shared brief and choose **Run team**. Offline tools extract an outline, actions and risks in separate processes using headings and keywords. Edit any result. **Check sources** compares the edited results with the brief as it was when you chose Run team. It shows the first matching line after trimming whitespace, flags different wording and highlights numeric strings absent from the input. It cannot verify factual accuracy or infer equivalent quantities. **Use as brief** copies that result into the input for a new round. **Collect results** previews the change before replacing your draft. Cancel to keep editing the results.
+3. Save the new version. **History** lets you compare an older version and restore it as a new edit. Each note retains up to 20 earlier versions. This undo covers workspace notes only.
+4. Select **Teach**. Add a line at the end of the example such as “Prepared for {{input}}”. Capture that step. Review the captured text and name the recipe. Use **Recipes** to supply a client name, rehearse and apply to a draft. For replacements, the original line or group of lines must match exactly once. Up to twelve steps can run together. A failed step leaves the editor untouched.
+5. Close the workspace and reopen it. Search by words in the title and text. Use **Last answer** after a completed desktop task to bring its latest reply into a new draft. Nothing is imported automatically.
+
+### Parallel model tasks
+
+To use your own server, first choose Ollama or LM Studio in Settings and enter the model name. Team supports HTTP on 127.0.0.1 or localhost with a /v1 base path. It shows the destination port before you approve. Choose the server in Team, check the input and edit the three instructions. Each worker sends the brief and its own instruction. A server can forward text or process requests sequentially. Check how yours is configured. The app sends no screen images, history or keys in this mode.
+
+The three text workers run as your Windows account. They have no desktop-control tools. Their outputs are editable text. Stop closes the selected client process. A server that already received a request might still finish it. There are no guest operating systems or unattended jobs in this preview.
+
+### Data controls
+
+Saved notes, revisions and recipes share a Windows-account-encrypted file at `%LOCALAPPDATA%\FreefallPC\workspace.dat`. This follows the existing app data path. Software running as your Windows account may be able to read the data. Save deliberately. Text you teach, including example text replaced by a rule, can remain in a recipe even after a note is deleted. **Clear notes** removes saved notes and revisions. Delete recipes separately under **Recipes**. These controls do not erase backups. The file has a size limit of eight million serialized characters. A failed save keeps the draft open. Avoid opening preview data in earlier experimental builds.
+
+**Check draft** runs only in the open workspace and starts off every time. It flags repeated lines, unresolved inputs, simple decimal additions and dates written as YYYY-MM-DD followed by an English weekday. It can miss mistakes. Corrections require review.
+
+### File checkpoints
+
+Under Workspace, choose **Files**. **Read into draft** reads a selected local UTF-8 .txt or .md file of up to 32,000 characters. To update an existing file, choose **Update from draft**, select the destination, inspect both versions and confirm. No Save note operation writes to a source file.
+
+The app takes an exclusive handle and checks the bytes against the preview. It stores a Windows-encrypted checkpoint before writing through that same handle. This is an in-place write. A power loss can leave a partial file. Keep separate backups. If the bytes no longer match, use **Open original as draft** to inspect and recover earlier text. **Preview restore** requires an exact match and creates another checkpoint. Recovery of the original is byte for byte. History holds up to 20 changes within the shared storage limit. Each stored change includes the path and both versions. **Clear file history** clears all checkpoints without altering any external files. Removing a note does not clear file history.
+
+Use ordinary files on a fixed local drive. The workspace refuses multiple hard links, reparse points, alternate streams and unsupported formats. A local folder can still sync through other software. Close other editors and check that you trust the destination folder.
+
+### Project recall
+
+Choose **Project recall** and select up to 30 ordinary .txt or .md files. Each search reads those exact paths locally. **Search** matches words in a line or file name. **Follow ups** finds English action, meeting and question cues. It can miss items. Up to 20 hits per file and 60 total are shown. Check a few lines and choose **Draft selected** to bring a copy with names and line numbers into the editor. Review it before any handoff. Other apps can replace a document at the same path. Confirm the source before relying on it.
+
+The list lasts for this dialog unless you choose **Save links**. This stores the paths for seven days in the encrypted workspace. Expired saved paths are purged the next time Project recall opens. You can remove a link or forget all saved paths sooner. No content index is kept. Forgetting a link leaves the original file, separately saved notes, recipes and checkpoints alone.
+
+The file preview also records the opened file's Windows identity. Replacing it with another file, even one with identical text, invalidates the preview. At the 20-change limit a matching restore can exchange that checkpoint for its inverse. A separate confirmation is needed to preview an empty or whitespace-only replacement.
+
+### Share a text recipe
+
+Open **Recipes**, choose a recipe, inspect the complete captured rules and choose **Export**. Choose a local fixed drive for both export and import. The new .txt file is unencrypted and limited to 512 KiB. It contains the name and the exact sample fragments in every rule. Remove private material before sharing. The app will not overwrite an existing file or upload it.
+
+**Import** accepts a versioned text recipe with up to twelve additions or exact replacements. Review the source, contents and name before saving. An import cannot run code or request permissions. It is unsigned. Rehearse before applying it to a draft.
+
+### Build the offline Jump Master preview
+
+After building the Windows package, run `pwsh -File pc/preview.ps1`. This creates a new folder and ZIP under dist. Use `-SourceName` to specify the packaged runtime folder under dist and `-BuildName` to select a fresh output folder. The script runs the desktop walkthrough in a temporary profile before packaging. See [WORKSPACE.md](WORKSPACE.md) for the preview guide and separate storage location.

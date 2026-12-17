@@ -1,0 +1,329 @@
+"""Compile the same C# store the desktop ships. All writes stay in pytest's private folder."""
+import os
+from pathlib import Path
+import subprocess
+
+import pytest
+
+PC = Path(__file__).resolve().parents[1]
+CSC = Path(os.environ.get("WINDIR", "C:/Windows")) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+pytestmark = pytest.mark.skipif(os.name != "nt", reason="Windows account encryption")
+
+
+def run_checks(tmp_path, checks, *sources):
+    driver = tmp_path / "Driver.cs"
+    driver.write_text("""
+using System;
+using System.IO;
+using System.Linq;
+class Driver {
+    static void Expect(bool ok){if(!ok)throw new Exception("Assertion failed");}
+    static void Main(){
+        string folder=Environment.CurrentDirectory;
+""" + checks + """
+    }
+}
+""", encoding="utf-8")
+    exe = tmp_path / "Test.exe"
+    subprocess.run([str(CSC), "/nologo", "/r:System.Security.dll", "/r:System.Web.Extensions.dll",
+                    "/out:" + str(exe), str(driver), str(PC / "features/workspace/Notebook.cs"),
+                    str(PC / "features/workspace/Lessons.cs"),
+                    str(PC / "features/workspace/FileHistory.cs"),
+                    str(PC / "features/workspace/Sources.cs"),
+                    *(str(PC / "features/workspace" / f) for f in sources)],
+                   check=True, timeout=30, cwd=tmp_path)
+    subprocess.run([str(exe)], check=True, cwd=tmp_path, timeout=15)
+
+
+def test_encrypted_recall_is_atomic_and_exclusive(tmp_path):
+    run_checks(tmp_path, """
+        var file=Path.Combine(folder,"workspace.dat");
+        using(var b=new Notebook(folder)){
+            var n=b.Save(null,"Weekly plan","secret sample");
+            bool busy=false;
+            try{using(var other=new Notebook(folder)){} }catch(IOException){busy=true;}
+            Expect(busy);
+            bool failed=false;
+            using(var locked=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.Read)){
+                try{b.Save(n,"Changed","blocked");}catch(IOException){failed=true;}
+            }
+            Expect(failed && b.Find("blocked").Count()==0);
+        }
+        var bytes=File.ReadAllBytes(file);
+        Expect(!System.Text.Encoding.UTF8.GetString(bytes).Contains("secret sample"));
+        using(var b=new Notebook(folder)){
+            var n=b.Find("PLAN sample").Single();
+            b.Remove(n);
+            Expect(!b.Find("").Any());
+            b.Save(null,"A","one");b.Save(null,"B","two");b.Remove(null);
+        }
+        using(var b=new Notebook(folder)){Expect(!b.Find("").Any());}
+        File.WriteAllText(file,"broken");
+        bool rejected=false;
+        try{using(var b=new Notebook(folder)){} }catch(System.Security.Cryptography.CryptographicException){rejected=true;}
+        Expect(rejected && File.ReadAllText(file)=="broken");
+    """)
+
+def test_restore_is_an_edit_and_stale_writes_are_rejected(tmp_path):
+    run_checks(tmp_path, """
+        using(var b=new Notebook(folder)){
+            var n=b.Save(null,"Draft","first");
+            var now=b.Save(n,"Revised","second");
+            bool stale=false;
+            try{b.Save(n,"Old","overwrite");}catch(InvalidOperationException){stale=true;}
+            Expect(stale);
+            var r=now.History.Single();
+            now=b.Save(now,r.Title,r.Body,"Restored version 1");
+            Expect(now.Number==3 && now.Body=="first" && now.History.First().Body=="second");
+            for(int i=0;i<25;i++)now=b.Save(now,"Draft",i.ToString());
+        }
+        using(var b=new Notebook(folder)){
+            var n=b.Find("Draft").Single();
+            Expect(n.Number==28 && n.History.Count==20 && n.History.First().Body=="23");
+            b.Remove(n);
+            Expect(!b.Find("").Any());
+        }
+    """)
+
+def test_demonstration_round_trip_and_safe_rehearsal(tmp_path):
+    run_checks(tmp_path, r"""
+        var l=new Notebook.Lesson{Name="Weekly"};
+        var original="Client pending\r\nReport";
+        var first="Client {{input}}\r\nReport";
+        l.Steps.Add(Notebook.Step.Learn(original,first));
+        l.Steps.Add(Notebook.Step.Learn(first,first+"\r\nFor review"));
+        l.Steps.Add(Notebook.Step.Learn("Report","Summary"));
+        using(var b=new Notebook(folder)){
+            var active=b.Save(null,"Brief",original);
+            b.RememberLesson(l);
+            b.Save(active,"Brief","Another client");
+        }
+        using(var b=new Notebook(folder)){
+            var saved=b.Recipes().Single();
+            foreach(string client in new[]{"A","B"})
+                Expect(saved.Rehearse(original,client)=="Client "+client+"\r\nSummary\r\nFor review");
+            foreach(string text in new[]{original+"\r\n"+original,"Client pending","unrelated","Client pending\r\nReport overdue"}){
+                bool refused=false;
+                try{saved.Rehearse(text,"Test");}catch(ArgumentException){refused=true;}
+                Expect(refused);
+            }
+            bool missing=false;
+            try{saved.Rehearse(original,"");}catch(ArgumentException){missing=true;}
+            Expect(missing && b.Find("").Single().Body=="Another client");
+            b.ForgetLesson(saved.Name);
+            Expect(!b.Recipes().Any());
+        }
+    """)
+
+def test_coach_reasons_and_exact_replacement_spans(tmp_path):
+    run_checks(tmp_path, r"""
+        string body="Draft\r\nDraft\r\n  1.20 + 3 = 5\r\n2026-12-17 Friday\r\n{{input}}";
+        var h=EditorHint.Check(body,0);
+        Expect(h.Start==7 && h.Replacement=="" && h.Length==7);
+        h=EditorHint.Check(body,h.Start+h.Length);
+        Expect(h.Replacement=="4.20" && body.Substring(h.Start,h.Length)=="5");
+        h=EditorHint.Check(body,h.Start+h.Length);
+        Expect(h.Replacement=="Thursday" && body.Substring(h.Start,h.Length)=="Friday");
+        h=EditorHint.Check(body,h.Start+h.Length);
+        Expect(h.Replacement==null && body.Substring(h.Start,h.Length)=="{{input}}");
+        Expect(EditorHint.Check("1.2 + 3 = 4.2\r\n2026-12-17 Thursday\r\n",0)==null);
+        Expect(EditorHint.Check("1,200 + 1 = 100\r\n1++2=4\r\n=SUM(A1:A3)\r\n",0)==null);
+        Expect(EditorHint.Check("\n\néééé\néééé",0).Start==7);
+        Expect(EditorHint.Check("١ + ٣ = 5\n1\u00a0+ 3 = 7\nTitle\n  Title",0)==null);
+        Expect(EditorHint.Check("{{input}} {{input}}",9).Start==10);
+    ""","EditorHints.cs")
+
+
+def test_blank_lines_and_later_edits_of_substituted_text(tmp_path):
+    run_checks(tmp_path, r"""
+        var steps=new Notebook.Lesson();
+        steps.Steps.Add(Notebook.Step.Learn("A\r\n\r\nB","A\r\nHello {{input}}\r\nB"));
+        steps.Steps.Add(Notebook.Step.Learn("Hello {{input}}","Dear {{input}}"));
+        Expect(steps.Rehearse("A\r\n\r\nB","Ana")=="A\r\nDear Ana\r\nB");
+        Expect(steps.Steps.Last().Apply("Hello Ana\r\nOther Hello {{input}}","Ana")==
+            "Dear Ana\r\nOther Hello {{input}}");
+    """)
+
+def test_file_checkpoint_conflicts_locks_and_restore(tmp_path):
+    run_checks(tmp_path, r"""
+        var name=Path.Combine(folder,"report.md");
+        File.WriteAllText(name,"Résumé\nA\n",new System.Text.UTF8Encoding(true));
+        string id;var start=LocalText.Read(name,out id);
+        var updated=LocalText.Encode("New\r\nline",start);
+        Expect(updated[0]==239 && LocalText.Decode(updated)=="New\nline");
+        using(var b=new Notebook(folder)){
+            File.WriteAllText(name,"newer");
+            bool refused=false;
+            try{b.WriteChecked(name,id,start,updated);}catch(InvalidOperationException){refused=true;}
+            Expect(refused && File.ReadAllText(name)=="newer" && !b.FileHistory().Any());
+            File.WriteAllBytes(name,start);
+            using(var held=File.OpenRead(name)){
+                bool busy=false;
+                try{b.WriteChecked(name,id,start,updated);}catch(IOException){busy=true;}
+                Expect(busy);
+            }
+            b.WriteChecked(name,id,start,updated);
+            Expect(File.ReadAllBytes(name).SequenceEqual(updated));
+        }
+        using(var b=new Notebook(folder)){
+            var old=b.FileHistory().Single();
+            b.WriteChecked(old.Path,old.Identity,old.After,old.Before);
+            Expect(File.ReadAllBytes(name).SequenceEqual(start));
+            Expect(b.FileHistory().Length==2);
+            b.ClearFiles();
+            Expect(b.FileHistory().Length==0);
+        }
+    """)
+
+def test_refuses_hardlinks_and_unsupported_or_binary_files(tmp_path):
+    (tmp_path/"safe.txt").write_bytes(b"sample")
+    os.link(tmp_path/"safe.txt",tmp_path/"other.txt")
+    (tmp_path/"binary.md").write_bytes(b"\0\0")
+    (tmp_path/"large.txt").write_bytes(b"x"*130000)
+    (tmp_path/"script.ps1").write_bytes(b"sample")
+    run_checks(tmp_path, """
+        foreach(var p in new[]{"safe.txt","other.txt","binary.md","large.txt","script.ps1"}){
+            bool refused=false;
+            try{LocalText.Read(Path.Combine(folder,p));}catch(IOException){refused=true;}
+            Expect(refused);
+        }
+    """)
+
+
+def test_disk_failure_blocks_the_write_and_interruption_preserves_recovery_text(tmp_path):
+    run_checks(tmp_path, """
+        var name=Path.Combine(folder,"report.txt");
+        File.WriteAllText(name,"original");
+        string id;var before=LocalText.Read(name,out id);
+        var after=LocalText.Encode("new report",before);
+        using(var b=new Notebook(folder)){
+            b.Save(null,"seed","seed");
+            using(var held=File.OpenRead(Path.Combine(folder,"workspace.dat"))){
+                bool locked=false;
+                try{b.WriteChecked(name,id,before,after);}catch(IOException){locked=true;}
+                Expect(locked && File.ReadAllText(name)=="original" && !b.FileHistory().Any());
+            }
+            b.WriteChecked(name,id,before,after);
+        }
+        File.WriteAllText(name,"new");
+        using(var b=new Notebook(folder)){
+            var item=b.FileHistory().Single();
+            Expect(LocalText.Decode(item.Before)=="original");
+            bool conflict=false;
+            try{b.WriteChecked(name,item.Identity,item.After,item.Before);}catch(InvalidOperationException){conflict=true;}
+            Expect(conflict && File.ReadAllText(name)=="new");
+        }
+    """)
+
+def test_recall_is_explicit_refreshable_and_forgettable(tmp_path):
+    run_checks(tmp_path, r"""
+        string a=Path.Combine(folder,"group.md"),b=Path.Combine(folder,"other.txt");
+        File.WriteAllText(a,"Budget\r\nMaya will review the brief.\r\nVenue booked.");
+        File.WriteAllText(b,"Maya will review a different project.");
+        using(var book=new Notebook(folder)){
+            book.SetSources(new[]{a,a},100);
+            int missed;
+            var hits=SourceLine.Search(book.Sources(99),"group MAYA",false,out missed);
+            Expect(hits.Length==1 && hits[0].Line==2 && hits[0].File==a);
+            File.WriteAllText(a,"New version\nAction due now");
+            Expect(SourceLine.Search(book.Sources(99),"Maya",false,out missed).Length==0);
+            Expect(SourceLine.Search(book.Sources(99),"",true,out missed).Single().Text=="Action due now");
+            Expect(!book.Sources(100).Any());
+        }
+        using(var book=new Notebook(folder)){
+            Expect(!book.Sources(101).Any());
+            book.SetSources(new[]{a,b},150);
+            book.Unlink(a);
+            Expect(book.Sources(110).Single()==b);
+            int missed;
+            var hits=SourceLine.Search(new[]{b,b+"missing"},"maya",false,out missed);
+            Expect(hits.Length==1 && missed==1);
+            Expect(File.ReadAllText(a).Contains("New version"));
+        }
+    """)
+
+def test_replaced_file_and_full_checkpoint_undo(tmp_path):
+    run_checks(tmp_path, """
+        string name=Path.Combine(folder,"draft.md"),id;
+        File.WriteAllText(name,"old");
+        var bytes=LocalText.Read(name,out id);
+        File.Move(name,name+".aside");
+        File.WriteAllBytes(name,bytes);
+        using(var b=new Notebook(folder)){
+            bool rejected=false;
+            try{b.WriteChecked(name,id,bytes,LocalText.Encode("unexpected",bytes));}
+            catch(InvalidOperationException){rejected=true;}
+            Expect(rejected && File.ReadAllText(name)=="old" && !b.FileHistory().Any());
+            bytes=LocalText.Read(name,out id);
+            for(int i=0;i<20;i++){
+                var after=LocalText.Encode("text "+i,bytes);
+                b.WriteChecked(name,id,bytes,after);bytes=after;
+            }
+            var last=b.FileHistory().First();
+            b.WriteChecked(name,id,last.After,last.Before);
+            Expect(File.ReadAllText(name)=="text 18" && b.FileHistory().Length==20);
+        }
+    """)
+
+def test_recipe_exchange_round_trip_rejects_unexpected_operations(tmp_path):
+    run_checks(tmp_path, r"""
+        var l=new Notebook.Lesson{Name="Brief"};
+        l.Steps.Add(Notebook.Step.Learn("Draft","Draft\r\nFor {{input}}"));
+        var text=RecipeFormat.Export(l);
+        Expect(RecipeFormat.Parse(text).Rehearse("Report","Sam")=="Report\r\nFor Sam");
+        foreach(var change in new[]{text.Replace("append","run"),text.Replace("recipe 1","recipe 2"),
+            text.Replace("Brief","bad\\nname"),text.Replace("Brief","bad\\u202ename"),
+            "[]","{}",text+text,new string('x',32001)}){
+            bool refused=false;
+            try{RecipeFormat.Parse(change);}catch(Exception){refused=true;}
+            Expect(refused);
+        }
+    ""","RecipeFormat.cs")
+
+
+def test_large_recipe_file_joiner_and_literal_placeholder(tmp_path):
+    run_checks(tmp_path, r"""
+        var l=new Notebook.Lesson{Name="Brief"};
+        string before=new string('a',17000), after=new string('b',17000)+"\ud83d\udc69\u200d\ud83d\udcbb";
+        l.Steps.Add(Notebook.Step.Learn(before,after));
+        string path=Path.Combine(folder,"example.txt");
+        RecipeFormat.Write(path,l);
+        Expect(RecipeFormat.Read(path).Rehearse(before,"")==after);
+        bool refused=false;
+        try{RecipeFormat.Write(path,l);}catch(IOException){refused=true;}
+        Expect(refused);
+        var step=Notebook.Step.Learn("{{input}}","Final");
+        Expect(step.Apply("\n{{input}}\n","")=="\nFinal\n");
+        Expect(step.Apply("\n \n"," ")=="\nFinal\n");
+        File.WriteAllBytes(path,new byte[524289]);
+        refused=false;
+        try{RecipeFormat.Read(path);}catch(IOException){refused=true;}
+        Expect(refused);
+    ""","RecipeFormat.cs")
+
+
+def test_recall_ranks_late_matches_and_distinguishes_duplicate_names(tmp_path):
+    run_checks(tmp_path, r"""
+        var a=Path.Combine(folder,"review.txt");
+        var b=Path.Combine(Directory.CreateDirectory("second").FullName,"review.txt");
+        File.WriteAllText(a,String.Join("\r",Enumerable.Repeat("Noise",25))+"\rReview first");
+        File.WriteAllText(b,String.Join("\r",Enumerable.Repeat("Noise",25))+"\rReview second");
+        int missed;
+        var hits=SourceLine.Search(new[]{a,b},"review",false,out missed);
+        Expect(hits.Length==40 && hits[0].Line==26 && hits[1].Line==26);
+        Expect(hits[0].Caption!=hits[1].Caption);
+        Expect(!SourceLine.Search(new[]{a},"noise first",false,out missed).Any());
+    """)
+
+
+def test_result_review_uses_original_lines_and_flags_unseen_figures(tmp_path):
+    run_checks(tmp_path, r"""
+        var source=new BriefEvidence("Status\r\n\rBudget 12.50\r\nBudget 12.50\nCut by 5%");
+        var results=source.Review(" Budget 12.50  \nSpend 12.50\nCut by 50%\nLost -12.50");
+        Expect(source.Numbered.Contains("3   Budget 12.50"));
+        Expect(results.Contains("Line 3\r\nBudget 12.50") && !results.Contains("Line 4"));
+        Expect(results.Contains("Check wording\r\nSpend 12.50"));
+        Expect(results.Contains("New figure 50%") && results.Contains("New figure -12.50"));
+        Expect(!results.Contains("New figure 12.50"));
+        Expect(source.Review("  \r\n")=="");
+    ""","BriefEvidence.cs")
