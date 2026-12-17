@@ -447,3 +447,30 @@ def test_quoted_and_tuple_patterns_stay_fast_on_long_text():
         t0 = time.perf_counter()
         redact(text)
         assert time.perf_counter() - t0 < 2.0, unit
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "ghp_" + "A" * 36,  # GitHub classic PAT
+        "github_pat_" + "A" * 22 + "_" + "B" * 59,  # GitHub fine-grained PAT
+        "GOCSPX-" + "A" * 28,  # Google OAuth client secret
+        "AKIA" + "A" * 16,  # AWS access key id
+        "glpat-" + "A" * 20,  # GitLab PAT
+        "npm_" + "A" * 36,  # npm token
+        "pypi-" + "A" * 50,  # PyPI token
+        "dckr_pat_" + "A" * 27,  # Docker Hub token
+    ],
+)
+def test_distinctive_credential_shapes_are_scrubbed(secret):
+    # Synthetic shapes, assembled at runtime, so no literal token-shaped string
+    # sits in the source for secret scanners.
+    out = redact(f"upstream said bad credential {secret} (401)")
+    assert secret not in out
+    assert "upstream said bad credential" in out and "(401)" in out
+    assert MARK in out
+
+
+def test_words_that_start_like_token_prefixes_stay():
+    for text in ("ghp_short and npm_install", "AKIAB is not a key", "pypi-index docs", "the github_pat_ prefix"):
+        assert redact(text) == text
