@@ -50,11 +50,12 @@ import sys
 import threading
 
 from freefall.redact import redact
+from freefall_pc import request
 
 LIMIT = 64 * 1024              # longest request line, bytes
 READ_TIMEOUT = 10              # seconds to send the request line
 RUN_TIMEOUT = 15 * 60          # approval plus the task (the worker's own limit is 140 s)
-MAX_TASK = 3000                # as request.core_config
+MAX_TASK = request.MAX_TASK    # as request.core_config: what the wire to the client carries
 MAX_WRONG = 5
 MODES = {"dry-run": "Dry run", "guide": "Guide", "background": "Background"}
 OUTCOMES = ("done", "stopped", "failed", "declined", "refused")
@@ -200,7 +201,7 @@ class Gateway:
 
     async def run_task(self, text, reader=None):
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TASK or "\0" in text:
-            raise Refused("Give a task of 1 to 3,000 characters.")
+            raise Refused("Give a task in plain text, at most " + format(MAX_TASK, ",") + " characters.")
         if self.waiting:
             raise Refused("A task is already waiting or running. Wait for its result or call freefall_stop.")
         self.next_id += 1

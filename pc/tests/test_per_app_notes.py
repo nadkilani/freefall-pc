@@ -70,15 +70,28 @@ def test_no_notes_without_a_bound_app(bridge):
     {"app": "FixtureApp"},
     {"app": "FixtureApp", "lines": "one"},
     {"app": "FixtureApp", "lines": []},
-    {"app": "FixtureApp", "lines": ["x" * 201]},
     {"app": "FixtureApp", "lines": ["a"] * 6},
-    {"app": "FixtureApp", "lines": ["x" * 200] * 4},
     {"app": "FixtureApp", "lines": ["ok"], "approve": True},
 ])
 def test_malformed_notes_are_refused(bridge, value):
     w = bridge.start(app_notes=value, **bound("FixtureApp"))
     assert w.finish() == 1
     assert w.kinds() == ["error"]
+
+
+def test_long_notes_are_accepted_and_the_memory_stays_within_the_brains_limit():
+    # No character caps of the worker's own (the original keeps 5 notes per app);
+    # the memory text the brain gets is cut at its limit.
+    from freefall.server.session import MAX_MEMORY_CHARS
+    from freefall_pc import hooks, request, worker
+    from freefall_pc.context import TaskContext
+    req = dict(vendor="openai", model="m", key="k", task="t", context="", instructions="", desktop=True,
+               mode="background", app="FixtureApp", identity="1-2", approved=True,
+               app_notes={"app": "FixtureApp", "lines": ["x" * 900] * 5})
+    hooks.load_features()
+    cfg = request.configure(req)
+    memory = worker.memory_text(TaskContext(req, cfg))
+    assert "x" * 900 in memory and len(memory) <= MAX_MEMORY_CHARS
 
 
 def test_notes_cannot_inject_prompt_markers():

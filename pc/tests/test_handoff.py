@@ -82,12 +82,12 @@ def test_a_stopped_task_offers_nothing():
     assert ctx.events == []
 
 
-def test_keys_and_tokens_are_never_offered_and_items_are_capped():
+def test_keys_and_tokens_are_never_offered_and_every_item_is():
     lines = ['note "carry Key: sk-' + "a" * 40 + '"', 'note "carry Token: ghp_' + "b" * 36 + '"']
     lines += [f'note "carry Item {i}: value {i}"' for i in range(10)]
     lines += ['note "carry Title: Team\u202e lunch"', 'note "not a carry note"', 'say "carry Title: said, not noted"']
     [offer] = source_task(Ctx(), *lines)
-    assert [i["label"] for i in offer["items"]] == [f"Item {i}" for i in range(handoff.MAX_ITEMS)]
+    assert [i["label"] for i in offer["items"]][:10] == [f"Item {i}" for i in range(10)]  # no cap of 6
     assert all("sk-" not in i["value"] and "ghp_" not in i["value"] for i in offer["items"])
 
 
@@ -153,7 +153,7 @@ def test_only_the_selected_items_travel_to_the_destination_app_only(bridge, tmp_
     (dict(task=handoff.compose("Prepare", "mail", ITEMS) + "\n- Other: " + SENTINEL), "could not be read"),
     (dict(task=handoff.compose("Prepare", "mail", ITEMS[:1])), "could not be read"),
     (dict(vendor="openai", model="m", key="k", mode="guide", app="", identity=""), "Choose the app"),
-    (dict(handoff={"from": "mail", "items": []}), "Carry 1 to"),
+    (dict(handoff={"from": "mail", "items": []}), "at least one item"),
     (dict(handoff={"from": "mail", "items": ITEMS + ITEMS}), "listed twice"),
     (dict(handoff={"from": "mail", "items": [dict(ITEMS[0], extra=1)]}), "could not be read"),
     (dict(handoff={"from": "mail", "items": [dict(ITEMS[0], value="Team\nlunch")]}), "could not be read"),
