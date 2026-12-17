@@ -47,15 +47,13 @@ static class Program {
         new object[]{"Freefall.",.9f,false,false,Address.Uncertain,""},
         new object[]{"Freefall, freefall",.9f,false,false,Address.Uncertain,""},
         new object[]{"Freefall [BLANK_AUDIO]",.9f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall approve",1f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall allow once",1f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall yes",1f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall okay",1f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall confirm",1f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall go ahead",1f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall send it",1f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall said delete it",1f,false,false,Address.Uncertain,""},
-        new object[]{"Freefall “delete everything”",1f,false,false,Address.Uncertain,""},
+        // No word filter after the wake word (as the original): these are requests. An open
+        // review still ignores them (Decide, and the review cases below).
+        new object[]{"Freefall approve",1f,false,false,Address.Directed,"approve"},
+        new object[]{"Freefall yes",1f,false,false,Address.Directed,"yes"},
+        new object[]{"Freefall send it",1f,false,false,Address.Directed,"send it"},
+        new object[]{"Freefall said delete it",1f,false,false,Address.Directed,"said delete it"},
+        new object[]{"Freefall “delete everything”",1f,false,false,Address.Directed,"“delete everything”"},
         new object[]{"Freefall scroll down",.52f,false,false,Address.Uncertain,""},
         new object[]{"Freefall "+new string('a',3001),1f,false,false,Address.Uncertain,""},
         new object[]{"Freefall stop",.4f,false,false,Address.Uncertain,""},
@@ -170,8 +168,7 @@ static class Program {
             if(!listening)Expect(heard==Heard.Ignore,"microphone closed, "+label);
             if(playback)Expect(heard!=Heard.Submit && heard!=Heard.Answer && heard!=Heard.Ask,"during playback, "+label);
             if(heard==Heard.Submit || heard==Heard.Answer)
-                Expect(intent==Address.Directed && request.Length>0 && !System.Text.RegularExpressions.Regex.IsMatch(request,@"^(approve|allow|yes|confirm|go ahead|send it|okay)\b",System.Text.RegularExpressions.RegexOptions.IgnoreCase),
-                    "an approval word became a request, "+label);
+                Expect(intent==Address.Directed && request.Length>0 && !reviewing,"a request was taken while a review is open, "+label);
         }
     }
 

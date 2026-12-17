@@ -379,7 +379,7 @@ partial class Desktop {
     void CoreEvents(){
         On("step",e=>Add(Acting(mode)?"Action":"Plan",e.Text));
         On("summary",e=>Add(mode==0?"Preview":"Result",Friendly(e.Text)));
-        On("reply",e=>{Add("Freefall",e.Text);if(cfg.Speak)ReadAloud(e.Text);});
+        On("reply",e=>{Add("Freefall",e.Text);if(cfg.Speak && !liveOn)ReadAloud(e.Text);});
         On("point",e=>{if(!Demo && cfg.Marks)Mark((int)e.Data["x"],(int)e.Data["y"],e.Text);});
         On("error",e=>{failed=true;Add("Issue",e.Text.Contains("stale_target")?"The screen or control changed. Check the app and try again.":e.Text);});
         On("stopped",e=>{cancelled=true;});

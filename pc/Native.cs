@@ -49,7 +49,7 @@ partial class Desktop {
                (DateTime.UtcNow-began).TotalSeconds>120) EndVoice();
         };
         hide.Tick+=delegate{ClearPointers();};
-        Mic.ToolTip="Hold to talk. Windows turns speech into text on this PC; check it before you run the task.";
+        Mic.ToolTip="Hold to talk. Windows turns speech into text on this PC and the task runs when you let go.";
         Mic.PreviewMouseLeftButtonDown+=(s,e)=>{e.Handled=true;Mic.CaptureMouse();BeginVoice(false);};
         Mic.PreviewMouseLeftButtonUp+=(s,e)=>{e.Handled=true; Mic.ReleaseMouseCapture();EndVoice();};
         Mic.LostMouseCapture+=delegate{if(!viaKey)EndVoice();};
@@ -98,10 +98,11 @@ partial class Desktop {
             wav.Position=0;
             Compact();
             BeginVoice(false,wav);
-            for(int i=0;speech!=null && i<150;i++)await System.Threading.Tasks.Task.Delay(80);
-            if(speech!=null || Busy || String.IsNullOrWhiteSpace(draft.Text))
+            // Push to talk runs the request when the dictation ends, as the original does.
+            for(int i=0;(speech!=null || Busy) && i<300;i++)await System.Threading.Tasks.Task.Delay(80);
+            if(speech!=null || Busy || String.IsNullOrWhiteSpace(currentTask) || !finished || failed)
                 throw new Exception("Voice check failed. "+lastError);
-            System.IO.File.WriteAllText("voice-check.txt",draft.Text);
+            System.IO.File.WriteAllText("voice-check.txt",currentTask);
         }
     }
     void BeginVoice(bool key,System.IO.Stream testAudio=null){
@@ -128,12 +129,19 @@ partial class Desktop {
                 DisposeVoice();
                 if(e.Error!=null)Add("Issue",e.Error.Message);
                 if(Floating){Expand(true);draft.Focus();} UpdateFloat();
-                Status.Text=Ui.Facts("Microphone off","Check the words, then run the task");
+                Status.Text=Ui.Facts("Microphone off","Running what you said");
+                DictationDone(e.Error==null);
             }));
             began=DateTime.UtcNow; viaKey=key;recording=true;
             speech.RecognizeAsync(RecognizeMode.Multiple);
             timer.Start(); UpdateFloat(); Status.Text=Ui.Facts("Listening on this PC","Release to finish");Ui.Paint(Mic,Control.BackgroundProperty,Token.Line);
         }catch(Exception e){ DisposeVoice(); Add("Voice","Could not use the microphone. Check Windows speech and microphone permissions. "+e.Message); }
+    }
+    // Push to talk: the words go straight into a task when the dictation ends. The field
+    // stays editable; nothing runs when nothing was heard or a task already runs.
+    async void DictationDone(bool ok){
+        if(!ok || Busy || paused || reviewing || liveOn || String.IsNullOrWhiteSpace(Prompt.Text))return;
+        try{await Run();}catch(Exception e){Add("Issue",e.Message);}
     }
     void DisposeVoice(){
         if(voiceDrop!=null)voiceDrop();

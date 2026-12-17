@@ -201,7 +201,7 @@ partial class Desktop {
             }
         }
         string ignored;
-        if(Classify("Freefall approve",1,false,out ignored)!=Address.Uncertain ||
+        if(Classify("Freefall approve",1,false,out ignored)!=Address.Directed ||
            Classify("Freefall stop",1,true,out ignored)!=Address.Stop ||
            Classify("Freefall mute",1,true,out ignored)!=Address.Mute)throw new Exception("Control routing failed.");
         await Hear("Freefall mute",1);

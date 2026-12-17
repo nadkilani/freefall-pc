@@ -90,7 +90,7 @@ partial class Desktop {
             else if(speech==null && Home.IsVisible && !Busy && !reviewing)BeginVoice(false);
         };
         win.SourceInitialized+=delegate{
-            Mic.ToolTip="Hold to talk, or press Ctrl + D. Windows turns speech into text on this PC; check it before you run the task.";
+            Mic.ToolTip="Hold to talk, or press Ctrl + D. Windows turns speech into text on this PC and the task runs when you let go.";
         };
     }
     static bool escHooked;

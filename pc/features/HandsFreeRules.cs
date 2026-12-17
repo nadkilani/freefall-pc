@@ -25,8 +25,6 @@ static class Spoken {
     const string Gap=@"[\s,.:;!?-]*";
     static readonly Regex Lead=new Regex(@"^(?:(?:hey|ok|okay)[\s,]+)?"+Wake+Gap+@"(.*)$",RegexOptions.IgnoreCase|RegexOptions.Singleline);
     static readonly Regex Again=new Regex(@"^(?:"+Wake+Gap+@")+",RegexOptions.IgnoreCase);
-    // Words that read as an answer to a prompt or a quotation: asked about, never run.
-    static readonly Regex Hedged=new Regex(@"^(approve|allow|confirm|yes|okay|send it|go ahead|said|says|told|quote)\b|[""“”]",RegexOptions.IgnoreCase);
     static readonly Regex Preview=new Regex(@"^(?:find|show me|where is|click|select|open)\s+(?:the\s+)?(.{2,60})$",RegexOptions.IgnoreCase|RegexOptions.Singleline);
 
     public const float Sure=.5f;      // Mute and Stop
@@ -96,7 +94,9 @@ static class Spoken {
         if(confidence>=Sure && Norm(body)=="mute")return Address.Mute;
         if(confidence>=Sure && IsStop(body))return Address.Stop;
         if(playback)return Address.Unrelated;
-        if(confidence<Request || body.Length==0 || body.Length>3000 || Hedged.IsMatch(body))return Address.Uncertain;
+        // Any words after the wake word are a request, as in the original. Speech still never
+        // answers an open review: Decide ignores everything but Mute and Stop while one is open.
+        if(confidence<Request || body.Length==0 || body.Length>3000)return Address.Uncertain;
         request=body;
         return Address.Directed;
     }
