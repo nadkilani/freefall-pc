@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -36,6 +37,14 @@ class Isolated(unittest.TestCase):
 
 class DesktopPolicy(Isolated):
     req = dict(task="Example", vendor="ollama", mode="dry-run", approved=True, model="vision")
+
+    def test_offline_startup_skips_http_stack(self):
+        # Text-only tasks start the worker on every launch: speech's HTTP
+        # client is imported only when a transcriber makes a request.
+        script = ("import sys; sys.path[:0] = %r; import bridge; "
+                  "assert 'httpx' not in sys.modules, 'httpx imported at startup'" % [p for p in sys.path if p])
+        subprocess.run([sys.executable, "-I", "-B", "-c", script], check=True, timeout=15,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
     def reject(self, **change):
         with self.assertRaises(ValueError):

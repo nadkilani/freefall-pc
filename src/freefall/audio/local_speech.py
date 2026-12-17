@@ -25,9 +25,10 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import TYPE_CHECKING, Callable, Iterable
 
-import httpx
+if TYPE_CHECKING:
+    import httpx
 
 from ..platforms import resolve_platform
 
@@ -299,6 +300,8 @@ def install(
 ) -> Path:
     """Copy or download the model. A file appears under its name only after
     its hash matched, so a stopped download never looks installed."""
+    import httpx
+
     model = MODELS[spec]
     folder = model_dir(spec)
     try:
