@@ -241,7 +241,7 @@ answer "text"             (your written answer, shown as plain text; \\n starts 
 point X Y "label"         (a ring on X Y with the label)
 circle X Y R "label"      (a circle of radius R around X Y)
 box X Y W H "label"       (outline a rectangle; highlight X Y W H is the same)
-step K X Y "label"        (numbered badge K on X Y, for the K-th step)
+step K X Y "label"        (numbered badge K on the control at X Y, for the K-th step; a known control is outlined whole)
 erase @id                 clear      (remove one named mark, or all of them)
 inspect X Y W H           (zoom into a region; you get it next turn, then answer)
 note "text"               (remember something for follow-up questions)
@@ -251,7 +251,7 @@ How to answer:
 - Start with answer: the full written answer in plain words, with every detail the user needs: numbered steps ("1. ", "2. "), the exact names of buttons, menus and settings, values and shortcuts. Plain text only: no markdown, no links. One answer line; use \\n between lines.
 - Then show where on screen: step badges in order for a sequence, and a box or circle for anything else the answer mentions. At most 6 marks, labels of 1-5 words.
 - Then stop and wait. The user acts and may ask a follow-up; earlier questions and your answers are listed in the context.
-- Mark the centre of the target. Never guess coordinates outside the screenshot.
+- Mark the centre of the target: a step there outlines that whole control. Never guess coordinates outside the screenshot.
 - If what the user asks about is not on screen, say so in the answer and say where to look.
 """
 

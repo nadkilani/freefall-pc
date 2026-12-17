@@ -857,6 +857,7 @@ class Brain:
         timing.extra["draw_checked"] = True
         why = self._draw_refusal(cmd)
         if why is None:
+            self._attach_step_rect(cmd)
             return False
         if assessment is not None:
             assessment.cancel()
@@ -960,6 +961,23 @@ class Brain:
             if el["x"] <= x < el["x"] + el["w"] and el["y"] <= y < el["y"] + el["h"]
         ]
         return min(hits, key=lambda h: (h[0], h[1]))[2] if hits else None
+
+    def _attach_step_rect(self, cmd: Command) -> None:
+        """A `step` at a place gets the rectangle of the control under it
+        (this turn's table, frame pixels) when it has none yet, so the
+        Windows app outlines the whole control instead of a ring on its
+        text. Only control-sized elements: a pane or document under the
+        point keeps the ring."""
+        a = cmd.args
+        if cmd.verb != "step" or "rect" in a or "x" not in a or self.table is None:
+            return
+        el = self._hit(a["x"], a["y"])
+        if el is None:
+            return
+        t = self.table
+        if el["h"] > t.height // 4 or el["w"] * el["h"] > t.width * t.height // 8:
+            return
+        a["rect"] = [el["x"], el["y"], el["w"], el["h"]]
 
     def _under(self, cmd: Command) -> str:
         """For a pixel click, the smallest element of this turn's table under

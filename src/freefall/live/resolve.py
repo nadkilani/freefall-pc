@@ -137,6 +137,9 @@ class Found:
     ms: float
     score: float = 1.0
     role: str = ""
+    # The element's rectangle (x, y, w, h) in the same pixels as x, y, when
+    # it came from a listed or read element; None for a grounder's point.
+    rect: tuple[int, int, int, int] | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {"x": self.x, "y": self.y, "label": self.label, "via": self.via, "ms": round(self.ms, 1)}
@@ -352,6 +355,15 @@ KNOWN_FRESH_S = 1.5  # elements read by ax.query count as the screen now for thi
 
 def centre(c: dict) -> tuple[int, int]:
     return int(c["x"] + c["w"] / 2), int(c["y"] + c["h"] / 2)
+
+
+def rect_of(c: dict) -> tuple[int, int, int, int] | None:
+    """An element's rectangle as whole pixels, or None when it has none."""
+    try:
+        x, y, w, h = (int(c[k]) for k in ("x", "y", "w", "h"))
+    except (KeyError, TypeError, ValueError):
+        return None
+    return (x, y, w, h) if w > 0 and h > 0 else None
 
 
 def _reading_order(c: dict) -> tuple[int, int]:
@@ -641,6 +653,7 @@ class Resolver:
             (time.perf_counter() - t0) * 1000,
             score,
             c.get("role", ""),
+            rect_of(c),
         )
 
     async def _choose(self, target: str, cands: list[dict]) -> dict | None:

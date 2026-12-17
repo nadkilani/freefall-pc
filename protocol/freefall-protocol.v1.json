@@ -421,7 +421,9 @@
                     "type": "boolean"},
         "image": {"description": "Only with a `copy X Y W H` line: that region of frame `frame_seq`, cut by the brain, for the client to put on the clipboard.",
                   "type": "object", "required": ["png"], "additionalProperties": false,
-                  "properties": {"png": {"type": "string", "description": "base64 PNG"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}}
+                  "properties": {"png": {"type": "string", "description": "base64 PNG"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}},
+        "rect": {"description": "Only with a `step K X Y` line: [x, y, w, h], the rectangle of the control the step points at, in pixels of frame `frame_seq`. An app that draws marks outlines it; a reader that does not know it draws the step at X Y.",
+                 "type": "array", "items": {"type": "integer"}, "minItems": 4, "maxItems": 4}
       },
       "examples": [{"cmd_id": "0003", "line": "press #2", "seq": 18, "frame_seq": 18, "mode": "background", "element": {"table": "t1", "n": 2}}]
     },

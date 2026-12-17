@@ -10,6 +10,8 @@ it again and tells the UI, in the frame's own pixels:
     mark_frame  seq width height region display   (a frame the model may mark;
                                                    region in physical screen pixels)
     mark        op=add shape=circle|box|step x y w h [n] [id] [keep], text = label
+                (a step is a point, w = h = 0, unless the brain sent the
+                rectangle of the control under it: the command's `rect`)
     mark        op=erase id | op=erase seq x y w h | op=clear
     reply       the written answer (plain text)
 
@@ -98,8 +100,23 @@ def plain(text, limit):
     return text.strip()[:limit]
 
 
-def mark_event(cmd, seq):
-    """The UI event for one checked draw line, or None to drop it."""
+def step_rect(rect, x, y, width, height):
+    """The command's `rect` (the control a step points at, frame pixels) as
+    (x, y, w, h), or None: four whole numbers, a positive size, inside the
+    frame, holding the step's point. Anything else keeps the ring."""
+    if not isinstance(rect, list) or len(rect) != 4 or not all(type(v) is int for v in rect):
+        return None
+    rx, ry, rw, rh = rect
+    if rw <= 0 or rh <= 0 or rx < 0 or ry < 0 or rx + rw > width or ry + rh > height:
+        return None
+    if not (rx <= x <= rx + rw and ry <= y <= ry + rh):
+        return None
+    return rx, ry, rw, rh
+
+
+def mark_event(cmd, seq, rect=None):
+    """The UI event for one checked draw line, or None to drop it. `rect`:
+    a checked step_rect for a step."""
     a, verb = cmd.args, cmd.verb
     if verb == "clear":
         return dict(op="clear")
@@ -119,7 +136,10 @@ def mark_event(cmd, seq):
         r = a["r"]
         out.update(shape="circle", x=a["x"] - r, y=a["y"] - r, w=2 * r, h=2 * r)
     elif verb == "step":
-        out.update(shape="step", n=a["n"], x=a["x"], y=a["y"], w=0, h=0)
+        if rect is not None:
+            out.update(shape="step", n=a["n"], x=rect[0], y=rect[1], w=rect[2], h=rect[3])
+        else:
+            out.update(shape="step", n=a["n"], x=a["x"], y=a["y"], w=0, h=0)
     else:
         return None
     return out
@@ -147,7 +167,10 @@ def commands(ctx, event):
                 if text and not draw.asks_for_secret(text):
                     ctx.emit("reply", text)
                 continue
-            out = mark_event(cmd, seq)
+            rect = None
+            if cmd.verb == "step":
+                rect = step_rect(wire.get("rect"), cmd.args["x"], cmd.args["y"], meta["width"], meta["height"])
+            out = mark_event(cmd, seq, rect)
             if out is not None:
                 label = out.pop("label", "")
                 ctx.emit("mark", label, **out)

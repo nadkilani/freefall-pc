@@ -523,3 +523,37 @@ def test_whole_lists_go_out_unless_list_diffs_are_switched_on():
     from freefall.live import resolve
 
     assert resolve.LIST_DIFFS is False
+
+
+def test_a_step_on_a_listed_element_carries_its_rectangle():
+    """`step K #N` or a name: the resolver's own element, no extra query."""
+    a, calls, _ = agent([SEND, CANCEL])
+    act = AsyncMock(side_effect=lambda lines, rects=None: [f"{line} (ok)" for line in lines])
+    a.s.live_act = act
+
+    async def run():
+        await a.refresh_list()
+        before = len(calls)
+        n = number(a, "Send")
+        out = await a.tool_draw(
+            [f'step 1 #{n} "Send it"', "step 2 @\"button 'Cancel'\"", f'label #{n} "x"', "step 3 @20,30"]
+        )
+        return before, out
+
+    before, out = asyncio.run(run())
+    assert out["ok"] is True, out
+    assert len(calls) == before, "no ax.query round trip"
+    lines = act.await_args.args[0]
+    assert lines == ['step 1 940 632 "Send it"', "step 2 840 632", 'label 940 632 "x"', "step 3 20 30"]
+    assert act.await_args.kwargs["rects"] == {0: (900, 620, 80, 24), 1: (800, 620, 80, 24)}
+
+
+def test_a_draw_with_no_step_on_an_element_passes_no_rectangles():
+    a, _, act = agent([SEND])
+
+    async def run():
+        await a.refresh_list()
+        return await a.tool_draw(["step 1 @20,30", 'label #1 "x"'])
+
+    assert asyncio.run(run())["ok"] is True
+    assert act.await_args.kwargs == {}
