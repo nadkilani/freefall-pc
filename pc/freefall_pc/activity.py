@@ -9,6 +9,7 @@ from freefall.providers import fake
 
 from . import events, hooks
 from .request import control_script
+from .discovery import LIMIT, discover, guide_script
 
 _END = object()
 # Drive: the pointer verbs the UI's cursor follows (`cursor` lines).
@@ -19,6 +20,7 @@ class Activity:
     """Pass through the normal protocol. Project only UI-safe events onto stdout."""
     def __init__(self, ws, ctx, memory="", controls=None):
         self.controls = controls
+        self.discovery_sent = False
         self.memory = memory
         self.ctx = ctx
         self.ws = ws
@@ -101,7 +103,17 @@ class Activity:
         if self.controls and event.get("type")=="ax.elements" and "elements" in data:
             # A worker owns a single authenticated task. This script is
             # generated only from the trusted UI command and table IDs.
-            script = control_script(self.controls["task"], data["elements"], self.controls["mode"])
+            task, mode = self.controls["task"], self.controls["mode"]
+            matches = discover(task, data["elements"])
+            if matches is not None:
+                if self.discovery_sent:
+                    return
+                self.discovery_sent = True
+                events.report("control_list", items=[dict(name=name, role=role)
+                              for _, name, role in matches[:LIMIT]], total=len(matches))
+                script = guide_script(matches, mode)
+            else:
+                script = control_script(task, data["elements"], mode)
             # A planner may request a fresh turn to check the screen after pressing.
             # Never replay a local action on that verification turn.
             fake.SCRIPTS["controls"] = [script, 'done "Local command completed"\n']

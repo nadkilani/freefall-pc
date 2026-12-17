@@ -7,6 +7,7 @@ from freefall.commands import quote
 from freefall.config import Config
 
 from . import hooks
+from .discovery import available, discover, guide_script, names
 
 CLOUD = {"openai", "anthropic", "gemini", "openrouter", "deepseek", "vercel"}
 LOCAL = {"ollama", "lmstudio"}
@@ -34,7 +35,10 @@ GUARDED = ("provider", "decider", "confirmations", "drive_allowed", "log_session
 def control_script(text, elements, mode):
     """Resolve exact, unique UI Automation labels only. All lines still go through Jump Master."""
     command = text.strip().rstrip(".!?")
-    default = 'say "Try show me Name or click a named button. Use the exact label."\ndone "No matching command"\n'
+    default = 'say "Try list controls or show me followed by an exact name."\ndone "No matching command"\n'
+    results = discover(text, elements)
+    if results is not None:
+        return guide_script(results, mode)
     if not command.isprintable() or len(command)>200:
         return default
     match = re.fullmatch(r"(show me|point to|where is|click|tap|select)\s+(.+)", command, re.I)
@@ -42,10 +46,7 @@ def control_script(text, elements, mode):
         return default
     verb, name = match[1].lower(), match[2].strip()
     acting = verb in {"click","tap","select"} and mode != "guide"
-    choices = [el for el in elements if el.get("enabled",True) and type(el.get("n")) is int
-               and el.get("role") not in {"text","password","secure","image"}
-               and any((el.get(field) or "").strip().casefold()==name.casefold()
-                       for field in ("label","title","placeholder"))]
+    choices = [el for el in elements if available(el) and name.casefold() in names(el)]
     if len(choices)!=1:
         return 'say "I need one enabled control with that exact name."\ndone "No unique match"\n'
     n = choices[0]["n"]
