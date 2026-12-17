@@ -1,6 +1,15 @@
-Jump Master 0.5.3 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
+Jump Master 0.5.4 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
 
 Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. On that Windows machine a script in place of the model clicked, typed and scrolled in Chrome, Edge, Firefox, Notepad, File Explorer, Paint, the Run dialog and Settings through Live's own path. Nobody has tried Live voice or Drive by hand on a real PC yet. Use it on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+
+### New since 0.5.3
+
+- A numbered step that points at a button or a field now outlines the whole control. It used to draw a small ring on the middle of it, across its text.
+- The screen after a task shows whole rows and does not repeat the result line.
+- Marks and pinned answers hide when Windows reports no window in front for half a second, and come back by themselves.
+- Muting or ending Live drops microphone audio that was still waiting to be sent.
+- A change of more than 500 characters to a running task stays in the box for you to shorten. It used to be cut to 500 characters and applied.
+- Workspace: save a reviewed draft as a new file, review each step of a recipe, and a question about unsaved edits before you leave a note.
 
 ### New since 0.5.2
 
@@ -62,4 +71,4 @@ Its automated tests pass on Linux and on a Windows test machine in GitHub's clou
 - The installer is not signed, so Windows shows a warning. The update check stays off until releases are signed.
 - Speech and built-in commands are English only.
 
-See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.3/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
+See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.4/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
