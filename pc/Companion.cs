@@ -16,7 +16,7 @@ partial class Desktop {
     bool expanded, reviewing, syncing, replacing;
     string summon="", currentTask="", response="", lastError="";
     TextBox draft;
-    TextBlock caption, result, watermark;
+    TextBlock caption, result, watermark, draftWarning;
     StackPanel panel;
     Button listen, submit, halt, actionMode, target, hideBar;
     Border card;
@@ -89,7 +89,12 @@ partial class Desktop {
         draft.PreviewKeyDown+=PointByNumber;
         watermark=Ui.Text("Ask Jump Master",Theme.Body,Token.InkFaint);watermark.Margin=Theme.CaretNudge;watermark.IsHitTestVisible=false;
         input.Children.Add(draft);input.Children.Add(watermark);
+        // Validation belongs to this draft. The task that is already
+        // running can still produce a reply or a real error of its own.
+        draftWarning=Ui.FactLine();draftWarning.Visibility=Visibility.Collapsed;
+        draftWarning.Margin=Theme.NoteGap;body.Children.Add(draftWarning);
         draft.TextChanged+=delegate{
+            draftWarning.Visibility=Visibility.Collapsed;
             watermark.Visibility=Show(draft.Text.Length==0);
             if(syncing)return;
             Prompt.Text=draft.Text;
@@ -237,8 +242,10 @@ partial class Desktop {
         string submitted=draft.Text;
         if(submitted.Trim().Length>3000){
             workTyping=Busy;
-            Add("Issue",Busy?"No replacement sent. Shorten your task to 3,000 characters or fewer. The current task is still running.":
-                "Nothing sent. Shorten your task to 3,000 characters or fewer.");
+            draftWarning.Text=Busy?"No replacement sent. Shorten your task to 3,000 characters or fewer.":
+                "Nothing sent. Shorten your task to 3,000 characters or fewer.";
+            draftWarning.Visibility=Visibility.Visible;
+            Expand(true);
             return;
         }
         if(Busy){

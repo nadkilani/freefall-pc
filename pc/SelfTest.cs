@@ -65,11 +65,12 @@ partial class Desktop {
             draft.SelectAll();draft.SelectedText=pasted;
             if(draft.MaxLength!=0 || !draft.AcceptsReturn || draft.Text!=pasted || Prompt.Text!=pasted)
                 throw new Exception("The companion lost the end of a pasted request");
+            string previousError=lastError;
             await SubmitBar();
-            if(Busy || draft.Text!=pasted || !lastError.Contains("3,000"))
+            if(Busy || draft.Text!=pasted || !draftWarning.IsVisible || !draftWarning.Text.Contains("3,000") || lastError!=previousError)
                 throw new Exception("A long task did not stay editable");
-            lastError="";
             draft.Text="scroll down";
+            if(draftWarning.IsVisible)throw new Exception("A replacement warning survived an edit");
             await SubmitBar();
             if(!finished || failed || !response.Contains("Would scroll down."))throw new Exception("Companion submission failed: "+response);
             NewChat();
