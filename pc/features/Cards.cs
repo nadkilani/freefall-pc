@@ -175,7 +175,7 @@ partial class Desktop {
                 if(!Overlay.IsWindow(c.Hwnd)){ClosePinned(c);continue;}
                 if(!Overlay.Showing(c.Hwnd)){Conceal(c.View);continue;}
                 window=Overlay.Rect(c.Hwnd);
-                if(frontPid!=0 && frontPid!=c.Pid && frontPid!=SelfPid)show=false;
+                if(!CanShowOverApp(frontPid,c.Pid))show=false;
             }
             var dip=MonitorMap.ToDip(monitors,window);
             if(dip==null){Conceal(c.View);continue;}
