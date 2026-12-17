@@ -148,3 +148,12 @@ def test_the_brain_names_the_element_under_a_pixel_click():
     assert brain._under(parse_line('type "x"')) == ""
     brain.table = None
     assert brain._under(parse_line("click 70 74")) == ""
+
+
+def test_direct_confirm_button_has_a_floor(monkeypatch):
+    as_brain_host(monkeypatch, "windows")
+    gate = SafetyGate(FakeDecider({"risk": score(0.05)}), platform="windows")
+    click = parse_line("click 10 20")
+    for text in ("Confirm", "CONFIRM", "Confirm changes"):
+        assert asyncio.run(gate.assess(click, under=f'button "{text}"')).action == "confirm"
+    assert asyncio.run(gate.assess(click, under='button "Press me"')).action == "allow"
