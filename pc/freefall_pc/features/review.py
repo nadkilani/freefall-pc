@@ -197,10 +197,21 @@ async def review(ctx, event):
         except asyncio.TimeoutError:
             unreadable = True
         session.resolve(key, approved)
+        # A Live session goes on after a step is declined: the app shows a
+        # "Not done" row (kind `declined`, as features/live.py does) and the
+        # model is told. A task shows it as its error.
+        live = isinstance(ctx.request.get("live"), dict)
+        step = " ".join(str(data.get("summary") or "A step").split())[:120]
         if unreadable:
-            ctx.emit("error", "Jump Master could not read the app to show this step for review, so the step was declined.")
+            if live:
+                ctx.emit("declined", step + " (Jump Master could not read the app to show it for review)")
+            else:
+                ctx.emit("error", "Jump Master could not read the app to show this step for review, so the step was declined.")
         elif not approved:
-            ctx.emit("error", "Review cancelled or expired. The action was declined.")
+            if live:
+                ctx.emit("declined", step + " (declined, or the review ran out of time)")
+            else:
+                ctx.emit("error", "Review cancelled or expired. The action was declined.")
         return hooks.DROP
     except Exception as exc:  # noqa: BLE001 - a safety hook never passes the request on by failing
         events.log("review failed: " + repr(exc)[:300])

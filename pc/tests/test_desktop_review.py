@@ -452,3 +452,15 @@ def test_drive_in_one_app_still_needs_a_fresh_table(emitted, monkeypatch):
     (session,) = ctx.hub.sessions
     assert session.resolved == [("k1", False)]
     assert not any(e["kind"] == "review" for e in emitted)
+
+
+def test_in_live_a_decline_is_a_not_done_row_and_never_an_error(emitted, monkeypatch):
+    monkeypatch.setattr(review, "FRESH_WHOLE_S", 0.05)
+    monkeypatch.setattr(review, "ANSWER_S", 0.2)
+    ctx = make_ctx(WHOLE | {"mode": "drive", "live": LIVE, "task": ""})
+    assert asyncio.run(review.review(ctx, confirm())) is hooks.DROP  # nobody answers
+    (session,) = ctx.hub.sessions
+    assert session.resolved == [("k1", False)]
+    assert not [e for e in emitted if e["kind"] == "error"]
+    (row,) = [e["text"] for e in emitted if e["kind"] == "declined"]
+    assert row.endswith("(declined, or the review ran out of time)") and not ctx.stopping
