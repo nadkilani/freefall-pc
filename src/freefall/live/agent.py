@@ -17,7 +17,6 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-import sys
 import time
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -27,20 +26,22 @@ from typing import Any
 from PIL import Image, ImageChops
 
 from .. import draw
+from ..audio.utterance import is_stop
 from ..commands import POINTER, VERB_ALIASES, Command, Rejected, parse_line
 from ..decide.base import Question
 from ..types import Frame, ToolSpec
-from .base import LiveBackend, LiveEvent, Usage
+from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from .resolve import Found, Resolver
+from ..platforms import resolve_platform
 
-LIVE_PROMPT = f"""You are Freefall, a voice and screen assistant on the user's {"Windows PC" if sys.platform == "win32" else "Mac"}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
+_PROMPT = """You are Freefall, a voice and screen assistant on the user's {computer}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 
 Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.
 
 Tools:
 - act(lines): run Freefall command lines in order, one per item:
     click @"target"    double @"target"    move @"target"    scroll @"target" 0 5
-    type "text"        press enter         press {"ctrl" if sys.platform == "win32" else "cmd"}+a       wait 300
+    type "text"        press enter         press {mod}+a       wait 300
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works. Never write pixel coordinates.
   To fill a field: click @"the field", then type "text", then press enter if it should submit.
 - find(target): check whether an element exists and where; returns a ref like t1.
@@ -52,9 +53,45 @@ Tools:
   @"target" becomes the target's centre. Drawings fade after a few seconds; Esc clears them.
 - task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
 
-If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word."""
+If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word.{keys}"""
+
+# Windows wording for a Windows client: the key names are ones the line parser
+# (commands.py) and the Windows client (clients/windows/src/keys.rs) accept.
+WINDOWS_KEYS = """
+
+This is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.
+- To open an app: press win, then type "the app name", then press enter.
+- Shortcuts use ctrl: ctrl+c copy, ctrl+v paste, ctrl+n new, ctrl+s save, ctrl+w close a tab or document, ctrl+a select all.
+- alt+tab changes apps, alt+f4 closes a window, esc cancels, tab moves between fields.
+- Open apps are on the taskbar at the bottom; files are in File Explorer (press win+e)."""
+
+
+def live_prompt(platform: str | None = None) -> str:
+    """The Live system prompt for the client's OS (platforms.py): Windows wording
+    for a Windows client, the Mac prompt otherwise."""
+    if resolve_platform(platform) == "windows":
+        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS)
+    return _PROMPT.format(computer="Mac", mod="cmd", keys="")
+
+
+LIVE_PROMPT = live_prompt()
 
 ACT_LINE_LIMIT = 12
+ACT_DONE = "Done: these steps ran. Do not run them again; the next frame shows the result."
+ACT_REPEATED = (
+    "Not run again: this step already ran and succeeded. The screen is being refreshed; "
+    "look at the new frame before acting."
+)
+# A trailing word the model adds or drops between two wordings of one target
+# (click @"Send" and click @"Send button").
+_TARGET_TAIL = re.compile(r"\s+(button|link|field|icon|tab|box|menu|item)$")
+OUT_RATE = 24_000  # the agent's voice, PCM16 mono, to the client
+# Agent voice counts as still playing this long after its estimated end:
+# the client starts playing a little after the audio arrives here.
+PLAYBACK_SLACK_S = 1.0
+NOT_PLAYING = float("-inf")
+BARGED_IN = "stopped: the user started talking over you"
+HEARD_STOP = "refused: the user said stop; nothing runs until they ask again"
 
 TOOLS = [
     ToolSpec(
@@ -213,6 +250,18 @@ def _trailing_group(text: str) -> str | None:
     return None
 
 
+def act_key(lines) -> tuple[str, ...]:
+    """The act batch compared for a repeat: case, quotes and spacing ignored,
+    and in a line with an @target a trailing word such as "button"."""
+    key = []
+    for line in lines:
+        text = " ".join(re.sub(r"[\"'\u201c\u201d\u2018\u2019]", "", str(line)).lower().split())
+        if "@" in text:
+            text = _TARGET_TAIL.sub("", text)
+        key.append(text)
+    return tuple(key)
+
+
 def act_denied(status: str) -> bool:
     """True when one `act` or `draw` result says the safety gate or the user
     denied that line, or the brain refused it (a Windows Drive `type` over
@@ -262,6 +311,7 @@ class LiveAgent:
         keepalive_s: float = 60.0,
         idle_gap_s: float = 3.0,
         busy_hold_s: float = 4.0,
+        burst_s: float = 2.0,
         speak: bool = False,
     ):
         self.s = session
@@ -274,6 +324,10 @@ class LiveAgent:
         # speaks or the agent acts, one frame per `idle_gap_s` otherwise.
         self.idle_gap_s = idle_gap_s
         self.busy_hold_s = busy_hold_s
+        # For `burst_s` after an act line ran, changed frames go out at the
+        # backend's `burst_fps` (public #71): the next step usually depends
+        # on what the action just changed on screen.
+        self.burst_s = burst_s
         # Spoken replies are opt-in: the model's voice goes to the client only
         # when it asked for it (live.start speak: true); transcripts always do.
         self.speak = speak
@@ -297,13 +351,28 @@ class LiveAgent:
         # denied one (waiting on act_lock) sees it change and does not run.
         self.denials = 0
         self.last_act_t: float | None = None
+        # The last act batch that succeeded, with the frames sent and the user
+        # inputs heard by then: the same batch again before either changes is
+        # the model repeating a step it already saw done (a second Send).
+        self.frames_out = 0
+        self.user_inputs = 0
+        self._last_act: tuple[tuple[str, ...], int, int] | None = None
+        self.repeats_skipped = 0
         self.agent_text = ""
         self.user_text = ""
         self.closed = False
+        # Full-duplex models (gemini-live-duplex-1) send no `interrupted` and
+        # cancel no tool calls: the agent does both when the user talks.
+        self.duplex = getattr(backend, "full_duplex", False) is True
+        self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
+        self._barged: set[str] = set()  # call ids cancelled by a barge-in
+        # Set by a spoken "stop" until the user speaks again: the agent's
+        # voice is dropped and its tool calls (duplex ones come late) refused.
+        self.heard_stop = False
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
-        await self.backend.connect(LIVE_PROMPT, TOOLS)
+        await self.backend.connect(live_prompt(getattr(self.s, "platform", None)), TOOLS)
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
             asyncio.create_task(self._events()),
@@ -353,9 +422,19 @@ class LiveAgent:
     def frame_gap(self) -> float:
         """Seconds between frames right now (see __init__)."""
         now = self.s.clock.now()
-        busy = now - self.last_voice_t < 1.0 or now - self.last_tool_t < self.busy_hold_s or bool(self.tasks)
         fast = 1.0 / max(0.05, self.backend.max_fps)
+        if self.last_act_t is not None and now - self.last_act_t < self.burst_s:
+            burst = getattr(self.backend, "burst_fps", self.backend.max_fps)
+            return min(fast, 1.0 / max(0.05, burst))
+        busy = now - self.last_voice_t < 1.0 or now - self.last_tool_t < self.busy_hold_s or bool(self.tasks)
         return fast if busy else max(fast, self.idle_gap_s)
+
+    def frame_held(self, f: Frame) -> bool:
+        """True while the client holds frames, or for a frame from before the
+        hold cleared (Session.frame_hold): such a frame is never sent, at any
+        rate. Without a session hold check, nothing counts as held."""
+        hold = getattr(self.s, "frame_hold", None)
+        return hold is not None and hold(f) is not None
 
     async def _frames(self) -> None:
         """Change-gated frames at <= the backend's fps (paced by activity);
@@ -369,15 +448,19 @@ class LiveAgent:
                 idle = getattr(self.backend, "idle_s", 0.0)
                 # While the client holds frames the newest one may be stale:
                 # never resend it as if it were the screen now.
-                held = getattr(self.s, "frames_held", None) is not None
+                held = getattr(self.s, "frames_held", None) is not None or (f is not None and self.frame_held(f))
                 if f is not None and prev is not None and idle > self.keepalive_s and not held:
-                    await self.backend.send_frame(f)  # keeps the 120 s idle timer away
+                    if await self.backend.send_frame(f):  # keeps the 120 s idle timer away
+                        self.frames_out += 1
                 continue
             # Wait out the gap, but wake early when the user starts talking.
             while (wait := self.frame_gap() - (time.monotonic() - last_sent)) > 0:
                 await asyncio.sleep(min(wait, 0.1))
             f = ring.newest()
             last_seq = f.seq
+            if self.frame_held(f):
+                self.metrics.frames_skipped += 1
+                continue
             try:
                 with Image.open(BytesIO(f.jpeg)) as im:
                     img = im.convert("RGB")
@@ -392,6 +475,7 @@ class LiveAgent:
                 send, note = self._crop(f, img, box)
                 self.metrics.crops_sent += 1
             if await self.backend.send_frame(send, note):
+                self.frames_out += 1
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
                 prev = img
@@ -432,6 +516,10 @@ class LiveAgent:
                 if ev.call_id in self._answered:
                     await self._reply(ev, self._answered[ev.call_id])
                 return
+            if self.heard_stop:
+                self.trace.append({"t": round(s.clock.now(), 3), "refused_after_stop": ev.name})
+                await self._reply(ev, {"ok": False, "error": HEARD_STOP})
+                return
             token = _DENIALS_AT_QUEUE.set(self.denials)
             try:
                 t = asyncio.create_task(self._tool(ev))
@@ -445,6 +533,7 @@ class LiveAgent:
                 self.tasks.discard(task)
                 if cid:
                     self._cancelled_calls.discard(cid)
+                    self._barged.discard(cid)
                     # Cancelled before it answered: still never run again.
                     self._answered.setdefault(cid, {"ok": False, "error": "cancelled"})
                     if self._tool_tasks.get(cid) is task:
@@ -459,24 +548,37 @@ class LiveAgent:
                     self._cancelled_calls.add(cid_str)
                     task.cancel()
         elif ev.kind == "transcript_in":
+            if ev.text.strip():
+                self.user_inputs += 1
             self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
             await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
+            if ev.final and self.duplex and is_stop(ev.text):
+                await self._spoken_stop()
         elif ev.kind == "transcript_out":
+            if self.heard_stop:
+                return
             self.agent_text += ev.text
             await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
-            if self.speak:
+            if self.speak and not self.heard_stop:
+                now = s.clock.now()
+                self.playing_until = max(now, self.playing_until) + len(ev.audio) / 2 / OUT_RATE
                 await s.emit_media(3, ev.audio)
         elif ev.kind == "activity":
             self.metrics.speech_events.append((s.clock.now(), ev.active))
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active:
+                self.user_inputs += 1
                 self.user_text = ""
+                if self.duplex:
+                    self.heard_stop = False
+                    await self._barge_in()
             await s.emit("live.activity", who="user", active=ev.active)
         elif ev.kind == "interrupted":
             # Discard the partial reply before either turn_complete or the next reply arrives.
             self.agent_text = ""
+            self.playing_until = NOT_PLAYING
             self.metrics.interrupts += 1
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
         elif ev.kind == "turn_complete":
@@ -488,6 +590,36 @@ class LiveAgent:
             self.metrics.usage.add(ev.usage)
         elif ev.kind == "error":
             self.metrics.errors.append(ev.text[:200])
+
+    async def _barge_in(self) -> None:
+        """The user started talking on a full-duplex backend, which sends no
+        `interrupted` and cancels nothing itself: tool calls still running
+        stop before their next line and answer that the user talked over
+        them, and while the agent's voice is still playing the client is
+        told to drop it (`interrupted`), as the server does on other models."""
+        s = self.s
+        for cid, task in list(self._tool_tasks.items()):
+            if not task.done():
+                self._barged.add(cid)
+                task.cancel()
+        if s.clock.now() < self.playing_until + PLAYBACK_SLACK_S:
+            self.playing_until = NOT_PLAYING
+            self.agent_text = ""
+            self.metrics.interrupts += 1
+            self.trace.append({"t": round(s.clock.now(), 3), "barge_in": True})
+            await s.emit("live.activity", who="agent", active=False, interrupted=True)
+
+    async def _spoken_stop(self) -> None:
+        """The user's whole utterance was a stop word ("stop", "arrête"...):
+        stop like Esc twice (tools, a delegated job), drop the agent's queued
+        voice, and refuse its tool calls until the user speaks again."""
+        s = self.s
+        self.heard_stop = True
+        self.playing_until = NOT_PLAYING
+        self.agent_text = ""
+        self.trace.append({"t": round(s.clock.now(), 3), "spoken_stop": True})
+        await s.emit("live.activity", who="agent", active=False, interrupted=True)
+        await s.stop()
 
     # ------------------------------------------------------------------- tools
     async def _tool(self, ev: LiveEvent) -> None:
@@ -507,7 +639,9 @@ class LiveAgent:
             if ev.call_id in self._cancelled_calls:
                 self._cancelled_calls.discard(ev.call_id)
                 raise
-            result = {"ok": False, "error": "stopped by the user"}
+            barged = ev.call_id in self._barged
+            self._barged.discard(ev.call_id)
+            result = {"ok": False, "error": BARGED_IN if barged else "stopped by the user"}
             await self._reply(ev, result)
             raise
         except TypeError as exc:
@@ -623,10 +757,14 @@ class LiveAgent:
                 self.denials += 1
             return {"ok": False, "done": [], "error": f"act accepts at most {ACT_LINE_LIMIT} lines. No lines ran."}
         batch = tuple(lines)  # the checked batch, unchanged across awaits
+        key = act_key(batch)
         done: list[str] = []
         async with self.act_lock:
             if self.denials != denials:
                 return {"ok": False, "done": done, "error": QUEUED_AFTER_DENY}
+            if self._last_act == (key, self.frames_out, self.user_inputs):
+                return await self._repeated(batch)
+            self._last_act = None
             # One turn for the whole batch: a typed request, an instant
             # command or a delegated task cannot start between two lines
             # (while the next target is looked up) and act in the middle.
@@ -649,7 +787,23 @@ class LiveAgent:
                         if act_denied(status):
                             self.denials += 1
                         return {"ok": False, "done": done, "error": status}
-        return {"ok": True, "done": done}
+            self._last_act = (key, self.frames_out, self.user_inputs)
+        return {"ok": True, "done": done, "note": ACT_DONE}
+
+    async def _repeated(self, batch) -> dict:
+        """The same act again with no new frame and no new user input since it
+        succeeded: not run. The newest frame goes to the model instead."""
+        self.repeats_skipped += 1
+        self.trace.append({"t": round(self.s.clock.now(), 3), "repeat_skipped": list(batch)})
+        f = self.s.ring.newest()
+        if f is not None and not self.frame_held(f):
+            try:
+                if await self.backend.send_frame(f, "The screen now, after the step that already ran."):
+                    self.frames_out += 1
+                    self.metrics.frames_sent += 1
+            except Exception as exc:
+                self.metrics.errors.append(f"refresh frame: {exc}"[:200])
+        return {"ok": True, "done": [], "repeated": True, "note": ACT_REPEATED}
 
     async def tool_draw(self, lines: list[str] | str = ()) -> dict:
         """Draw lines only (draw.py), through the same path as act: the brain's
@@ -757,7 +911,7 @@ class LiveAgent:
             "audio_s": round(m.audio_s, 1),
             "tool_calls": len(m.tool_calls),
             "usage": json.loads(json.dumps(m.usage.__dict__)),
-            "cost_usd": round(m.usage.cost(self.backend.model), 5),
+            "cost_usd": round(m.usage.cost(self.backend.model) + mins * PER_MINUTE.get(self.backend.model, 0.0), 5),
             "resolver": dict(self.resolver.stats),
             "decisions": m.decisions,
             "interrupts": m.interrupts,

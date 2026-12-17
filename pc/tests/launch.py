@@ -4,7 +4,9 @@ test-only overrides by import (never through the environment or the request).
     python -I -B launch.py SETTINGS_JSON
 
 SETTINGS_JSON: {"client": path of the native client, "scripts": {model: reply
-or list of replies} for freefall.providers.fake.SCRIPTS, "features": extra
+or list of replies} for freefall.providers.fake.SCRIPTS, "live_scripts":
+{name: [[[step, args], ...], ...]} for freefall.live.fake.SCRIPTS (the Live
+spec fake:<name>), "features": extra
 feature files to run after pc/freefall_pc/features (test features), "trace": a
 file that gets one JSON line per message between brain and client}.
 """
@@ -15,13 +17,21 @@ import sys
 
 PC = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 sys.path.append(PC)
+# The brain of this checkout (a git worktree's own src), not whichever one the
+# environment installed: the worker and the brain are tested together.
+_src = os.path.join(os.path.dirname(PC), "src")
+if os.path.isdir(os.path.join(_src, "freefall")):
+    sys.path.insert(0, _src)
 
+from freefall.live import fake as fake_live  # noqa: E402
 from freefall.providers import fake  # noqa: E402
 from freefall_pc import hooks, worker  # noqa: E402
 
 settings = json.loads(sys.argv[1])
 worker._client_path = settings["client"]
 fake.SCRIPTS.update(settings.get("scripts") or {})
+for name, turns in (settings.get("live_scripts") or {}).items():
+    fake_live.SCRIPTS[name] = [[(step, dict(args)) for step, args in turn] for turn in turns]
 hooks.load_features()
 for path in settings.get("features") or []:
     runpy.run_path(path, run_name="test_feature")

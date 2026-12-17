@@ -10,7 +10,7 @@ import pytest
 
 from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
-from freefall.live.agent import ACT_LINE_LIMIT, TOOLS, LiveAgent
+from freefall.live.agent import ACT_DONE, ACT_LINE_LIMIT, TOOLS, LiveAgent
 from freefall.live.base import LiveEvent
 from freefall.live.fake import FakeLiveBackend
 
@@ -65,7 +65,7 @@ def test_a_batch_at_the_limit_runs_every_line(multiline):
     agent, act, turns, _resolve = recording_agent()
     lines = ["press tab"] * ACT_LINE_LIMIT
     result = asyncio.run(agent.tool_act("\n\n".join(lines) if multiline else lines))
-    assert result == {"ok": True, "done": ["press tab (ok)"] * ACT_LINE_LIMIT}
+    assert result == {"ok": True, "done": ["press tab (ok)"] * ACT_LINE_LIMIT, "note": ACT_DONE}
     assert act.await_count == ACT_LINE_LIMIT
     assert turns == ["taken"]
 

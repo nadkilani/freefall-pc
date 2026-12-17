@@ -11,6 +11,8 @@ from . import events, hooks
 from .request import control_script
 
 _END = object()
+# Drive: the pointer verbs the UI's cursor follows (`cursor` lines).
+POINTER_VERBS = frozenset({"move", "click", "double", "drag", "scroll"})
 
 
 class Activity:
@@ -39,7 +41,8 @@ class Activity:
         return await self.ws.recv()
 
     def inject(self, msg):
-        """A client-to-brain message from a feature: goes to the brain as is."""
+        """A client-to-brain message from a feature: goes to the brain as is
+        (a JSON text, or bytes for a binary media frame)."""
         self._queue.put_nowait(("inject", msg))
 
     def stop_task(self):
@@ -112,11 +115,20 @@ class Activity:
 
     async def send(self, msg):
         if not isinstance(msg, str):
+            for fn in hooks.registry().brain_media:
+                try:
+                    result = await hooks.call(fn, self.ctx, msg)
+                except Exception as exc:  # noqa: BLE001 - a feature never ends the session
+                    events.log("media hook " + getattr(fn, "__qualname__", "?") + " failed: " + repr(exc)[:300])
+                    continue
+                if result is hooks.DROP:
+                    return
             await self.ws.send(msg)
             return
         event = json.loads(msg)
         out, changed = await run_hooks(hooks.registry().brain_messages, self.ctx, event)
         for item in out:
+            self.cursor(item)
             await self.ws.send(json.dumps(item) if changed else msg)
             self.project(item)
 
@@ -124,6 +136,40 @@ class Activity:
         """A brain-to-client message from a feature: sent as is and projected."""
         await self.ws.send(msg)
         self.project(json.loads(msg))
+
+    def screen_point(self, cmd):
+        """A command's target in physical screen pixels, as the client will use
+        it (frame pixel centre mapped into the frame's region), or None."""
+        point, frame = cmd.get("target"), self.frames.get(cmd.get("frame_seq"))
+        if not isinstance(point, dict) or not isinstance(frame, dict):
+            return None
+        x, y = point.get("x"), point.get("y")
+        w, h, region = frame.get("width"), frame.get("height"), frame.get("region")
+        if not all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in (x, y, w, h)) or w <= 0 or h <= 0:
+            return None
+        if region is None:
+            scale = frame.get("scale")
+            if frame.get("display") != 1 or not isinstance(scale, (int, float)) or scale <= 0:
+                return None
+            region = [0, 0, w / scale, h / scale]
+        if not (isinstance(region, list) and len(region) == 4
+                and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in region)):
+            return None
+        return (round(region[0] + (x + 0.5) * region[2] / w), round(region[1] + (y + 0.5) * region[3] / h))
+
+    def cursor(self, event):
+        """Drive: tell the UI where the real pointer goes, just before the client moves it."""
+        if self.ctx.request.get("mode") != "drive" or event.get("type") != "computer.commands":
+            return
+        for cmd in (event.get("data") or {}).get("cmds") or []:
+            if not isinstance(cmd, dict) or not isinstance(cmd.get("line"), str):
+                continue
+            verb = cmd["line"].split(" ", 1)[0]
+            if verb not in POINTER_VERBS:
+                continue
+            at = self.screen_point(cmd)
+            if at is not None:
+                events.report("cursor", "", x=at[0], y=at[1], state=verb)
 
     def project(self, event):
         kind, data = event["type"], event["data"]

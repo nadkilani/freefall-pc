@@ -15,6 +15,14 @@ Request fields, all optional:
 - `pointer_url`: a Dexter pointer server, wss://host/... or ws:// on this PC
   only. Used only with one shared app: it sees crops of that app only.
 
+Defaults, as in the original (its config: decider OpenAI Decisions, grounder
+Gemini Computer Use): with no `decider` field, a request that carries an
+OpenAI key (the task's own, or Live's) gets the Decisions model for its
+checks; a request that carries a Gemini key gets the Gemini grounder for
+Live's `find`. Each uses that same key and that same service's host, so no
+host receives anything it would not already. An explicit `decider`,
+"local" included, always wins.
+
 Every host these send to is named in the approval dialog before the task
 starts (pc/features/Decisions.cs).
 """
@@ -24,10 +32,11 @@ from urllib.parse import urlsplit
 from freefall.config import DEFAULT_BASE_URLS, DEFAULT_KEY_ENVS, _is_loopback, split_spec
 
 from freefall_pc import hooks
-from freefall_pc.request import CLOUD, LOCAL
+from freefall_pc.request import CLOUD, LOCAL, carried_key
 
 MODEL = re.compile(r"[a-zA-Z0-9_./:@+-]{1,160}")
 DECISIONS = "openai:gpt-6-luna"
+GROUNDER = "gemini-computer-use:gemini-3.5-flash-lite"  # the original's default grounder
 SPEEDS = ("default", "fast")
 
 
@@ -92,8 +101,12 @@ hooks.request_field("pointer_url", validate=check_pointer)
 @hooks.on_core_config
 def choose_decider(cfg, req):
     spec = req.get("decider")
-    if req["vendor"] in ("fake", "controls") or spec in (None, "local"):
-        return None  # the offline check, as before
+    if req["vendor"] in ("fake", "controls") or spec == "local":
+        return None  # the offline check
+    if spec is None:
+        if carried_key(req, "openai") is not None:
+            cfg.decider = "floored:" + DECISIONS  # the original's default, on the key the task already sends
+        return None
     _, vendor, _ = parse_decider(spec)
     if vendor in LOCAL:
         # A decision model on this PC stays on this PC, whatever address the
@@ -109,6 +122,8 @@ def choose_decider(cfg, req):
 def speed_and_pointer(cfg, req):
     if req.get("model_speed") == "fast":
         cfg.effort = "low"
+    if req["vendor"] not in ("fake", "controls") and carried_key(req, "gemini") is not None:
+        cfg.grounder = GROUNDER  # Live's `find` past the element table, on the Gemini key already sent
     url = req.get("pointer_url")
     if url and req.get("app") and req["vendor"] not in ("fake", "controls"):
         cfg.pointer = "dexter:" + url
@@ -135,6 +150,10 @@ def receivers(req):
     if spec and spec != "local":
         _, vendor, _ = parse_decider(spec)
         out.append(urlsplit(DEFAULT_BASE_URLS[vendor]).hostname)
+    elif spec is None and req.get("vendor") not in ("fake", "controls") and carried_key(req, "openai"):
+        out.append(urlsplit(DEFAULT_BASE_URLS["openai"]).hostname)  # the default decider
+    if req.get("vendor") not in ("fake", "controls") and carried_key(req, "gemini"):
+        out.append(urlsplit(DEFAULT_BASE_URLS["gemini"]).hostname)  # the default grounder
     if req.get("pointer_url") and req.get("app"):
         out.append(urlsplit(req["pointer_url"]).hostname)
     return out

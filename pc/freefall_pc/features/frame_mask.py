@@ -25,7 +25,6 @@ import re
 
 from freefall_pc import hooks
 
-MAX_APPS = 40
 NAME = re.compile(r'[^\\/:*?"<>|\x00-\x1f]{1,64}')
 
 
@@ -38,8 +37,6 @@ def app_key(name):
 def check_list(value, req):
     if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
         raise ValueError("Your list of hidden apps could not be read. Open Settings and save it again.")
-    if len(value) > MAX_APPS:
-        raise ValueError(f"Keep the list of hidden apps to {MAX_APPS} names.")
     seen = set()
     for name in value:
         if not NAME.fullmatch(name.strip()) or not app_key(name):

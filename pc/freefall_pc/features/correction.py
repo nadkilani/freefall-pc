@@ -30,6 +30,7 @@ end is never shown to the client, which keeps waiting for the original task;
 the changed task's end becomes the original task's end (as for a clarifying
 question, question.py, whose follow-up mechanics this shares).
 
+A task takes any number of corrections, in every mode, Guide included.
 A correction is text for the same task, model, mode and app. It cannot change
 the app, the mode or what is shared (the client is bound to the approved
 instance and the request is fixed), and it approves nothing: sensitive steps
@@ -49,7 +50,6 @@ from freefall_pc import events, hooks
 ACK_WAIT_S = 1.5     # wait for the acknowledgement of the step in flight
 START_S = 10         # the changed task must start within this
 MAX_TEXT = 500       # characters per correction
-MAX_CORRECTIONS = 5  # per task
 MAX_LINES = 20       # lines kept per list (newest)
 QUIET = ("say", "done", "wait", "note", "task", "answer", "release")
 # A step the client refused before posting anything had no effect.
@@ -79,7 +79,9 @@ def _state(ctx):
 def _enabled(ctx):
     req = ctx.request
     # A step from Guide, a routine and a video search plan their own lines: there is no plan to change.
-    return (req.get("desktop") is True and req.get("mode") in ("dry-run", "background") and req.get("vendor") != "controls"
+    # Every mode: in Guide a change goes on the same way, with no stop and no new approval.
+    return (req.get("desktop") is True and req.get("mode") in ("dry-run", "guide", "background", "drive")
+            and req.get("vendor") != "controls"
             and not {"guide_act", "routine", "video_search"} & set(req))
 
 
@@ -310,8 +312,6 @@ def correct(ctx, msg):
         _refuse(ctx, token, "Freefall is waiting for your answer. Send it as the answer.")
     elif review._pending:
         _refuse(ctx, token, "Answer the review first.")
-    elif len(s["texts"]) >= MAX_CORRECTIONS:
-        _refuse(ctx, token, f"A task takes up to {MAX_CORRECTIONS} changes. Stop it and start a new task.")
     else:
         _freeze(ctx, token, text)
 

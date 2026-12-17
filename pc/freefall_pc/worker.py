@@ -151,18 +151,6 @@ async def session(req, ctx, cfg, stop):
     child_env["FREEFALL_PC_PROOFS"] = json.dumps(
         [nonce, owner_proof(token, OWNER_APP_ROLE, nonce), owner_proof(token, OWNER_BRAIN_ROLE, nonce)])
     child_env["FREEFALL_PC_TASK"] = req["task"]
-    if req.get("gesture"):
-        # Fixture-only foreground gestures (issue 10): the window the UI focused
-        # must still be the fixture's, of the selected process, in front.
-        import ctypes
-        pid = ctypes.c_uint()
-        window = req["gesture"]
-        ctypes.windll.user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
-        if (pid.value != int(req["identity"].split("-")[0]) or
-                ctypes.windll.user32.GetForegroundWindow() != window or
-                ctypes.windll.user32.FindWindowW("FreefallFixture", "Freefall Fixture") != window):
-            raise ValueError("The test window lost focus.")
-        child_env["FREEFALL_PC_GESTURE_HWND"] = str(window)
     hub = Hub(cfg, owner_token=token)
     ctx.hub = hub
     memory = memory_text(ctx)
@@ -175,17 +163,19 @@ async def session(req, ctx, cfg, stop):
             report("stopped", "Stopped.")
             return "stopped"
         port = server.sockets[0].getsockname()[1]
-        args = [client_path(), "--brain", f"ws://127.0.0.1:{port}/v1/session",
-                "--seconds", str(ctx.client_seconds), "--mode", req["mode"]]
+        args = [client_path(), "--brain", f"ws://127.0.0.1:{port}/v1/session", "--mode", req["mode"]]
+        if ctx.client_seconds is not None:
+            args.extend(["--seconds", str(ctx.client_seconds)])
+        # The desktop app's own windows: input there is never a takeover.
+        args.extend(["--ui-pid", str(os.getppid())])
         if req["vendor"] == "fake":
             args.append("--fake")
         args.extend(hooks.extra_client_args(ctx))
         if req.get("app"):
             # The approved instance by pid, so the client binds that process
-            # and no other window of the same name (issue 17). The fixture
-            # gesture build checks the fixture by name.
+            # and no other window of the same name (issue 17).
             pid = req["identity"].split("-")[0]
-            args.extend(["--private", req["app"] if req.get("gesture") else "pid:" + pid])
+            args.extend(["--private", "pid:" + pid])
             child_env["FREEFALL_PC_TARGET"] = req["identity"]
         args.extend(hooks.option_args(ctx))
         extra = {"creationflags": 0x08000000} if sys.platform == "win32" else {}

@@ -16,9 +16,10 @@ replays input). The request is approved like any task. The worker hands the
 brain only that routine (`routines.set`) and marks the request `routine_only`,
 so the brain never plans it as a prompt. Each step goes through the same
 safety gate, confirmations and Stop as a model's line, and the brain checks
-the control again on a fresh screen before acting. With `routine_handoff`
-off, the first step whose control no longer matches stops the task with a
-message naming the step: nothing is guessed and no model is asked.
+the control again on a fresh screen before acting. As in the original
+(`routine_handoff` on), at the first step whose control no longer matches
+the planner takes the rest of the routine from the screen; its steps go
+through the same gate.
 
 Event (worker to UI): `routine_offer`, text = the task, `plan` (the portable
 steps), `steps` (one readable line each), `app`.
@@ -69,9 +70,10 @@ def recording(ctx):
 
 
 @hooks.on_config
-def no_handoff(cfg, req):
-    # Freefall PC stops at a changed control; it never asks a model to guess the rest.
-    cfg.routine_handoff = False
+def handoff(cfg, req):
+    # As the brain's default (the original): at a control that no longer
+    # matches, the planner takes the rest of the routine from the screen.
+    cfg.routine_handoff = True
 
 
 @hooks.on_start

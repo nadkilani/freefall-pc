@@ -307,6 +307,18 @@ def test_uncertain_steps_are_rechecked_and_the_request_keeps_goal_and_changes_to
     asyncio.run(go())
 
 
+def test_more_than_five_changes_are_taken(ctx):
+    started(ctx)
+    correction._state(ctx)["texts"] = ["x"] * 9
+
+    async def change():
+        correction.correct(ctx, {"op": "correct", "id": "t", "text": "and one more"})
+        for task in asyncio.all_tasks() - {asyncio.current_task()}:
+            task.cancel()
+    asyncio.run(change())
+    assert changes_of(ctx, "refused") == [] and changes_of(ctx, "held")[0]["id"] == "t"
+
+
 @pytest.mark.parametrize("msg,setup,why", [
     ({"id": "t", "text": "  "}, None, "Type the change first."),
     ({"id": "t", "text": "x", "mode": "dry-run"}, None, "A change can only be text."),
@@ -314,7 +326,6 @@ def test_uncertain_steps_are_rechecked_and_the_request_keeps_goal_and_changes_to
     ({"id": "t", "text": "x"}, "not started", "The task has not started yet."),
     ({"id": "t", "text": "x"}, "ended", "The task already ended."),
     ({"id": "t", "text": "x"}, "question", "Freefall is waiting for your answer."),
-    ({"id": "t", "text": "x"}, "many", "A task takes up to 5 changes."),
 ])
 def test_refusals_say_why(ctx, msg, setup, why):
     if setup != "not started":
@@ -324,8 +335,6 @@ def test_refusals_say_why(ctx, msg, setup, why):
         correction.updated(ctx, {"type": "task.updated", "data": {"task_id": 1, "title": GOAL, "state": "done"}})
     elif setup == "question":
         question._state(ctx)["waiting"] = True
-    elif setup == "many":
-        s["texts"] = ["x"] * correction.MAX_CORRECTIONS
     correction.correct(ctx, dict(msg, op="correct"))
     refused = changes_of(ctx, "refused")
     assert refused and refused[0]["text"].startswith(why) and refused[0]["id"] == "t"
@@ -337,9 +346,10 @@ def test_no_id_is_ignored_and_other_modes_refuse(ctx, monkeypatch):
     correction.correct(ctx, {"op": "correct", "text": "x"})
     correction.correct(ctx, {"op": "correct", "id": "x" * 65, "text": "x"})
     assert ctx.emitted == [] and ctx.sent == []
-    for mode, vendor in (("guide", "openai"), ("background", "controls")):
-        c = TaskContext(dict(desktop=True, mode=mode, vendor=vendor, task="x"), None)
-        assert not correction._enabled(c)
+    assert not correction._enabled(TaskContext(dict(desktop=True, mode="background", vendor="controls", task="x"), None))
+    # Guide and Drive take a change like the other modes (Guide neither stops nor asks again).
+    for mode in ("guide", "drive", "dry-run"):
+        assert correction._enabled(TaskContext(dict(desktop=True, mode=mode, vendor="openai", task="x"), None))
     # Tasks that plan their own lines (a step from Guide, a routine, a video search) take no change.
     for field in ("guide_act", "routine", "video_search"):
         c = TaskContext({"desktop": True, "mode": "background", "vendor": "openai", "task": "x", field: {}}, None)

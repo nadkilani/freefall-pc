@@ -8,12 +8,21 @@ client execution. Use it to measure Freefall's own overhead; model latency
 must come from a real backend.
 
 Spec: `fake:fixture` (the FixtureApp request: search for Jev, then open the
-second result) or `fake:<anything>` with a script passed in code.
+second result), `fake:<name>` for a script in SCRIPTS, or `fake:<anything>`
+with a script passed in code.
+
+A script step is `(tool name, args)`, a tool call, or one of the model's own
+outputs, so tests reach every path without a microphone or a key:
+`("audio_out", {"seconds": 0.2})` speaks a tone (PCM16 24 kHz mono),
+`("transcript_out", {"text": ...})` is the agent's words, `("interrupted", {})`
+is the server's barge-in (the client drops queued voice).
 """
 
 from __future__ import annotations
 
 import asyncio
+import math
+import struct
 from typing import AsyncIterator, Sequence
 
 from ..types import Frame, ToolSpec
@@ -25,9 +34,21 @@ FIXTURE_SCRIPT: list[list[tuple[str, dict]]] = [
     [("act", {"lines": ['click @"second result"']}), ("check", {"question": "Is the second result opened?"})],
 ]
 
+# Named scripts for `fake:<name>` (tests set more by import, never from a request).
+SCRIPTS: dict[str, list[list[tuple[str, dict]]]] = {"fixture": FIXTURE_SCRIPT}
+# Script steps that are model output, not tool calls.
+OUTPUTS = frozenset({"audio_out", "transcript_out", "interrupted"})
+
+
+def tone(seconds: float, rate: int = 24_000, hz: float = 440.0, amp: float = 0.3) -> bytes:
+    """A sine tone as PCM16 LE mono: the fake model's voice."""
+    n = max(0, int(seconds * rate))
+    return struct.pack(f"<{n}h", *(int(amp * 32767 * math.sin(2 * math.pi * hz * i / rate)) for i in range(n)))
+
 
 class FakeLiveBackend:
     max_fps = 1.0
+    burst_fps = 2.5
     audio_rate = 24_000
     prefers_crops = False
 
@@ -75,9 +96,19 @@ class FakeLiveBackend:
         if self.think_s:
             await asyncio.sleep(self.think_s)
         for name, args in calls:
+            if name in OUTPUTS:
+                await self.q.put(self._output(name, args))
+                continue
             self._calls += 1
             await self.q.put(LiveEvent("tool_call", call_id=f"call_{self._calls}", name=name, args=dict(args)))
         await self.q.put(LiveEvent("turn_complete"))
+
+    def _output(self, kind: str, args: dict) -> LiveEvent:
+        if kind == "audio_out":
+            return LiveEvent("audio_out", audio=tone(float(args.get("seconds", 0.2)), self.audio_rate))
+        if kind == "transcript_out":
+            return LiveEvent("transcript_out", text=str(args.get("text", "")), final=bool(args.get("final", True)))
+        return LiveEvent("interrupted")
 
     async def send_frame(self, frame: Frame, note: str = "") -> bool:
         self.frames_sent += 1
@@ -103,4 +134,7 @@ class FakeLiveBackend:
 
 
 def create(model: str, config, silence_ms: int = 300, **kw) -> FakeLiveBackend:
-    return FakeLiveBackend(model or "fixture", silence_ms=silence_ms, **kw)
+    model = model or "fixture"
+    if "script" not in kw and model in SCRIPTS:
+        kw["script"] = SCRIPTS[model]
+    return FakeLiveBackend(model, silence_ms=silence_ms, **kw)

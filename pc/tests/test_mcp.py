@@ -121,7 +121,7 @@ def test_malformed_requests_are_refused(data):
     ("freefall_run_task", {"text": "Click Export", "provider": "openai:gpt-4.1"}),
     ("freefall_run_task", {}),
     ("freefall_run_task", {"text": ""}),
-    ("freefall_run_task", {"text": "x" * 3001}),
+    ("freefall_run_task", {"text": "x" * 32001}),  # past what the wire to the client carries
     ("freefall_run_task", {"text": ["Click Export"]}),
     ("freefall_run_task", "Click Export"),
     ("freefall_status", {"verbose": True}),

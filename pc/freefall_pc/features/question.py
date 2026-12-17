@@ -6,7 +6,7 @@ that ended the task. Now the worker keeps the session, the native client and
 the approval of this task, and asks the UI:
 
   worker to UI  `question`      text: the question, `id`: a fresh token,
-                                `task`: the goal, `seconds`: time to answer
+                                `task`: the goal, `seconds`: null (no answer timer)
   UI to worker  `answer`        `id`, `text`: the answer (1 to 500 characters)
   worker to UI  `question_end`  `id`, `text`: why it closed ("" when answered)
 
@@ -25,8 +25,10 @@ hard blocks apply to it as to any task, and its words can only make the gate
 ask more. When the follow-up ends, the client is given its state for the
 original task and ends as it would have.
 
-No answer within the time, Stop, a closed UI or anything unexpected ends
-the task. Unknown, repeated and late answers are ignored.
+There is no answer timer and no limit on how many questions a task asks, as
+in the original: a question waits until it is answered or the task's own
+time limit (features/time_limit.py) runs out. Stop, a closed UI or anything
+unexpected ends the task. Unknown, repeated and late answers are ignored.
 """
 import asyncio
 import secrets
@@ -34,9 +36,7 @@ import time
 
 from freefall_pc import events, hooks
 
-QUESTION_S = 120     # time to answer one question
 FOLLOW_S = 10        # the brain must start the follow-up within this
-MAX_QUESTIONS = 5    # questions per task
 MAX_ANSWER = 500
 SAYING = ("say", "note", "task")
 
@@ -58,7 +58,8 @@ def _state(ctx):
 
 def _enabled(ctx):
     req = ctx.request
-    return req.get("desktop") is True and req.get("mode") in ("dry-run", "background") and req.get("vendor") != "controls"
+    return (req.get("desktop") is True and req.get("mode") in ("dry-run", "background", "drive")
+            and req.get("vendor") != "controls")
 
 
 def _ended_by_question(verbs):
@@ -163,7 +164,7 @@ def _updated(ctx, event):
         s["follow"], s["current"], s["verbs"], s["waiting"] = None, tid, [], False
         return None
     if tid == s["current"] and state in ("done", "stopped"):
-        if (state == "done" and _enabled(ctx) and not ctx.stopping and s["count"] < MAX_QUESTIONS
+        if (state == "done" and _enabled(ctx) and not ctx.stopping
                 and _ended_by_question(s["verbs"]) and s["said"].strip()):
             s["count"] += 1
             s["waiting"] = True
@@ -199,12 +200,6 @@ def answer(ctx, msg):
     future.set_result(text)
 
 
-def _duration(seconds):
-    if seconds % 60:
-        return str(seconds) + (" second" if seconds == 1 else " seconds")
-    return str(seconds // 60) + (" minute" if seconds == 60 else " minutes")
-
-
 def follow_up(task, question, reply):
     """The follow-up request: the goal, the question and the answer, as text for the model."""
     return (task[:1500] + "\n\nYou asked: " + question[:500] + "\nMy answer: " + reply +
@@ -217,19 +212,12 @@ async def _ask(ctx, question):
     token = secrets.token_hex(24)
     future = s["future"] = asyncio.get_running_loop().create_future()
     s["open"] = token
-    ctx.emit("question", question[:1000], id=token, task=ctx.request["task"][:300], seconds=QUESTION_S)
+    ctx.emit("question", question[:1000], id=token, task=ctx.request["task"][:300], seconds=None)
+    reply = await future  # None: the task stopped (Stop, the time limit, a closed UI)
     started = time.perf_counter()
-    try:
-        reply = await asyncio.wait_for(future, QUESTION_S)
-    except asyncio.TimeoutError:
-        reply = None
     s["open"] = None
     if reply is None:
-        if not ctx.stopping:
-            ctx.emit("question_end", "No answer in " + _duration(QUESTION_S) + ", so the task stopped.", id=token)
-            ctx.stop()
-        else:
-            ctx.emit("question_end", "", id=token)
+        ctx.emit("question_end", "", id=token)
         return
     ctx.emit("question_end", "", id=token, answered=True)
     try:

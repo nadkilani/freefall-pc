@@ -1,11 +1,13 @@
 """Pause on manual takeover (issue 2).
 
-In Background the Windows client watches only the selected app. When the user
-clicks, scrolls or types in it, the client NACKs what is queued with scope
-`user-input` and ends: this worker reports `paused` and the UI shows Resume.
-Resume is a new, approved task; the steps that already ran (`completed`, from
-acknowledged results) go into its context so the model does not repeat them.
-Esc twice NACKs with scope `escape`: that is a stop.
+In Drive the person's own input takes over: the client NACKs what is queued
+with scope `user-input`, releases what it held and the session goes on, so
+this worker reports nothing that would end it (the UI stops the worker on
+`paused`). Background acts in the app without the pointer and has no takeover;
+a client that still ends a Background run on the person's input gets `paused`
+and the UI shows Resume, a new task whose context holds the steps that already
+ran (`completed`, from acknowledged results). Esc twice NACKs with scope
+`escape`: that is a stop, in every mode.
 """
 from freefall_pc import hooks
 
@@ -26,7 +28,10 @@ def remember(ctx, event):
 
 @hooks.on_client_message("computer.input.nack")
 def taken_over(ctx, event):
-    ctx.emit("paused" if event["data"].get("scope") == "user-input" else "stopped")
+    if event["data"].get("scope") != "user-input":
+        ctx.emit("stopped")
+    elif ctx.request.get("mode") != "drive":
+        ctx.emit("paused")
 
 
 @hooks.on_client_message("computer.command.results")

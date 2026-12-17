@@ -30,7 +30,7 @@ def test_an_answer_continues_the_same_task(bridge, tmp_path):
     w = bridge.start(task="Draft an email to Sam", scripts={"demo": ASK}, features=[follow_feature(tmp_path)])
     asked = w.wait_kind("question")
     assert asked["text"] == "What should the email say?"
-    assert asked["task"] == "Draft an email to Sam" and asked["seconds"] == question.QUESTION_S
+    assert asked["task"] == "Draft an email to Sam" and asked["seconds"] is None  # no answer timer
     assert len(asked["id"]) == 48
     # Waiting: no summary, no done, nothing typed yet.
     assert "summary" not in w.kinds() and "done" not in w.kinds()
@@ -61,16 +61,30 @@ def test_an_answer_continues_the_same_task(bridge, tmp_path):
     assert [s for t, s in states if t == first][:-1] == ["active"] * (len([1 for t, _ in states if t == first]) - 1)
 
 
-def test_no_answer_stops_the_task_visibly(bridge, tmp_path, monkeypatch):
+def test_a_question_waits_until_the_tasks_own_time_limit(bridge, tmp_path):
+    # No answer timer of its own (the original has none): the task's time limit ends the wait.
     patch = tmp_path / "short.py"
-    patch.write_text("from freefall_pc.features import question\nquestion.QUESTION_S = 1\n", encoding="utf-8")
+    patch.write_text("from freefall_pc.features import time_limit as t\nt.DEFAULT_S, t.WARN_S, t.GRACE_S = 3, 1, 1\n",
+                     encoding="utf-8")
     w = bridge.start(task="Draft an email", scripts={"demo": ASK}, features=[patch])
     asked = w.wait_kind("question")
-    assert w.finish(timeout=20) == 0
+    assert w.finish(timeout=30) == 0
     end = next(e for e in w.events if e["kind"] == "question_end")
-    assert end["id"] == asked["id"] and "No answer" in end["text"]
+    assert end == {"kind": "question_end", "text": "", "id": asked["id"]}
+    assert [e["state"] for e in w.events if e["kind"] == "time_left"][-1] == "ended"
     assert w.kinds()[-1] == "stopped" and "done" not in w.kinds()
-    assert len({m["data"]["task_id"] for m in w.trace("to_client", "task.updated")}) == 1
+
+
+def test_more_than_five_questions_are_asked(bridge, tmp_path):
+    # Every question is put to the person: there is no cap per task.
+    w = bridge.start(task="Draft an email", scripts={"demo": ASK})
+    for n in range(7):
+        asked = w.wait_for(lambda e, n=n: e["kind"] == "question" and
+                           len([x for x in w.events if x["kind"] == "question"]) > n)
+        w.send("answer", id=asked["id"], text="More detail " + str(n))
+    w.send("stop")
+    assert w.finish(timeout=20) == 0
+    assert len([e for e in w.events if e["kind"] == "question"]) >= 7
 
 
 def test_stop_while_a_question_waits(bridge):

@@ -244,6 +244,7 @@ def test_openai_crops_keep_a_full_screen_in_context(limit, expected):
         session = Mock()
         session.ring.wait_for = AsyncMock(side_effect=frames)
         session.ring.newest.side_effect = frames
+        session.frame_hold.return_value = None  # no frame is held
         backend = OpenAIRealtimeBackend(api_key="k")
         backend.keep_images = limit
         backend._ws = AsyncMock()
@@ -847,6 +848,8 @@ def test_tool_act_stops_after_a_refused_confirm_on_a_name_that_says_ok():
         agent.act_lock = asyncio.Lock()
         agent.denials = 0
         agent.last_act_t = None
+        agent.frames_out = agent.user_inputs = 0
+        agent._last_act = None
         seen = []
 
         async def live_act(lines):
@@ -874,6 +877,8 @@ def test_tool_act_does_not_stop_after_typing_those_words():
         agent.act_lock = asyncio.Lock()
         agent.denials = 0
         agent.last_act_t = None
+        agent.frames_out = agent.user_inputs = 0
+        agent._last_act = None
         seen = []
 
         async def live_act(lines):

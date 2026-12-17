@@ -56,6 +56,16 @@ def test_no_list_adds_no_flags(bridge, tmp_path):
     assert "--exclude-app" not in json.loads(seen.read_text())
 
 
+@posix
+def test_a_long_list_is_passed_whole(bridge, tmp_path):
+    client, seen = argv_client(tmp_path)
+    names = [f"app{i}" for i in range(120)]
+    w = bridge.start(client=client, exclude_apps=names, **bound("notepad"))
+    assert w.finish() == 0, w.events
+    argv = json.loads(seen.read_text())
+    assert [argv[i + 1] for i, a in enumerate(argv) if a == "--exclude-app"] == names
+
+
 @pytest.mark.parametrize("app", ["KeePass", "keepass.exe", " KEEPASS "])
 def test_a_hidden_app_is_never_the_shared_app(bridge, app):
     w = bridge.start(exclude_apps=["KeePass"], **bound(app))
@@ -74,7 +84,6 @@ def test_a_hidden_app_is_never_the_shared_app(bridge, app):
     [" "],
     ["x" * 65],
     ["tab\there"],
-    [f"app{i}" for i in range(41)],
 ])
 def test_a_malformed_list_is_refused(bridge, value):
     w = bridge.start(exclude_apps=value, **bound("notepad"))
