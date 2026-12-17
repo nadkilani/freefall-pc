@@ -1114,6 +1114,7 @@ class Session:
             self.mode = previous
             raise
         t = self.tasks.activate(key) if key else self.tasks.add(text, activate=True)
+        self.last_activation = None
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode)
         if user:

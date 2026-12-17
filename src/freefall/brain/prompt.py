@@ -152,7 +152,9 @@ BACKGROUND_HINT_WINDOWS = (
     "Mode: background. You act inside one app's windows while the user keeps their own pointer and keyboard focus. "
     "Shortcuts with ctrl, alt, shift or win (ctrl+l, ctrl+s, alt+tab, win) are refused in this mode, and so is "
     "opening Start: use press #N on a button and type #N on a field where the turn lists elements, otherwise "
-    "click the control and type. Plain keys (return, tab, arrows, backspace) still work."
+    "click the control and type. Plain keys (return, tab, arrows, backspace) still work. "
+    "For a listed button prefer press #N over coordinates. After a click or press, read the new state. "
+    "Do not switch methods to retry a button whose effect is uncertain."
 )
 BACKGROUND_HINTS = {"macos": BACKGROUND_HINT, "windows": BACKGROUND_HINT_WINDOWS}
 

@@ -123,6 +123,38 @@ def _reported_name(name: str) -> str:
 # Why a step asks when it repeats one the client may or may not have run
 # before the task was changed mid-run (Session.expect_recheck).
 RECHECK_REASON = "this step may already have run before the task was changed"
+RETRY_REASON = "this button may already have been activated"
+
+
+def _activation(cmd):
+    """Geometry only. Never keep a control name, screenshot or typed value."""
+    a = cmd.args
+    if cmd.verb == "click" and a.get("button") == "left" and a.get("count") == 1:
+        return a["x"], a["y"]
+    if cmd.verb == "el_press":
+        el = a.get("element") or {}
+        if el.get("role") == "button" and all(type(el.get(k)) is int for k in ("x", "y", "w", "h")):
+            return el["x"], el["y"], el["w"], el["h"]
+    return None
+
+
+def _button_retry(session, cmd):
+    """A Windows planner can retry the same button using a different command.
+
+    A successful post is not proof the app changed. Ask before trying again
+    in either direction, even when the first and second lines look unrelated.
+    """
+    prior = getattr(session, "last_activation", None)
+    if not prior or session.mode != "background" or session.platform != "windows" or not session.target_app:
+        return False
+    task_id, app, at, first = prior
+    if task_id != session.current or app != session.target_app or not 0 <= session.clock.now() - at <= 15:
+        return False
+    second = _activation(cmd)
+    if second is None or len(first) == len(second):
+        return False
+    (x, y), (left, top, w, h) = (first, second) if len(first) == 2 else (second, first)
+    return left <= x < left + w and top <= y < top + h
 
 
 class WireGate(SafetyGate):
@@ -186,12 +218,18 @@ class WireGate(SafetyGate):
         # Escalate only, after every other rule (and after confirmations off):
         # a step that may already have run is never repeated unasked, and a
         # step that asks anyway says so too.
-        if v.action == "deny" or self.rechecked(cmd) is None:
+        if v.action == "deny":
             return v
-        if v.action == "allow":
-            return Verdict("confirm", RECHECK_REASON, v.risk, v.decision_ms, v.backend)
-        if RECHECK_REASON not in v.reason:
-            return Verdict(v.action, f"{v.reason}; {RECHECK_REASON}", v.risk, v.decision_ms, v.backend)
+        reasons = []
+        if self.rechecked(cmd) is not None:
+            reasons.append(RECHECK_REASON)
+        if _button_retry(self.s, cmd):
+            reasons.append(RETRY_REASON)
+        for why in reasons:
+            if v.action == "allow":
+                v = Verdict("confirm", why, v.risk, v.decision_ms, v.backend)
+            elif why not in v.reason:
+                v = Verdict(v.action, f"{v.reason}; {why}", v.risk, v.decision_ms, v.backend)
         return v
 
     async def ask(self, cmd, verdict):
@@ -208,6 +246,8 @@ class WireGate(SafetyGate):
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
         if RECHECK_REASON in verdict.reason:
             what += " (may already have run before you changed the task)"
+        if RETRY_REASON in verdict.reason:
+            what += " (this button may already have been pressed, check the app before repeating)"
         approved = await s.request(
             key,
             "confirm.request",
@@ -387,6 +427,9 @@ class WireSink(Executor):
             return ExecResult(cmd, error=error or "refused by the app")
         if cmd.verb in MUTATING:
             acked = s.clock.now()
+            if s.mode == "background" and s.platform == "windows" and s.target_app:
+                area = _activation(cmd)
+                s.last_activation = (s.current, s.target_app, acked, area) if area and s.current is not None else None
             s.acted.append((acked, cmd.verb, cmd.raw))
             s.action_times.append(
                 dict(
