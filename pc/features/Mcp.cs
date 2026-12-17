@@ -88,7 +88,10 @@ partial class Desktop {
         if(mcpCard==null)return;
         mcpCard.Visibility=Show(McpOpen || (cfg.McpAllowed && !Demo));
         mcpButton.Content=McpOpen?"Disconnect MCP client":"Connect MCP client";
-        mcpFacts.Text=McpOpen?Ui.Facts("MCP connected",mcpApp,ModeNames[mcpMode]):"MCP client not connected";
+        // No fact of its own: the caption says "MCP connected · app" and the companion's fact
+        // line the mode and app, so repeating them here showed each twice (DESIGN.md section 2),
+        // and "not connected" put the companion over its 12 words. The button says the state.
+        mcpFacts.Text="";
     }
     void McpToggle(){
         if(McpOpen)McpClose("");else McpConnect();
@@ -263,7 +266,10 @@ partial class Desktop {
             foreach(var h in approvalHooks){var s=h(plan);if(s!=null && s.StartsWith("Asked by your MCP client"))said=true;}
             mcpTaskId=0;
             if(!said)throw new Exception("The approval does not say an MCP client asked");
-        }finally{cfg.McpAllowed=was;mcpTaskId=0;}
+            // The control repeats no fact the caption or the fact line already shows.
+            McpShow();
+            if(mcpFacts.Text!="" || (string)mcpButton.Content!="Connect MCP client")throw new Exception("The MCP control repeats a fact: "+mcpFacts.Text);
+        }finally{cfg.McpAllowed=was;mcpTaskId=0;McpShow();}
         await Task.Yield();
     }
 }
