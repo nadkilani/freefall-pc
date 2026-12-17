@@ -33,7 +33,7 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from .act.keys import parse_combo
+from .act.keys import command_key, parse_combo
 from .platforms import resolve_platform
 from .commands import MAX_TYPE_CHARS, quote, quote_mark, wrapped
 from .commands import MAX_OPEN_CHARS as MAX_LINK_CHARS
@@ -158,6 +158,12 @@ _REPEAT = re.compile(
     r"|((?:a\s+)?(?:little|tiny|bit|wee)(?:\s+bit)?\s+more))$",
     re.I,
 )
+
+
+# These keys also mean something in the command grammar (a "+" separates
+# keys, a comma separates numbers, a trailing backtick closes inline code):
+# a planned press names them, so the line parses back to the same keys.
+_PRESS_NAMES = {",": "comma", "`": "backtick", "+": "plus"}
 
 
 class InstantError(ValueError):
@@ -413,7 +419,7 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
     if k == "repeat":
         return [f"scroll {x} {y} {_scaled(intent.dx, intent.scale)} {_scaled(intent.dy, intent.scale)}"]
     if k == "press":
-        return ["press " + "+".join(intent.keys)]
+        return ["press " + "+".join(_PRESS_NAMES.get(key) or command_key(key) for key in intent.keys)]
     if k == "type":
         return ["type " + quote(intent.text)]
     if k == "open":

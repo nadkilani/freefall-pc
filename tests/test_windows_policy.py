@@ -150,3 +150,27 @@ def test_windows_cannot_disable_live_hooks(monkeypatch, capsys):
     monkeypatch.setattr(cli, "_run_async", lambda *_: pytest.fail("unexpected live input"))
     assert cli.main(["run", "--live", "--yes-live", "--provider", "ollama:test", "--no-tap"]) == 2
     assert "requires the Esc" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "spoken, expected, vk",
+    [
+        ("Backspace", "backspace", 0x08),
+        ("ctrl+bksp", "control+backspace", 0x08),
+        ("shift backspace", "shift+backspace", 0x08),
+        ("delete", "forwarddelete", 0x2E),
+        ("del", "forwarddelete", 0x2E),
+    ],
+)
+def test_instant_press_keeps_the_delete_direction(spoken, expected, vk):
+    # The planned line is parsed again on this Windows brain: Backspace must
+    # not come back as forward Delete.
+    from freefall import instant
+
+    intent = instant.match("press " + spoken)
+    (line,) = instant.plan(intent, 640, 400)
+    assert line == "press " + expected
+    cmd = parse_line(line)
+    assert cmd.args["keys"] == list(intent.keys)
+    events = plan_events(cmd, None, HeldState())
+    assert [windows.VK_NAMES[e.key] for e in events if e.key not in keys.MODIFIERS] == [vk, vk]

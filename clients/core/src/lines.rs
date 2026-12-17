@@ -208,13 +208,26 @@ fn typed(text: String) -> Result<String, String> {
     }
 }
 
+/// The brain spells these keys by name so its lines parse back the same.
+fn named(key: &str) -> String {
+    match key {
+        "plus" => "+",
+        "comma" => ",",
+        "backtick" => "`",
+        k => k,
+    }
+    .into()
+}
+
 /// `cmd+shift+t`, `ctrl + t`, `cmd++` (cmd and "+").
 fn combo(rest: &str) -> Result<Vec<String>, String> {
     if !rest.contains('+') {
-        return Ok(vec![tokens(rest).next().ok_or("missing key")?.to_ascii_lowercase()]);
+        return Ok(vec![named(
+            &tokens(rest).next().ok_or("missing key")?.to_ascii_lowercase(),
+        )]);
     }
     let text = rest.split_whitespace().collect::<String>().to_ascii_lowercase();
-    let mut keys: Vec<String> = text.split('+').map(String::from).collect();
+    let mut keys: Vec<String> = text.split('+').map(named).collect();
     if text.ends_with("++") {
         keys.truncate(keys.len() - 2);
         keys.push("+".into());
@@ -427,6 +440,14 @@ mod tests {
         );
         assert_eq!(parse("release all").unwrap(), Line::Release { key: "all".into() });
         assert!(parse("hold mouse sideways").is_err());
+    }
+
+    #[test]
+    fn reads_named_punctuation_as_keys() {
+        for (name, key) in [("plus", "+"), ("comma", ","), ("backtick", "`")] {
+            assert_eq!(combo(name).unwrap(), [key]);
+            assert_eq!(combo(&format!("control+{name}")).unwrap(), ["control", key]);
+        }
     }
 
     /// Lines the Python parser accepts and sends on unchanged.
