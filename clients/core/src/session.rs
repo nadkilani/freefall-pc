@@ -142,13 +142,17 @@ fn refusal_hint(events: &[plan::PlannedEvent]) -> Option<&'static str> {
     }
 }
 
-/// The contiguous run of identical private observations. Keep only the latest
-/// image, even for a long review. A change and subsequent revert starts a new run.
+/// The contiguous run of private observations with the same layout: the same
+/// region, frame size and element table. Pixels may differ inside a run (a
+/// blinking caret, a spinner, a video), so a step planned on any frame of the
+/// run still means the same controls. `jpeg` is the latest image and `still`
+/// says whether it equals the one before, which only paces the refresh.
 struct StableView {
     first: u32,
     mapping: Mapping,
     table: u32,
     jpeg: Vec<u8>,
+    still: bool,
 }
 
 pub struct Client<T: Transport> {
@@ -453,16 +457,21 @@ impl<T: Transport> Client<T> {
             self.send_table(target, seq, plan.region, size)?;
             let mapping = Mapping { region: plan.region, frame: size };
             self.last_frame_bytes = frame.jpeg.len() as u64;
-            let same = self.stable.as_ref().is_some_and(|view| {
-                view.mapping == mapping && view.table == self.table_serial && view.jpeg == frame.jpeg
-            });
-            if !same {
-                self.stable = Some(StableView {
-                    first: seq,
-                    mapping,
-                    table: self.table_serial,
-                    jpeg: frame.jpeg,
-                });
+            let serial = self.table_serial;
+            match self.stable.as_mut().filter(|view| view.mapping == mapping && view.table == serial) {
+                Some(view) => {
+                    view.still = view.jpeg == frame.jpeg;
+                    view.jpeg = frame.jpeg;
+                }
+                None => {
+                    self.stable = Some(StableView {
+                        first: seq,
+                        mapping,
+                        table: serial,
+                        jpeg: frame.jpeg,
+                        still: false,
+                    });
+                }
             }
         }
         Ok(true)
@@ -631,7 +640,7 @@ impl<T: Transport> Client<T> {
 
     pub(crate) fn refresh_interval(&self, idle: &mut u32) -> Duration {
         let Some(view) = &self.stable else { return Duration::from_secs(1); };
-        let same = view.first < self.seq;
+        let same = view.still;
         *idle = if same { (*idle + 1).min(4) } else { 0 };
         // No capture queue. At most four scheduled grabs/s and roughly 2 MiB/s.
         let ms = [250, 350, 550, 900, 1500][*idle as usize];
@@ -887,7 +896,7 @@ impl<T: Transport> Client<T> {
     }
 
     // Re-read only the private surface. A missing observation, different layout,
-    // changed form value or replaced process invalidates a reviewed action.
+    // changed form value or replaced process invalidates an action.
     fn recheck(&mut self, seq: u32) -> Result<(), String> {
         let target = self.binding().ok_or("no_target_app")?;
         self.b.capture.refresh();
@@ -908,7 +917,9 @@ impl<T: Transport> Client<T> {
         }
         let fresh = self.b.capture.grab(display, &plan);
         let fresh = fresh.map_err(|why| read_failed(&mut self.log, "grab", why))?;
-        if !self.guard.allow(fresh.owner, self.b.probe.as_ref()) || fresh.jpeg != view.jpeg {
+        // Pixels may differ from the planned frame (a caret blinks); the
+        // process that owns the window and the element table below may not.
+        if !self.guard.allow(fresh.owner, self.b.probe.as_ref()) {
             return Err("stale_target".into());
         }
         let tree = self.b.ax.tree(target, plan.region, mapping.frame);
@@ -1540,7 +1551,7 @@ mod tests {
                 // A new view every frame: each starts its own run.
                 client.seq = n;
                 client.last_frame_bytes = size as u64;
-                client.stable = Some(StableView { first: n, mapping: m, table: n, jpeg: vec![n as u8; size] });
+                client.stable = Some(StableView { first: n, mapping: m, table: n, jpeg: vec![n as u8; size], still: false });
                 frames += 1;
                 bytes += size as u64;
                 let mut idle = 0;
@@ -1557,7 +1568,7 @@ mod tests {
         // A screen that stopped changing backs off to one frame every 1.5 s.
         client.seq = 2;
         client.last_frame_bytes = 1_000;
-        client.stable = Some(StableView { first: 1, mapping: m, table: 1, jpeg: vec![1; 1_000] });
+        client.stable = Some(StableView { first: 1, mapping: m, table: 1, jpeg: vec![1; 1_000], still: true });
         let mut idle = 4;
         assert_eq!(client.refresh_interval(&mut idle), Duration::from_millis(1500));
     }

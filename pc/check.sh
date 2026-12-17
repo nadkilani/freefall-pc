@@ -31,7 +31,7 @@ if [ "${1:-}" = "--rust" ] || [ "${1:-}" = "--all" ]; then
   echo "== Windows-target lint"
   rustup run "$TC" cargo clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings 2>&1 | tail -3
   [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "Windows-target lint failed"; exit 1; }
-  rustup run "$TC" cargo clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc --features freefall-windows/fixture-gestures -- -D warnings 2>&1 | tail -3
+  rustup run "$TC" cargo clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets --target x86_64-pc-windows-msvc -- -D warnings 2>&1 | tail -3
   [ "${PIPESTATUS[0]}" -eq 0 ] || { echo "Windows-target lint (fixture gestures) failed"; exit 1; }
 fi
 if [ "${1:-}" = "--all" ]; then

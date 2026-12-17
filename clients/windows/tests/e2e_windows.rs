@@ -2033,7 +2033,7 @@ fn color_window() -> ColorWindow {
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW, MSG,
         PostQuitMessage, RegisterClassW, SW_SHOWNOACTIVATE, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY,
-        WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_BORDER, WS_EX_NOACTIVATE, WS_POPUP,
+        WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_CAPTION, WS_OVERLAPPED,
     };
     use windows::core::w;
 
@@ -2086,10 +2086,13 @@ fn color_window() -> ColorWindow {
             RegisterClassW(&wc);
             // Inside the runner's 1024x768 desktop.
             let main = CreateWindowExW(
-                WS_EX_NOACTIVATE,
+                // An ordinary titled window: Windows refuses to capture a
+                // popup that cannot be activated ("Could not capture the
+                // given window").
+                Default::default(),
                 class,
                 w!("Freefall Color Test"),
-                WS_POPUP | WS_BORDER,
+                WS_OVERLAPPED | WS_CAPTION,
                 600,
                 120,
                 240,
