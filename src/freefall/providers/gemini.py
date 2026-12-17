@@ -109,6 +109,10 @@ class GeminiProvider:
                         status = err.get("status", "unknown")
                         detail = redact_provider_text(str(err.get("message") or ""))[:200]
                         raise ProviderError(f"Gemini error: {status}" + (f": {detail}" if detail else ""))
+                    block = (ev.get("promptFeedback") or {}).get("blockReason")
+                    if block and block != "BLOCK_REASON_UNSPECIFIED":
+                        # Otherwise the brain only says "the planner returned no text".
+                        raise ProviderError(f"Gemini blocked the prompt ({str(block)[:40]})")
                     for cand in ev.get("candidates", []):
                         # The cut can come with the last fragment: yield it, then say so.
                         cut_off = cut_off or cand.get("finishReason") == "MAX_TOKENS"
