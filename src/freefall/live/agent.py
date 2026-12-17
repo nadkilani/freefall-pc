@@ -461,7 +461,8 @@ def act_failed(status: str) -> bool:
 class LiveAgent:
     # The same act within this many seconds of its success, with no new user
     # input since, is the model repeating a step it was told is done (seen
-    # 0.35 to 1.0 s later, when a new frame may already have gone out).
+    # 0.35 to 1.0 s later, when a new frame may already have gone out). After
+    # it, the same act runs again.
     REPEAT_WINDOW_S = 2.0
     # Screen lists: at most one per this many seconds (a number that cannot
     # be found sends a fresh one at once).
@@ -526,8 +527,9 @@ class LiveAgent:
         self.denials = 0
         self.last_act_t: float | None = None
         # The last act batch that succeeded, with the frames sent and the user
-        # inputs heard by then: the same batch again before either changes is
-        # the model repeating a step it already saw done (a second Send).
+        # inputs heard by then, and when: the same batch again within
+        # REPEAT_WINDOW_S and before the user says anything is the model
+        # repeating a step it already saw done (a second Send).
         self.frames_out = 0
         self.user_inputs = 0
         self._last_act: tuple[tuple[str, ...], int, int, float] | None = None
@@ -1289,8 +1291,10 @@ class LiveAgent:
                 last is not None
                 and last[0] == key
                 and last[2] == self.user_inputs
-                # no new frame since, or a new frame but within the window
-                and (last[1] == self.frames_out or self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S)
+                # One rule: within the window. After it the same act runs
+                # again, also when no new frame went out (the person waits
+                # for the model to press Next again, saying nothing).
+                and self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S
             ):
                 return await self._repeated(batch)
             self._last_act = None
@@ -1320,9 +1324,9 @@ class LiveAgent:
         return {"ok": True, "done": done, "note": ACT_DONE}
 
     async def _repeated(self, batch) -> dict:
-        """The same act again with no new user input since it succeeded, and
-        no new frame or within REPEAT_WINDOW_S: not run. The newest frame
-        goes to the model instead."""
+        """The same act again within REPEAT_WINDOW_S of its success, with no
+        new user input since: not run. The newest frame goes to the model
+        instead."""
         self.repeats_skipped += 1
         self.trace.append({"t": round(self.s.clock.now(), 3), "repeat_skipped": list(batch)})
         f = self.s.ring.newest()

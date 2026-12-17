@@ -1,7 +1,11 @@
 """A Live model that calls the same act again right after it succeeded (seen with
 real Live models: click @"Send", the result, then click @"Send button" half a
 second later) does not run it twice. The same act runs again once the model has
-been sent a new frame or the user has said or typed something since."""
+been sent a new frame or the user has said or typed something since.
+
+One rule: the same act within REPEAT_WINDOW_S (2 s) of its success, with no new
+user input since, is skipped. After the window it runs, also when no new frame
+went out (the person waits for the model to press Next again)."""
 
 import asyncio
 from contextlib import contextmanager
@@ -88,6 +92,20 @@ def test_a_repeat_after_a_new_frame_and_the_window_runs():
         key, frames, inputs, t = a._last_act
         a._last_act = (key, frames, inputs, t - a.REPEAT_WINDOW_S - 0.1)  # its success was a while ago
         return await a.tool_act(['click @"Send"'])
+
+    assert asyncio.run(run())["note"] == ACT_DONE
+    assert act.await_count == 2
+
+
+def test_a_repeat_after_the_window_runs_even_with_no_new_frame():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(['click @"Next"'])
+        key, frames, inputs, t = a._last_act
+        a._last_act = (key, frames, inputs, t - a.REPEAT_WINDOW_S - 0.1)
+        assert a.frames_out == frames  # nothing went out since
+        return await a.tool_act(['click @"Next"'])
 
     assert asyncio.run(run())["note"] == ACT_DONE
     assert act.await_count == 2
