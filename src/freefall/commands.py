@@ -634,8 +634,6 @@ def parse_line(
             return bad("press needs KEY[+KEY]")
         if _trailing_command(tokens[1:]):
             return bad("press takes one combo and nothing after it: send one command per line")
-        if "+" not in rest and _extra_keys(tokens[1:]):
-            return bad("press takes one combo; join keys pressed together with + or send one press per line")
         combo = parse_combo(rest.replace(" ", "")) if "+" in rest else parse_combo(tokens[0])
         if combo is None:
             # An element id without its "#": small models write `press 35` and
@@ -644,6 +642,8 @@ def parse_line(
             if elements is not None and 1 <= n <= MAX_ELEMENT_ID and isinstance(elements.get(n), dict):
                 return bad(f"unknown key in {rest!r}; to press element #{n} write press #{n}")
             return bad(f"unknown key in {rest!r}")
+        if "+" not in rest and _extra_keys(tokens[1:]):
+            return bad("press takes one combo; join keys pressed together with + or send one press per line")
         return Command("press", {"keys": combo}, raw, index)
 
     if verb in {"hold", "release"}:

@@ -800,17 +800,15 @@ pub fn parse_line(
             if trailing_command(&tokens[1..]) {
                 return bad("press takes one combo and nothing after it: send one command per line".into());
             }
-            if !rest.contains('+') && extra_keys(&tokens[1..], windows_keys) {
-                return bad(
-                    "press takes one combo; join keys pressed together with + or send one press per line".into(),
-                );
-            }
             let combo = if rest.contains('+') {
                 parse_combo(&rest.replace(' ', ""), windows_keys)
             } else {
                 parse_combo(tokens[0], windows_keys)
             };
             match combo {
+                Some(_) if !rest.contains('+') && extra_keys(&tokens[1..], windows_keys) => bad(
+                    "press takes one combo; join keys pressed together with + or send one press per line".into(),
+                ),
                 Some(keys) => cmd("press", args! {"keys" => keys}),
                 None => {
                     // An element id without its "#": `press 35` for element #35.
