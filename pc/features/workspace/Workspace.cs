@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Interop;
 
 partial class Desktop {
@@ -75,6 +76,7 @@ partial class Desktop {
         readonly StackPanel results=new StackPanel(), extras=new StackPanel();
         readonly WrapPanel actions=new WrapPanel();
         readonly TextBlock status=Ui.Note("");
+        readonly TextBlock unsaved=Ui.FactLine("Unsaved edits");
         Notebook.Note active;
         string editSource="Editor";
 
@@ -110,8 +112,12 @@ partial class Desktop {
             DockPanel.SetDock(bottom,Dock.Bottom);main.Children.Add(bottom);
             bottom.Children.Add(extras);
             var controls=new WrapPanel{Margin=Theme.Above};
-            controls.Children.Add(Ui.Primary("Save note","Save note",SaveNote));
+            var save=Ui.Primary("Save note","Save note",SaveNote);save.ToolTip="Save note (Ctrl + S)";
+            controls.Children.Add(save);
             controls.Children.Add(Ui.Plain("Delete","Delete this note",delegate{Delete(false);}));
+            unsaved.VerticalAlignment=VerticalAlignment.Center;controls.Children.Add(unsaved);
+            title.TextChanged+=delegate{ShowUnsaved();};editor.TextChanged+=delegate{ShowUnsaved();};
+            ShowUnsaved();
             bottom.Children.Add(controls);bottom.Children.Add(status);
             editor.Height=Double.NaN;editor.VerticalAlignment=VerticalAlignment.Stretch;
             main.Children.Add(editor);
@@ -120,7 +126,13 @@ partial class Desktop {
                 Draft("Last answer",lastReply);
             });
             search.TextChanged+=delegate{RefreshNotes();};
-            Closing+=(s,e)=>{if(!Discard())e.Cancel=true;};
+            PreviewKeyDown+=(s,e)=>{
+                if(Keyboard.Modifiers!=ModifierKeys.Control || (e.Key!=Key.S && e.Key!=Key.N))return;
+                e.Handled=true;
+                if(e.IsRepeat)return;
+                if(e.Key==Key.S)SaveNote();else OpenNote(null);
+            };
+            Closing+=(s,e)=>{if(!CanLeaveDraft())e.Cancel=true;};
             InitHistory();InitTeaching();InitCoach();InitTeam();
             RefreshNotes();Tell(preview?"Offline preview. Start with a sample brief.":"Start a note or bring in the last answer.");
         }
@@ -185,7 +197,26 @@ partial class Desktop {
         bool Dirty(){
             return title.Text.Trim()!=(active==null?"":active.Title) || editor.Text!=(active==null?"":active.Body);
         }
-        bool Discard(){return !Dirty() || Ask("Discard your unsaved edits?");}
+        void ShowUnsaved(){unsaved.Visibility=Desktop.Show(Dirty());}
+        bool CanLeaveDraft(){
+            if(!Dirty())return true;
+            var view=Sheet("Unsaved edits");
+            view.MinHeight=0;view.Width=Theme.PracticeWidth;view.SizeToContent=SizeToContent.Height;
+            var pane=new StackPanel{Margin=Theme.WindowPad};view.Content=pane;
+            pane.Children.Add(Ui.Text("Save changes before leaving?",Theme.SayLarge,Token.Ink));
+            pane.Children.Add(Ui.Note("Save keeps this note in the encrypted workspace. Discard loses the unsaved edits."));
+            var buttons=new WrapPanel{Margin=Theme.Above};pane.Children.Add(buttons);
+            bool save=false;
+            buttons.Children.Add(Ui.Primary("Save note","Save note",delegate{save=true;view.DialogResult=true;}));
+            buttons.Children.Add(Ui.Plain("Discard edits","Discard unsaved edits",delegate{view.DialogResult=true;}));
+            var cancel=Ui.Secondary("Keep editing","Keep editing",delegate{view.DialogResult=false;});
+            cancel.IsCancel=true;buttons.Children.Add(cancel);
+            view.Loaded+=delegate{cancel.Focus();};
+            if(view.ShowDialog()!=true)return false;
+            if(!save)return true;
+            SaveNote(true);
+            return !Dirty();
+        }
         void RefreshNotes(){
             results.Children.Clear();
             foreach(var note in book.Find(search.Text)){
@@ -198,29 +229,39 @@ partial class Desktop {
             if(results.Children.Count==0)results.Children.Add(Ui.Note(search.Text==""?"No saved notes yet.":"No matching notes."));
         }
         void OpenNote(Notebook.Note note){
-            if(!Discard())return;
+            if(!CanLeaveDraft())return;
+            // A save replaces the notebook snapshot, including other notes.
+            if(note!=null){
+                string id=note.Id;
+                note=book.Find("").FirstOrDefault(n=>n.Id==id);
+                if(note==null){Tell("This note is no longer available.");return;}
+            }
             active=note;
             editSource="Editor";
             title.Text=note==null?"":note.Title;
             editor.Text=note==null?"":note.Body;
-            ResetUndo();
+            ResetUndo();ShowUnsaved();
             Tell(note==null?"New note.":"Saved on this PC.");
             if(note==null)title.Focus();else editor.Focus();
         }
         void Draft(string name,string body){
             if(body.Length>editor.MaxLength){Tell("This answer is too long for a note.");return;}
-            if(!Discard())return;
+            if(!CanLeaveDraft())return;
             active=null;editSource="Imported draft";title.Text=name;editor.Text=body;ResetUndo();
+            ShowUnsaved();
             Tell("Review this draft and save it to keep it.");
         }
-        void SaveNote(){
+        void SaveNote(){SaveNote(false);}
+        void SaveNote(bool keepSearch){
             if(String.IsNullOrWhiteSpace(title.Text)){Tell("Give the note a title.");title.Focus();return;}
             if(!Dirty()){Tell("No changes to save.");return;}
             if(!ReviewEdit())return;
             try{
                 active=book.Save(active,title.Text,editor.Text,editSource);
                 editSource="Editor";
-                title.Text=active.Title;search.Clear();RefreshNotes();Tell("Saved version "+active.Number+" on this PC.");
+                title.Text=active.Title;
+                if(!keepSearch)search.Clear();
+                RefreshNotes();ShowUnsaved();Tell("Saved version "+active.Number+" on this PC.");
             }catch(Exception){Tell("Could not save. Your draft is still open. Check storage or shorten the note.");}
         }
         bool ReviewEdit(){
@@ -238,7 +279,7 @@ partial class Desktop {
                 book.Remove(all?null:active);
                 active=null;editSource="Editor";
                 if(!keep){title.Clear();editor.Clear();}
-                ResetUndo();
+                ResetUndo();ShowUnsaved();
                 search.Clear();RefreshNotes();Tell(keep?"Deleted. Your unsaved draft is still open.":"Deleted from the workspace.");
             }catch(Exception){Tell("Could not delete. Check storage and try again.");}
         }
