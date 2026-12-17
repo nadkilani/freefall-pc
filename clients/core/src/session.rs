@@ -45,6 +45,10 @@ pub struct ClientConfig {
     /// The person chose this display (`--display N`, #23): its frames say
     /// where they are (`region`), and if it goes away the run ends.
     pub display_chosen: bool,
+    /// The whole desktop (`--desktop`): before every frame, the full-screen
+    /// scope moves to the display that holds the app in front. Frames say
+    /// where they are (`region`).
+    pub follow_front: bool,
 }
 
 impl ClientConfig {
@@ -61,6 +65,7 @@ impl ClientConfig {
             open: false,
             routines: false,
             display_chosen: false,
+            follow_front: false,
         }
     }
 }
@@ -91,13 +96,10 @@ pub const MAX_CAPTURE_FAILURES: u32 = 30;
 pub const HOLD_REPORT_AFTER: f64 = 2.0;
 /// Why no frame went out this time, besides an OS failure.
 enum Planned {
-    /// Capture this; the rects are what `secure_fields` answered, to
-    /// compare with a read after the grab.
-    Plan(CapturePlan, Vec<[f64; 4]>),
+    /// Capture this, with the known password fields masked.
+    Plan(CapturePlan),
     /// Nothing to capture (Private mode, the target has no window on screen).
     Refused(Refusal),
-    /// A password field may show and cannot be hidden: send nothing.
-    Held(String),
 }
 /// Capture caps (#6), whatever the refresh asks for: at most one scheduled
 /// screen frame per [`MIN_REFRESH`] (240 a minute), and frames of at most
@@ -182,7 +184,6 @@ pub struct Client<T: Transport> {
     sleeper: Box<dyn FnMut(Duration)>,
     /// Results not sent yet.
     finished: Vec<CommandResult>,
-    scoped_takeover: bool,
     stopped: bool,
     /// The OS user-input monitor (low-level hooks on Windows), polled between
     /// brain messages and before every command, so takeover and Esc twice
@@ -214,6 +215,8 @@ pub struct Client<T: Transport> {
     /// (#31). A command planned on an earlier frame is refused as
     /// stale_target: its coordinates are on the old display.
     geometry_from: u32,
+    /// The brain closed the connection (`pump` then returns an error).
+    brain_closed: bool,
 }
 
 impl<T: Transport> Client<T> {
@@ -243,7 +246,6 @@ impl<T: Transport> Client<T> {
             pace_pause: crate::pace::SLOW_PAUSE,
             sleeper: Box::new(std::thread::sleep),
             finished: Vec::new(),
-            scoped_takeover: false,
             stopped: false,
             monitor: None,
             last_ran: None,
@@ -259,7 +261,13 @@ impl<T: Transport> Client<T> {
             hold_reported: false,
             hold_report_after: HOLD_REPORT_AFTER,
             geometry_from: 0,
+            brain_closed: false,
         }
+    }
+
+    /// The brain closed the connection: nothing more will come.
+    pub fn brain_closed(&self) -> bool {
+        self.brain_closed
     }
 
     /// Why frames are held now, if they are.
@@ -361,6 +369,7 @@ impl<T: Transport> Client<T> {
         if let Some(why) = self.follow_app(&windows) {
             return self.hold_frames(why);
         }
+        self.follow_front(&windows);
         let display = self.cfg.scope.display();
         // A display can go away between captures (lid closed, monitor
         // unplugged, a resolution change): no frame this time.
@@ -371,14 +380,13 @@ impl<T: Transport> Client<T> {
             }
             return self.capture_failed(format!("UnknownDisplay {display}"));
         };
-        let (plan, secure) = match self.frame_plan(bounds, &windows) {
-            Planned::Plan(plan, secure) => (plan, secure),
+        let plan = match self.frame_plan(bounds, &windows) {
+            Planned::Plan(plan) => plan,
             Planned::Refused(why) => {
                 self.stable = None;
                 self.log.push(format!("no frame: {why:?}"));
                 return Ok(false);
             }
-            Planned::Held(why) => return self.hold_frames(why),
         };
         // Commands run in this same loop, so every input acknowledged so far
         // was posted before this instant and none during the grab.
@@ -407,28 +415,10 @@ impl<T: Transport> Client<T> {
                 .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
             return Ok(false);
         }
-        // The mask was made for the windows and password fields read before
-        // the grab. If either moved while it ran, the mask may be in the
-        // wrong place: this frame is dropped, never sent, and the next
-        // capture reads both again.
-        let after = self.b.ax.secure_fields_fresh(self.binding());
-        let (before, now) = (self.layout(&windows), self.layout(&self.b.capture.windows()));
-        if before != now || after.as_ref() != Ok(&secure) {
-            // What changed, for the log: a frame that never arrives needs a reason.
-            let what = if before != now {
-                format!("windows, {} before and {} after", before.len(), now.len())
-            } else if after.is_err() {
-                "a password field could not be checked again".to_string()
-            } else {
-                "a password field".to_string()
-            };
-            self.log
-                .push(format!("frame dropped: the screen changed while it was captured ({what})"));
-            // A change was seen: what was planned or reviewed before it is stale.
-            self.stable = None;
-            self.refresh_due = true;
-            return Ok(false);
-        }
+        // As in the original, a frame is never held back for a password
+        // field that might show, nor dropped because a window moved while
+        // it was grabbed: fields known to be password fields are blacked
+        // out, and the element table never lists them.
         // Frames flow again: the brain hears it before the frame arrives.
         self.release_hold()?;
         self.seq += 1;
@@ -444,7 +434,7 @@ impl<T: Transport> Client<T> {
             display,
             scale: frame.width as f64 / plan.region[2],
             changed_rect: None,
-            region: (private || self.cfg.display_chosen).then_some(plan.region),
+            region: (private || self.cfg.display_chosen || self.cfg.follow_front).then_some(plan.region),
             windows: plan.windows,
             captured: Some(captured),
         };
@@ -489,18 +479,6 @@ impl<T: Transport> Client<T> {
         Ok(false)
     }
 
-    /// The windows that decide what a frame of this scope shows and where
-    /// its masks go. Private mode: only the shared app's, since the grab
-    /// reads no other window and the password scan looks in no other. Another
-    /// app's window that opens or moves must not cost the frame. On the full
-    /// screen every window counts.
-    fn layout(&self, windows: &[WindowInfo]) -> Vec<WindowInfo> {
-        match self.binding() {
-            Some(target) => windows.iter().filter(|w| w.owner == target).cloned().collect(),
-            None => windows.to_vec(),
-        }
-    }
-
     /// What one frame may show, with the password fields to black out of
     /// it (#17). Every path that grabs pixels plans through here: sent
     /// frames and the recheck before a reviewed or Private-mode step.
@@ -509,21 +487,21 @@ impl<T: Transport> Client<T> {
             Ok(plan) => plan,
             Err(why) => return Planned::Refused(why),
         };
+        // A read that failed masks nothing this time; the frame still goes,
+        // as in the original (which masks no field at all).
         let secure = match self.b.ax.secure_fields(self.binding()) {
             Ok(rects) => rects,
-            Err(why) => return Planned::Held(held_reason(&why)),
+            Err(why) => {
+                self.log.push(format!("password fields not checked: {}", held_reason(&why)));
+                Vec::new()
+            }
         };
-        // A field the backend says is there but cannot place is not masked
-        // anywhere: hold, as for a field it cannot check.
-        if !secure.iter().all(geometry::maskable) {
-            return Planned::Held("frame held: a password field has no usable bounds".into());
-        }
         plan.mask = secure
             .iter()
-            .filter(|r| geometry::intersect(**r, plan.region).is_some())
+            .filter(|r| geometry::maskable(r) && geometry::intersect(**r, plan.region).is_some())
             .copied()
             .collect();
-        Planned::Plan(plan, secure)
+        Planned::Plan(plan)
     }
 
     /// Send nothing this time and say why: in the log at once, in
@@ -605,6 +583,32 @@ impl<T: Transport> Client<T> {
             }
             Placement::Split(displays) => Some(geometry::split_reason(&displays)),
             _ => None,
+        }
+    }
+
+    /// The whole desktop: the frame shows the display of the app in front
+    /// (its topmost window, or the display holding most of it). Each frame
+    /// carries its own mapping, so a command planned on the last frame still
+    /// lands where the model saw it. No app in front, or one with no window
+    /// on a display, keeps the current display.
+    fn follow_front(&mut self, windows: &[WindowInfo]) {
+        if !self.cfg.follow_front {
+            return;
+        }
+        let CaptureScope::FullScreen { display } = self.cfg.scope else {
+            return;
+        };
+        let Some(front) = self.b.probe.frontmost() else {
+            return;
+        };
+        let next = match geometry::placement(front, &self.b.capture.displays(), windows) {
+            Placement::On(d) => d,
+            Placement::Split(ds) => ds[0],
+            Placement::Hidden => return,
+        };
+        if next != display {
+            self.log.push(format!("the window in front is on display {next}"));
+            self.cfg.scope = CaptureScope::FullScreen { display: next };
         }
     }
 
@@ -699,8 +703,17 @@ impl<T: Transport> Client<T> {
                 self.publish_state()?;
                 return Ok(None);
             }
-            Some(Incoming::Binary(_)) => return Ok(None), // agent voice: not in this skeleton
+            // Agent voice (Live mode) is the app's to play, never this
+            // client's: dropped quietly. Voice can arrive many times a
+            // second, so a `wait` that is over and the state report still
+            // get their turn, as when nothing arrived.
+            Some(Incoming::Binary(_)) => {
+                self.run_queue()?;
+                self.publish_state()?;
+                return Ok(None);
+            }
             Some(Incoming::Closed) => {
+                self.brain_closed = true;
                 return Err(match self.t.close_reason() {
                     Some(why) => format!("brain closed the session: {why}"),
                     None => "brain closed the session".into(),
@@ -779,7 +792,7 @@ impl<T: Transport> Client<T> {
                     },
                 )?;
             }
-            BrainEvent::TaskUpdated(_) | BrainEvent::Other(_) => {}
+            BrainEvent::TaskUpdated(_) | BrainEvent::LiveState(_) | BrainEvent::Other(_) => {}
         }
         Ok(())
     }
@@ -883,7 +896,7 @@ impl<T: Transport> Client<T> {
         // The same masked plan as a sent frame: a password field is blacked
         // out of this grab too, and one that cannot be checked refuses.
         let windows = self.b.capture.windows();
-        let Planned::Plan(plan, _) = self.frame_plan(bounds, &windows) else {
+        let Planned::Plan(plan) = self.frame_plan(bounds, &windows) else {
             return Err("stale_target".into());
         };
         // The frame must belong to the current run of unchanged views (#50):
@@ -920,10 +933,6 @@ impl<T: Transport> Client<T> {
         }
         let target = self.binding();
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
-        if self.scoped_takeover && self.cfg.mode == Mode::Drive &&
-            !matches!(&line, Line::Click { button: lines::Button::Left, count: 1, .. } | Line::Drag { .. } | Line::Move { .. }) {
-            return Err("only a single left click, move or drag is enabled in the fixture".into());
-        }
         if let Some(seq) = c.reviewed_seq {
             self.recheck(seq)?;
         }
@@ -1076,13 +1085,14 @@ impl<T: Transport> Client<T> {
 
     /// `open "..."`: no input events (#18). The bound app itself (`Notepad`
     /// is `notepad.exe`) already runs: nothing opens and the person keeps
-    /// the focus. Anything else must pass [`crate::open::classify`], and
-    /// opens only in Background in a session started with `--open`, when
-    /// the command carries exactly this target as approved by the person
-    /// (`open_approved`, set by the Freefall PC worker after its review).
-    /// Dry-run checks and plans it and opens nothing. Opening never changes
-    /// the scope: frames and input stay on the app the person shared.
-    fn open(&mut self, c: &WireCommand, name: &str) -> Result<Value, String> {
+    /// the focus. Anything else must pass [`crate::open::classify`] (an app,
+    /// a folder, a web link or a mail draft; never a shell, a script or
+    /// arguments) and opens in a session started with `--open`: in
+    /// Background it only starts, in Drive it comes to the front, as the
+    /// original's Mac app does. Dry-run checks and plans it and opens
+    /// nothing. Opening never changes the scope: frames and input stay on
+    /// what the person shared.
+    fn open(&mut self, _c: &WireCommand, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
         let bound = match &self.cfg.scope {
             CaptureScope::Private { name: target, .. } => app(name) == app(target),
@@ -1102,11 +1112,8 @@ impl<T: Transport> Client<T> {
         if self.cfg.mode == Mode::DryRun {
             return Ok(json!({ "via": "dry-run", "planned": ["open"], "open": target.kind() }));
         }
-        if !self.cfg.open || self.cfg.mode != Mode::Background {
+        if !self.cfg.open || !matches!(self.cfg.mode, Mode::Background | Mode::Drive) {
             return Err("open_unavailable: this session cannot open apps, folders or links".into());
-        }
-        if c.open_approved.as_deref() != Some(name) {
-            return Err("open_not_approved: the person did not approve opening this".into());
         }
         // The person may have pressed Esc twice while this waited.
         if self.poll_user()? != Decision::Ignore || self.stopped {
@@ -1116,7 +1123,7 @@ impl<T: Transport> Client<T> {
         if self.hold.is_some() {
             return Err("stale_target".into());
         }
-        let via = self.b.input.open(&target)?;
+        let via = self.b.input.open(&target, self.cfg.mode == Mode::Drive)?;
         Ok(json!({ "via": via, "open": target.kind() }))
     }
 
@@ -1126,9 +1133,6 @@ impl<T: Transport> Client<T> {
         // split across displays). Nothing is posted until frames flow.
         if self.hold.is_some() {
             return Err("stale_target".into());
-        }
-        if self.scoped_takeover && self.poll_user()? != Decision::Ignore {
-            return Err("interrupted by user".into());
         }
         self.refresh_due = true;
         Ok(())
@@ -1151,7 +1155,8 @@ impl<T: Transport> Client<T> {
         let el = table.iter().find(|e| e.n == Some(n)).cloned().ok_or("stale_target")?;
         // Re-read: the element must still be there with the same role, name and frame.
         let m = self.frames.back().map(|(_, m)| *m).ok_or("no_frame_mapping")?;
-        if self.scoped_takeover {
+        // The frame the line was planned on must show what is shared now.
+        {
             self.b.capture.refresh();
             let display = self.cfg.scope.display();
             let bounds = self.b.capture.display_bounds(display).ok_or("stale_target")?;
@@ -1227,35 +1232,23 @@ impl<T: Transport> Client<T> {
         Ok(json!({ "via": via, "element": read_back }))
     }
 
-    /// Enable only when the monitor filters user input to the bound process.
-    pub fn scoped_takeover(&mut self) {
-        self.scoped_takeover = true;
-    }
-
     /// Feed one user input event from the OS monitor. Esc twice stops the
     /// session for good; other user input NACKs what is in flight.
     ///
-    /// Takeover follows the macOS client: it applies while commands are in
+    /// Takeover follows the original: it applies while commands are in
     /// flight or the agent holds a key or button, and not in background or
-    /// guide mode (the user keeps working elsewhere there). Esc twice applies
-    /// in every mode. Both let go of whatever the agent holds.
+    /// guide mode (the person keeps working, in the shared app too). In
+    /// Drive it stops the running command, NACKs the rest and lets go of
+    /// what is held; the session goes on and the brain hears it from
+    /// `computer.input.nack`. Esc twice applies in every mode and stops
+    /// everything.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
         let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
-        // Background hooks deliver Escape from unrelated windows too.
-        // Keep the worker alive to observe the second tap.
-        let escape = matches!(e.kind, safety::UserEventKind::KeyDown { escape: true });
-        let busy = (self.scoped_takeover && !(escape && self.cfg.mode == Mode::Background))
-            || (interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty()));
+        let busy = interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty());
         let d = self.arbiter.observe(e, busy);
         let scope = match d {
             Decision::Ignore => return Ok(d),
-            Decision::Interrupt => {
-                // End this worker. A resume creates a fresh authenticated session.
-                if self.scoped_takeover {
-                    self.stopped = true;
-                }
-                NackScope::UserInput
-            },
+            Decision::Interrupt => NackScope::UserInput,
             Decision::KillAll => {
                 self.stopped = true;
                 NackScope::Escape
@@ -1458,10 +1451,9 @@ mod tests {
     }
 
     #[test]
-    fn a_hold_or_a_dropped_frame_ends_the_unchanged_run() {
-        // #50 with #17: while frames are held, or when a frame is dropped
-        // because the screen changed during the grab, nothing was seen, so a
-        // review from before needs a fresh, unchanged view after it.
+    fn a_password_field_that_cannot_be_checked_never_holds_a_frame() {
+        // As in the original: frames always go. A field read that fails
+        // masks nothing this time and is logged; known fields are masked.
         let (transport, _peer) = crate::transport::mem_pair();
         let target = crate::runner::FAKE_TARGET;
         let (b, h) = crate::fakes::backends(Some(target));
@@ -1469,22 +1461,15 @@ mod tests {
         cfg.mode = Mode::Background;
         cfg.scope = CaptureScope::Private { display: 1, binding: target, name: "Test".into() };
         let mut c = Client::new(cfg, transport, b);
-        assert!(c.capture_once().unwrap() && c.capture_once().unwrap());
-        c.recheck(1).unwrap();
+        assert!(c.capture_once().unwrap());
         *h.secure_fail.borrow_mut() = Some("busy".into());
-        assert!(!c.capture_once().unwrap(), "held");
+        assert!(c.capture_once().unwrap(), "sent, not held");
+        assert!(c.frames_held().is_none());
+        assert!(c.log.iter().any(|l| l.starts_with("password fields not checked")), "{:?}", c.log);
         *h.secure_fail.borrow_mut() = None;
-        assert_eq!(c.recheck(1).unwrap_err(), "stale_target");
-        assert!(c.capture_once().unwrap());
-        assert_eq!(c.recheck(1).unwrap_err(), "stale_target");
-        c.recheck(3).unwrap();
-        // The password-field read after the grab fails once: dropped.
+        // A read after the grab that differs no longer drops the frame.
         h.secure_next.borrow_mut().extend([Ok(Vec::new()), Err("busy".to_string())]);
-        assert!(!c.capture_once().unwrap(), "dropped");
-        assert_eq!(c.recheck(3).unwrap_err(), "stale_target");
-        assert!(c.capture_once().unwrap());
-        assert_eq!(c.recheck(3).unwrap_err(), "stale_target");
-        c.recheck(4).unwrap();
+        assert!(c.capture_once().unwrap(), "sent, not dropped");
     }
 
     #[test]
@@ -1494,7 +1479,6 @@ mod tests {
         let mut cfg = ClientConfig::new("windows");
         cfg.mode = Mode::Background;
         let mut c = Client::new(cfg, transport, b);
-        c.scoped_takeover();
         let mut esc = UserEvent { kind: safety::UserEventKind::KeyDown { escape: true }, tag: 0, t: 1.0 };
         assert_eq!(c.on_user_event(esc).unwrap(), Decision::Ignore);
         assert!(!c.stopped());
@@ -1504,23 +1488,35 @@ mod tests {
     }
 
     #[test]
-    fn scoped_takeover_ends_worker_and_discards_queued_input() {
-        let (transport, _peer) = crate::transport::mem_pair();
+    fn background_ignores_the_persons_input_and_drive_interrupts_without_ending() {
         let target = crate::runner::FAKE_TARGET;
-        let (b, h) = crate::fakes::backends(Some(target));
+        let key = |tag| UserEvent { kind: safety::UserEventKind::KeyDown { escape: false }, tag, t: 1. };
+        let cmd: WireCommand = serde_json::from_value(json!({"cmd_id":"next", "line":"press a"})).unwrap();
+        // Background: the person types in the shared app; nothing is dropped.
+        let (transport, _peer) = crate::transport::mem_pair();
+        let (b, _h) = crate::fakes::backends(Some(target));
         let mut cfg = ClientConfig::new("windows");
         cfg.mode = Mode::Background;
         cfg.scope = CaptureScope::Private { display: 1, binding: target, name: "Test".into() };
         let mut client = Client::new(cfg, transport, b);
-        client.scoped_takeover();
-        let mut key = UserEvent { kind: safety::UserEventKind::KeyDown { escape: false }, tag: safety::EVENT_TAG, t: 1. };
-        assert_eq!(client.on_user_event(key).unwrap(), Decision::Ignore);
-        let cmd: WireCommand = serde_json::from_value(json!({"cmd_id":"next", "line":"press a"})).unwrap();
         client.queue.push_back(cmd.clone());
-        key.tag = 0;
-        assert_eq!(client.on_user_event(key).unwrap(), Decision::Interrupt);
-        assert!(client.stopped() && client.queue.is_empty());
-        assert!(client.run(&cmd).is_err() && h.posted.borrow().is_empty());
+        assert_eq!(client.on_user_event(key(0)).unwrap(), Decision::Ignore);
+        assert!(!client.stopped() && client.queue.len() == 1);
+        // Drive: the agent's own key is ignored; the person's interrupts what
+        // is queued, and the session goes on.
+        let (transport, _peer) = crate::transport::mem_pair();
+        let (b, _h) = crate::fakes::backends(None);
+        let mut cfg = ClientConfig::new("windows");
+        cfg.mode = Mode::Drive;
+        cfg.drive_consent = true;
+        let mut client = Client::new(cfg, transport, b);
+        client.queue.push_back(cmd.clone());
+        assert_eq!(client.on_user_event(key(safety::EVENT_TAG)).unwrap(), Decision::Ignore);
+        assert_eq!(client.on_user_event(key(0)).unwrap(), Decision::Interrupt);
+        assert!(client.queue.is_empty(), "the queued command was NACKed");
+        assert!(!client.stopped(), "a takeover in Drive does not end the session");
+        // Idle: the person's input is nobody's business.
+        assert_eq!(client.on_user_event(key(0)).unwrap(), Decision::Ignore);
     }
 
     #[test]

@@ -1,7 +1,7 @@
-//! `open` (#18) in a whole session with the fake backends: only in
-//! Background with `--open`, only the exact target the person approved, only
-//! what the rules allow, never in Dry run or Guide, and the session stays
-//! bound to the app the person shared.
+//! `open` (#18) in a whole session with the fake backends: in Background
+//! and Drive with `--open` (Drive brings it to the front), only what the
+//! rules allow, never in Dry run or Guide, and the session stays bound to
+//! the app the person shared.
 
 use std::time::Duration;
 
@@ -43,6 +43,7 @@ fn session(mode: Mode, open: bool) -> (Client<MemTransport>, Brain, FakeHandles)
     let mut cfg = ClientConfig::new("freefall-test/0.1");
     cfg.mode = mode;
     cfg.open = open;
+    cfg.drive_consent = mode == Mode::Drive;
     cfg.scope = CaptureScope::Private { display: 1, binding: APP, name: "FixtureApp".into() };
     let mut brain = Brain(brain_end);
     brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
@@ -86,24 +87,30 @@ fn an_approved_target_opens_and_the_session_stays_on_its_app() {
 }
 
 #[test]
-fn nothing_opens_without_the_exact_approval() {
+fn open_needs_no_per_target_approval_and_drive_brings_it_forward() {
+    // As in the original's Mac app: opening goes through the brain's gate,
+    // with no list of approved names on the client.
     let (mut c, mut brain, h) = session(Mode::Background, true);
-    for approved in [None, Some("notepad"), Some("Notepad "), Some("Calculator")] {
-        let r = open(&mut c, &mut brain, Mode::Background, "Notepad", approved);
-        assert!(r["error"].as_str().unwrap().starts_with("open_not_approved:"), "{approved:?}: {r}");
+    let r = open(&mut c, &mut brain, Mode::Background, "Notepad", None);
+    assert_eq!(r["observed"], json!({"via": "shell", "open": "app"}), "{r}");
+    let (mut c, mut brain, h2) = session(Mode::Drive, true);
+    for (target, kind) in [("Calculator", "app"), ("http://example.com/", "link"), ("mailto:a@example.com", "mail")] {
+        let r = open(&mut c, &mut brain, Mode::Drive, target, None);
+        assert_eq!(r["observed"], json!({"via": "shell", "open": kind}), "{target}: {r}");
     }
-    assert!(h.opened.borrow().is_empty());
+    assert_eq!(*h.opened_in_front.borrow(), [false], "Background only starts it");
+    assert_eq!(*h2.opened_in_front.borrow(), [true, true, true], "Drive brings it to the front");
 }
 
 #[test]
-fn the_rules_hold_even_when_approved() {
+fn the_rules_hold() {
     let (mut c, mut brain, h) = session(Mode::Background, true);
-    for target in ["cmd", "PowerShell", r"C:\Users\me\Downloads\setup.exe", r"\\server\share", "http://example.com",
-                   "file:///C:/x", "mailto:a@example.com", "ms-settings:privacy"] {
-        let r = open(&mut c, &mut brain, Mode::Background, &target.replace('\\', "\\\\"), Some(target));
+    for target in ["cmd", "PowerShell", r"C:\Users\me\Downloads\setup.exe", r"\\server\share",
+                   "file:///C:/x", "ms-settings:privacy", "notepad --help"] {
+        let r = open(&mut c, &mut brain, Mode::Background, &target.replace('\\', "\\\\"), None);
         assert!(r["error"].as_str().unwrap().starts_with("open_refused:"), "{target}: {r}");
     }
-    let r = open(&mut c, &mut brain, Mode::Background, "Missing", Some("Missing"));
+    let r = open(&mut c, &mut brain, Mode::Background, "Missing", None);
     assert_eq!(r["error"], json!("open_not_found"));
     assert!(h.opened.borrow().is_empty());
 }

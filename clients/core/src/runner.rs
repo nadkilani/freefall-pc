@@ -2,10 +2,14 @@
 //!
 //! ```text
 //! freefall-windows --fake [--brain ws://127.0.0.1:8765/v1/session] [--text "..."]
-//!                  [--mode dry-run|background|drive] [--private NAME] [--seconds N]
+//!                  [--mode dry-run|guide|background|drive] [--private NAME] [--seconds N]
+//!                  [--live] [--desktop | --display N] [--ui-pid N]
 //! ```
 //!
-//! Dry-run is the default. `--fake` uses the fake backends (fixture frame,
+//! Dry-run is the default. Drive acts with the real pointer and keyboard,
+//! on one app (`--private`) or anywhere on the screen. `--live` serves a Live
+//! session: no request text is needed, frames and commands go on until the
+//! brain says Live is off, Esc twice, `--seconds` or the brain closes. `--fake` uses the fake backends (fixture frame,
 //! scripted accessibility tree, input recorder): nothing on this machine is
 //! captured or touched. Without `--fake` the OS backends are used once they
 //! exist. A headless client denies every confirmation.
@@ -49,6 +53,17 @@ pub struct Args {
     /// `--display-bounds X,Y,W,H`: where display N was when the person chose
     /// it (physical pixels). A layout that changed since refuses the run.
     pub display_bounds: Option<[f64; 4]>,
+    /// `--live`: serve a Live session (frames out, commands in) until the
+    /// brain reports Live off, Esc twice, `--seconds` (no limit when not
+    /// given) or the brain closes. `--text`, when given, is sent once first.
+    pub live: bool,
+    /// `--desktop`: the whole desktop. Each frame shows the display that
+    /// holds the window in front, chosen again for every frame. Not with
+    /// `--display` or `--private`.
+    pub desktop: bool,
+    /// `--ui-pid N`: the Jump Master app's process. Clicks and keys on its
+    /// windows are never a takeover (Esc there still counts toward Esc twice).
+    pub ui_pid: Option<u32>,
 }
 
 const CLIENT_FLAGS: &[&str] = &[
@@ -65,6 +80,9 @@ const CLIENT_FLAGS: &[&str] = &[
     "--routines",
     "--display",
     "--display-bounds",
+    "--live",
+    "--desktop",
+    "--ui-pid",
     "--help",
     "-h",
 ];
@@ -84,7 +102,11 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         routines: false,
         display: None,
         display_bounds: None,
+        live: false,
+        desktop: false,
+        ui_pid: None,
     };
+    let mut seconds_given = false;
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         // A missing value must never consume --fake and select the real desktop.
@@ -99,7 +121,10 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--text" => a.text = Some(value()?),
             "--mode" => a.mode = Mode::parse(&value()?).ok_or("mode is dry-run, background, guide or drive")?,
             "--private" => a.private = Some(value()?),
-            "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
+            "--seconds" => {
+                a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?;
+                seconds_given = true;
+            }
             "--fake" => a.fake = true,
             "--marks" => a.marks = true,
             "--exclude-app" => {
@@ -131,20 +156,22 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
                 }
                 a.display_bounds = Some(parse_bounds(&b).ok_or("--display-bounds needs X,Y,W,H in pixels")?);
             }
+            "--live" => a.live = true,
+            "--desktop" => a.desktop = true,
+            "--ui-pid" => {
+                let n = value()?;
+                if a.ui_pid.is_some() {
+                    return Err("--ui-pid is given twice".into());
+                }
+                let pid = (!n.is_empty() && n.len() <= 10 && n.bytes().all(|b| b.is_ascii_digit()))
+                    .then(|| n.parse::<u32>().ok())
+                    .flatten()
+                    .filter(|p| *p != 0);
+                a.ui_pid = Some(pid.ok_or("--ui-pid needs a process id")?);
+            }
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
-    }
-    // TODO(drive): drive stays refused until (1) a consent flow exists and
-    // (2) the drive fixes from the #55 review have run on a real Windows
-    // desktop: held keys left out of the modifier guard and released on Esc
-    // twice, takeover, a cut-short SendInput and exit (plan::Held,
-    // Input::release_all, Client's Drop); takeover firing while a batch runs
-    // (Client::poll_user before every command); drive points and keys
-    // refused outside the target in Private mode (keys::require_on_target).
-    // All are built and tested with fakes; none has run on Windows yet.
-    if a.mode == Mode::Drive {
-        return Err("drive mode needs the app's consent flow, which this headless client does not have".into());
     }
     // Background acts only on a bound app, and only --private binds one: a full
     // screen session would answer every acting line with no_target_app (#1155).
@@ -155,9 +182,10 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if a.marks && a.mode != Mode::Guide {
         return Err("--marks needs --mode guide".into());
     }
-    // Opening is an act on the person's desktop: Background on a bound app only.
-    if a.open && a.mode != Mode::Background {
-        return Err("--open needs --mode background".into());
+    // Opening acts on the person's desktop: in Background (without bringing
+    // the app forward) or in Drive (where it comes to the front).
+    if a.open && !matches!(a.mode, Mode::Background | Mode::Drive) {
+        return Err("--open needs --mode background or --mode drive".into());
     }
     // A routine is tied to the one app it was recorded in.
     if a.routines && a.private.is_none() {
@@ -167,17 +195,27 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if a.display.is_some() && a.private.is_some() {
         return Err("--display shares a whole display: it cannot go with --private".into());
     }
+    if a.desktop && a.private.is_some() {
+        return Err("--desktop shares the whole desktop: it cannot go with --private".into());
+    }
+    if a.desktop && a.display.is_some() {
+        return Err("--desktop follows the window in front: it cannot go with --display".into());
+    }
     if a.display_bounds.is_some() && a.display.is_none() {
         return Err("--display-bounds needs --display".into());
     }
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
         return Err("--text needs a non-empty request".into());
     }
+    // A Live session runs until Live goes off; a time limit only when asked.
+    if a.live && !seconds_given {
+        a.seconds = u64::MAX;
+    }
     Ok(a)
 }
 
 pub const USAGE: &str =
-    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--marks] [--exclude-app NAME]... [--pace-slow] [--open] [--routines] [--display N [--display-bounds X,Y,W,H]]";
+    "usage: --fake [--brain URL] [--text TEXT] [--live] [--mode dry-run|guide|background|drive] [--private NAME] [--seconds N] [--marks] [--exclude-app NAME]... [--pace-slow] [--open] [--routines] [--desktop | --display N [--display-bounds X,Y,W,H]] [--ui-pid N]";
 
 /// A display number for `--display`: 1 to 16, digits only.
 fn parse_display(s: &str) -> Option<u32> {
@@ -324,12 +362,8 @@ pub fn run_with_output(
     cfg.mode = a.mode;
     cfg.pace = a.pace;
     cfg.open = a.open;
-    if a.mode == Mode::Drive {
-        if a.private.as_deref() != Some("freefall-fixture") || std::env::var_os("FREEFALL_PC_PROOFS").is_none() {
-            return Err("foreground unavailable".into());
-        }
-        cfg.drive_consent = true;
-    }
+    // Choosing Drive is the person's consent to it, as in the original's app.
+    cfg.drive_consent = a.mode == Mode::Drive;
     cfg.draw_marks = a.marks;
     cfg.routines = a.routines;
     if let Some(name) = &a.private {
@@ -356,21 +390,21 @@ pub fn run_with_output(
         };
         cfg.display_chosen = true;
     }
+    if a.desktop {
+        cfg.follow_front = true;
+    }
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
     let mut c = Client::new(cfg, t, backends);
-    if matches!(a.mode, Mode::Background | Mode::Drive) && client_name.starts_with("freefall-windows/") && !a.fake {
-        c.scoped_takeover();
-    }
     c.set_user_monitor(hooks.user_events);
     let created = c.start(Duration::from_secs(5))?;
     output(format!("session {} with {}", created.session, created.brain));
     // No request, no frame (the original project's 0.3.0 release): a bare
     // launch only checks the connection and captures nothing. The desktop
     // app's worker always gives the task (FREEFALL_PC_TASK).
-    let Some(text) = &a.text else {
+    if a.text.is_none() && !a.live {
         output(NO_SCREEN_SENT.into());
         return Ok(());
-    };
+    }
     let mut sent = c.capture_once()?;
     // A first frame that was dropped or held (the screen changed while it
     // was captured, a password field could not be checked yet) is tried
@@ -392,15 +426,16 @@ pub fn run_with_output(
         // no trace: the run exited 0 with nothing on screen (#793).
         output("first capture sent no frame".into());
     }
-    c.send_text(text)?;
+    if let Some(text) = &a.text {
+        c.send_text(text)?;
+    }
     let start = Instant::now();
-    let outcome = wait_for_task(
-        &mut c,
-        text,
-        Duration::from_secs(a.seconds),
-        || start.elapsed(),
-        &mut output,
-    );
+    let budget = Duration::from_secs(a.seconds);
+    let outcome = match &a.text {
+        _ if a.live => wait_for_live(&mut c, budget, || start.elapsed(), &mut output),
+        Some(text) => wait_for_task(&mut c, text, budget, || start.elapsed(), &mut output),
+        None => unreachable!("a run without text or --live returned above"),
+    };
     // Exit: let go of anything the agent still holds (the Drop does it too,
     // for error paths; this one reports what was released).
     let released = c.release_input();
@@ -552,6 +587,88 @@ impl<'a> RunEnd<'a> {
             _ => None,
         }
     }
+}
+
+/// Serve a Live session: send frames and run the commands the Live model's
+/// tools send, until the brain reports Live off (an error when it says why,
+/// such as a provider that could not connect), the person presses Esc twice,
+/// `budget` runs out or the brain closes the connection. Idle labels end
+/// nothing here: the brain says Listening after every Live `act`, once all
+/// of its lines were answered.
+fn wait_for_live<T: Transport>(
+    c: &mut Client<T>,
+    budget: Duration,
+    mut elapsed: impl FnMut() -> Duration,
+    mut output: impl FnMut(String),
+) -> Result<(), String> {
+    let mut last_frame = Duration::ZERO;
+    let mut idle = 0;
+    let mut interval = c.refresh_interval(&mut idle);
+    loop {
+        let remaining = budget.saturating_sub(elapsed());
+        if remaining.is_zero() {
+            output("live: the time limit was reached".into());
+            return Ok(());
+        }
+        c.poll_user()?;
+        if c.stopped() {
+            return Ok(());
+        }
+        let event = match c.pump(remaining.min(Duration::from_millis(100))) {
+            Ok(event) => event,
+            Err(e) => return closed_or(c, e, &mut output),
+        };
+        for hint in c.ink_hints.drain(..) {
+            output(format!("guide (frame pixels, no overlay): {hint}"));
+        }
+        if c.stopped() {
+            return Ok(());
+        }
+        if let Some(BrainEvent::LiveState(state)) = &event {
+            match (state.on, state.error.as_deref()) {
+                (true, _) => output(format!("live: on ({})", state.provider.as_deref().unwrap_or("unknown provider"))),
+                (false, Some(why)) => return Err(format!("Live mode ended: {why}")),
+                (false, None) => {
+                    output("live: off".into());
+                    return Ok(());
+                }
+            }
+        }
+        let now = elapsed();
+        if now >= budget {
+            continue; // said at the top of the loop
+        }
+        let due = if c.refresh_due { interval.min(c.fastest_refresh()) } else { interval };
+        if now.saturating_sub(last_frame) >= due {
+            c.refresh_due = false;
+            interval = match c.capture_once() {
+                Ok(true) => c.refresh_interval(&mut idle),
+                Ok(false) => Duration::from_secs(1),
+                Err(e) => return closed_or(c, e, &mut output),
+            };
+            last_frame = elapsed();
+        }
+    }
+}
+
+/// A Live run that failed to send or read: when the brain closed the
+/// connection (the end of a Live session the app closed), the run ends
+/// normally; anything else is the error. What the brain sent before it
+/// closed is read first, up to a bound.
+fn closed_or<T: Transport>(c: &mut Client<T>, error: String, output: &mut impl FnMut(String)) -> Result<(), String> {
+    for _ in 0..4096 {
+        if c.brain_closed() {
+            output("live: the brain closed the session".into());
+            return Ok(());
+        }
+        // Voice and late messages come before the close: read on.
+        let _ = c.pump(Duration::ZERO);
+    }
+    if c.brain_closed() {
+        output("live: the brain closed the session".into());
+        return Ok(());
+    }
+    Err(error)
 }
 
 /// Answer the brain until the request `text` ends ([`RunEnd`]). `Ok` when its
@@ -1182,7 +1299,7 @@ mod tests {
     }
 
     #[test]
-    fn a_takeover_in_background_is_not_reported_as_esc_twice() {
+    fn the_persons_input_in_background_stops_nothing() {
         use crate::safety::{UserEvent, UserEventKind};
         use crate::transport::mem_pair;
 
@@ -1192,11 +1309,10 @@ mod tests {
         cfg.mode = Mode::Background;
         cfg.scope = CaptureScope::Private { display: 1, binding: FAKE_TARGET, name: "notepad".into() };
         let mut c = Client::new(cfg, transport, backends);
-        c.scoped_takeover();
         let key = UserEvent { kind: UserEventKind::KeyDown { escape: false }, tag: 0, t: 1.0 };
         c.on_user_event(key).unwrap();
-        assert!(c.stopped());
-        assert_eq!(stopped_line(&c).as_deref(), Some("stopped: you took over the shared app"));
+        assert!(!c.stopped());
+        assert_eq!(stopped_line(&c), None);
         assert_eq!(lost_monitor(&c), Ok(()));
     }
 
@@ -1300,14 +1416,19 @@ mod tests {
     }
 
     #[test]
-    fn dry_run_is_the_default_and_drive_is_refused() {
+    fn dry_run_is_the_default_and_drive_is_an_ordinary_mode() {
         let a = parse_args(&s(&["--fake", "--text", "hi"])).unwrap();
         assert_eq!(
             (a.mode, a.fake, a.brain.as_str()),
             (Mode::DryRun, true, DEFAULT_BRAIN_URL)
         );
         assert!(parse_args(&s(&["--text", "  "])).is_err());
-        assert!(parse_args(&s(&["--mode", "drive"])).is_err());
+        // Drive needs no other flag: full screen, one app, a display or the whole desktop.
+        for extra in [&[][..], &["--private", "notepad"], &["--display", "2"], &["--desktop"], &["--open"]] {
+            let mut args = s(&["--mode", "drive"]);
+            args.extend(s(extra));
+            assert_eq!(parse_args(&args).map(|a| a.mode), Ok(Mode::Drive), "{extra:?}");
+        }
         assert!(
             parse_args(&s(&["--mode", "background"]))
                 .unwrap_err()
@@ -1326,5 +1447,166 @@ mod tests {
                 .as_deref(),
             Some("FixtureApp")
         );
+    }
+
+    #[test]
+    fn live_needs_no_text_and_has_no_time_limit_unless_asked() {
+        let a = parse_args(&s(&["--fake", "--live"])).unwrap();
+        assert!(a.live && a.text.is_none());
+        assert_eq!(a.seconds, u64::MAX, "no --seconds: no limit");
+        assert_eq!(parse_args(&s(&["--live", "--seconds", "90"])).unwrap().seconds, 90);
+        // A task given with Live is sent once first.
+        assert_eq!(parse_args(&s(&["--live", "--text", "open mail"])).unwrap().text.as_deref(), Some("open mail"));
+        assert!(!parse_args(&s(&["--fake"])).unwrap().live);
+        assert_eq!(parse_args(&s(&["--fake"])).unwrap().seconds, 30);
+        // Any length of run, as the original allows.
+        assert_eq!(parse_args(&s(&["--seconds", "86400"])).unwrap().seconds, 86_400);
+    }
+
+    #[test]
+    fn the_whole_desktop_and_a_display_go_with_every_mode_but_not_with_one_app() {
+        for mode in ["dry-run", "guide", "drive"] {
+            assert!(parse_args(&s(&["--mode", mode, "--desktop"])).unwrap().desktop, "{mode}");
+            assert_eq!(parse_args(&s(&["--mode", mode, "--display", "2"])).unwrap().display, Some(2), "{mode}");
+        }
+        assert!(parse_args(&s(&["--desktop", "--private", "notepad"])).is_err());
+        assert!(parse_args(&s(&["--desktop", "--display", "2"])).is_err());
+    }
+
+    #[test]
+    fn the_ui_pid_is_a_process_number() {
+        assert_eq!(parse_args(&s(&["--ui-pid", "4321"])).unwrap().ui_pid, Some(4321));
+        assert_eq!(parse_args(&s(&["--fake"])).unwrap().ui_pid, None);
+        for bad in ["0", "-1", "x", "", "99999999999", "--fake"] {
+            assert!(parse_args(&s(&["--ui-pid", bad])).is_err(), "{bad:?}");
+        }
+        assert!(parse_args(&s(&["--ui-pid", "1", "--ui-pid", "2"])).is_err());
+    }
+
+    #[test]
+    fn open_goes_with_background_and_drive() {
+        assert!(parse_args(&s(&["--mode", "drive", "--open"])).unwrap().open);
+        assert!(parse_args(&s(&["--mode", "background", "--private", "notepad", "--open"])).unwrap().open);
+        assert!(parse_args(&s(&["--open"])).is_err(), "dry run opens nothing");
+    }
+
+    /// A Drive Live session against a scripted brain in memory: `script`
+    /// is sent first, then `wait_for_live` runs on a fake clock that moves
+    /// a quarter second per read. Returns the outcome, the output lines,
+    /// the client and the fake handles.
+    fn live_run(
+        script: &[(&str, serde_json::Value)],
+        voice: usize,
+        close: bool,
+        budget: Duration,
+        user: Vec<Vec<crate::safety::UserEvent>>,
+    ) -> (Result<(), String>, Vec<String>, Client<crate::transport::MemTransport>, fakes::FakeHandles) {
+        use crate::media::{MediaKind, encode as media};
+        use crate::protocol::{encode, ev};
+        use crate::transport::mem_pair;
+        use serde_json::json;
+
+        let (transport, mut brain) = mem_pair();
+        let (backends, h) = fakes::backends(None);
+        let mut cfg = ClientConfig::new("freefall-test/0.1");
+        cfg.mode = Mode::Drive;
+        cfg.drive_consent = true;
+        let mut c = Client::new(cfg, transport, backends);
+        let mut polls = user.into_iter();
+        c.set_user_monitor(Box::new(move || polls.next().unwrap_or_default()));
+        let created = json!({"session": "s_1", "brain": "test"});
+        brain.send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created)).unwrap();
+        c.start(Duration::from_secs(1)).unwrap();
+        assert!(c.capture_once().unwrap());
+        for _ in 0..voice {
+            // Agent voice: the app's to play, never this client's.
+            brain.send_binary(media(MediaKind::VoiceOut, 1.0, 1, &[0u8; 960])).unwrap();
+        }
+        for (i, (kind, data)) in script.iter().enumerate() {
+            brain.send_text(encode(kind, Some("s_1"), 1.0, i as u64 + 2, data)).unwrap();
+        }
+        if close {
+            drop(brain);
+        } else {
+            std::mem::forget(brain); // kept open: the run must end on its own
+        }
+        let mut output = Vec::new();
+        let mut now = Duration::ZERO;
+        let outcome = wait_for_live(
+            &mut c,
+            budget,
+            || {
+                now += Duration::from_millis(250);
+                now
+            },
+            |l| output.push(l),
+        );
+        (outcome, output, c, h)
+    }
+
+    #[test]
+    fn live_runs_every_line_of_an_act_past_listening_and_ends_when_live_goes_off() {
+        use crate::protocol::ev;
+        use serde_json::json;
+        let act = json!({"cmds": [
+            {"cmd_id": "a1", "line": "click 10 10", "frame_seq": 1, "mode": "drive"},
+            {"cmd_id": "a2", "line": "type \"hi\"", "frame_seq": 1, "mode": "drive"},
+            {"cmd_id": "a3", "line": "press enter", "frame_seq": 1, "mode": "drive"}
+        ]});
+        let second = json!({"cmds": [{"cmd_id": "b1", "line": "click 20 20", "frame_seq": 1, "mode": "drive"}]});
+        let script = [
+            (ev::LIVE_STATE, json!({"on": true, "provider": "gemini-live", "fps": 1.0, "audio_rate": 24000})),
+            (ev::LABEL_UPDATED, json!({"label": "Working"})),
+            (ev::COMMANDS, act),
+            // The brain says Listening after each Live act: the session goes on.
+            (ev::LABEL_UPDATED, json!({"label": "Listening"})),
+            (ev::COMMANDS, second),
+            (ev::LABEL_UPDATED, json!({"label": "Listening"})),
+            (ev::LIVE_STATE, json!({"on": false, "provider": "gemini-live"})),
+        ];
+        let (outcome, output, c, h) = live_run(&script, 50, false, Duration::MAX, vec![]);
+        assert_eq!(outcome, Ok(()), "{output:?}");
+        assert_eq!(output, ["live: on (gemini-live)", "live: off"]);
+        let ran: Vec<(&str, bool)> = c.results.iter().map(|r| (r.cmd_id.as_str(), r.ok)).collect();
+        assert_eq!(ran, [("a1", true), ("a2", true), ("a3", true), ("b1", true)], "{:?}", c.results);
+        assert!(!h.posted.borrow().is_empty(), "Drive posted the lines");
+        assert!(!c.stopped());
+    }
+
+    #[test]
+    fn live_that_could_not_start_or_broke_off_fails_with_the_brains_reason() {
+        use crate::protocol::ev;
+        use serde_json::json;
+        let off = [(ev::LIVE_STATE, json!({"on": false, "provider": "gemini-live", "error": "invalid key"}))];
+        let (outcome, _, _, _) = live_run(&off, 0, false, Duration::MAX, vec![]);
+        assert_eq!(outcome, Err("Live mode ended: invalid key".into()));
+    }
+
+    #[test]
+    fn live_ends_quietly_when_the_brain_closes_or_time_is_up() {
+        let (outcome, output, _, _) = live_run(&[], 3, true, Duration::MAX, vec![]);
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(output, ["live: the brain closed the session"]);
+        // --seconds with --live: a limit the person asked for, not a failure.
+        let (outcome, output, _, h) = live_run(&[], 0, false, Duration::from_secs(3), vec![]);
+        assert_eq!(outcome, Ok(()));
+        assert_eq!(output, ["live: the time limit was reached"]);
+        assert!(*h.grabs.borrow() >= 2, "frames kept going while Live waited");
+    }
+
+    #[test]
+    fn esc_twice_ends_a_live_run_and_lets_go_of_what_is_held() {
+        use crate::protocol::ev;
+        use crate::safety::{UserEvent, UserEventKind};
+        use serde_json::json;
+        let esc = |t| UserEvent { kind: UserEventKind::KeyDown { escape: true }, tag: 0, t };
+        let hold = json!({"cmds": [{"cmd_id": "h1", "line": "hold shift", "frame_seq": 1, "mode": "drive"}]});
+        let script = [(ev::LIVE_STATE, json!({"on": true})), (ev::COMMANDS, hold)];
+        let user = vec![vec![], vec![], vec![], vec![esc(1.0), esc(1.2)]];
+        let (outcome, _, c, h) = live_run(&script, 0, false, Duration::MAX, user);
+        assert_eq!(outcome, Ok(()));
+        assert!(c.stopped());
+        assert_eq!(c.stop_reason(), Some("Esc pressed twice"));
+        assert!(h.held.borrow().is_empty(), "shift was let go");
     }
 }

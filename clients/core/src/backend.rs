@@ -121,8 +121,9 @@ pub trait Input {
     /// Open what the person approved (#18), already checked by
     /// [`crate::open::classify`]: an app Start knows by that exact name, a
     /// folder in the file manager, an https link in the default browser.
+    /// `front`: bring it to the front (Drive); otherwise only start it.
     /// Returns `observed.via`. Default: this client opens nothing.
-    fn open(&mut self, _target: &OpenTarget) -> Result<&'static str, String> {
+    fn open(&mut self, _target: &OpenTarget, _front: bool) -> Result<&'static str, String> {
         Err("open_unavailable: this client cannot open apps, folders or links".into())
     }
 }

@@ -19,7 +19,6 @@ fn one_escape_in_another_app_does_not_pause_a_background_task() {
     cfg.mode = Mode::Background;
     cfg.scope = CaptureScope::Private { display: 1, binding: APP, name: "FixtureApp".into() };
     let mut c = Client::new(cfg, transport, b);
-    c.scoped_takeover();
     let esc = |tag, t| UserEvent { kind: UserEventKind::KeyDown { escape: true }, tag, t };
     assert_eq!(c.on_user_event(esc(OUTSIDE_SCOPE_TAG, 1.0)).unwrap(), Decision::Ignore);
     assert!(!c.stopped(), "one Esc in another app ended the task");

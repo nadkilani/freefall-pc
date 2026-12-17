@@ -1043,6 +1043,27 @@ fn takeover_fires_while_a_batch_runs_and_the_rest_never_runs() {
     );
 }
 
+/// Drive, as in the original: a takeover stops what runs and lets go of
+/// what is held, and the session goes on. The next batch runs.
+#[test]
+fn after_a_takeover_in_drive_the_next_batch_still_runs() {
+    let (mut c, mut brain, h) = drive_session();
+    c.set_user_monitor(monitor(vec![vec![], vec![CLICK]]));
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [cmd("c1", "hold mouse left"), cmd("c2", "move 50 50"), cmd("c3", "release mouse left")]}),
+    );
+    c.pump(T).unwrap();
+    let nack = brain.expect("computer.input.nack");
+    assert_eq!(nack["cmd_ids"], json!(["c2", "c3"]));
+    assert_eq!(nack["released"], json!(["mouse_left"]), "the held button went up");
+    assert!(!c.stopped(), "the session goes on after a takeover in Drive");
+    assert!(h.held.borrow().is_empty());
+    while !brain.idle() {}
+    let r = command(&mut brain, &mut c, json!([cmd("c4", "rightclick 30 30")]));
+    assert_eq!(r[0]["ok"], json!(true), "{r:?}");
+}
+
 #[test]
 fn escape_twice_mid_batch_stops_before_the_next_command_in_any_mode() {
     // Background: takeover is off, Esc twice still stops the batch at once.

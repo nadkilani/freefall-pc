@@ -170,6 +170,8 @@ pub struct FakeInput {
     pub pointer: Rc<RefCell<Option<Point>>>,
     /// Everything `open` was asked to open (#18).
     pub opened: Rc<RefCell<Vec<OpenTarget>>>,
+    /// For each open: whether it was to come to the front (Drive).
+    pub opened_in_front: Rc<RefCell<Vec<bool>>>,
 }
 
 impl Input for FakeInput {
@@ -215,11 +217,12 @@ impl Input for FakeInput {
         let ups = self.held.borrow().let_go_events();
         self.release_with(ups)
     }
-    fn open(&mut self, target: &OpenTarget) -> Result<&'static str, String> {
+    fn open(&mut self, target: &OpenTarget, front: bool) -> Result<&'static str, String> {
         if matches!(target, OpenTarget::App { name } if name == "Missing") {
             return Err("open_not_found".into());
         }
         self.opened.borrow_mut().push(target.clone());
+        self.opened_in_front.borrow_mut().push(front);
         Ok("shell")
     }
 }
@@ -275,6 +278,7 @@ pub struct FakeHandles {
     pub pointer: Rc<RefCell<Option<Point>>>,
     pub frontmost: Rc<RefCell<Option<TargetBinding>>>,
     pub opened: Rc<RefCell<Vec<OpenTarget>>>,
+    pub opened_in_front: Rc<RefCell<Vec<bool>>>,
     pub fail_trees: Rc<RefCell<u32>>,
 }
 
@@ -318,6 +322,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         pointer: input.pointer.clone(),
         frontmost: probe.frontmost.clone(),
         opened: input.opened.clone(),
+        opened_in_front: input.opened_in_front.clone(),
         fail_trees: ax.fail_trees.clone(),
     };
     (

@@ -7,18 +7,18 @@
 //!   against its known apps, never a path to a program);
 //! - a known folder by name (Downloads, Documents, Desktop, Pictures, Music,
 //!   Videos, Home) or a folder path on a drive (`C:\Users\me\Reports`);
-//! - an `https://` link, for the default browser.
+//! - an `https://` or `http://` link, for the default browser;
+//! - a `mailto:` address, which opens a draft in the mail app (nothing is
+//!   sent: sending is a click the brain's gate asks about).
 //!
-//! Never: another scheme (`http:`, `file:`, `mailto:`, `ms-settings:` and
-//! every custom one), a network path (`\\server\share`, which would send the
+//! Never: another scheme (`file:`, `ms-settings:` and every custom one), a
+//! network path (`\\server\share`, which would send the
 //! person's Windows credentials to that server), a `\\?\` path, a shell or
 //! script host (cmd, PowerShell, wscript, mshta ...), a script or installer
 //! by extension, or anything that could carry command-line arguments.
 //!
-//! These rules come on top of the person's approval: the session opens
-//! nothing unless the command carries the exact target the person approved
-//! (`WireCommand.open_approved`, set by the Freefall PC worker), and opening
-//! never changes which app is shared or acted on.
+//! A session opens only when started with `--open`, in Background or
+//! Drive, and opening never changes which app is shared or acted on.
 
 /// What `open` may name, after [`classify`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,8 +29,10 @@ pub enum OpenTarget {
     Known { folder: KnownFolder },
     /// A folder on a drive, with backslashes: `C:\Users\me\Reports`.
     Folder { path: String },
-    /// An https link.
+    /// An https or http link.
     Link { url: String },
+    /// A `mailto:` link: a draft in the mail app.
+    Mail { url: String },
 }
 
 impl OpenTarget {
@@ -40,6 +42,7 @@ impl OpenTarget {
             OpenTarget::App { .. } => "app",
             OpenTarget::Known { .. } | OpenTarget::Folder { .. } => "folder",
             OpenTarget::Link { .. } => "link",
+            OpenTarget::Mail { .. } => "mail",
         }
     }
 }
@@ -156,10 +159,13 @@ pub fn classify(target: &str) -> Result<OpenTarget, String> {
         return Err(refused("network paths never open"));
     }
     if let Some(s) = scheme(t) {
-        if !s.eq_ignore_ascii_case("https") {
-            return Err(refused("only https links open"));
+        if s.eq_ignore_ascii_case("mailto") {
+            return mail(t).map(|url| OpenTarget::Mail { url });
         }
-        return link(t).map(|url| OpenTarget::Link { url });
+        if !s.eq_ignore_ascii_case("https") && !s.eq_ignore_ascii_case("http") {
+            return Err(refused("only web links, mail drafts, apps and folders open"));
+        }
+        return link(t, s.len()).map(|url| OpenTarget::Link { url });
     }
     if on_drive(t) {
         let path = t.replace('/', "\\");
@@ -199,16 +205,31 @@ pub fn classify(target: &str) -> Result<OpenTarget, String> {
     Ok(OpenTarget::App { name: t.to_string() })
 }
 
-/// An https link with a host and nothing that could escape the browser's
+/// A `mailto:` link with an address or fields, and nothing that could
+/// escape the mail app's argument: no spaces, quotes or backslashes (spaces
+/// in a subject are written %20).
+fn mail(url: &str) -> Result<String, String> {
+    let rest = &url["mailto:".len()..];
+    if url.len() > MAX_URL
+        || rest.is_empty()
+        || url.chars().any(|c| c.is_whitespace() || c.is_control() || "\"\\<>^`{|}".contains(c))
+    {
+        return Err(refused("that mail link has characters a link cannot have"));
+    }
+    Ok(url.to_string())
+}
+
+/// A web link with a host and nothing that could escape the browser's
 /// argument: no spaces, quotes, backslashes, user info or empty port.
-fn link(url: &str) -> Result<String, String> {
+/// `scheme` is the length of `https` or `http`.
+fn link(url: &str, scheme: usize) -> Result<String, String> {
     let bad = |why: &str| Err(refused(why));
     if url.len() > MAX_URL || url.chars().any(|c| c.is_whitespace() || "\"\\<>^`{|}".contains(c)) {
         return bad("that link has characters a link cannot have");
     }
-    let rest = &url["https:".len()..];
+    let rest = &url[scheme + 1..];
     let Some(rest) = rest.strip_prefix("//") else {
-        return bad("an https link starts with https://");
+        return bad("a web link starts with https:// or http://");
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if authority.is_empty() || authority.contains('@') || authority.contains('%') || authority.ends_with(':') {
@@ -254,15 +275,24 @@ mod tests {
             assert_eq!(classify(url), Ok(OpenTarget::Link { url: url.into() }), "{url}");
         }
         assert_eq!(classify("https://example.com").unwrap().kind(), "link");
+        // Plain http and mail drafts open too, as in the original's Mac app.
+        assert_eq!(classify("http://example.com/a"), Ok(OpenTarget::Link { url: "http://example.com/a".into() }));
+        for url in ["mailto:someone@example.com", "mailto:a@example.com?subject=Hi%20there"] {
+            assert_eq!(classify(url), Ok(OpenTarget::Mail { url: url.into() }), "{url}");
+        }
+        assert_eq!(classify("mailto:a@example.com").unwrap().kind(), "mail");
         assert_eq!(classify("Downloads").unwrap().kind(), "folder");
     }
 
     #[test]
     fn never_another_scheme_a_share_a_shell_a_script_or_arguments() {
         for t in [
-            "http://example.com",
             "file:///C:/Windows/System32/cmd.exe",
-            "mailto:someone@example.com",
+            "mailto:",
+            "mailto:a@example.com?subject=a b",
+            "mailto:a@example.com\"&calc",
+            "http://user@example.com",
+            "HTTP:example.com",
             "ms-settings:privacy",
             "search-ms:query=x",
             "javascript:alert(1)",

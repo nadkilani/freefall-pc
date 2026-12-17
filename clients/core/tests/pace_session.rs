@@ -151,11 +151,11 @@ fn esc_twice_during_the_pause_drops_the_line() {
     assert!(h.posted.borrow().is_empty());
 }
 
+/// Background ignores the person's own input (as the original does): a click
+/// in the app between typed pieces does not cut the line short.
 #[test]
-fn a_takeover_between_typed_pieces_stops_the_line_at_once() {
+fn a_click_between_typed_pieces_does_not_stop_a_background_line() {
     let (mut c, mut brain, h) = session(Mode::Background, Pace::Slow);
-    c.scoped_takeover();
-    // The user clicks in the app during the first gap.
     let clicked = Rc::new(RefCell::new(false));
     let seen = clicked.clone();
     c.set_user_monitor(Box::new(move || {
@@ -170,13 +170,18 @@ fn a_takeover_between_typed_pieces_stops_the_line_at_once() {
     c.pace_pause = Duration::ZERO;
     brain.say("computer.commands", json!({"cmds": [cmd("c1", "type \"secret\"", Mode::Background)]}));
     c.pump(Duration::from_millis(5)).unwrap();
-    let posted: Vec<PlannedEvent> = h.posted.borrow().iter().map(|(_, e)| e.clone()).collect();
-    assert_eq!(posted, [PlannedEvent::Unicode { text: "s".into() }], "one piece, then the takeover");
-    assert!(c.stopped());
-    let sent = brain.drain();
-    assert!(sent.iter().any(|(k, d)| k == "computer.input.nack" && d["cmd_ids"] == json!(["c1"])));
-    let results: Vec<&Value> = sent.iter().filter(|(k, _)| k == "computer.command.results").map(|(_, d)| d).collect();
-    assert_eq!(results.len(), 1, "one result for c1: {sent:?}");
+    let typed: String = h
+        .posted
+        .borrow()
+        .iter()
+        .filter_map(|(_, e)| match e {
+            PlannedEvent::Unicode { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(typed, "secret", "the whole line went out");
+    assert!(!c.stopped());
+    assert!(!brain.drain().iter().any(|(k, _)| k == "computer.input.nack"));
 }
 
 #[test]

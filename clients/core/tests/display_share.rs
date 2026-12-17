@@ -102,11 +102,6 @@ fn password_fields_on_the_chosen_display_are_masked_through_the_frame_plan() {
     brain.expect("media");
     brain.expect(ev::FRAME_META);
     assert_eq!(*h.masks.borrow(), vec![vec![on_second]], "the field inside display 2 is blacked out");
-    // A field that cannot be checked holds the frame on display 2 too.
-    *h.secure_fail.borrow_mut() = Some("the focused element may be a password field and could not be checked".into());
-    assert!(!c.capture_once().unwrap());
-    assert!(brain.idle());
-    assert_eq!(*h.grabs.borrow(), 1, "nothing captured while it cannot be checked");
 }
 
 #[test]
@@ -156,4 +151,43 @@ fn the_primary_screen_without_a_choice_is_unchanged() {
     let meta = brain.expect(ev::FRAME_META);
     assert_eq!(meta["display"], 1);
     assert!(meta.get("region").is_none());
+}
+
+/// The whole desktop (`--desktop`): every frame shows the display that holds
+/// the app in front, and says where it is.
+#[test]
+fn the_whole_desktop_follows_the_window_in_front_from_frame_to_frame() {
+    use freefall_client_core::privacy::{TargetBinding, WindowInfo};
+    let (client_end, brain_end) = mem_pair();
+    let (backends, h) = fakes::backends(None);
+    add_second(&h);
+    let mut cfg = ClientConfig::new("freefall-windows/0.1");
+    cfg.mode = Mode::Drive;
+    cfg.drive_consent = true;
+    cfg.follow_front = true;
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(Duration::from_secs(1)).unwrap();
+    brain.expect("session.create");
+    let mail = TargetBinding { pid: 77, start_time: 1 };
+    let on = |rect: [f64; 4]| vec![WindowInfo { owner: mail, rect, on_screen: true }];
+    // Nothing in front: display 1, as before.
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    let meta = brain.expect(ev::FRAME_META);
+    assert_eq!(meta["display"], 1);
+    assert!(meta["region"].is_array(), "whole-desktop frames say where they are");
+    // The app in front is on display 2: the next frame is display 2.
+    *h.frontmost.borrow_mut() = Some(mail);
+    *h.moved.borrow_mut() = Some(on([-1500.0, 100.0, 800.0, 600.0]));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    let meta = brain.expect(ev::FRAME_META);
+    assert_eq!((meta["display"].clone(), meta["region"].clone()), (json!(2), json!(SECOND)));
+    // Back on display 1.
+    *h.moved.borrow_mut() = Some(on([100.0, 100.0, 800.0, 600.0]));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    assert_eq!(brain.expect(ev::FRAME_META)["display"], 1);
 }
