@@ -45,6 +45,12 @@ class Activity:
     def inject(self, msg):
         """A client-to-brain message from a feature: goes to the brain as is
         (a JSON text, or bytes for a binary media frame)."""
+        # Tag only injected microphone frames. An unmute before the Hub reads
+        # the queue must not revive speech from before the mute.
+        if isinstance(msg, bytes) and msg[:1] == b"\x02":
+            generation = self.ctx.state.get("live", {}).get("mic_generation", 0)
+            self._queue.put_nowait(("microphone", (generation, msg)))
+            return
         self._queue.put_nowait(("inject", msg))
 
     def stop_task(self):
@@ -76,6 +82,14 @@ class Activity:
                     return
                 if origin == "inject":
                     yield msg
+                    continue
+                if origin == "microphone":
+                    generation, frame = msg
+                    live = self.ctx.state.get("live", {})
+                    if (self.ctx.stopping or live.get("input_closed") or live.get("muted")
+                            or generation != live.get("mic_generation", 0)):
+                        continue
+                    yield frame
                     continue
                 for out in await self._from_client(msg):
                     yield out
