@@ -267,6 +267,9 @@ class Session:
         self.current = None
         self.stopping = False
         self.stopped = set()
+        # Tasks whose last run ended on a question to the user: MCP reports
+        # them as needing input, not completed (describe_mcp).
+        self.asked = set()
         self.state = {}
         self.state_t = 0.0  # monotonic time of the last client.state
         # When and after which command a line last moved keyboard focus
@@ -765,8 +768,11 @@ class Session:
                         self.mode = "dry-run"
             case "computer.command.results":
                 for r in d["results"]:
-                    if r["cmd_id"] == getattr(self, "cmd_id", None):
-                        self.resolve(r["cmd_id"], r)
+                    # A result without a command id answers nothing this
+                    # session sent: skip it, keep the others.
+                    current = getattr(self, "cmd_id", None)
+                    if current is not None and isinstance(r, dict) and r.get("cmd_id") == current:
+                        self.resolve(current, r)
             case "confirm.reply":
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
                     self.resolve(d["confirm_id"], d["approved"] is True)
@@ -815,6 +821,7 @@ class Session:
                     await self.start(self.tasks.get(key).title, key=key, user=key in self.user_tasks)
                 else:
                     self.tasks.done(key)
+                    self.asked.discard(key)  # the user closed it: no longer waiting
                     if event["type"] == "task.dismiss":
                         self.stopped.add(key)
                     else:
@@ -853,6 +860,21 @@ class Session:
             # memory keeps only these, never a task the model added.
             origin="user" if t.id in self.user_tasks else "model",
         )
+
+    def describe_mcp(self, t):
+        """`describe` plus `outcome`, for MCP clients only (the app's
+        task.updated stays as it is): how a finished task ended.
+        "needs_input" when its last run ended on a question to the user, so
+        the caller brings the question back instead of reading the task as
+        done; "completed", "stopped", and None while it is active or queued."""
+        d = self.describe(t)
+        if d["state"] == "stopped":
+            d["outcome"] = "stopped"
+        elif d["state"] == "done":
+            d["outcome"] = "needs_input" if t.id in self.asked else "completed"
+        else:
+            d["outcome"] = None
+        return d
 
     async def publish_tasks(self, completed=None, candidate=None):
         if self.ws is None:
@@ -1076,6 +1098,7 @@ class Session:
         if user:
             self.user_tasks.add(t.id)
         self.stopped.discard(t.id)
+        self.asked.discard(t.id)
         self.current = t.id
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
@@ -1204,6 +1227,8 @@ class Session:
             # line); the user answers with a new request. Not a failure.
             if result.status in ("done", "asked"):
                 self.tasks.note(result.summary or result.status, t.id)
+                if result.status == "asked":
+                    self.asked.add(t.id)
                 if getattr(b, "recording", None) is not None:
                     candidate = b.recording.candidate(result.status)
             else:
@@ -1262,6 +1287,7 @@ class Session:
         if self.telemetry:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
         self.stopped.discard(t.id)
+        self.asked.discard(t.id)
         self.current = t.id
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
         return self.describe(t)
@@ -1644,14 +1670,15 @@ class Session:
                     tasks=await self.call("tasks"),
                 )
             case "tasks":
-                return [self.describe(t) for t in self.tasks.list()]
+                return [self.describe_mcp(t) for t in self.tasks.list()]
             case "task_status":
                 t = self.tasks.get(args["id"])
                 if t is None:
-                    # Ids are unique per brain, so this is an id from an
-                    # earlier app session (or none at all): never another task.
+                    # Ids are unique per brain, and each brain process starts
+                    # in its own block, so this is an id from an earlier app
+                    # session or brain process (or none at all): never another task.
                     raise ValueError("unknown task: not started in this app session")
-                return self.describe(t)
+                return self.describe_mcp(t)
             case "set_mode":
                 self.idle()
                 self.validate_mode(args["mode"])

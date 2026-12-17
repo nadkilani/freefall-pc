@@ -20,7 +20,7 @@ from ..commands import MAX_TYPE_CHARS, MAX_WAIT_MS
 from ._http import sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
 from .cutoff import ReplyCutOff
-from .gemini import _drop_thinking_for_retry, default_thinking
+from .gemini import _drop_thinking_for_retry, default_thinking, output_budget
 
 DEFAULT_MODEL = "gemini-4-neon"
 DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -394,7 +394,9 @@ def build_payload(
         ]
         request_tools.append({"functionDeclarations": decls})
 
-    gen_cfg: dict[str, Any] = {"maxOutputTokens": max_tokens}
+    # Thinking counts against maxOutputTokens (gemini.output_budget).
+    level = {"thinkingLevel": thinking_level} if thinking_level else None
+    gen_cfg: dict[str, Any] = {"maxOutputTokens": output_budget(max_tokens, level)}
     if thinking_level:
         gen_cfg["thinkingConfig"] = {"thinkingLevel": thinking_level}
 
