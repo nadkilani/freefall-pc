@@ -22,9 +22,12 @@ static class LiveRules {
         return vendorKeys!=null && v<vendorKeys.Length && !String.IsNullOrWhiteSpace(vendorKeys[v])?vendorKeys[v].Trim():"";
     }
 
-    // Pause before acting (`live.silence_ms`): 0 Balanced (700 ms), 1 Quick (300 ms), 2 Patient (1200 ms).
-    public static readonly int[] SilenceMs={700,300,1200};
-    public static readonly string[] SilenceNames={"Balanced (700 ms)","Quick (300 ms)","Patient (1200 ms)"};
+    // Pause before acting (`live.silence_ms`, the provider's end-of-speech silence):
+    // 0 Quick (300 ms, the default and what Live used before this setting), 1 Balanced
+    // (700 ms), 2 Patient (1200 ms). Each longer choice waits that much longer after
+    // you stop speaking before the model answers.
+    public static readonly int[] SilenceMs={300,700,1200};
+    public static readonly string[] SilenceNames={"Quick (300 ms)","Balanced (700 ms)","Patient (1200 ms)"};
     public static int SilenceIndex(int saved){return saved>=0 && saved<SilenceMs.Length?saved:0;}
     public static int SilenceValue(int saved){return SilenceMs[SilenceIndex(saved)];}
 

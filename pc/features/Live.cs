@@ -66,7 +66,7 @@ partial class Desktop {
         public int LiveProvider;              // LiveRules.Providers: 0 Gemini live
         public string LiveKey="";             // "" uses the saved Gemini or OpenAI key
         public bool LiveSpeak=true, LiveHeadphones;
-        public int LiveSilence;               // LiveRules.SilenceMs: 0 Balanced (700 ms)
+        public int LiveSilence;               // LiveRules.SilenceMs: 0 Quick (300 ms, as before)
     }
 
     bool liveStarting;                        // the next Run is a Live session
@@ -124,7 +124,7 @@ partial class Desktop {
             liveKeyWhy.Visibility=Visibility.Collapsed;
             var key=Ui.Field("Live key",liveKeyBox,Ui.Note("Leave empty to use the saved Gemini or OpenAI key."));
             key.Children.Add(liveKeyWhy);
-            var pause=Ui.Field("Pause before acting",liveSilenceBox,Ui.Note("Longer pauses avoid cutting you off mid-sentence."));
+            var pause=Ui.Field("Pause before acting",liveSilenceBox,Ui.Note("Longer pauses avoid cutting you off mid-sentence, but each reply starts that much later."));
             return Ui.Rows(Ui.Field("Live model service",liveProviderBox),key,pause,liveSpeakBox,liveHeadphonesBox);
         },delegate(Profile p){
             liveProviderBox.SelectedIndex=LiveRules.ProviderIndex(p.LiveProvider);
