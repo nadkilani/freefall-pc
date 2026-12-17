@@ -1,8 +1,9 @@
+import os
 from pathlib import Path
 import sys
 import unittest
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"dist/FreefallPC/runtime"))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"dist"/os.getenv("PC_STAGE","FreefallPC")/"runtime"))
 from bridge import configure, control_script
 
 

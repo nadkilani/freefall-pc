@@ -92,6 +92,7 @@ pub struct Client<T: Transport> {
     pub session: Option<String>,
     seq: u32,
     frames: VecDeque<(u32, Mapping)>,
+    observations: VecDeque<(u32, Vec<u8>, u32)>,
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
     last_table: Option<(Vec<AxElement>, [u32; 2])>,
@@ -129,6 +130,7 @@ impl<T: Transport> Client<T> {
             session: None,
             seq: 0,
             frames: VecDeque::new(),
+            observations: VecDeque::new(),
             guard,
             tables: VecDeque::new(),
             last_table: None,
@@ -274,6 +276,10 @@ impl<T: Transport> Client<T> {
         }
         if let Some(target) = self.binding() {
             self.send_table(target, seq, plan.region, size)?;
+            self.observations.push_back((seq, frame.jpeg, self.table_serial));
+            while self.observations.len() > KEEP_FRAMES {
+                self.observations.pop_front();
+            }
         }
         Ok(true)
     }
@@ -447,6 +453,32 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    // Re-read only the private surface. A missing observation, different layout,
+    // changed form value or replaced process invalidates a reviewed action.
+    fn recheck(&mut self, seq: u32) -> Result<(), String> {
+        let target = self.binding().ok_or("no_target_app")?;
+        self.b.capture.refresh();
+        let display = self.cfg.scope.display();
+        let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
+        let plan = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows())
+            .map_err(|_| "stale_target")?;
+        let (_, mapping) = self.frames.iter().find(|(n, _)| *n == seq).ok_or("stale_target")?;
+        let (_, jpeg, serial) = self.observations.iter().find(|(n, ..)| *n == seq).ok_or("stale_target")?;
+        if mapping.region != plan.region || *serial != self.table_serial {
+            return Err("stale_target".into());
+        }
+        let fresh = self.b.capture.grab(display, &plan)?;
+        if !self.guard.allow(fresh.owner, self.b.probe.as_ref()) || fresh.jpeg != *jpeg {
+            return Err("stale_target".into());
+        }
+        let tree = self.b.ax.tree(target, plan.region, mapping.frame)?;
+        let table = privacy::element_table(&tree, target, mapping.frame).0;
+        if self.last_table.as_ref() != Some(&(table, mapping.frame)) {
+            return Err("stale_target".into());
+        }
+        Ok(())
+    }
+
     fn run(&mut self, c: &WireCommand) -> Result<Value, String> {
         if self.stopped {
             return Err("bad_command: stopped by the user".into());
@@ -457,6 +489,9 @@ impl<T: Transport> Client<T> {
         }
         let target = self.binding();
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
+        if let Some(seq) = c.reviewed_seq {
+            self.recheck(seq)?;
+        }
         if line.is_element() {
             return self.run_element(c, &line);
         }

@@ -321,7 +321,7 @@ partial class Desktop {
     }
     void Stop(){
         if(worker==null)return;
-        cancelled=true;
+        cancelled=true;DismissReview();
         try{ if(!worker.HasExited)worker.Kill(); }catch(InvalidOperationException){}
     }
     async Task Run(){
@@ -339,7 +339,7 @@ partial class Desktop {
         if(!Demo){
             if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
             string message=Current+" ("+cfg.Models[cfg.Vendor]+") will receive your request and "+(index==0?"screenshots of your entire primary display.":"visible windows and accessible controls of "+scope+".")+
-             "\n\n"+(mode==2?"Allow Freefall to click and type in this app for this task? Actions requiring additional confirmation are blocked.":"This session cannot click or type.")+
+             "\n\n"+(mode==2?"Allow Freefall to click and type in this app for this task? Sensitive steps require separate approval.":"This session cannot click or type.")+
              "\n\nPress Esc twice or use Stop. Esc may not work while an administrator window has focus.";
             if(cfg.Vendor==7)message="Freefall will read visible windows and controls in "+scope+
                 " on this PC. No model or network is used.\n\n"+(mode==2?"Allow this command to act in the selected app?":"No input will be sent.");
@@ -375,6 +375,8 @@ partial class Desktop {
                     var data=json.Deserialize<Dictionary<string,object>>(line);
                     string kind=(string)data["kind"], msg=(string)data["text"];
                     switch(kind){
+                        case "review": ReviewAction(scope,msg,(string)data["id"],(object[])data["region"]);break;
+                        case "dismiss": if(challenge==(string)data["id"])DismissReview();break;
                         case "step": Add(mode==2?"Action":"Plan",msg); break;
                         case "summary": Add(mode==0?"Preview":"Result",Friendly(msg)); break;
                         case "reply": Add("Freefall",msg); if(cfg.Speak)ReadAloud(msg); break;
@@ -389,7 +391,7 @@ partial class Desktop {
             }
         }catch(Exception e){if(!cancelled && epoch==runEpoch){failed=true;Add("Issue",e.Message);}}
         finally{
-            worker=null;
+            DismissReview();worker=null;
             if(!Demo && !failed && epoch==runEpoch && (finished || replacing)){
                 string turn="User request ("+Modes[mode]+"): "+task.Substring(0,Math.Min(task.Length,250))+
                     "\nPrevious result: "+(cancelled?"Interrupted. Check current screen.":answer.Substring(0,Math.Min(answer.Length,300)));

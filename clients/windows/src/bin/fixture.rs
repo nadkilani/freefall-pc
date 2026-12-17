@@ -61,6 +61,15 @@ mod app {
                 let _ = std::io::stdout().flush();
                 LRESULT(0)
             }
+            // Change a real field inside this test process and acknowledge readback.
+            0x8001 => {
+                unsafe {
+                    if let Ok(child) = GetDlgItem(Some(hwnd), NAME_ID) {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowTextW(child, w!("changed"));
+                    }
+                }
+                LRESULT((text(hwnd, NAME_ID) == "changed") as isize)
+            }
             WM_TIMER => {
                 // SAFETY: our own window and timer.
                 unsafe {
@@ -156,7 +165,7 @@ mod app {
             child(
                 hwnd,
                 w!("BUTTON"),
-                w!("Press me"),
+                if std::env::var_os("FIXTURE_SEND").is_some() { w!("Send") } else { w!("Press me") },
                 WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
                 BUTTON_ID,
                 [100, 110, 140, 34],
