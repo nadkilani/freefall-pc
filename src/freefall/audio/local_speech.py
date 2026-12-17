@@ -354,6 +354,16 @@ def install(
                     ) as resp:
                         resp.raise_for_status()
                         ok = save(resp.iter_bytes(CHUNK))
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code in (404, 410):
+                    # The pinned file is gone: trying again or another network will not help.
+                    raise LocalSpeechError(
+                        f"The speech model file {name} is no longer available "
+                        f"(HTTP {exc.response.status_code}). Update Freefall or choose another model."
+                    ) from exc
+                raise LocalSpeechError(
+                    f"Download failed ({type(exc).__name__}). Check your connection and try again."
+                ) from exc
             except httpx.HTTPError as exc:
                 raise LocalSpeechError(
                     f"Download failed ({type(exc).__name__}). Check your connection and try again."
