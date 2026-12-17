@@ -46,7 +46,9 @@ OUTCOMES = ("done", "stopped", "error")
 
 # Native client flags a feature may add with client_options, each taking one
 # value. Nothing that widens what is shared or acted on is ever listed here.
-OPTION_FLAGS = frozenset({"--exclude-app"})
+# `--display N` and `--display-bounds X,Y,W,H` name the one whole display the
+# person approved instead of display 1 (request.check_display, issue 23).
+OPTION_FLAGS = frozenset({"--exclude-app", "--display", "--display-bounds"})
 
 
 class Registry:

@@ -214,6 +214,7 @@ partial class Desktop {
         Scope.Items.Add(Demo?"Simulated screen":cfg.Vendor==7?"Choose one app":"Primary screen"); Scope.SelectedIndex=0;
         ShowScope();
         if(Demo)return;
+        AddScreens();
         int selfId=Process.GetCurrentProcess().Id;
         foreach(var p in Process.GetProcesses()){
             using(p)try{
@@ -357,8 +358,8 @@ partial class Desktop {
         if(task.Equals("clear annotations",StringComparison.OrdinalIgnoreCase) ||
            task.Equals("clear drawings",StringComparison.OrdinalIgnoreCase)){ClearMark();Prompt.Clear();return;}
         int index=Scope.SelectedIndex;
-        if(index<0 || (index==0 && (mode==2 || cfg.Vendor==7))){Add("Issue","Choose one app from the list. Use the refresh button if it’s missing.");return;}
-        string scope=(string)Scope.SelectedItem, name=index==0?"":scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
+        if(index<0 || (ScreenAt(index) && (mode==2 || cfg.Vendor==7))){Add("Issue","Choose one app from the list. Use the refresh button if it’s missing.");return;}
+        string scope=(string)Scope.SelectedItem, name=ScreenAt(index)?"":scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
         var plan=new RunPlan{Task=task,Scope=scope,App=name,Identity=identities[index],Mode=mode,Vendor=cfg.Vendor};
         foreach(var check in runChecks){
             string problem;
@@ -378,15 +379,15 @@ partial class Desktop {
             if(NeedsKey(cfg.Vendor) && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
             string shown=scope.Replace("   ·   "," · ");
             // The fact line names the mode, the app (with its process number) and the model; the sentences do not repeat them.
-            string message=Current+" will receive your task and "+(index==0?"screenshots of your whole primary screen.":"the visible windows and controls of this app.")+
+            string message=Current+" will receive your task and "+(ScreenAt(index)?ShareWords(index,1):"the visible windows and controls of this app.")+
              "\n\n"+(mode==2?"Freefall will click and type in this app for this task only. Sensitive steps require separate approval.":"Freefall will not click or type.")+
              "\n\nTo stop, press Esc twice or use Stop. Esc may not work over an administrator window.";
             if(cfg.Vendor==7)message="Freefall will read the visible windows and controls of this app on this PC. No model or network is used.\n\n"+
                 (mode==2?"This command will act in this app.":"No input will be sent.");
             if(cfg.Vendor!=7 && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
                 message+="\n\nAlso sent: "+(prior.Length>0?"your recent tasks and replies":"")+(prior.Length>0 && !String.IsNullOrEmpty(cfg.Instructions)?" and ":"")+(!String.IsNullOrEmpty(cfg.Instructions)?"your custom instructions":"")+".";
-            string allow=cfg.Vendor==7?(mode==2?"Act in "+name:"Read "+name):index==0?"Share screen":mode==2?"Share and act in "+name:"Share "+name;
-            string facts=Ui.Facts(ModeNames[mode],index==0?"Primary screen":shown,cfg.Vendor==7?Current:Current+" "+cfg.Models[cfg.Vendor]);
+            string allow=cfg.Vendor==7?(mode==2?"Act in "+name:"Read "+name):ScreenAt(index)?ShareWords(index,2):mode==2?"Share and act in "+name:"Share "+name;
+            string facts=Ui.Facts(ModeNames[mode],ScreenAt(index)?ShareWords(index,0):shown,cfg.Vendor==7?Current:Current+" "+cfg.Models[cfg.Vendor]);
             foreach(var line in approvalHooks){
                 string extra=null;
                 try{extra=line(plan);}catch(Exception e){Add("Issue",e.Message);return;}
@@ -420,7 +421,7 @@ partial class Desktop {
         Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=false;
         Go.Content="Stop"; SetLive(true);
         plan.Task=task; Raise(TaskStarting,plan);
-        Status.Text=Ui.Facts(Demo?"Running offline demo":cfg.Vendor==7?"Reading "+name+" on this PC":"Sharing "+(index==0?"the primary screen":name)+" with "+Current,"Esc twice to stop");
+        Status.Text=Ui.Facts(Demo?"Running offline demo":cfg.Vendor==7?"Reading "+name+" on this PC":"Sharing "+(ScreenAt(index)?ShareWords(index,3):name)+" with "+Current,"Esc twice to stop");
         Add("Request",task);
         var start=new ProcessStartInfo(Path.Combine(Root,"runtime","python.exe"),"-I -B bridge.py"){
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.Combine(Root,"runtime"),

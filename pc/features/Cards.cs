@@ -82,16 +82,17 @@ partial class Desktop {
         }
         var big=windows.Where(w=>w.Item1!=IntPtr.Zero).OrderByDescending(w=>w.Item2.W*w.Item2.H).FirstOrDefault();
         if(big!=null)return Tuple.Create(big.Item1,pid,big.Item2);
-        return Tuple.Create(IntPtr.Zero,0,Overlay.Screen(false));
+        return Tuple.Create(IntPtr.Zero,0,CardScreen());
     }
 
     void PinAnswer(){
         string text=CardText(answer);
         if(text.Length==0 || pinned.Any(c=>c.Text==text))return;
         var anchor=CardAnchor();
-        double scale=Overlay.Scale();
-        var window=MarkGeometry.ToDip(anchor.Item3,scale);
-        var work=MarkGeometry.ToDip(Overlay.Screen(true),scale);
+        // Through the display that shows the app, in its work area (#23, MonitorMap.cs).
+        var display=MonitorMap.Holding(MonitorsNow(),anchor.Item3);
+        var window=MonitorMap.ToDip(display,anchor.Item3);
+        var work=MonitorMap.WorkArea(display);
         if(window==null || work==null){Add("Issue","Could not find where to pin the answer. Bring the app to the front and try again.");return;}
         while(pinned.Count>=MostCards)ClosePinned(pinned[0]);
         var card=new PinnedCard{Text=text,Hwnd=anchor.Item1,Pid=anchor.Item2};
@@ -133,8 +134,8 @@ partial class Desktop {
             c.Dragging=true;
             try{view.DragMove();}catch(InvalidOperationException){}
             finally{c.Dragging=false;}
-            var now=c.Hwnd==IntPtr.Zero?Overlay.Screen(false):Overlay.Rect(c.Hwnd);
-            var dip=MarkGeometry.ToDip(now,Overlay.Scale());
+            var now=c.Hwnd==IntPtr.Zero?CardScreen():Overlay.Rect(c.Hwnd);
+            var dip=MonitorMap.ToDip(MonitorsNow(),now);
             if(dip!=null){c.Dx=view.Left-(c.FromRight?dip.Right:dip.X);c.Dy=view.Top-dip.Y;}
         };
         c.View=view;c.Body=text;c.Surface=surface;
@@ -148,19 +149,19 @@ partial class Desktop {
     void RestyleCards(){foreach(var c in pinned)Restyle(c);}
 
     // Called by TrackOverlays (pc/features/Marks.cs) with the screen as it is now.
-    void TrackCards(double scale,int frontPid,Box screen){
+    void TrackCards(MonitorArea[] monitors,int frontPid){
         foreach(var c in pinned.ToArray()){
             if(c.Dragging)continue;
             Box window;
             bool show=!sessionLocked;
-            if(c.Hwnd==IntPtr.Zero)window=screen;
+            if(c.Hwnd==IntPtr.Zero)window=CardScreen();
             else{
                 if(!Overlay.IsWindow(c.Hwnd)){ClosePinned(c);continue;}
-                if(!Overlay.Showing(c.Hwnd) || !Overlay.OnPrimary(c.Hwnd)){Conceal(c.View);continue;}
+                if(!Overlay.Showing(c.Hwnd)){Conceal(c.View);continue;}
                 window=Overlay.Rect(c.Hwnd);
                 if(frontPid!=0 && frontPid!=c.Pid && frontPid!=SelfPid)show=false;
             }
-            var dip=MarkGeometry.ToDip(window,scale);
+            var dip=MonitorMap.ToDip(monitors,window);
             if(dip==null){Conceal(c.View);continue;}
             c.View.Left=(c.FromRight?dip.Right:dip.X)+c.Dx;c.View.Top=dip.Y+c.Dy;
             if(show)Reveal(c.View);else Conceal(c.View);

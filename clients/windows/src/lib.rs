@@ -50,13 +50,14 @@ pub const CLIENT_NAME: &str = concat!(
 
 /// Shown before the first frame: what is shared, with whom, and how to stop.
 pub fn disclosure(a: &Args) -> String {
+    let display = a.display.unwrap_or(1);
     let what = match &a.private {
         Some(name) => format!("only the windows of {name} (Private mode)"),
         None if !a.exclude_apps.is_empty() => format!(
-            "your full screen (display 1), with the windows of {} blacked out",
+            "your full screen (display {display}), with the windows of {} blacked out",
             a.exclude_apps.join(", ")
         ),
-        None => "your full screen (display 1)".into(),
+        None => format!("your full screen (display {display})"),
     };
     format!(
         "Freefall is sharing {what} with the brain at {} until this run ends. \
@@ -172,10 +173,11 @@ fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
             return Err("The selected app changed. Bring it to the front and select it again.".into());
         }
     }
-    let backends = win::backends_excluding(
+    let backends = win::backends_pinned(
         target,
         a.mode == freefall_client_core::protocol::Mode::Background,
         &a.exclude_apps,
+        a.display.is_some(),
     )?;
     let monitor = if a.mode == freefall_client_core::protocol::Mode::Background {
         win::monitor::Monitor::scoped(target.ok_or("no_target_app")?.pid)?
@@ -223,6 +225,9 @@ mod tests {
         assert!(disclosure(&private).contains("only the windows of notepad"));
         let pid = runner::parse_args(&["--private".to_string(), "pid:4242".to_string()]).unwrap();
         assert!(disclosure(&pid).contains("only the windows of pid:4242"));
+        assert!(disclosure(&full).contains("(display 1)"));
+        let second = runner::parse_args(&["--display".to_string(), "2".to_string()]).unwrap();
+        assert!(disclosure(&second).contains("your full screen (display 2)"), "the chosen display is named");
     }
 
     #[test]

@@ -42,6 +42,9 @@ pub struct ClientConfig {
     pub open: bool,
     /// Advertise `routines` (runner::parse_args `--routines`, bound app only).
     pub routines: bool,
+    /// The person chose this display (`--display N`, #23): its frames say
+    /// where they are (`region`), and if it goes away the run ends.
+    pub display_chosen: bool,
 }
 
 impl ClientConfig {
@@ -57,6 +60,7 @@ impl ClientConfig {
             pace: Pace::Normal,
             open: false,
             routines: false,
+            display_chosen: false,
         }
     }
 }
@@ -296,9 +300,9 @@ impl<T: Transport> Client<T> {
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
+        let shown = self.cfg.scope.display();
         if self.cfg.platform.as_deref() == Some("windows")
-            && let CaptureScope::Private { display, .. } = self.cfg.scope
-            && let Some(index) = displays.iter().position(|d| d.id == display)
+            && let Some(index) = displays.iter().position(|d| d.id == shown)
         {
             displays[..=index].rotate_right(1);
         }
@@ -349,6 +353,10 @@ impl<T: Transport> Client<T> {
         // A display can go away between captures (lid closed, monitor
         // unplugged, a resolution change): no frame this time.
         let Some(bounds) = self.b.capture.display_bounds(display) else {
+            // A display the person chose is never swapped for another (#23).
+            if self.cfg.display_chosen {
+                return Err(format!("Display {display} was disconnected, so Freefall stopped sharing it."));
+            }
             return self.capture_failed(format!("UnknownDisplay {display}"));
         };
         let (plan, secure) = match self.frame_plan(bounds, &windows) {
@@ -420,7 +428,7 @@ impl<T: Transport> Client<T> {
             display,
             scale: frame.width as f64 / plan.region[2],
             changed_rect: None,
-            region: private.then_some(plan.region),
+            region: (private || self.cfg.display_chosen).then_some(plan.region),
             windows: plan.windows,
             captured: Some(captured),
         };

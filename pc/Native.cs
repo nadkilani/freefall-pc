@@ -162,16 +162,13 @@ partial class Desktop {
         while(arrows.Count>0)arrows.Dequeue().Close();
     }
     void Mark(int x,int y,string label=""){
-        var screen=System.Windows.Forms.Screen.PrimaryScreen.Bounds;
-        if(!screen.Contains(x,y))return;
-        var source=PresentationSource.FromVisual(Floating?bubble:win);
-        if(source==null || source.CompositionTarget==null)return;
-        var scale=source.CompositionTarget.TransformFromDevice;
-        var at=scale.Transform(new Point(x,y));
+        // Physical pixels on any display, placed through that display (pc/features/DisplayShare.cs).
+        Point at;Box area;
+        if(!PointerAt(x,y,out at,out area))return;
         // The signature mark: one thin signal ring on the point and a small label on Raised.
         double half=Theme.MarkRing/2, w=Theme.MarkWidth, h=Theme.MarkHeight;
-        bool left=at.X>SystemParameters.PrimaryScreenWidth-w+half;
-        bool down=at.Y<h-half;
+        bool left=at.X>area.Right-w+half;
+        bool down=at.Y<area.Y+h-half;
         double ox=left?w-half:half, oy=down?half:h-half;
         if(mode!=1 || label.Length==0)ClearPointers();
         while(arrows.Count>=5)arrows.Dequeue().Close();

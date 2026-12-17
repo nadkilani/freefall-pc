@@ -140,7 +140,9 @@ class Activity:
                     events.report("step", line)
                 point, frame = cmd.get("target"), self.frames.get(cmd.get("frame_seq"))
                 # Verbs a feature draws in the UI itself (ctx.state["ui_draws"]) get no pointer too.
-                if point and frame and frame["display"] == 1 and line.split(" ", 1)[0] not in self.ctx.state.get("ui_draws", ()):
+                # A frame with a region (an app, a chosen display) is on any display (issue 23).
+                if (point and frame and (frame.get("region") or frame["display"] == 1)
+                        and line.split(" ", 1)[0] not in self.ctx.state.get("ui_draws", ())):
                     x, y = point.get("x"), point.get("y")
                     if isinstance(x, (int, float)) and isinstance(y, (int, float)):
                         region = frame.get("region") or [0, 0, frame["width"]/frame["scale"], frame["height"]/frame["scale"]]

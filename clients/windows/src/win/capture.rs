@@ -303,7 +303,9 @@ pub struct WinCapture {
     d3d: D3d,
     jpeg: Jpeg,
     monitors: Vec<Monitor>,
-    /// Private display ids are tied to these handles, even after a layout change.
+    /// Display ids tied to these handles, even after a layout change: Private
+    /// mode, and a display the person chose (`--display N`, #23), so display
+    /// N is always the monitor that was N at the start, or none.
     private_handles: Option<Vec<isize>>,
     /// Open streams: monitors keyed by -(display id), windows by HWND.
     streams: HashMap<isize, Stream>,
@@ -340,7 +342,8 @@ enum GrabKey {
 }
 
 impl WinCapture {
-    pub fn new(target: Option<TargetBinding>, excluded: Vec<String>) -> Result<WinCapture, String> {
+    /// `pin`: tie display ids to monitors for the whole run (`--display N`).
+    pub fn new(target: Option<TargetBinding>, excluded: Vec<String>, pin: bool) -> Result<WinCapture, String> {
         let mut session = 0u32;
         // SAFETY: plain out-parameter call on this process's own id.
         let session = unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) }
@@ -358,7 +361,7 @@ impl WinCapture {
         Ok(WinCapture {
             d3d: D3d::new()?,
             jpeg: Jpeg::new()?,
-            private_handles: target.map(|_| monitors.iter().map(|m| m.handle.0 as isize).collect()),
+            private_handles: (target.is_some() || pin).then(|| monitors.iter().map(|m| m.handle.0 as isize).collect()),
             monitors,
             streams: HashMap::new(),
             target,
@@ -390,8 +393,15 @@ impl WinCapture {
         }
         let old_pairs: Vec<(isize, [i32; 4])> = self.monitors.iter().map(|m| (m.handle.0 as isize, m.rect)).collect();
         let new_pairs: Vec<(isize, [i32; 4])> = fresh.iter().map(|m| (m.handle.0 as isize, m.rect)).collect();
-        for key in winlist::stale_monitor_keys(&old_pairs, &new_pairs) {
-            self.streams.remove(&key);
+        if self.private_handles.is_some() {
+            // Pinned ids are not indexes: any change reopens the monitor streams.
+            if old_pairs != new_pairs {
+                self.streams.retain(|k, _| *k >= 0);
+            }
+        } else {
+            for key in winlist::stale_monitor_keys(&old_pairs, &new_pairs) {
+                self.streams.remove(&key);
+            }
         }
         if old_pairs != new_pairs {
             self.last.clear();
@@ -420,12 +430,9 @@ impl WinCapture {
     fn monitor_stream<'a>(
         d3d: &D3d,
         streams: &'a mut HashMap<isize, Stream>,
-        monitors: &[Monitor],
+        m: Monitor,
         display: u32,
     ) -> Result<(&'a Bgra, [i32; 4], bool), String> {
-        let m = *monitors
-            .get(display.wrapping_sub(1) as usize)
-            .ok_or("capture: unknown display")?;
         let key = -(display as isize);
         let stream = match streams.entry(key) {
             Entry::Occupied(entry) => entry.into_mut(),
@@ -536,6 +543,13 @@ impl WinCapture {
             let image = |pid: u32| images.borrow_mut().entry(pid).or_insert_with(|| probe::image_path(pid)).clone();
             fields.extend(mask::excluded_rects(&probe::raw_windows(), &image, &self.excluded));
             let scale = self.display_scale(display);
+            // The monitor that is `display` in this session: a pinned display
+            // that went away is an error, never another monitor.
+            let monitor = self
+                .session_monitors()
+                .find(|(id, _)| *id == display)
+                .map(|(_, m)| *m)
+                .ok_or("capture: unknown display")?;
             let key = GrabKey::Full {
                 display,
                 region: plan.region,
@@ -543,14 +557,9 @@ impl WinCapture {
                 scale: scale.to_bits(),
             };
             let Self {
-                d3d,
-                jpeg,
-                monitors,
-                streams,
-                last,
-                ..
+                d3d, jpeg, streams, last, ..
             } = self;
-            let (img, rect, changed) = Self::monitor_stream(d3d, streams, monitors, display)?;
+            let (img, rect, changed) = Self::monitor_stream(d3d, streams, monitor, display)?;
             if let Some(frame) = last.reuse(&key, changed) {
                 return Ok(frame);
             }

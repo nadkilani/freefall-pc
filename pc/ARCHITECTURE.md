@@ -36,7 +36,7 @@ Add a row when you add an op or a kind.
 | worker to UI | `step` | `text` | A planned or performed command line | core |
 | worker to UI | `summary` | `text` | The task's last note when it is done | core |
 | worker to UI | `reply` | `text` | What the assistant said | core |
-| worker to UI | `point` | `text`, `x`, `y` | A pointer on display 1, screen pixels | core |
+| worker to UI | `point` | `text`, `x`, `y` | A pointer in physical screen pixels: display 1, or any display for a frame with a `region` (a shared app, a chosen display; issue 23) | core |
 | worker to UI | `error` | `text` | Something failed; shown as an Issue | core |
 | worker to UI | `stopped` | `text` | The task was stopped (Stop, Esc twice) | core |
 | worker to UI | `done` | `text` | The task finished | core |
@@ -66,7 +66,7 @@ Add a row when you add an op or a kind.
 | gateway to UI | `mcp_ready`, `mcp_task`, `mcp_stop`, `mcp_closed` | `port`; `id`, `text`; `id`; `text` | Listening on 127.0.0.1; an MCP client asks for a task (the UI runs it as a typed task, with approval); it asks to stop it; the gateway closed itself | mcp (issue 27) |
 | worker to UI | `routine_offer` | `text` (the task), `plan`, `steps` (readable lines), `app` | After a finished Background task in one app: steps by control role and label the UI may offer to save. Sent after `done` | routines (issue 41) |
 
-Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Features add `decider decider_key model_speed pointer_url` (decisions.py), `base_url key_for` (endpoints.py), `setup_ping`, `app_notes`, `marks`, `time_limit` (seconds: 120, 300, 600, 900 or 1800; time_limit.py), `exclude_apps` (frame_mask.py), `pace` (pace.py), `open_allowed` (review_open.py), `usage_budget` (usage.py: what is left of the usage limit, `{"requests": n|null, "seconds": s|null}`) `routine` (routines.py: `{name, plan}`) and `video_search` (video_search.py: `{"what", "from", "to"}` or `{"seek"}`, Background only). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
+Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Features add `decider decider_key model_speed pointer_url` (decisions.py), `base_url key_for` (endpoints.py), `setup_ping`, `app_notes`, `marks`, `time_limit` (seconds: 120, 300, 600, 900 or 1800; time_limit.py), `exclude_apps` (frame_mask.py), `pace` (pace.py), `open_allowed` (review_open.py), `usage_budget` (usage.py: what is left of the usage limit, `{"requests": n|null, "seconds": s|null}`) `routine` (routines.py: `{name, plan}`) and `video_search` (video_search.py: `{"what", "from", "to"}` or `{"seek"}`, Background only) and `display` (displays.py, checked by `request.check_display`: `{"number": n, "bounds": [x, y, w, h]}`, one whole display instead of the primary screen; never with `app`). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
 
 ## Where the 0.4.0 features live
 
@@ -81,6 +81,7 @@ Request fields today: `vendor model key task context instructions desktop mode a
 | 17 password fields, hidden apps | `features/HiddenApps.cs` (`exclude_apps`, review line, `frames_held` row) | `features/frame_mask.py`, `worker.py` (`--private pid:N`), `hooks.client_options` | `windows/src/mask.rs`, `win/ax.rs` `secure_fields`, `win/capture.rs`; `core/src/session.rs` `frame_plan`, `hold_frames`; `protocol` `ClientState.frames_held` |
 | 31 follow the app across displays | | | `core/src/geometry.rs` `placement`; `session.rs` `follow_app`, `geometry_from` |
 | 23 displays: app titles, companion docking | `features/Displays.cs`, `features/DisplayLayout.cs` (pure, tested on Linux), `Companion.cs` `PositionBar` | | |
+| 23 share one display; overlays on any display | `features/DisplayShare.cs` (list entries, `ScreenAt`, `ShareWords`, `MonitorsNow`, `PointerAt`), `features/MonitorMap.cs` (pure: physical pixels to DIPs per display, tested on Linux); used by `Native.cs` `Mark`, `features/Marks.cs`, `features/Cards.cs` | `features/displays.py` (request field `display`, flags `--display`, `--display-bounds`), `request.check_display`, `activity.py` (`point` on any display) | `core/src/runner.rs` `chosen_display`; `session.rs` `display_chosen` (frames carry `region`, an unplugged display ends the run); `windows/src/win/capture.rs` pinned display ids |
 | 10 fixture-only gestures | `App.cs` (`#if GESTURE_TEST`, `ui.ps1 -GestureTest`) | `request.py`, `worker.py`, `features/gesture.py` | `windows` feature `fixture-gestures`, `runner.rs`, `win/input.rs` `drive` |
 | 14 action pace | `features/ActionPace.cs` (Profile `ActionPace`) | `features/pace.py` (request field `pace`, flag `--pace-slow`) | `core/src/pace.rs`, `session.rs` `post_paced` |
 | 18 open apps, folders, links | `features/OpenApproval.cs` (request field `open_allowed`) | `features/review_open.py` (flag `--open`, binds `open_approved`) | `core/src/open.rs`, `session.rs` `open`, `windows/src/open.rs`, `win/open.rs`; `protocol` `WireCommand.open_approved` |
@@ -115,7 +116,7 @@ One feature is one Python file and one C# file, both new:
 | `@client_args` | `fn(ctx)` returns a list of flags or `None` | Extra client flags, only those in `hooks.CLIENT_FLAGS` (`--marks`, `--pace-slow`, `--open`, `--routines`); any other flag refuses the task |
 | `@on_core_config` | `fn(cfg, req)`, may return a new `Config` | Runs before `@on_config` and may set guarded fields. Only for a feature that owns one (decisions.py: `decider`; endpoints.py: base URLs). Fail closed with `ValueError` |
 | `@settings_query("name")` | `fn(args)` returns a dict, raises `ValueError` | Answer `bridge.py --query name args...` with one JSON line (`{"ok": true, ...}`). No task, no client; the environment is scrubbed first |
-| `@client_options` | `fn(ctx)` returns a list of flag, value strings | Flags for the native client. Only flags in `hooks.OPTION_FLAGS` (`--exclude-app`); anything else stops the task |
+| `@client_options` | `fn(ctx)` returns a list of flag, value strings | Flags for the native client. Only flags in `hooks.OPTION_FLAGS` (`--exclude-app`, `--display`, `--display-bounds`); anything else stops the task |
 
 A message hook returns `None` to pass the event on, `hooks.DROP` (or `[]`) to drop it, a dict to replace it, or a list of dicts to replace it with several (inject before or after). To hold a message, drop it, keep it in `ctx.state`, and send it later. Binary frames and the first `session.create` are never hooked. A hook that raises is logged and the message goes on unchanged, so a safety hook must not raise: catch and return `DROP`.
 
