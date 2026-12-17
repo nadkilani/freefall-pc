@@ -110,7 +110,7 @@ partial class Desktop {
         var none=new List<Tuple<IntPtr,Box>>();
         if(markScope==null)return none;
         if(markPid==0){
-            var screen=Overlay.Screen(false);
+            var screen=SharedScreen(markScope.Identity);   // the primary screen or the chosen display (#23)
             if(screen!=null)none.Add(Tuple.Create(IntPtr.Zero,screen));
             return none;
         }
@@ -129,7 +129,7 @@ partial class Desktop {
         if(!e.Data.TryGetValue("region",out region) || BoxOf(region)==null || w<=0 || h<=0)return;
         var windows=SharedWindows();
         if(windows.Count==0)return;
-        markFrames.Add(new MarkFrame{Seq=(int)seq,W=w,H=h,Region=BoxOf(region),Scale=Overlay.Scale(),Windows=windows});
+        markFrames.Add(new MarkFrame{Seq=(int)seq,W=w,H=h,Region=BoxOf(region),Scale=MonitorMap.ScaleAt(MonitorsNow(),BoxOf(region)),Windows=windows});
         while(markFrames.Count>MarkFramesKept)markFrames.RemoveAt(0);
     }
 
@@ -198,7 +198,7 @@ partial class Desktop {
         if(!screenMarks.Contains(m))return;
         if(first!=read || read.IsFaulted || read.IsCanceled){RemoveMark(m,"Freefall could not check the app for password fields");return;}
         var now=Overlay.Rect(m.Hwnd);
-        var here=MarkGeometry.Follow(m.At,m.Window,m.Scale,now,Overlay.Scale());
+        var here=MarkGeometry.Follow(m.At,m.Window,m.Scale,now,MonitorMap.ScaleAt(MonitorsNow(),now));
         if(here==null || read.Result.Any(r=>r.Intersects(here) || here.W==0 && r.Contains(here.X,here.Y))){RemoveMark(m,null);return;}
         m.Pending=false;
         TrackOverlays();
@@ -265,31 +265,34 @@ partial class Desktop {
 
     // ---- following the app: every Theme.MarkTrack while marks or pinned answers are up.
     void TrackOverlays(){
-        double scale=Overlay.Scale();
+        // Every display as it is now: a mark goes through the display under it (#23, MonitorMap.cs).
+        var monitors=MonitorsNow();
         IntPtr front=Overlay.GetForegroundWindow();
         int frontPid=front==IntPtr.Zero?0:Overlay.ProcessOf(front);
-        var screen=Overlay.Screen(false);
-        double screenRight=screen==null?Double.MaxValue:screen.Right/scale;
         var now=DateTime.UtcNow;
         foreach(var m in screenMarks.ToArray()){
             if(!m.Keep && now>m.Until){RemoveMark(m,null);continue;}
             Box window;
             bool show=!sessionLocked && !m.Pending;
-            if(m.Hwnd==IntPtr.Zero)window=screen;
+            if(m.Hwnd==IntPtr.Zero){int on_=MonitorMap.Find(monitors,m.Window);window=on_<0?null:monitors[on_].Physical;}
             else{
                 if(!Overlay.IsWindow(m.Hwnd)){RemoveMark(m,"the app closed");continue;}
-                if(!Overlay.Showing(m.Hwnd) || !Overlay.OnPrimary(m.Hwnd)){Conceal(m.View);continue;}
+                if(!Overlay.Showing(m.Hwnd)){Conceal(m.View);continue;}
                 window=Overlay.Rect(m.Hwnd);
+                // Off every display for now: hidden, not removed.
+                if(window!=null && Double.IsNaN(MonitorMap.ScaleAt(monitors,window))){Conceal(m.View);continue;}
                 // Another app in front: the mark would sit on it.
                 if(frontPid!=0 && frontPid!=m.Pid && frontPid!=SelfPid)show=false;
             }
-            var at=MarkGeometry.Follow(m.At,m.Window,m.Scale,window,scale);
-            var dip=MarkGeometry.ToDip(at,scale);
-            if(dip==null){RemoveMark(m,m.Hwnd==IntPtr.Zero?"the screen changed":"the app changed size");continue;}
-            if(m.Dip==null || !dip.SameAs(m.Dip,0.25))DrawMark(m,dip,screenRight);
+            var at=MarkGeometry.Follow(m.At,m.Window,m.Scale,window,MonitorMap.ScaleAt(monitors,window));
+            var display=MonitorMap.Holding(monitors,at);
+            var dip=MonitorMap.ToDip(display,at);
+            if(at==null){RemoveMark(m,m.Hwnd==IntPtr.Zero?"the screen changed":"the app changed size");continue;}
+            if(dip==null){Conceal(m.View);continue;}
+            if(m.Dip==null || !dip.SameAs(m.Dip,0.25))DrawMark(m,dip,MonitorMap.Whole(display).Right);
             if(show)Reveal(m.View);else Conceal(m.View);
         }
-        TrackCards(scale,frontPid,screen);
+        TrackCards(monitors,frontPid);
         if(screenMarks.Count==0 && pinned.Count==0)overlayTimer.Stop();
     }
     static void Reveal(Window w){

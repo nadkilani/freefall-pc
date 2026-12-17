@@ -74,7 +74,11 @@ the Windows shell deny rules.
 
 Coordinates: the client is per-monitor DPI aware (v2), so global points are
 physical pixels and every display reports scale 1. Full-screen capture uses
-the primary monitor (display 1). At startup, `--private APP` picks the monitor
+the primary monitor (display 1), or display N with `--display N` (displays are
+numbered primary first, then left to right, then top to bottom).
+`--display-bounds X,Y,W,H` refuses the run unless display N is there with that
+size; the display stays pinned to that monitor and the run ends when it is
+unplugged, never moving to another one. At startup, `--private APP` picks the monitor
 showing the largest part of the app's topmost visible window. It stays on
 that monitor for the session. If you move the app to another monitor, start
 a new session there.

@@ -9,7 +9,7 @@ This is a local Windows build based on Freefall 4ddb9ab. It is unsigned; signed 
 3. Click **Offline demo** or the gear. For simple offline tasks, choose **Local commands**. For flexible language and visual reasoning, choose OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, a custom server or your ChatGPT plan (see Models and services). Replace the suggested ID with a vision-capable model that your account or server actually serves. Hosted models need their own API key and may incur charges. Local servers use localhost on port 11434 for Ollama or 1234 for LM Studio.
 4. Open a nonsensitive app, click refresh, and select its process. The number is the process ID. Private sharing can include all visible windows belonging to that process. If another instance is in front, bring the selected instance forward and refresh. Windows Terminal is excluded. Primary screen shares the entire main display including other applications.
 5. Start with **Dry run** and a request like “Find the Name field and show me the steps to fill it.” Review the sharing dialog. Real sessions can send screen images, accessible text and your prompt to your chosen provider even during preview. Avoid sensitive windows. Password values are filtered from accessibility data, and password fields are blacked out in every screen image, but only in apps that mark them as password fields. Other secrets on screen can still be sent (see Hidden apps and password fields).
-6. **Guide** explains without input. Suggested points on the primary display can show temporary arrows. **Background** can type and activate controls without moving your mouse. It requires one selected app and explicit permission for each task. When the safety gate requests confirmation, a review window appears beside the app, with the step, where it goes (recipient, address or path, when Freefall can tell) and the visible fields, never password values. If the app is minimized or not on the main screen, the review appears by Freefall's own window instead and says so. Check the action and fields against the app. Choose Allow once, Decline or Stop task. A changed screen or an expired review requires a fresh request. Test in disposable documents. The gate cannot guarantee every model action is safe.
+6. **Guide** explains without input. Suggested points on the shared display can show temporary arrows. **Background** can type and activate controls without moving your mouse. It requires one selected app and explicit permission for each task. When the safety gate requests confirmation, a review window appears beside the app, with the step, where it goes (recipient, address or path, when Freefall can tell) and the visible fields, never password values. If the app is minimized or not on the main screen, the review appears by Freefall's own window instead and says so. Check the action and fields against the app. Choose Allow once, Decline or Stop task. A changed screen or an expired review requires a fresh request. Test in disposable documents. The gate cannot guarantee every model action is safe.
 
 ## Models and services
 
@@ -28,7 +28,7 @@ Click **Open companion** or press **Ctrl + Space** to bring up the companion. Ho
 - Press Enter to submit. Ctrl + D or the microphone button toggles local dictation, in the companion and the main window. The microphone stops after 45 seconds at most. Review the draft before submitting.
 - Expand a running task to type a correction. Enter stops the old task before requesting fresh approval. A stopped task may already have made changes. Freefall never rolls those changes back automatically.
 - Model sessions can include recent requests and short results for up to ten minutes on the same provider, model and target. Scope changes, Settings, the plus button and Clear reset this in-memory context. The model may receive these notes and your optional custom instructions. Keep secrets out of both.
-- Say or type “clear drawings” and submit to dismiss arrows. Guide can display several named pointers at once on the primary display. Labels expire after 12 seconds.
+- Say or type “clear drawings” and submit to dismiss arrows. Guide can display several named pointers at once on the shared display. Labels expire after 12 seconds.
 
 ## Check setup
 
@@ -87,9 +87,13 @@ When you share one app, Freefall binds that exact process, by its process ID, no
 
 When you share one app and move its window to another display, the next image comes from that display, at that display's scale. A step planned before the move is refused, never clicked at the old position. If the window sits across two displays, images pause with "the shared app is split across displays" until you move it onto one. Sharing the primary screen always shares display 1 only.
 
+To share a whole other display, pick it in the app list: with more than one display the list names each one with its number and resolution ("Display 2 · 2560 × 1440", in pixels as Windows Settings shows them), after the primary screen. A display is shared like the primary screen, in Dry run or Guide; Background and local commands need one app. The review before the task and the status line name the display, and nothing on your other displays is shared. Password fields and the apps on your hidden list are blacked out on it as on the primary screen. If the displays change between your choice and the start, the task does not start: choose the display again. If the display is unplugged during the task, sharing stops and the task ends; Freefall never switches to another display.
+
 The app list shows each app's window title and, with more than one display, which display it is on ("notepad · 4312 · Untitled - Notepad · display 2"), so two windows of the same program are easy to tell apart. The title is only shown in the list: the task is still bound to the process you picked, and titles are never sent to the model or written to a log.
 
-Drag the companion to the top-left, top-centre or top-right of any display to dock it there. Until you drag it, it docks on the display of the app you share. If its display is unplugged it moves to the primary display, and it docks again when the layout or scaling changes. Guide pointers still appear on display 1 only.
+Drag the companion to the top-left, top-centre or top-right of any display to dock it there. Until you drag it, it docks on the display of the app you share. If its display is unplugged it moves to the primary display, and it docks again when the layout or scaling changes.
+
+Guide pointers, marks and pinned answers appear on whichever display shows the shared app or the shared display, also at a negative position or at a different scaling from the primary display (for example 100% and 150%). Freefall reads each display's position and scaling from Windows as it places them, so they follow a display change too.
 
 ## Local commands
 
@@ -148,7 +152,7 @@ With the Windows Media Player app chosen as the app, the home screen offers **Fi
 
 ## Limits
 
-This edition keeps unrestricted Drive disabled. It supports brief pointer highlights on display 1. Full drawing tools, persistent conversations and provider streaming audio are outside this build. App compatibility depends on Windows capture, permissions, UI Automation and monitor layout. Password fields are found only where an app exposes them through UI Automation. Never run as administrator just to control another window. Hosted models, physical microphone input and mixed-DPI layouts require separate verification.
+This edition keeps unrestricted Drive disabled. It supports brief pointer highlights on any display. Full drawing tools, persistent conversations and provider streaming audio are outside this build. App compatibility depends on Windows capture, permissions, UI Automation and monitor layout. Password fields are found only where an app exposes them through UI Automation. Never run as administrator just to control another window. Hosted models, physical microphone input and mixed-DPI layouts require separate verification.
 
 ## Developer rebuild
 

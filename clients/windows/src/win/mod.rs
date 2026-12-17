@@ -51,8 +51,19 @@ pub fn backends_excluding(
     background: bool,
     excluded: &[String],
 ) -> Result<Backends, String> {
+    backends_pinned(target, background, excluded, false)
+}
+
+/// [`backends_excluding`] whose display numbers stay tied to the monitors
+/// they named at the start (`pin`: `--display N`, #23).
+pub fn backends_pinned(
+    target: Option<TargetBinding>,
+    background: bool,
+    excluded: &[String],
+    pin: bool,
+) -> Result<Backends, String> {
     Ok(Backends {
-        capture: Box::new(capture::WinCapture::new(target, excluded.to_vec())?),
+        capture: Box::new(capture::WinCapture::new(target, excluded.to_vec(), pin)?),
         ax: Box::new(ax::WinAx::new(background)?),
         input: Box::new(input::WinInput::default()),
         probe: Box::new(probe::WinProbe),

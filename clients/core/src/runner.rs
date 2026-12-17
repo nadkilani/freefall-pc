@@ -16,7 +16,7 @@ use crate::backend::Backends;
 use crate::fakes;
 use crate::pace::Pace;
 use crate::privacy::{CaptureScope, TargetBinding, private_display};
-use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, Mode};
+use crate::protocol::{BrainEvent, DEFAULT_BRAIN_URL, DisplayInfo, Mode};
 use crate::safety::MONITOR_LOST;
 use crate::session::{Client, ClientConfig, UserMonitor};
 use crate::transport::{Transport, WsTransport};
@@ -42,6 +42,13 @@ pub struct Args {
     /// `--routines`: advertise `routines` (the Freefall PC app saves and runs
     /// routines of the bound app, issue 41). Needs `--private`.
     pub routines: bool,
+    /// `--display N`: share this whole display instead of display 1 (#23).
+    /// It is pinned for the run: if it goes away, capture stops, never moving
+    /// to another display. Not with `--private`.
+    pub display: Option<u32>,
+    /// `--display-bounds X,Y,W,H`: where display N was when the person chose
+    /// it (physical pixels). A layout that changed since refuses the run.
+    pub display_bounds: Option<[f64; 4]>,
 }
 
 const CLIENT_FLAGS: &[&str] = &[
@@ -56,6 +63,8 @@ const CLIENT_FLAGS: &[&str] = &[
     "--pace-slow",
     "--open",
     "--routines",
+    "--display",
+    "--display-bounds",
     "--help",
     "-h",
 ];
@@ -73,6 +82,8 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         pace: Pace::Normal,
         open: false,
         routines: false,
+        display: None,
+        display_bounds: None,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -106,6 +117,20 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--pace-slow" => a.pace = Pace::Slow,
             "--open" => a.open = true,
             "--routines" => a.routines = true,
+            "--display" => {
+                let n = value()?;
+                if a.display.is_some() {
+                    return Err("--display is given twice".into());
+                }
+                a.display = Some(parse_display(&n).ok_or("--display needs a display number from 1 to 16")?);
+            }
+            "--display-bounds" => {
+                let b = value()?;
+                if a.display_bounds.is_some() {
+                    return Err("--display-bounds is given twice".into());
+                }
+                a.display_bounds = Some(parse_bounds(&b).ok_or("--display-bounds needs X,Y,W,H in pixels")?);
+            }
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
@@ -138,6 +163,13 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if a.routines && a.private.is_none() {
         return Err("--routines needs --private APP".into());
     }
+    // One display, or one app: never both.
+    if a.display.is_some() && a.private.is_some() {
+        return Err("--display shares a whole display: it cannot go with --private".into());
+    }
+    if a.display_bounds.is_some() && a.display.is_none() {
+        return Err("--display-bounds needs --display".into());
+    }
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
         return Err("--text needs a non-empty request".into());
     }
@@ -145,7 +177,49 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
 }
 
 pub const USAGE: &str =
-    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--marks] [--exclude-app NAME]... [--pace-slow] [--open] [--routines]";
+    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--marks] [--exclude-app NAME]... [--pace-slow] [--open] [--routines] [--display N [--display-bounds X,Y,W,H]]";
+
+/// A display number for `--display`: 1 to 16, digits only.
+fn parse_display(s: &str) -> Option<u32> {
+    if s.is_empty() || s.len() > 2 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    s.parse().ok().filter(|n| (1..=16).contains(n))
+}
+
+/// `X,Y,W,H` for `--display-bounds`: whole pixels, a positive size.
+fn parse_bounds(s: &str) -> Option<[f64; 4]> {
+    let parts: Vec<&str> = s.split(',').collect();
+    if parts.len() != 4 {
+        return None;
+    }
+    let mut out = [0.0; 4];
+    for (slot, part) in out.iter_mut().zip(&parts) {
+        let digits = part.strip_prefix('-').unwrap_or(part);
+        if digits.is_empty() || digits.len() > 6 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        *slot = part.parse::<i64>().ok()? as f64;
+    }
+    (out[2] > 0.0 && out[3] > 0.0).then_some(out)
+}
+
+/// The display `--display N` shares: it must be connected now and, when the
+/// person's choice said where it was, still be there with the same size. A
+/// layout that changed between the choice and the start refuses the run, so
+/// what is shared is always the display the person approved.
+pub fn chosen_display(displays: &[DisplayInfo], n: u32, approved: Option<[f64; 4]>) -> Result<u32, String> {
+    let Some(d) = displays.iter().find(|d| d.id == n) else {
+        return Err(format!("Display {n} is not connected. Choose a display again."));
+    };
+    if let Some(b) = approved {
+        let now = [d.origin[0], d.origin[1], d.width_pt, d.height_pt];
+        if now.iter().zip(b).any(|(x, y)| (x - y).abs() > 0.5) {
+            return Err(format!("The displays changed since you chose display {n}. Choose a display again."));
+        }
+    }
+    Ok(n)
+}
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -273,6 +347,12 @@ pub fn run_with_output(
             binding: hooks.target,
             name: name.clone(),
         };
+    }
+    if let Some(n) = a.display {
+        cfg.scope = CaptureScope::FullScreen {
+            display: chosen_display(&backends.capture.displays(), n, a.display_bounds)?,
+        };
+        cfg.display_chosen = true;
     }
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
     let mut c = Client::new(cfg, t, backends);
@@ -1146,6 +1226,45 @@ mod tests {
         assert!(parse_args(&s(&["--mode", "background", "--private", "notepad", "--marks"])).is_err());
         // A flag is never taken as a missing value.
         assert!(parse_args(&s(&["--private", "--marks"])).is_err());
+    }
+
+    #[test]
+    fn a_chosen_display_is_a_number_and_never_goes_with_one_app() {
+        let a = parse_args(&s(&["--fake", "--display", "2", "--display-bounds", "-1920,0,1920,1080"])).unwrap();
+        assert_eq!(a.display, Some(2));
+        assert_eq!(a.display_bounds, Some([-1920.0, 0.0, 1920.0, 1080.0]));
+        assert_eq!(parse_args(&s(&["--fake"])).unwrap().display, None);
+        for bad in ["0", "17", "-1", "+2", "2.0", " 2", "", "02x", "999"] {
+            assert!(parse_args(&s(&["--fake", "--display", bad])).is_err(), "{bad:?}");
+        }
+        for bad in ["1,2,3", "0,0,0,10", "0,0,10,-1", "a,0,1,1", "0,0,1.5,1", "0,0,1,1,1", "--fake"] {
+            assert!(parse_args(&s(&["--fake", "--display", "2", "--display-bounds", bad])).is_err(), "{bad:?}");
+        }
+        assert!(parse_args(&s(&["--fake", "--display", "2", "--display", "3"])).is_err());
+        assert!(parse_args(&s(&["--fake", "--display-bounds", "0,0,10,10"])).is_err(), "bounds without a display");
+        assert!(parse_args(&s(&["--fake", "--display", "2", "--private", "notepad"])).is_err());
+        assert!(parse_args(&s(&["--fake", "--display", "--fake"])).is_err(), "a flag is never a number");
+        assert!(parse_args(&s(&["--mode", "background", "--display", "2"])).is_err(), "background needs one app");
+    }
+
+    #[test]
+    fn a_chosen_display_must_still_be_where_the_person_chose_it() {
+        let d = |id, origin: [f64; 2], w, h| DisplayInfo {
+            id,
+            width_pt: w,
+            height_pt: h,
+            scale: 1.0,
+            origin,
+        };
+        let desk = [d(1, [0.0, 0.0], 1920.0, 1080.0), d(2, [-1920.0, 0.0], 1920.0, 1080.0)];
+        assert_eq!(chosen_display(&desk, 2, Some([-1920.0, 0.0, 1920.0, 1080.0])), Ok(2));
+        assert_eq!(chosen_display(&desk, 2, None), Ok(2));
+        assert!(chosen_display(&desk, 3, None).unwrap_err().contains("not connected"));
+        // Rearranged, or another display took the number: refused, never another display.
+        let moved = chosen_display(&desk, 2, Some([1920.0, 0.0, 1920.0, 1080.0])).unwrap_err();
+        assert!(moved.contains("changed"), "{moved}");
+        assert!(chosen_display(&desk, 2, Some([-1920.0, 0.0, 2560.0, 1440.0])).is_err());
+        assert!(chosen_display(&desk[..1], 2, Some([-1920.0, 0.0, 1920.0, 1080.0])).is_err());
     }
 
     #[test]

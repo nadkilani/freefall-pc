@@ -108,3 +108,24 @@ def configure(req):
         if before["dry_run"] and not cfg.dry_run:
             raise ValueError("A feature tried to change a protected setting: dry_run")
     return cfg
+
+
+def check_display(value, req):
+    """The request field `display` (issue 23): the one whole display the person
+    chose and approved, `{"number": n, "bounds": [x, y, w, h]}` in physical
+    pixels, where it was when they chose it. The client refuses the run when
+    display n is not there any more. Never with a shared app, never in the
+    offline demo, and so never in Background or for local commands."""
+    if not isinstance(value, dict) or set(value) != {"number", "bounds"}:
+        raise ValueError("Choose the display to share again.")
+    number, bounds = value["number"], value["bounds"]
+    if type(number) is not int or not 1 <= number <= 16:
+        raise ValueError("Choose the display to share again.")
+    if (not isinstance(bounds, list) or len(bounds) != 4 or not all(type(v) is int for v in bounds)
+            or not all(-1_000_000 <= v <= 1_000_000 for v in bounds[:2])
+            or not all(1 <= v <= 100_000 for v in bounds[2:])):
+        raise ValueError("Choose the display to share again.")
+    if req.get("app"):
+        raise ValueError("Share one app or one display, not both.")
+    if req.get("vendor") == "fake":
+        raise ValueError("The offline demo only runs a dry run on the simulated screen.")
