@@ -380,6 +380,9 @@ pub fn find_target(
     if exe_matches(spec, TERMINAL) {
         return Err(terminal_refusal());
     }
+    if exe_matches(spec, FRAME_HOST_IMAGE) {
+        return Err(FRAME_HOST_REFUSAL.into());
+    }
     if let Some(pid) = spec.strip_prefix("pid:") {
         let pid: u32 = pid.parse().map_err(|_| "pid:N needs a number")?;
         let found = windows.iter().find(|(_, w)| w.on_screen && w.owner.pid == pid);
@@ -390,6 +393,14 @@ pub fn find_target(
             .is_some_and(|(_, w)| image(w.owner.pid).is_some_and(|p| exe_matches(&p, TERMINAL)))
         {
             return Err(terminal_refusal());
+        }
+        // A frame the frame host still owns is a Store app that is
+        // suspended or starting: its process draws every Store app's frame.
+        if found
+            .as_ref()
+            .is_some_and(|(_, w)| image(w.owner.pid).is_some_and(|p| is_frame_host_image(&p)))
+        {
+            return Err(FRAME_HOST_REFUSAL.into());
         }
         return found
             .map(|(_, w)| w.owner)
@@ -423,6 +434,15 @@ pub fn find_target(
             }
         })
 }
+
+/// Why Private mode never binds ApplicationFrameHost, by name or by pid
+/// (the original project's 0.3.0 release): it draws the
+/// frame of every Store app, and a frame whose app cannot be read
+/// (suspended, starting) stays with it, so binding it could share another
+/// Store app's window.
+const FRAME_HOST_REFUSAL: &str = "Private mode cannot share ApplicationFrameHost: it draws the frame of every \
+     Store app, so the agent could see another app. Name the Store app itself instead (for example Notepad or \
+     CalculatorApp)";
 
 /// The executable that hosts console programs on Windows 11 (public #919).
 const TERMINAL: &str = "WindowsTerminal";
@@ -600,6 +620,46 @@ mod tests {
             paint_order(&list, host).is_empty(),
             "the frame host owns no attributed frame"
         );
+    }
+
+    #[test]
+    fn the_frame_host_itself_is_never_bound() {
+        // Binding ApplicationFrameHost would share every frame it still owns,
+        // such as a suspended Store app's (window 3, no CoreWindow). Refused
+        // by any spelling of its name and by its pid.
+        let frame = |hwnd, hosted: Vec<(String, u32, isize)>| RawWindow {
+            class: FRAME_HOST_CLASS.into(),
+            frame_host: true,
+            hosted,
+            ..raw(hwnd, 500, [0, 0, 400, 300])
+        };
+        let raws = [
+            frame(1, vec![(CORE_WINDOW_CLASS.into(), 42, 11)]),
+            frame(3, vec![("ApplicationFrameTitleBarWindow".into(), 500, 90)]),
+        ];
+        let list = window_infos(&raws, &|pid| Some(pid as u64));
+        let image = |pid: u32| {
+            Some(
+                match pid {
+                    500 => r"C:\Windows\System32\ApplicationFrameHost.exe",
+                    42 => r"C:\Program Files\WindowsApps\Microsoft.WindowsNotepad_8wekyb3d8bbwe\Notepad\Notepad.exe",
+                    _ => return None,
+                }
+                .to_string(),
+            )
+        };
+        for spec in [
+            "ApplicationFrameHost",
+            "applicationframehost.EXE",
+            r"C:\Windows\System32\ApplicationFrameHost.exe",
+            "pid:500",
+        ] {
+            let e = find_target(&list, spec, &image).unwrap_err();
+            assert!(e.contains("cannot share ApplicationFrameHost"), "{spec}: {e}");
+        }
+        // The Store app itself still binds, by name and by pid.
+        assert_eq!(find_target(&list, "Notepad", &image).unwrap().pid, 42);
+        assert_eq!(find_target(&list, "pid:42", &image).unwrap().pid, 42);
     }
 
     #[test]

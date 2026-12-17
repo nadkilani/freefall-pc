@@ -17,6 +17,10 @@ use freefall_client_core::safety::ConfirmPolicy;
 use freefall_client_core::transport::WsTransport;
 use freefall_client_core::{Client, ClientConfig};
 
+/// The brain lets one agent act at a time on this computer (a lock file in
+/// the home folder): tests that act in Background take turns.
+static ACTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 const APP: TargetBinding = TargetBinding {
     pid: 4242,
     start_time: 1,
@@ -159,28 +163,46 @@ fn runner_distinguishes_a_connection_check_from_an_unfinished_request() {
 
 #[test]
 fn a_bare_run_says_it_was_a_connection_check() {
-    // No --text used to print only the session line and exit 0 (#793).
+    // No --text used to print only the session line and exit 0 (#793), and
+    // then still sent one frame (the original project's 0.3.0 release).
     let Some(b) = brain() else { return };
     let args: Vec<String> = ["--fake", "--brain", &b.url].iter().map(|s| s.to_string()).collect();
     let a = freefall_client_core::runner::parse_args(&args).unwrap();
-    let out = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0).unwrap();
-    assert!(out.iter().any(|l| l == "no --text: connection check only"), "{out:?}");
-    // The fake app's window was there, so the first frame went out.
-    assert!(!out.iter().any(|l| l == "first capture sent no frame"), "{out:?}");
+    let (backends, h) = fakes::backends(None);
+    let out = freefall_client_core::runner::run("freefall-test/0.1", &a, backends).unwrap();
+    assert!(
+        out.iter().any(|l| l == freefall_client_core::runner::NO_SCREEN_SENT),
+        "{out:?}"
+    );
+    // No request, no frame: nothing was captured.
+    assert_eq!(*h.grabs.borrow(), 0, "{out:?}");
+    assert!(!out.iter().any(|l| l.starts_with("capture")), "{out:?}");
 }
 
 #[test]
 fn a_refused_first_capture_leaves_a_line() {
     // Private mode with no window of the bound app: the run used to exit 0
     // and say nothing (#793).
-    let Some(b) = brain() else { return };
-    let args: Vec<String> = ["--fake", "--brain", &b.url, "--private", "FakeApp"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let Some(b) = brain_with("fake:quick", Some(("quick.txt", "done \"nothing to do\"\n"))) else {
+        return;
+    };
+    let args: Vec<String> = [
+        "--fake", "--brain", &b.url, "--private", "FakeApp", "--text", "hi", "--seconds", "5",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     let a = freefall_client_core::runner::parse_args(&args).unwrap();
-    // backends(None): the bound app has no window, so the plan refuses.
-    let out = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0).unwrap();
+    // backends(None): the bound app has no window, so the plan refuses. The
+    // task itself may end either way; its lines are printed.
+    let mut out = Vec::new();
+    let _ = freefall_client_core::runner::run_with_output(
+        "freefall-test/0.1",
+        &a,
+        fakes::backends(None).0,
+        freefall_client_core::runner::RunHooks::fake(),
+        |l| out.push(l),
+    );
     assert!(out.iter().any(|l| l == "first capture sent no frame"), "{out:?}");
     assert!(out.iter().any(|l| l == "capture: no frame: NoTargetWindow"), "{out:?}");
 }
@@ -192,11 +214,15 @@ fn a_first_frame_dropped_for_a_moved_window_is_tried_again() {
     // element table. The next try sends one before any request goes out.
     use freefall_client_core::privacy::WindowInfo;
     use freefall_client_core::runner::FAKE_TARGET;
-    let Some(b) = brain() else { return };
-    let args: Vec<String> = ["--fake", "--brain", &b.url, "--private", "FakeApp"]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+    let Some(b) = brain_with("fake:quick", Some(("quick-moved.txt", "done \"nothing to do\"\n"))) else {
+        return;
+    };
+    let args: Vec<String> = [
+        "--fake", "--brain", &b.url, "--private", "FakeApp", "--text", "hi", "--seconds", "5",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
     let a = freefall_client_core::runner::parse_args(&args).unwrap();
     let (backends, h) = fakes::backends(Some(FAKE_TARGET));
     *h.move_during_grab.borrow_mut() = Some(vec![WindowInfo {
@@ -338,6 +364,7 @@ fn the_runner_fails_when_the_input_monitor_is_lost() {
 
 #[test]
 fn private_background_demo_with_the_real_brain_stays_on_the_target() {
+    let _turn = ACTING.lock().unwrap_or_else(|e| e.into_inner());
     let Some(b) = brain() else { return };
     let (backends, h) = fakes::backends(Some(APP));
     h.tree.borrow_mut().push(AxNode {
@@ -440,4 +467,61 @@ fn the_runner_ends_promptly_when_its_request_fails() {
     let err = freefall_client_core::runner::run("freefall-test/0.1", &a, backends).unwrap_err();
     assert_eq!(err, "task stopped");
     assert!(start.elapsed() < Duration::from_secs(30), "{:?}", start.elapsed());
+}
+
+#[test]
+fn an_ok_in_a_delete_dialog_asks_the_real_brain_first() {
+    // The element table names the dialog an element sits in (the original
+    // project's 0.3.0 release): the brain's gate reads OK under "Delete
+    // report? ... cannot be undone." as a delete and asks first. The same OK
+    // outside a dialog does not ask. This client cannot approve (Deny).
+    let _turn = ACTING.lock().unwrap_or_else(|e| e.into_inner());
+    for in_dialog in [true, false] {
+        let name = if in_dialog { "dialog-ok.txt" } else { "plain-ok.txt" };
+        let Some(b) = brain_with("fake:dialog", Some((name, "click #2\ndone \"clicked\"\n"))) else {
+            return;
+        };
+        let (backends, h) = fakes::backends(Some(APP));
+        let node = |role: &str, title: &str, rect: [i64; 4]| AxNode {
+            role: role.into(),
+            title: Some(title.into()),
+            enabled: true,
+            owner: Some(APP),
+            rect,
+            ..Default::default()
+        };
+        let mut dialog = node("window", "Delete report?", [400, 300, 500, 300]);
+        dialog.dialog = in_dialog;
+        dialog.children = vec![
+            node("text", "Report 12 will be deleted. This cannot be undone.", [420, 340, 400, 30]),
+            node("button", "OK", [600, 500, 80, 30]),
+        ];
+        h.tree.borrow_mut().push(node("button", "New report", [10, 10, 100, 30]));
+        h.tree.borrow_mut().push(dialog);
+        let mut cfg = ClientConfig::new("freefall-test/0.1");
+        cfg.mode = Mode::Background;
+        cfg.scope = CaptureScope::Private {
+            display: 1,
+            binding: APP,
+            name: "FixtureApp".into(),
+        };
+        let t = WsTransport::connect(&b.url, Duration::from_secs(5)).unwrap();
+        let mut c = Client::new(cfg, t, backends);
+        c.start(Duration::from_secs(5)).unwrap();
+        c.capture_once().unwrap();
+        c.send_text("delete the report").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut ended = false;
+        while Instant::now() < deadline && !ended {
+            if let Some(BrainEvent::TaskUpdated(t)) = c.pump(Duration::from_millis(100)).unwrap() {
+                ended = matches!(t.state.as_str(), "done" | "stopped" | "failed");
+            }
+        }
+        let asked = c.log.iter().any(|l| l.starts_with("confirm "));
+        assert_eq!(asked, in_dialog, "in a dialog: {in_dialog}; log {:?}", c.log);
+        if in_dialog {
+            assert!(h.posted.borrow().is_empty(), "the declined click posted nothing");
+            assert!(!c.results.iter().any(|r| r.ok), "{:?}", c.results);
+        }
+    }
 }

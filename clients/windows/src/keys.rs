@@ -466,6 +466,32 @@ pub fn drive(
     Ok(())
 }
 
+/// The keyboard layout the keys still held went down with (public #1561, in
+/// the original project's 0.3.0 release). They go up with it too: by then
+/// another window, with another layout, may be in front, where a
+/// punctuation key (`hold ;`) maps to another key or to none, so the held
+/// key would stay down. `L` is the platform's layout handle.
+#[derive(Debug, Default)]
+pub struct HeldLayout<L>(Option<L>);
+
+impl<L: Copy> HeldLayout<L> {
+    /// The layout for a batch: the held keys' while any are held, else `front`.
+    pub fn for_batch(&self, front: L) -> L {
+        self.0.unwrap_or(front)
+    }
+
+    /// After a batch sent with `used`: kept while keys stay held, forgotten
+    /// once none do.
+    pub fn after_batch(&mut self, held: &Held, used: L) {
+        self.0 = (!held.is_empty()).then_some(used);
+    }
+
+    /// The layout to let every held key go with; forgotten afterwards.
+    pub fn for_release(&mut self, front: L) -> L {
+        self.0.take().unwrap_or(front)
+    }
+}
+
 /// Records that let go of everything in `held`.
 pub fn release_records(held: &Held, screen: VirtualScreen, layout: &dyn Fn(char) -> Option<i16>) -> Vec<Record> {
     records_each(&held.release_events(), screen, layout)
@@ -885,6 +911,57 @@ mod tests {
     }
 
     const SCREEN: VirtualScreen = [0, 0, 1920, 1080];
+
+    /// Layout handles 1 (US: ';' is 0xBA) and 2 (';' is Z's key, as on Dvorak).
+    fn layout_of(id: u8) -> impl Fn(char) -> Option<i16> {
+        move |c| (c == ';').then_some(if id == 1 { 0x00BA } else { 0x005A })
+    }
+
+    /// One drive batch the way win/input.rs sends it, with `front` in front.
+    fn layout_batch(events: &[PlannedEvent], front: u8, held: &mut Held, pin: &mut HeldLayout<u8>) -> Vec<Record> {
+        let layout = pin.for_batch(front);
+        let mut sent = Vec::new();
+        drive(
+            events,
+            SCREEN,
+            &layout_of(layout),
+            held,
+            &mut |b| {
+                sent.extend_from_slice(b);
+                b.len()
+            },
+            &mut |_| {},
+            &mut |_, _| Ok(()),
+        )
+        .unwrap();
+        pin.after_batch(held, layout);
+        sent
+    }
+
+    #[test]
+    fn held_keys_go_up_with_the_layout_they_went_down_with() {
+        // From public #1561: another window's layout maps ';' elsewhere, so
+        // the layout a key went down with is kept until it goes up.
+        let vk = |r: &[Record]| match r {
+            [Record::Key { vk, .. }] => Some(*vk),
+            _ => None,
+        };
+        let (mut held, mut pin) = (Held::default(), HeldLayout::default());
+        let down = layout_batch(&[PlannedEvent::KeyDown { key: ";".into() }], 1, &mut held, &mut pin);
+        assert_eq!(vk(&down), Some(0xBA));
+        // Another window, with layout 2, is now in front.
+        let up = layout_batch(&[PlannedEvent::KeyUp { key: ";".into() }], 2, &mut held, &mut pin);
+        assert_eq!(vk(&up), Some(0xBA), "the key that went down goes up");
+        assert!(held.is_empty());
+        // Nothing held: the front window's layout again.
+        let press = layout_batch(&[PlannedEvent::KeyDown { key: ";".into() }], 2, &mut held, &mut pin);
+        assert_eq!(vk(&press), Some(0x5A));
+        // release all / Esc twice / a takeover: the same rule.
+        let layout = pin.for_release(1);
+        assert_eq!(vk(&release_records(&held, SCREEN, &layout_of(layout))), Some(0x5A));
+        held.clear();
+        assert_eq!(pin.for_batch(1), 1, "forgotten after the release");
+    }
 
     fn no_layout(_: char) -> Option<i16> {
         None

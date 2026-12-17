@@ -672,7 +672,12 @@ impl<T: Transport> Client<T> {
                 return Ok(None);
             }
             Some(Incoming::Binary(_)) => return Ok(None), // agent voice: not in this skeleton
-            Some(Incoming::Closed) => return Err("brain closed the session".into()),
+            Some(Incoming::Closed) => {
+                return Err(match self.t.close_reason() {
+                    Some(why) => format!("brain closed the session: {why}"),
+                    None => "brain closed the session".into(),
+                });
+            }
             Some(Incoming::Text(t)) => t,
         };
         // A message this client cannot read is logged and dropped, as the

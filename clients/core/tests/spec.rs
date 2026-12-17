@@ -179,6 +179,11 @@ fn client_payloads_fit_the_spec() {
     };
     let (els, _) = element_table(&[node], me, [10, 10]);
     keys_fit(&s, "AXElement", &els[0]);
+    let (dialog_els, _) = element_table(&dialog_tree(), me, [128, 96]);
+    assert!(dialog_els.iter().any(|e| e.dialog.is_some()));
+    for e in &dialog_els {
+        keys_fit(&s, "AXElement", e);
+    }
     keys_fit(
         &s,
         "AXElements",
@@ -222,4 +227,56 @@ fn every_brain_example_parses() {
         }
     }
     assert!(parsed >= 15);
+}
+
+/// A window with a "Delete report?" dialog, as the Windows mapping hands it
+/// to the core (owner pid 1, start time 2), in a 128x96 frame.
+fn dialog_tree() -> Vec<AxNode> {
+    let me = TargetBinding { pid: 1, start_time: 2 };
+    let node = |role: &str, title: &str, rect: [i64; 4], children: Vec<AxNode>| AxNode {
+        role: role.into(),
+        title: Some(title.into()),
+        enabled: true,
+        owner: Some(me),
+        rect,
+        children,
+        ..Default::default()
+    };
+    let mut dialog = node(
+        "window",
+        "Delete report?",
+        [20, 20, 90, 60],
+        vec![
+            node(
+                "text",
+                "Report 12 will be deleted. This cannot be undone.",
+                [24, 28, 80, 8],
+                vec![],
+            ),
+            node("button", "OK", [30, 60, 24, 8], vec![]),
+            node("button", "Cancel", [60, 60, 24, 8], vec![]),
+        ],
+    );
+    dialog.dialog = true;
+    vec![node(
+        "window",
+        "Reports",
+        [0, 0, 128, 96],
+        vec![node("button", "New report", [2, 2, 30, 8], vec![]), dialog],
+    )]
+}
+
+/// The element table the Windows client sends for `dialog_tree`, kept in
+/// `fixtures/dialog_elements.json` (the original project's 0.3.0 release
+/// feeds the same file to the Python brain's gate): the two sides agree on
+/// the `dialog` field.
+#[test]
+fn dialog_elements_match_the_shared_fixture() {
+    let mut dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    dir.push("fixtures/dialog_elements.json");
+    let me = TargetBinding { pid: 1, start_time: 2 };
+    let (els, truncated) = element_table(&dialog_tree(), me, [128, 96]);
+    let got = json!({ "frame": [128, 96], "truncated": truncated, "elements": els });
+    let want: Value = serde_json::from_str(&std::fs::read_to_string(&dir).unwrap()).unwrap();
+    assert_eq!(got, want, "regenerate {} from this test's output", dir.display());
 }

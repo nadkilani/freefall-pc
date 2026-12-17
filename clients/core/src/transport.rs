@@ -26,6 +26,27 @@ pub trait Transport {
     fn send_binary(&mut self, bytes: Vec<u8>) -> Result<(), String>;
     /// None when nothing arrived within `timeout`.
     fn recv(&mut self, timeout: Duration) -> Result<Option<Incoming>, String>;
+    /// The reason the brain gave when it closed the connection, if any.
+    fn close_reason(&self) -> Option<String> {
+        None
+    }
+}
+
+/// The longest close reason kept, in characters.
+const CLOSE_REASON_LIMIT: usize = 200;
+
+/// A close frame's reason as it may be shown: one line, no control
+/// characters, at most CLOSE_REASON_LIMIT characters; None when empty.
+pub fn clean_close_reason(reason: &str) -> Option<String> {
+    let line: String = reason
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let line: String = line.chars().take(CLOSE_REASON_LIMIT).collect();
+    (!line.is_empty()).then_some(line)
 }
 
 /// Parse `ws://HOST:PORT/v1/session` and refuse anything that is not loopback.
@@ -222,6 +243,7 @@ pub struct WsTransport {
     ws: WebSocket<Pipe>,
     owner: Option<[String; 3]>,
     expected: Option<String>,
+    close_reason: Option<String>,
 }
 
 impl WsTransport {
@@ -239,7 +261,12 @@ impl WsTransport {
             .map(|raw| serde_json::from_str::<[String; 3]>(&raw))
             .transpose()
             .map_err(|_| "Invalid desktop handshake")?;
-        Ok(WsTransport { ws, owner, expected: None })
+        Ok(WsTransport {
+            ws,
+            owner,
+            expected: None,
+            close_reason: None,
+        })
     }
 }
 
@@ -264,6 +291,9 @@ impl Transport for WsTransport {
         }
         self.ws.send(Message::text(text)).map_err(|e| e.to_string())
     }
+    fn close_reason(&self) -> Option<String> {
+        self.close_reason.clone()
+    }
     fn send_binary(&mut self, bytes: Vec<u8>) -> Result<(), String> {
         self.ws.send(Message::binary(bytes)).map_err(|e| e.to_string())
     }
@@ -283,7 +313,10 @@ impl Transport for WsTransport {
                     Ok(Some(Incoming::Text(t.as_str().to_string())))
                 }
                 Ok(Message::Binary(b)) => Ok(Some(Incoming::Binary(b.to_vec()))),
-                Ok(Message::Close(_)) => Ok(Some(Incoming::Closed)),
+                Ok(Message::Close(frame)) => {
+                    self.close_reason = frame.and_then(|f| clean_close_reason(&f.reason));
+                    Ok(Some(Incoming::Closed))
+                }
                 Ok(_) => continue, // ping/pong: tungstenite answers on the next write
                 // Only the pipe says WouldBlock (nothing buffered yet); a timeout
                 // from the socket itself is an error, not "nothing arrived".
@@ -574,6 +607,35 @@ mod tests {
                 Ok(other) => assert!(std::time::Instant::now() < deadline, "still {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn the_brains_close_reason_is_kept_on_one_short_line() {
+        use tungstenite::protocol::CloseFrame;
+        use tungstenite::protocol::frame::coding::CloseCode;
+        let (url, brain) = brain(|mut ws| {
+            let reason = "serves only the app\nthat started it\u{1b}[2J";
+            ws.close(Some(CloseFrame {
+                code: CloseCode::Policy,
+                reason: reason.into(),
+            }))
+            .unwrap();
+            while ws.read().is_ok() {}
+        });
+        let mut t = WsTransport::connect(&url, Duration::from_secs(5)).unwrap();
+        assert_eq!(t.close_reason(), None);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while t.recv(Duration::from_millis(50)).unwrap() != Some(Incoming::Closed) {
+            assert!(std::time::Instant::now() < deadline);
+        }
+        let why = t.close_reason().unwrap();
+        assert_eq!(why, "serves only the app that started it [2J");
+        // (A close frame carries at most 123 bytes; the cap is for safety.)
+        let long = clean_close_reason(&"x".repeat(500)).unwrap();
+        assert_eq!(long.chars().count(), CLOSE_REASON_LIMIT);
+        drop(t);
+        brain.join().unwrap();
+        assert_eq!(clean_close_reason(" \n "), None);
     }
 
     #[test]
