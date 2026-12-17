@@ -1,6 +1,17 @@
-Jump Master 0.5.1 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
+Jump Master 0.5.2 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
 
-Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. On that Windows machine a script in place of the model clicked, typed and scrolled in Edge, Notepad, File Explorer, the Run dialog and Settings through Live's own path. Nobody has tried Live voice or Drive by hand on a real PC yet. Use it on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. On that Windows machine a script in place of the model clicked, typed and scrolled in Chrome, Edge, Firefox, Notepad, File Explorer, Paint, the Run dialog and Settings through Live's own path. Nobody has tried Live voice or Drive by hand on a real PC yet. Use it on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+
+### New since 0.5.1
+
+- After a scroll, the Live model gets the list of what came into view with the result, so it reads on. "Scroll down" and "page down" are understood. In our test with Gemini Live, finding a control below the fold went from 1 of 5 tries to 5 of 10.
+- A window that has just opened is read four times a second for up to ten seconds, so its controls reach the screen list sooner.
+- The labels of numbered marks no longer cover the buttons they point at or each other.
+- Settings, Live voice has **Pause before acting**. Quick is today's 300 milliseconds. Balanced and Patient wait longer after you stop speaking, for people who pause in the middle of a sentence.
+- The usage line shows an estimated cost in US dollars for a Live session.
+- In Local commands, **Ctrl + L** lists the controls of the chosen app.
+- Workspace: run or retry one Team task and keep the others, jump between changes in a review with F7, and recover earlier lines from a note's or a file's history.
+- Against the real Gemini Live service, saying "stop" during an action stopped it in 5 of 5 tries with nothing more pressed, and 81 actions ran without one being cancelled by mistake.
 
 ### New since 0.5.0
 
@@ -36,9 +47,9 @@ Its automated tests pass on Linux and on a Windows test machine in GitHub's clou
 ### Limits
 
 - A model can misread the screen. Asking for the same thing again in one Live session used to be refused or done twice. With the fix in this version, Gemini Live pressed exactly once for 30 of 30 repeated requests in our test.
-- A pause of about half a second in the middle of a sentence can make Gemini Live act on the first half.
+- A pause of about half a second in the middle of a sentence can make Gemini Live act on the first half. Setting **Pause before acting** to Balanced or Patient makes it wait longer.
 - Talking over Jump Master while it speaks through speakers has not been tried on real hardware and may not work. Headphones let you talk over it.
 - The installer is not signed, so Windows shows a warning. The update check stays off until releases are signed.
 - Speech and built-in commands are English only.
 
-See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.1/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
+See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.2/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
