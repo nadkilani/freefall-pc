@@ -407,6 +407,10 @@ class RunResult:
     timings: list[ActionTiming] = field(default_factory=list)
     error: str | None = None
     verified_p: float | None = None  # step_done probability when the model said done
+    # status "unverified" because nothing could check the screen (no
+    # verdict from step_done, or the app held its frames), not because the
+    # check said the task is not done. The app reports it as finished.
+    unchecked: bool = False
     # status "error": the provider's name ("openai:gpt-6-luna") when the model
     # call itself failed (bad key, rate limit, network, a reply that could not
     # be read); "" for any other failure.
@@ -2748,7 +2752,7 @@ class Brain:
                 result.verified_p = p
                 if self.cfg.verify_done and not self.cfg.dry_run and p is None:
                     # The action may have succeeded. A missing verdict is no reason to repeat it.
-                    result.status, result.summary = "unverified", summary
+                    result.status, result.summary, result.unchecked = "unverified", summary, True
                     result.error = (
                         f"model said done but the app held the screen until the deadline ({self._verify_held}), "
                         "so it was not checked"

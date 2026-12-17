@@ -217,6 +217,17 @@ def acting_code(exc: AgentActing) -> str:
     return "acting_lock" if isinstance(exc, LockUnavailable) else "agent_acting"
 
 
+# The last note of a task the model finished but nothing could check (the
+# offline decider never looks at the screen): still a finish, said plainly.
+UNCHECKED_NOTE = "Freefall could not check the result."
+
+
+def unchecked_note(summary: str) -> str:
+    """`Opened the file. Freefall could not check the result.`"""
+    claim = " ".join(redact(summary or "").split()).rstrip(" .")
+    return (f"{claim}. {UNCHECKED_NOTE}" if claim else f"Finished. {UNCHECKED_NOTE}")[:300]
+
+
 def failure_note(result, message: str) -> str:
     """The History note of a failed task. An unverified run keeps the
     model's claim, marked as unverified so it never reads as a success."""
@@ -1216,7 +1227,7 @@ class Session:
             else:
                 said = " ".join(b.said[-2:])
                 outcome = result.summary or said or result.status
-                if result.status != "done":
+                if result.status != "done" and not getattr(result, "unchecked", False):
                     outcome = (
                         f"not finished ({result.status}); {outcome}"
                         if outcome != result.status
@@ -1225,7 +1236,11 @@ class Session:
                 self.remember(t, outcome)
             # "asked": the model put a question to the user (spoken as a say
             # line); the user answers with a new request. Not a failure.
-            if result.status in ("done", "asked"):
+            if result.status == "unverified" and getattr(result, "unchecked", False):
+                # Finished, and nothing could check it: not a failure.
+                self.tasks.note(unchecked_note(result.summary), t.id)
+                log(f"task {t.id} unverified: {result.error}")
+            elif result.status in ("done", "asked"):
                 self.tasks.note(result.summary or result.status, t.id)
                 if result.status == "asked":
                     self.asked.add(t.id)

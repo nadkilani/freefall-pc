@@ -243,6 +243,11 @@ class LocalDecider:
                     a.probability = 0.85 if imperative(text) else 0.3
                 elif q.name == "needs_replan":
                     a.probability = 0.1
+                elif q.name in ("step_done", "check"):
+                    # This decider never looks at the screen. Its 0.5 passed
+                    # the 0.5 done threshold, so every done counted as
+                    # checked. No verdict: the run ends "unverified".
+                    a.probability = None
                 else:
                     a.probability = 0.5
             elif q.kind == "choice":

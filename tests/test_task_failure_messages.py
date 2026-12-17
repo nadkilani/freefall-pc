@@ -228,3 +228,34 @@ def test_session_brain_reports_specific_stop_reason_for_deny_and_confirm_timeout
     res_perm = run_session_script("click 50 50\n", confirm_reply=True)
     assert res_perm.status == "stopped"
     assert failure_message(res_perm) == "Task stopped: click failed: no permission to post events (Accessibility)"
+
+
+@pytest.mark.parametrize(
+    "summary, note",
+    [
+        ("Opened the report.", "Opened the report. Freefall could not check the result."),
+        ("", "Finished. Freefall could not check the result."),
+    ],
+)
+def test_a_finish_nothing_could_check_is_still_a_finish(summary, note):
+    # The offline decider never looks at the screen, so its done check has
+    # no verdict: the task ends finished, said plainly, with no error.
+    result = RunResult("unverified", summary=summary, error="model said done but step_done returned no verdict")
+    result.unchecked = True
+    errors, notes, state = finish(result)
+    assert errors == [] and notes == [note] and state == "done"
+
+
+def test_a_finish_the_check_rejected_is_still_unverified():
+    result = RunResult("unverified", summary="sent", error="model said done but step_done p=0.10 < 0.5")
+    errors, notes, state = finish(result)
+    assert state == "stopped" and errors and notes == ["Not verified: sent"]
+
+
+def test_the_offline_decider_gives_no_done_verdict():
+    from freefall.decide import base as dq
+    from freefall.decide.local import LocalDecider
+
+    questions = [dq.step_done(), dq.Question(name="check", kind="predicate", instructions="Is it done?")]
+    answers = asyncio.run(LocalDecider().decide(questions, text="Task: open the file"))
+    assert [a.probability for a in answers] == [None, None]
