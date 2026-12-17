@@ -120,7 +120,17 @@ partial class Desktop {
             liveKeyWhy=Ui.Note(LiveRules.KeyNeeded);
             Ui.Paint(liveKeyWhy,TextBlock.ForegroundProperty,Token.Ink);
             liveKeyWhy.Visibility=Visibility.Collapsed;
-            var key=Ui.Field("Live key",liveKeyBox,Ui.Note("Leave empty to use the saved Gemini or OpenAI key."));
+            int keyVendor=-1;
+            liveProviderBox.SelectionChanged+=delegate{
+                int next=liveProviderBox.SelectedIndex;
+                int vendor=next<0?-1:LiveRules.KeyVendor[next];
+                if(vendor!=keyVendor){
+                    liveKeyBox.Clear();
+                    keyVendor=vendor;
+                    liveKeyWhy.Visibility=Visibility.Collapsed;
+                }
+            };
+            var key=Ui.Field("Live key",liveKeyBox,Ui.Note("Switching between Gemini and OpenAI clears this field. Leave it empty to use the selected service’s saved key."));
             key.Children.Add(liveKeyWhy);
             return Ui.Rows(Ui.Field("Live model service",liveProviderBox),key,liveSpeakBox,liveHeadphonesBox);
         },delegate(Profile p){
@@ -642,6 +652,20 @@ partial class Desktop {
         var failures=new List<string>();
         Action<bool,string> expect=(ok,what)=>{if(!ok)failures.Add(what);};
         LiveRuleChecks.Run(expect);
+        int priorProvider=liveProviderBox.SelectedIndex;
+        string priorKey=liveKeyBox.Password;
+        var priorHint=liveKeyWhy.Visibility;
+        try{
+            liveProviderBox.SelectedIndex=0;liveKeyBox.Password="sample-one";
+            liveProviderBox.SelectedIndex=1;
+            expect(liveKeyBox.Password=="sample-one","both Gemini modes keep the same key");
+            liveProviderBox.SelectedIndex=2;
+            expect(liveKeyBox.Password=="","switching to OpenAI clears the previous key");
+            liveKeyBox.Password="sample-two";liveProviderBox.SelectedIndex=0;
+            expect(liveKeyBox.Password=="","switching to Gemini clears the previous key");
+        }finally{
+            liveProviderBox.SelectedIndex=priorProvider;liveKeyBox.Password=priorKey;liveKeyWhy.Visibility=priorHint;
+        }
         int vendor=cfg.Vendor;
         identities.Add("123-456");
         try{
