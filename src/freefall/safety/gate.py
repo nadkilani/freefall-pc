@@ -119,13 +119,22 @@ _FETCH = r"\b(?:curl|wget)\b"
 _INTERP = r"(?:python[0-9.]*|perl[0-9.]*|ruby|node(?:js)?|php[0-9.]*|osascript)\b"
 _PS = r"(?:pwsh|powershell)(?:\.exe)?\b"
 _STDIN = r"(?:-|/dev/stdin|/dev/fd/0|/proc/self/fd/0)(?=\s|$|[;&|)])"
+# A redirection that makes the interpreter read the piped fetch as its
+# program: `< /dev/stdin`, `0<&0`, or a process substitution that reads stdin
+# (`<(cat)`, `< <(cat)`).
+_STDIN_REDIR = (
+    r"(?:[0-9]?<\s*(?:/dev/stdin|/dev/fd/0|/proc/self/fd/0)(?=\s|$|[;&|)])"
+    r"|[0-9]?<&\s*0(?=\s|$|[;&|)])"
+    r"|<\s*\(\s*cat\s*\)"
+    r"|<\s*<\s*\(\s*cat\s*\))"
+)
 _END = r"(?=\s*+(?:[;&|)#\r\n]|[0-9]*+>(?!=)|$))"
 _STDIN_INTERP = (
     rf"{_INTERP}(?:\s++(?:-(?![a-z0-9]*[cemrp])[a-z0-9]++|--(?!eval|print|command)[\w-]++))*+"
-    rf"(?:(?:\s++--)?\s++{_STDIN}|{_END})"
+    rf"(?:(?:\s++--)?\s++(?:{_STDIN}|{_STDIN_REDIR})|{_END})"
     rf"|{_PS}(?:\s++-(?!(?:c|command|commandwithargs|cwa|e|ec|encodedcommand|f|file)\b)\w++"
     r"(?:\s++(?!-)[^\s;&|()<>]++)?)*+"
-    rf"(?:\s++(?:-(?:c|command|f|file)\s++)?{_STDIN}|{_END})"
+    rf"(?:\s++(?:-(?:c|command|f|file)\s++)?(?:{_STDIN}|{_STDIN_REDIR})|{_END})"
 )
 # Programs that run the command after them: `| env -i sh`, `| xargs -0 sh -c`,
 # `| arch -arm64 sh`, `| flock /tmp/l sh`.
@@ -166,13 +175,17 @@ _OPEN = r"(?:\$\(|<\(|(?<![\w\]])=\(|`)"
 _STARTER = rf"(?:\b{_SHELL}|\beval\b|\bsource\b|(?:^|(?<=[\s;&|(]))\.(?=\s))"
 # An interpreter whose program is the fetch: a substitution as its first
 # argument after options, or as the program of -c, -e, -r, -Command
-# (`python3 <(curl x)`, `python3 -c "$(curl x)"`, `node -e "$(curl x)"`).
+# (`python3 <(curl x)`, `python3 -c "$(curl x)"`, `node -e "$(curl x)"`),
+# also fed to stdin, the program it reads with no script argument
+# (`python3 <<< "$(curl x)"`, `python3 - < <(curl x)`), as for shells.
 # `python3 -m json.tool <(curl x)` and `python3 parse.py <(curl x)` read the
-# fetch as data.
+# fetch as data, and so does `python3 parse.py < <(curl x)`.
 # Not right after "-": an option token (`-python3`) is never a start, so
 # one start's options never run over the next (`python3 -` repeated grew
 # with the square of the length).
-_INTERP_RUNS = rf"(?<!-)\b(?:{_INTERP}|{_PS})(?:\s++-[\w-]++)*+\s++[\"']?{_OPEN}[^)`]*?{_FETCH}"
+_INTERP_RUNS = (
+    rf"(?<!-)\b(?:{_INTERP}|{_PS})(?:\s++-[\w-]++)*+(?:\s++-(?=\s))?\s*+(?:<<<|<)?\s*+[\"']?{_OPEN}[^)`]*?{_FETCH}"
+)
 # Between the shell word and the substitution: no ; & | or line break outside
 # a $(...) group, and no second shell word (its own match starts there).
 _BETWEEN = (
@@ -185,9 +198,17 @@ _REMOTE_SCRIPT = (
     rf"|{_FETCH}\s++[^|\s](?:(?!{_FETCH})[^\r\n])*?(?:{_PIPE}|>\()\s*+{_INTERP_TARGET}"
     rf"|{_INTERP_RUNS}"
 )
+# dd reads its operands in any order, and of= alone writes (`dd bs=1M
+# if=/dev/zero of=/dev/sda`, `dd of=/dev/sda`). The scan stops at the next dd,
+# which gets its own, so `dd ` repeated stays linear.
+_DD = r"\bdd\b(?=(?:(?!\bdd\b)[^;&|\r\n])*?\s(?:if|of)=)"
+# eval of a substitution that decodes base64: the command it runs is hidden
+# (`eval "$(echo cm0gLXJm... | base64 -d)"`), the shell's -EncodedCommand.
+_EVAL_DECODED = r"\beval\s+[\"']?(?:\$\s*\(|`)(?:(?!\beval\b)[^)`])*?\bbase64\b"
 DENY_TEXT = re.compile(
-    r"(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|"
-    rf"{_REMOTE_SCRIPT}|\bdiskutil\s+erase|csrutil\s+disable)",
+    r"(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|"
+    rf"{_DD}|:\(\)\s*\{{|"
+    rf"{_REMOTE_SCRIPT}|{_EVAL_DECODED}|\bdiskutil\s+erase|csrutil\s+disable)",
     re.I | re.M,
 )
 # Match command positions (including shell wrappers and pipelines) instead
@@ -205,14 +226,24 @@ DENY_TEXT = re.compile(
 # are possessive: what follows never starts with whitespace, so `cmd` plus
 # 1,996 spaces, or `cmd/c` repeated, cannot try every split (they once took
 # about 0.5 s).
+# The Windows side of `curl ... | sh` and of turning protection off: built-in
+# tools that run or install code straight from the web (mshta, regsvr32 /i:,
+# msiexec /i URL, rundll32), the ones used to fetch it (certutil -urlcache,
+# bitsadmin /transfer), and firewall, event log and backup commands that take
+# protection or evidence away (also `wmic /node:x shadowcopy delete`). Each
+# names the dangerous use, not the tool: `msiexec /i setup.msi` and
+# `certutil -hashfile` pass. A scan stops at the next of its tools, which
+# gets its own, so a text full of them stays linear.
+# The call operator runs a command looked up or built at run time: `&
+# (gcm Remove-Item) x`, `& ('Remove-'+'Item') x`.
 # Invoke-Expression may take its argument in parentheses (`iex(iwr x)`,
 # `IEX(New-Object Net.WebClient).DownloadString(x)`) or follow an assignment
 # (`$x = iex (irm x)`), and a script block made from text runs it
 # (`& ([scriptblock]::Create((irm x)))`).
 _WIN_COMMANDS = (
-    r"(?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher|remove-item|ri|rm|clear-disk|"
+    r"(?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher|remove-item|remove-itemproperty|rp|ri|rm|clear-disk|"
     r"initialize-disk|format-volume|remove-partition|remove-volume|stop-computer|restart-computer|stop-process|"
-    r"invoke-expression|iex|format|sc|reg|vssadmin|wmic)(?:\.exe|\.com)?\b"
+    r"invoke-expression|iex|format|sc|reg|vssadmin|wmic|takeown|clear-content|clear-item)(?:\.exe|\.com)?\b"
 )
 # PowerShell reads a switch after -, / or a dash look-alike (en dash, em
 # dash, horizontal bar). Some of its switches take a value
@@ -229,18 +260,51 @@ _PS_VALUED = (
 _ARGS_SEP = r"""[\s'",@(]"""
 _WIN_SHELL = (
     r"(?:(?:\b(?:cmd|powershell|pwsh)(?:\.exe)?|%comspec%|\$env:comspec\b|\$\{env:comspec\})\"?"
-    rf"(?:(?:{_ARGS_SEP}*+(?:-{_PS_VALUED}|[/-](?!{_WIN_COMMANDS})[\w:]++))++\s*+"
-    rf"|(?:{_ARGS_SEP}*+[/-][\w:]++)++\s++|\s++))"
+    rf"(?:(?:{_ARGS_SEP}*+(?:-++{_PS_VALUED}|(?:-++|/)(?!{_WIN_COMMANDS})[\w:]++))++\s*+"
+    rf"|(?:{_ARGS_SEP}*+(?:-++|/)[\w:]++)++\s++|\s++))"
 )
-# Start-Process (also saps and start) starts the program named after it.
-_WIN_START = r"""\b(?:start-process|saps|start)(?:\s++-f\w*+)?\s++['"]?"""
+# Start-Process (also its aliases saps and start), conhost (`conhost
+# --headless x`), Windows Terminal (`wt -w 0 nt x`, `wt split-pane -H x`) and
+# the Program Compatibility Assistant (`pcalua -a x`) start the program named
+# after their own switches. A switch takes a value or none (`-WindowStyle
+# Hidden`, `-FilePath x`, `-NoNewWindow`, `--headless`), and wt's new-tab or
+# split-pane may come first.
+# Stop a switch value before another launcher, which gets its own scan.
+# A Terminal subcommand must have exactly one reading: if it could also
+# be a switch value, each repeated switch/subcommand pair would double
+# the number of paths tried when there is no match.
+_LAUNCHER = r"(?:start-process|saps|start|conhost|wt|pcalua)"
+_NOT_LAUNCHER = rf"""(?!\b{_LAUNCHER}(?:\.exe)?['"]?\s)"""
+_WT_SUBCOMMAND = r"(?:new-tab|nt|split-pane|sp)(?=\s)"
+_LAUNCH_VALUE = (
+    rf"""(?!{_PS_DASH}|{_WT_SUBCOMMAND})"""
+    rf"""(?:"(?:{_NOT_LAUNCHER}[^"\r\n])*+"|'(?:{_NOT_LAUNCHER}[^'\r\n])*+'|(?:{_NOT_LAUNCHER}[^\s;&|()<>"'@])++)"""
+)
+_LAUNCH_SWITCH = rf"[-–—―]{{1,2}}{_NOT_LAUNCHER}\w++(?:\s++{_LAUNCH_VALUE})?"
+# cmd.exe's start also takes a window title in quotes and / switches before
+# the program (`start "" /b format c: /q`, `start /wait del x`, `start /b ""
+# x`); a / switch is never a value or a title, so each has one reading.
+_START_SWITCH = (
+    r"/(?:b|i|min|max|separate|shared|low|normal|high|realtime|abovenormal|belownormal|wait)\b\s++"
+    r"""|/(?:d|node|affinity)\s++(?:"[^"\r\n]*+"|[^\s'"]++)\s++"""
+)
+_WIN_START = (
+    rf"""\b{_LAUNCHER}(?:\.exe)?['"]?(?:\s++(?:{_LAUNCH_SWITCH}|{_WT_SUBCOMMAND}))*?\s++['"]?"""
+    rf"""|\bstart\b\s++(?:{_START_SWITCH}|"[^"\r\n]*+"\s++|'[^'\r\n]*+'\s++)*+['"]?"""
+)
+# PowerShell runs the command on the right of an assignment (`$x =
+# Remove-Item x` deletes x), and cmd.exe's call runs the command after it
+# (`call del x`, `cmd /c call del x`): both start a command.
+_PS_ASSIGN = r"\$(?:\{[^\r\n{}]+\}|[\w:]+)\s*+=\s*+"
+_WIN_CALL = r"\bcall\s++"
 # PowerShell with an encoded command, which nobody can read before it runs:
 # -EncodedCommand in any shortened form (-e, -ec, -en ... -EncodedC), after
-# other switches and what Start-Process passes on.
-_PS_ENCODED = rf"""{_PS_DASH}e(?:c|n(?:c(?:o(?:d(?:ed?\w*+)?)?)?)?)?(?=[\s'",])"""
+# other switches and what Start-Process passes on. pwsh also reads the switch
+# after a run of dashes (`--enc`, `--EncodedCommand`).
+_PS_ENCODED = rf"""{_PS_DASH}++e(?:c|n(?:c(?:o(?:d(?:ed?\w*+)?)?)?)?)?(?=[\s'",])"""
 _PS_RUNS_ENCODED = (
     rf"""(?:powershell|pwsh)(?:\.exe)?['"]?{_ARGS_SEP}++"""
-    rf"(?:(?!{_PS_ENCODED}){_PS_DASH}(?:{_PS_VALUED}|[\w:]++){_ARGS_SEP}++)*+{_PS_ENCODED}"
+    rf"(?:(?!{_PS_ENCODED}){_PS_DASH}++(?:{_PS_VALUED}|[\w:]++){_ARGS_SEP}++)*+{_PS_ENCODED}"
 )
 # Turning Microsoft Defender off or excluding paths from it: Set-MpPreference
 # with a -Disable... switch (or its d... alias: -drtm) or an -Exclusion...
@@ -250,21 +314,43 @@ _DEFENDER_OFF = (
     r"(?:d\w*+|exclusion\w*+)"
 )
 WINDOWS_DENY_TEXT = re.compile(
-    rf"""(?:^|[;&|({{'\r\n"]|{_WIN_SHELL}|{_WIN_START})\s*+"""
+    rf"""(?:^|[;&|({{'\r\n"]|{_WIN_SHELL}|{_WIN_START}|{_PS_ASSIGN}|{_WIN_CALL})\s*+"""
     r"""
-        @?(?:(?:[a-z]:|\$env:\w++|\$\{env:\w++\})?[^\s;&|(){}<>'":]*[\\/])?
+        @?(?:(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[a-z]:|\$env:\w++|\$\{env:\w++\})?[^\s;&|(){}<>'":=]*[\\/]))?
         (?:
             (?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s+/w|
-               remove-item|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|
-               remove-volume|stop-computer|restart-computer|stop-process|invoke-expression|iex)
+               remove-item|remove-itemproperty|rp|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|
+               remove-volume|stop-computer|restart-computer|stop-process|spps|invoke-expression|iex|takeown|
+               clear-content|clear-item)
                (?:\.exe)?(?=[\s/;"']|$)
+          | kill\b(?:\.exe)?(?=\s++(?:-\w|\d|\$\w))
           | (?:invoke-expression|iex)\s*+\(
           | \[scriptblock\]::create\s*+\(
+          | \[(?:system\.)?io\.(?:file|directory)\]::delete\s*+\(
+          | &\s*+\(?\s*+(?:get-command|gcm)\b[^;&|)\r\n]*?\b(?:remove-item|ri|rm|del|erase|rd|rmdir|stop-process
+              |stop-computer|restart-computer|clear-disk|initialize-disk|format-volume|remove-partition|remove-volume
+              |invoke-expression|iex|format|shutdown|taskkill|bcdedit|diskpart|vssadmin|wmic|reg|sc)\b
+          | &\s*+\([^)&;|\r\n]*?['"](?:remove|stop|clear|format|initialize|restart|invoke|set|add)-?['"]
           | format(?:\.com|\.exe)?\s+(?:[a-z]:|/)
           | sc(?:\.exe)?\s+delete\b
           | reg(?:\.exe)?\s+(?:delete|import|restore)\b
           | vssadmin(?:\.exe)?\s+delete\b
           | wmic(?:\.exe)?\s++shadowcopy\b[^;&|\r\n]*?\bdelete\b
+          | mshta(?:\.exe)?(?=[\s/;"']|$)
+          | (?:msiexec|regsvr32|rundll32|certutil|bitsadmin)(?:\.exe)?\s
+            (?:(?!\b(?:msiexec|regsvr32|rundll32|certutil|bitsadmin)\b)[^;&|\r\n])*?(?:https?|ftp)://
+          | certutil(?:\.exe)?\s(?:(?!\bcertutil\b)[^;&|\r\n])*?[-/](?:urlcache|verifyctl)\b
+          | bitsadmin(?:\.exe)?\s(?:(?!\bbitsadmin\b)[^;&|\r\n])*?/(?:transfer|addfile)\b
+          | netsh(?:\.exe)?\s+(?:advfirewall\s+set\s+(?:all|current|domain|private|public)profiles?\s+state\s+off
+                                |firewall\s+set\s+opmode\s+(?:mode=)?disable)
+          | set-netfirewallprofile\b[^;&|\r\n]*?-enabled\s*+:?\s*+\$?(?:false|0)\b
+          | wevtutil(?:\.exe)?\s+(?:cl|clear-log)\b
+          | clear-eventlog\b
+          | wbadmin(?:\.exe)?\s+delete\b
+          | wmic(?:\.exe)?(?:\s++/[^\s;&|]++)++\s++shadowcopy[ \t]++delete\b
+          | icacls(?:\.exe)?\s++[^;&|\r\n]*?\s++/(?:deny|remove|reset|setowner|grant|restore|setintegritylevel|inheritance:r)\b
+          | wmic(?:\.exe)?\s++[^;&|\r\n]*?\bcall\s++(?:stopservice|terminate|uninstall)\b
+          | robocopy(?:\.exe)?\s++[^;&|\r\n]*?\s++/(?:mir|purge)\b
           | """
     + _PS_RUNS_ENCODED
     + r"""
@@ -285,12 +371,81 @@ _CARET = re.compile(r"(?<![\"'/])\^")
 _CMD_QUOTE_CARET = re.compile(r"(/[cCkK]\s*+\")\^")
 
 
+# cmd.exe variables: `set x=del` then `%x% file`, or with delayed expansion
+# (`cmd /v:on`) `!x! file`, runs del on file. Simple `set` assignments in
+# the same text are expanded before the deny check (twice, for a value that
+# names another variable). An expansion that would grow past
+# _CMD_EXPANDED_MAX characters is refused rather than built.
+_CMD_SET = re.compile(r'(?i)\bset\s++(?:"([^"\r\n]++)"|([^&\r\n|<>]++))')
+_CMD_VAR = re.compile(r"%([^%&\r\n|<>]++)%|!([^!&\r\n|<>]++)!")
+_CMD_NAME = re.compile(r"[\w.$-]+")
+_CMD_EXPANDED_MAX = 16_384
+
+
+def _cmd_variable_text(text: str) -> str | None:
+    """`text` with the cmd.exe variables it sets expanded where it uses
+    them; None when the expansion would be too long to check."""
+    if "set" not in text.lower():
+        return text
+    values: dict[str, str] = {}
+    for m in _CMD_SET.finditer(text):
+        body = m.group(1) if m.group(1) is not None else m.group(2)
+        if "=" not in body:
+            continue
+        name, value = body.split("=", 1)
+        name = name.strip()
+        if name and _CMD_NAME.fullmatch(name):
+            values[name.casefold()] = value.strip()
+    if not values:
+        return text
+    out = text
+    for _ in range(2):
+        size = len(out)
+
+        def repl(m: re.Match) -> str:
+            nonlocal size
+            value = values.get((m.group(1) or m.group(2) or "").strip().casefold())
+            if value is None or size > _CMD_EXPANDED_MAX:
+                return m.group(0)  # past the limit: stop growing, refused below
+            size += len(value) - len(m.group(0))
+            return value
+
+        new = _CMD_VAR.sub(repl, out)
+        if size > _CMD_EXPANDED_MAX:
+            return None
+        if new == out:
+            break
+        out = new
+    return out
+
+
 def windows_deny(text: str) -> bool:
     """WINDOWS_DENY_TEXT on the raw text, and again without cmd.exe's ^
-    escapes, as the Unix check drops a backslash before a letter."""
-    if WINDOWS_DENY_TEXT.search(text):
-        return True
-    return "^" in text and bool(WINDOWS_DENY_TEXT.search(_CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", text))))
+    escapes, as the Unix check drops a backslash before a letter; then the
+    same on the text with its cmd.exe variables expanded."""
+    expanded = _cmd_variable_text(text)
+    if expanded is None:
+        return True  # too long to expand: fail closed
+    for t in dict.fromkeys((text, expanded)):
+        if WINDOWS_DENY_TEXT.search(t):
+            return True
+        if "^" in t and WINDOWS_DENY_TEXT.search(_CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", t))):
+            return True
+        if any(ch in t for ch in "^`'\"") and WINDOWS_DENY_TEXT.search(_windows_unescaped(t)):
+            return True
+    return False
+
+
+def _windows_unescaped(text: str) -> str:
+    """`text` as cmd.exe and PowerShell read it past their escapes: a ^ or `
+    before a line break continues the line, quotes inside or around a bare
+    word vanish (d""el), cmd drops a ^ (_CARET) and PowerShell a backtick
+    before a letter, digit, _ . or - (Re`move-Item, i`ex). One more reading
+    for windows_deny, next to the raw and caret ones."""
+    out = re.sub(r"[\^`]\r?\n", " ", text)
+    out = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", out)
+    out = _CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", out))
+    return re.sub(r"`(?=[A-Za-z0-9_.-])", "", out)
 
 
 # Characters that type as Return: line feed and carriage return, Enter
@@ -336,7 +491,8 @@ _CHECKS_OFF = re.compile(
 def at_command_position(text: str, start: int) -> bool:
     """Whether a shell starts a new command at text[start]: the start of the
     text or of a line (any of LINE_BREAKS: each types as Return), or after
-    ; & | $(, also opening a subshell or backtick substitution there.
+    ; & | $(, <( or >( (command or process substitution), also opening a
+    subshell or backtick substitution there.
     Mid-sentence Markdown code and prose are not. Linear: one step back per
     skipped character (a regex search here grew with the square of the input)."""
     j = start
@@ -344,7 +500,7 @@ def at_command_position(text: str, start: int) -> bool:
         j -= 1
     if j == 0 or text[j - 1] in ";&|" or text[j - 1] in LINE_BREAKS:
         return True
-    if text[j - 1] == "$" and text[j : j + 1] == "(":
+    if text[j - 1] in "$<>" and text[j : j + 1] == "(":
         return True
     return any(ch in LINE_BREAKS for ch in text[j:start])
 
@@ -827,10 +983,39 @@ def normalize_for_deny(text: str) -> str:
     )
     done = []
     for r in readings:
-        r = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", r)
-        # The shell drops a backslash before a letter or digit: s\udo runs sudo.
-        done.append(re.sub(r"\\(?=[A-Za-z0-9])", "", r))
+        done.append(_unquoted(r))
+    # One more reading of each: what the shell expands away (_shell_expanded),
+    # before and after the quotes go ("rm$@" and {'rm',-rf} both run rm).
+    done += [x for r in readings for x in (_unquoted(_shell_expanded(r)), _shell_expanded(_unquoted(r)))]
     return READINGS_SEP.join(dict.fromkeys(done))
+
+
+def _unquoted(r: str) -> str:
+    r = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", r)
+    # The shell drops a backslash before a letter or digit: s\udo runs sudo.
+    return re.sub(r"\\(?=[A-Za-z0-9])", "", r)
+
+
+# $@ and $* (also ${@}, ${*}) expand to nothing when the shell has no
+# positional parameters, as in an interactive terminal: rm$@ -rf runs rm -rf.
+_EMPTY_PARAMS = re.compile(r"\$(?:[@*]|\{[@*]\})")
+# Brace expansion: {rm,-rf} is the two words rm -rf. Only a group of plain
+# words (letters, digits, . / = -) is expanded; its items hold no comma or
+# brace, so a group that never closes is scanned once.
+_BRACE_GROUP = re.compile(r"\{([^{}\r\n,]++(?:,[^{}\r\n,]++)++)\}")
+_BRACE_ITEM = re.compile(r"[\w./=-]+")
+
+
+def _brace_words(m: re.Match) -> str:
+    parts = m.group(1).split(",")
+    return " ".join(parts) if all(_BRACE_ITEM.fullmatch(p) for p in parts) else m.group(0)
+
+
+def _shell_expanded(text: str) -> str:
+    """`text` with what an interactive shell expands away dropped and its
+    simple brace groups expanded. An extra reading for normalize_for_deny:
+    it never replaces one."""
+    return _BRACE_GROUP.sub(_brace_words, _EMPTY_PARAMS.sub("", text))
 
 
 def normalize_for_deny_v1(text: str) -> str:

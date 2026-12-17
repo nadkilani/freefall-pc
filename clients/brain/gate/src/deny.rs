@@ -17,7 +17,7 @@ use regex::{Captures, Regex};
 
 use freefall_pycompat::pattern::{Flags, translate};
 use freefall_pycompat::pyclass::{SPACE, WORD};
-use freefall_pycompat::text::is_space;
+use freefall_pycompat::text::{self, is_space};
 
 use crate::pypatterns;
 use crate::rules::LINE_BREAKS;
@@ -78,31 +78,131 @@ pub fn deny_search(text: &str) -> Result<bool, fancy_regex::Error> {
     deny_re().is_match(text)
 }
 
-/// The raw searches of [`windows_deny_text`], both passes; an error is the
+/// Python `_CMD_EXPANDED_MAX`: a cmd.exe variable expansion that would grow
+/// past this many characters is refused (denied) rather than built.
+const CMD_EXPANDED_MAX: usize = 16_384;
+
+/// Python `_cmd_variable_text`: `text` with the cmd.exe variables it sets
+/// (`set x=del`) expanded where it uses them (`%x%`, `!x!`), twice; None
+/// when the expansion would be too long to check.
+fn cmd_variable_text(text: &str) -> Option<String> {
+    if !text::lower(text).contains("set") {
+        return Some(text.to_string());
+    }
+    let n = normalizer();
+    let mut values: HashMap<String, String> = HashMap::new();
+    for c in n.cmd_set.captures_iter(text) {
+        let body = c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str());
+        let Some((name, value)) = body.split_once('=') else {
+            continue;
+        };
+        let name = text::strip(name);
+        if !name.is_empty() && n.cmd_name.is_match(name) {
+            values.insert(text::lower(name), text::strip(value).to_string());
+        }
+    }
+    if values.is_empty() {
+        return Some(text.to_string());
+    }
+    let mut out = text.to_string();
+    for _ in 0..2 {
+        let mut size = text::len(&out);
+        let new = n
+            .cmd_var
+            .replace_all(&out, |c: &Captures| {
+                let whole = c.get(0).map_or("", |m| m.as_str());
+                let name = c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str());
+                match values.get(&text::lower(text::strip(name))) {
+                    Some(value) if size <= CMD_EXPANDED_MAX => {
+                        size = size + text::len(value) - text::len(whole);
+                        value.clone()
+                    }
+                    _ => whole.to_string(),
+                }
+            })
+            .into_owned();
+        if size > CMD_EXPANDED_MAX {
+            return None;
+        }
+        if new == out {
+            break;
+        }
+        out = new;
+    }
+    Some(out)
+}
+
+/// Python `_windows_unescaped`: `text` past cmd.exe's and PowerShell's
+/// escapes: a `^` or `` ` `` before a line break continues the line, quotes
+/// inside or around a bare word vanish, cmd drops a `^` and PowerShell a
+/// backtick before a letter, digit, `_`, `.` or `-`.
+fn windows_unescaped(text: &str) -> String {
+    let n = normalizer();
+    let out = n.escaped_break.replace_all(text, " ");
+    let out = n.quoted.replace_all(&out, |c: &Captures| {
+        c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str()).to_string()
+    });
+    let out = drop_carets(&n.cmd_quote_caret.replace_all(&out, "${1}"));
+    let chars: Vec<char> = out.chars().collect();
+    let mut kept = String::with_capacity(out.len());
+    for (i, &c) in chars.iter().enumerate() {
+        let next = chars.get(i + 1).copied();
+        if c == '`' && next.is_some_and(|d| d.is_ascii_alphanumeric() || matches!(d, '_' | '.' | '-')) {
+            continue;
+        }
+        kept.push(c);
+    }
+    kept
+}
+
+/// The texts [`windows_deny_text`] searches, in its order: for the text and
+/// its cmd.exe variable expansion, the text itself, without `^` escapes, and
+/// past all escapes (only the passes Python runs). None: the expansion is
+/// too long to check, which denies.
+fn windows_readings(text: &str) -> Option<Vec<String>> {
+    let expanded = cmd_variable_text(text)?;
+    let mut out = vec![];
+    for t in [text.to_string(), expanded] {
+        if out.first() == Some(&t) {
+            continue;
+        }
+        out.push(t.clone());
+        if t.contains('^') {
+            out.push(drop_carets(&normalizer().cmd_quote_caret.replace_all(&t, "${1}")));
+        }
+        if t.contains(['^', '`', '\'', '"']) {
+            out.push(windows_unescaped(&t));
+        }
+    }
+    Some(out)
+}
+
+/// The raw searches of [`windows_deny_text`], every pass; an error is the
 /// backtrack limit, which [`windows_deny_text`] turns into a deny.
 pub fn windows_search(text: &str) -> Result<bool, fancy_regex::Error> {
     let re = windows_deny_re();
-    if re.is_match(text)? || !text.contains('^') {
-        return re.is_match(text);
+    let Some(readings) = windows_readings(text) else {
+        return Ok(true);
+    };
+    for t in readings {
+        if re.is_match(&t)? {
+            return Ok(true);
+        }
     }
-    let unquoted = normalizer().cmd_quote_caret.replace_all(text, "${1}");
-    re.is_match(&drop_carets(&unquoted))
+    Ok(false)
 }
 
 /// `windows_deny(text)`: a Windows shell command, on the raw text
-/// (backslashes are path separators there), and again without cmd.exe's
-/// `^` escapes, which cmd drops (`cmd /c ^del`, `d^el` runs del).
+/// (backslashes are path separators there), again without cmd.exe's `^`
+/// escapes, which cmd drops (`cmd /c ^del`, `d^el` runs del), and past
+/// PowerShell's backtick escapes and quotes inside a word (`Re`move-Item`,
+/// `d""el`); then the same on the text with its cmd.exe variables expanded.
 pub fn windows_deny_text(text: &str) -> bool {
     let re = windows_deny_re();
-    if re.is_match(text).unwrap_or(true) {
-        return true;
-    }
-    if !text.contains('^') {
-        return false;
-    }
-    // Python: _CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", text)).
-    let unquoted = normalizer().cmd_quote_caret.replace_all(text, "${1}");
-    re.is_match(&drop_carets(&unquoted)).unwrap_or(true)
+    let Some(readings) = windows_readings(text) else {
+        return true; // too long to expand: fail closed
+    };
+    readings.iter().any(|t| re.is_match(t).unwrap_or(true))
 }
 
 /// Python `_CARET.sub("", text)` with `_CARET = (?<!["'/])\^`: drop every
@@ -130,6 +230,13 @@ struct Normalizer {
     quoted: Regex,
     cmd_quote_caret: Regex,
     escape: Regex,
+    escaped_break: Regex,
+    cmd_set: Regex,
+    cmd_var: Regex,
+    cmd_name: Regex,
+    empty_params: Regex,
+    brace_group: Regex,
+    brace_item: Regex,
 }
 
 fn normalizer() -> &'static Normalizer {
@@ -154,6 +261,21 @@ fn normalizer() -> &'static Normalizer {
         // Python: \\(?=[A-Za-z0-9]). The kept character is never a
         // backslash, so consuming it finds the same matches.
         escape: Regex::new(r"\\([A-Za-z0-9])").unwrap(),
+        // Python: [\^`]\r?\n.
+        escaped_break: Regex::new(r"[\^`]\r?\n").unwrap(),
+        // Python: (?i)\bset\s++(?:"([^"\r\n]++)"|([^&\r\n|<>]++)).
+        cmd_set: Regex::new(&format!(r#"(?i)\bset[{SPACE}]+(?:"([^"\r\n]+)"|([^&\r\n|<>]+))"#)).unwrap(),
+        // Python: %([^%&\r\n|<>]++)%|!([^!&\r\n|<>]++)!.
+        cmd_var: Regex::new(r"%([^%&\r\n|<>]+)%|!([^!&\r\n|<>]+)!").unwrap(),
+        // Python: _CMD_NAME.fullmatch with [\w.$-]+.
+        cmd_name: Regex::new(&format!(r"\A[{WORD}.$\-]+\z")).unwrap(),
+        // Python _EMPTY_PARAMS: \$(?:[@*]|\{[@*]\}).
+        empty_params: Regex::new(r"\$(?:[@*]|\{[@*]\})").unwrap(),
+        // Python _BRACE_GROUP (its items hold no comma or brace, so
+        // possessive and greedy find the same groups).
+        brace_group: Regex::new(r"\{([^{}\r\n,]+(?:,[^{}\r\n,]+)+)\}").unwrap(),
+        // Python _BRACE_ITEM.fullmatch with [\w./=-]+.
+        brace_item: Regex::new(&format!(r"\A[{WORD}./=\-]+\z")).unwrap(),
     })
 }
 
@@ -708,17 +830,49 @@ pub fn normalize_for_deny(text: &str) -> String {
         }
     }
     let mut done: Vec<String> = vec![];
-    for r in readings {
-        let r = n.quoted.replace_all(&r, |c: &Captures| {
-            c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str()).to_string()
-        });
-        // The shell drops a backslash before a letter or digit: s\udo runs sudo.
-        let r = n.escape.replace_all(&r, "${1}").into_owned();
+    let mut add = |r: String| {
         if !done.contains(&r) {
             done.push(r);
         }
+    };
+    for r in &readings {
+        add(unquoted(r));
+    }
+    // One more reading of each: what the shell expands away (shell_expanded),
+    // before and after the quotes go ("rm$@" and {'rm',-rf} both run rm).
+    for r in &readings {
+        add(unquoted(&shell_expanded(r)));
+        add(shell_expanded(&unquoted(r)));
     }
     done.join(READINGS_SEP)
+}
+
+/// Python `_unquoted`: quotes around a bare word gone, and a backslash
+/// before a letter or digit (s\udo runs sudo).
+fn unquoted(r: &str) -> String {
+    let n = normalizer();
+    let r = n.quoted.replace_all(r, |c: &Captures| {
+        c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str()).to_string()
+    });
+    n.escape.replace_all(&r, "${1}").into_owned()
+}
+
+/// Python `_shell_expanded`: `$@`, `$*`, `${@}` and `${*}` dropped (no
+/// positional parameters in an interactive shell) and simple brace groups
+/// of plain words expanded (`{rm,-rf}` is `rm -rf`).
+fn shell_expanded(text: &str) -> String {
+    let n = normalizer();
+    let out = n.empty_params.replace_all(text, "");
+    n.brace_group
+        .replace_all(&out, |c: &Captures| {
+            let inner = &c[1];
+            if inner.split(',').all(|p| n.brace_item.is_match(p)) {
+                inner.replace(',', " ")
+            } else {
+                c[0].to_string()
+            }
+        })
+        .into_owned()
 }
 
 /// Python `normalize_for_deny_v1`: [`normalize_for_deny`] as main had it

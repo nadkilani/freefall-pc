@@ -48,7 +48,101 @@ def _scrub_url_credentials(match: re.Match[str]) -> str:
     return token[:start] + "://" + MARK + token[at:]
 
 
+# Quoted values, header tuples and id:secret tokens (Python reprs of headers,
+# JSON, httpx header lists). These run before the patterns below, which stay
+# as they were: each only scrubs more.
+_ALL_AUTH_SCHEMES = r"(?:Bearer|Basic|" + _AUTH_SCHEMES + r")"
+_AUTH_KEY = r"(?:proxy[_-])?authorization"
+_SECRET_KEYS = (
+    r"(?:x[_-]goog[_-]api[_-]key|x[_-]api[_-]key|x[_-]auth[_-]token"
+    r"|api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|id[_-]?token"
+    r"|client[_-]?secret|api[_-]?secret)"
+)
+# A clock time after Bearer or Basic ("Basic 09:15:00") is not a token.
+_CLOCK_TIME = (
+    r"(?:[01]?\d|2[0-3]):[0-5]\d:[0-5]\d"
+    r"(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?"
+    r"(?=$|[\s\"',;&}]|\)(?=$|[\s\"',;&}]))"
+)
+# The rest of a quoted value up to its closing quote (group `q`), escapes included.
+_QUOTED_REST = r"(?=\S)(?:\\[^\r\n]|(?!\{q})[^\\\r\n])"
+_QUOTED_FIRST: list[tuple[re.Pattern[str], str]] = [
+    # 'Authorization': 'Token ...', "Authorization": " Bearer ...": keep the scheme.
+    (
+        re.compile(
+            r"(\b" + _AUTH_KEY + r"[\"']?[ \t]*[:=](?:\s*(?=b?[\"'])|[ \t]*)b?([\"'])[ \t]*"
+            + _ALL_AUTH_SCHEMES + r"[ \t]+)" + _QUOTED_REST.format(q=2) + r"{6,}(?=\2|$|\r|\n)",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    # ('Authorization', 'Token ...'), (b'authorization', b'Bearer ...')
+    (
+        re.compile(
+            r"(\(\s*b?([\"'])" + _AUTH_KEY + r"\2\s*,\s*b?([\"'])[ \t]*" + _ALL_AUTH_SCHEMES + r"[ \t]+)"
+            + _QUOTED_REST.format(q=3) + r"{6,}(?=\3\s*,?\s*\))",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    # A quoted Authorization with an unknown scheme or a raw token: all of it.
+    (
+        re.compile(
+            r"(\b" + _AUTH_KEY + r"[\"']?[ \t]*[:=](?:\s*(?=b?[\"'])|[ \t]*)b?([\"'])[ \t]*)"
+            r"(?!" + _ALL_AUTH_SCHEMES + r"\b)" + _QUOTED_REST.format(q=2) + r"+(?=\2|$|\r|\n)",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    (
+        re.compile(
+            r"(\(\s*b?([\"'])" + _AUTH_KEY + r"\2\s*,\s*b?([\"'])[ \t]*)"
+            r"(?!" + _ALL_AUTH_SCHEMES + r"\b)" + _QUOTED_REST.format(q=3) + r"+(?=\3\s*,?\s*\))",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    # Bearer v1:secret, Basic alice:password: the whole token, colons included,
+    # not a clock time, a URL or a label ("Basic usage: run").
+    (
+        re.compile(
+            r"\b(Bearer|Basic)[ \t]+(?!https?://)(?!" + _CLOCK_TIME + r")[^\s\"',;&}]{5,}[^\s\"',;&}:?!]",
+            re.I,
+        ),
+        r"\1 " + MARK,
+    ),
+]
+_QUOTED_LAST: list[tuple[re.Pattern[str], str]] = [
+    # {'x-api-key': '...'}, {"secret": "..."}, secret="..."
+    (
+        re.compile(
+            r"((?<![?&;#])\b(?:(?:" + _SECRET_KEYS + r"|secret)[\"']?[ \t]*[:=]|token[ \t]*=)"
+            r"(?:\s*(?=b?[\"'])|[ \t]*)b?([\"'])[ \t]*)" + _QUOTED_REST.format(q=2) + r"{6,}(?=\2|$|\r|\n)",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    # ('x-api-key', '...'), (b'x-api-key', b'...')
+    (
+        re.compile(
+            r"(\(\s*b?([\"'])(?:" + _SECRET_KEYS + r"|secret)\2\s*,\s*b?([\"'])[ \t]*)"
+            + _QUOTED_REST.format(q=3) + r"{6,}(?=\3\s*,?\s*\))",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    # Unquoted outside a URL: x-auth-token: ..., client_secret=..., secret=..., token=...
+    (
+        re.compile(
+            r"((?<![?&;#])\b(?:" + _SECRET_KEYS + r"[\"']?[ \t]*[:=]|(?:secret|token)[\"']?[ \t]*=)[ \t]*)"
+            r"(?!b?[\"'])[^\s\"',;&}]{6,}",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+]
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    *_QUOTED_FIRST,
     # Authorization: Bearer <token>, Basic <token>
     (re.compile(r"\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=\-]{6,}", re.I), r"\1 " + MARK),
     # Authorization: <scheme> <token> — scrub the token, keep the scheme word, so
@@ -65,12 +159,12 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
         ),
         r"\1" + MARK,
     ),
-    # ?key=... &api_key=... &access_token=..., and the signature of a signed
+    # ?key=... &api_key=... #access_token=..., and the signature of a signed
     # URL (?sig=... in Azure SAS, X-Amz-Signature / X-Goog-Signature): anyone
     # holding a signed URL can use it until it expires.
     (
         re.compile(
-            r"([?&;](?:key|api[_-]?key|apikey|access[_-]?token|token|secret|sig|signature"
+            r"([?&;#](?:key|api[_-]?key|apikey|access[_-]?token|token|secret|sig|signature"
             r"|x-amz-signature|x-amz-security-token|x-amz-credential|x-goog-signature|x-goog-credential)=)"
             r"[^&\s\"'<>]+",
             re.I,
@@ -86,6 +180,27 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
         ),
         r"\1" + MARK,
     ),
+    # password=..., "password": "...", "client_secret": ..., refresh_token=...
+    # A password is often words ("correcthorsebatterystaple"), so the
+    # random-run heuristic below cannot catch it, and a configured value only
+    # helps when it is this process's own key. The label is what makes it a
+    # credential. A bare "password is too short" has no ":" or "=" and is left
+    # alone; "pwd" is not a label here because PWD=... is an ordinary shell
+    # variable in a logged command.
+    (
+        re.compile(
+            r"(\b(?:password|passwd|client[_-]?secret|refresh[_-]?token|private[_-]?key|secret[_-]?key"
+            r"|auth[_-]?token|session[_-]?token|x-auth-token|private-token|aws_access_key_id"
+            r"|aws_secret_access_key|aws_session_token)\"?\s*[:=]\s*\"?)"
+            r"[^\s\"',;&}]{6,}",
+            re.I,
+        ),
+        r"\1" + MARK,
+    ),
+    # Cookie: ... and Set-Cookie: ... — a session cookie is a credential, and a
+    # gateway that echoes the request headers puts it in the error text. A
+    # value shorter than 8 characters ("cookie: none") is not scrubbed.
+    (re.compile(r"(\b(?:set-cookie|cookie)\"?\s*:\s*)[^\r\n]{8,}", re.I), r"\1" + MARK),
     # Signature=... outside a query (AWS SigV4 "Authorization: ... Signature=<hex>"
     # quoted in a message), and Azure connection-string secrets: AccountKey=,
     # SharedAccessKey=, SharedAccessSignature=. Base64 values hold "/", "+" and
@@ -107,7 +222,63 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bAIza[0-9A-Za-z_\-]{30,}"), MARK),
     # JWTs: three base64url segments, the first carrying the {"alg"... header (eyJ...)
     (re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{4,}"), MARK),
+    # Credentials with distinctive prefixes that gateways and logs echo back:
+    # GitHub (classic and fine-grained), Google OAuth client secrets, AWS
+    # access key ids, GitLab, npm, PyPI and Docker Hub tokens.
+    (re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,})"), MARK),
+    (re.compile(r"\bGOCSPX-[A-Za-z0-9_-]{28,}"), MARK),
+    (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), MARK),
+    (re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}"), MARK),
+    (re.compile(r"\bnpm_[A-Za-z0-9]{36,}\b"), MARK),
+    (re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}"), MARK),
+    (re.compile(r"\bdckr_(?:pat|oat)_[A-Za-z0-9_-]{27,}"), MARK),
+    *_QUOTED_LAST,
 ]
+
+
+# A PEM private key block: a Google service-account JSON, an SSH key or a .p8
+# echoed back in an error body. It is multi-line, so no token pattern reaches
+# it, and the base64 body is the key itself. The header names the kind (RSA,
+# EC, OPENSSH, ENCRYPTED, PGP ... BLOCK), so both delimiters are matched by
+# shape rather than by one fixed string.
+_PEM_HEAD = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+_PEM_FOOT = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+
+
+def _scrub_pem(text: str) -> str:
+    """Every PEM private key block replaced by MARK, in one linear pass.
+
+    A block runs from a BEGIN header to the first END footer after it. A header
+    with no footer after it (an error body cut off mid-key) is scrubbed to the
+    end of the text, because a half-key is still a key. Header and footer
+    positions are found once each and the pieces are joined, so an error body
+    full of headers and no footers cannot make the scan quadratic; the regex
+    this replaces took a second on 64 KB of headers.
+    """
+    if "PRIVATE KEY" not in text:
+        return text
+    heads = [m.start() for m in _PEM_HEAD.finditer(text)]
+    if not heads:
+        return text
+    ends = [m.end() for m in _PEM_FOOT.finditer(text)]
+    out: list[str] = []
+    pos = 0
+    e = 0
+    for h in heads:
+        if h < pos:
+            continue  # inside a block already scrubbed
+        while e < len(ends) and ends[e] <= h:
+            e += 1
+        out.append(text[pos:h])
+        out.append(MARK)
+        if e < len(ends):
+            pos = ends[e]
+            e += 1
+        else:
+            pos = len(text)  # no footer: everything after the header goes
+            break
+    out.append(text[pos:])
+    return "".join(out)
 
 
 def remember_env(name: str) -> None:
@@ -167,6 +338,7 @@ def redact(text: str, extra: tuple[str, ...] | list[str] = ()) -> str:
     for value in values:
         if value in text:
             text = text.replace(value, MARK)
+    text = _scrub_pem(text)
     if "://" in text:
         text = _TOKEN.sub(_scrub_url_credentials, text)
     for pattern, repl in _PATTERNS:
@@ -260,7 +432,7 @@ def redact_provider_text(text: str, extra: tuple[str, ...] | list[str] = ()) -> 
 # A URL runs to the next space or quote. Parentheses belong to it ("/v1/x(y)"
 # is one path) except the closing ones it did not open, which close the text
 # around it: "(see https://h/x)" keeps its ")".
-_URL = re.compile(r"\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s'\"<>]+")
+_URL = re.compile(r"(?<![A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]*://[^\s'\"<>]+")
 
 
 def _url_end(url: str) -> int:
