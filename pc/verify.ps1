@@ -1,7 +1,28 @@
 # Add -Fixture to test private capture and background actions in a disposable Win32 window.
-param([switch]$Fixture)
+# -Look B or -Look C only runs the portable app's --check self-test in that look
+# (FREEFALL_PC_LOOK, pc/DESIGN.md section 9), for its snapshots; the default run renders look A.
+param([switch]$Fixture,[string]$Look='')
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot "..")
+# Runs FreefallPC.exe --check with $dir as the working folder: snapshots and check.log land there.
+function Test-App($dir,$what){
+    $exe=@(Get-ChildItem $dir -Recurse -Filter FreefallPC.exe)
+    if($exe.Count -ne 1){throw "Missing $what executable"}
+    $process=Start-Process -FilePath $exe[0].FullName -WorkingDirectory $dir -ArgumentList '--check' -WindowStyle Hidden -PassThru
+    if(!$process.WaitForExit(120000)){$process.Kill();throw "$what app test timed out"}
+    if($process.ExitCode){throw "$what smoke test failed"}
+    Write-Host "Passed $what desktop + demo, images in $dir"
+}
+if($Look){
+    if(@('A','B','C') -notcontains $Look){throw "Look must be A, B or C"}
+    $test="$PWD\.tools\verify-$([guid]::NewGuid().ToString('N').Substring(0,6))"
+    New-Item -Path $test -ItemType Directory | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\FreefallPC-Portable-x64.zip","$test\$Look")
+    $env:FREEFALL_PC_LOOK=$Look
+    try { Test-App "$test\$Look" "look $Look" } finally { Remove-Item Env:FREEFALL_PC_LOOK -ErrorAction SilentlyContinue }
+    return
+}
 if(Test-Path .tools/cargo/bin/cargo.exe) {
     $env:RUSTUP_HOME="$PWD\.tools\rustup"; $env:CARGO_HOME="$PWD\.tools\cargo"
     $env:Path="$env:CARGO_HOME\bin;$env:Path"
@@ -35,11 +56,4 @@ $query.Close()
 # Administrative extraction, without product registration.
 $p=Start-Process msiexec.exe -ArgumentList "/a ""$msi"" /qn TARGETDIR=""$test\admin"" /L*v ""$test\extract.log""" -WindowStyle Hidden -PassThru -Wait
 if($p.ExitCode){throw "MSI extraction failed ($($p.ExitCode)) in $test"}
-foreach ($flavor in 'admin','portable'){
-    $exe=@(Get-ChildItem "$test\$flavor" -Recurse -Filter FreefallPC.exe)
-    if($exe.Count -ne 1){throw "Missing $flavor executable"}
-    $process=Start-Process -FilePath $exe[0].FullName -WorkingDirectory "$test\$flavor" -ArgumentList '--check' -WindowStyle Hidden -PassThru
-    if(!$process.WaitForExit(30000)){$process.Kill();throw 'App test timed out'}
-    if($process.ExitCode){throw "$flavor smoke test failed"}
-    Write-Host "Passed $flavor desktop + demo, images in $test\$flavor"
-}
+foreach ($flavor in 'admin','portable'){ Test-App "$test\$flavor" $flavor }

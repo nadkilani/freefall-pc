@@ -63,6 +63,19 @@ jobs:
             foreach ($l in (Get-Content verify.log -Tail 25 -ErrorAction SilentlyContinue)) { Write-Host "::error title=verify.log::$l" }
             throw
           }
+      - name: Render looks B and C with the self-test
+        run: |
+          foreach ($look in 'B','C') {
+            try { ./pc/verify.ps1 -Look $look 2>&1 | Tee-Object -FilePath "verify-$look.log" }
+            catch {
+              Write-Host "::error title=look $look::$($_.Exception.Message)"
+              foreach ($f in (Get-ChildItem .tools -Recurse -Filter check.log -ErrorAction SilentlyContinue | Where-Object { $_.Directory.Name -eq $look })) {
+                $text = (Get-Content $f.FullName -Raw)
+                Write-Host "::error title=check.log $look::$($text.Substring(0,[Math]::Min(900,$text.Length)).Replace("`r",' ').Replace("`n",' | '))"
+              }
+              throw
+            }
+          }
       - name: Collect screenshots of the app from the self-test
         if: always()
         run: |
