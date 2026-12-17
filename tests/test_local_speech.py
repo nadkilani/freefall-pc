@@ -129,6 +129,7 @@ def test_install_reuses_a_verified_copy(files, tmp_path):
     assert local_speech.installed(SPEC) and [u.rsplit("/", 1)[-1] for u in seen] == ["vocab.txt"]
 
 
+@pytest.mark.usefixtures("mac_wording")
 def test_speech_model_command(files, monkeypatch, capsys):
     monkeypatch.setattr(local_speech, "python_supported", lambda: True)
     monkeypatch.setattr(local_speech, "runtime_available", lambda: True)
@@ -167,6 +168,7 @@ def no_extra(monkeypatch):
         monkeypatch.setattr(module, name, lambda *a, _n=name, **k: pytest.fail(f"{_n} ran {a[:1]!r} at runtime"))
 
 
+@pytest.mark.usefixtures("mac_wording")
 def test_without_the_extra_install_says_so_and_installs_nothing(files, no_extra, monkeypatch, capsys):
     monkeypatch.setattr(local_speech, "install", lambda *a: pytest.fail("downloaded a model that cannot run"))
     assert main(["speech-model", "install", SPEC]) == 1
@@ -217,6 +219,7 @@ def test_no_brain_code_runs_an_installer():
     assert hits == []
 
 
+@pytest.mark.usefixtures("mac_wording")
 def test_a_missing_extra_is_explained(files, no_extra, capsys):
     with pytest.raises(local_speech.LocalSpeechError, match="not part of this brain .the local-stt extra."):
         local_speech._run(SPEC, b"")

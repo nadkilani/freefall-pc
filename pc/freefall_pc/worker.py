@@ -214,6 +214,7 @@ async def session(req, ctx, cfg, stop):
                 report("error", "A step was declined because it needs a separate approval.")
             elif line.startswith("stopped:"):
                 stopped = True
+                log("client " + line[:200])  # why: Esc twice, or input in the shared app
             elif " ok=false" in line or line.startswith(("capture:", "first capture", "log: error")):
                 report("error", line)
         if proc.returncode:

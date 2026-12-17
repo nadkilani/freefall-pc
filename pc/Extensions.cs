@@ -41,6 +41,7 @@ partial class Desktop {
     event Action AppClosing;                // the main window closed; the app is exiting
     event Action MarksCleared;              // screen marks were cleared: Esc, "clear drawings", a new task, Back
     event Action ConversationCleared;       // a new conversation: "Clear activity" or the companion's New task
+    event Action HomeReset;                 // Back: the home screen is at its first state again, activity cleared
 
     void Safely(string what,Action action){
         try{action();}

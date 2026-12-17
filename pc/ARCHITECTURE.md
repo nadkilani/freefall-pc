@@ -151,7 +151,7 @@ All in `pc/Extensions.cs` unless noted. Call the `Add*` methods from your `Init_
 | Tray | `AddTrayItem(string text, Action click)` | Above Exit. No tray in `--check` |
 | Setup check | `AddSetupCheck(name, order, Func<SetupResult>)` (pc/features/SetupCheck.cs) | A line in Settings, Check setup. Runs on a background thread; return `SetupResult.Ready/Problem/NotChecked(text)` or null when it does not apply. A throw shows as not checked |
 | App list | `AddAppTag(Func<Process,string>)` (pc/features/SetupCheck.cs) | A word after an app in the app list ("notepad · 4312 · administrator"), or null |
-| Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing`, `MarksCleared` (Esc, "clear drawings", a new task), `ConversationCleared` (the plus button) | C# events: `TaskEnded += r => ...` |
+| Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing`, `MarksCleared` (Esc, "clear drawings", a new task), `ConversationCleared` (the plus button), `HomeReset` (Back: the home screen is at its first state again) | C# events: `TaskEnded += r => ...` |
 | Dictation | `voiceBegin` (`Func<bool,bool>`), `voiceEnd` (`Func<bool>`), `voiceDrop` (`Action`) | Take over push to talk from Windows speech (Native.cs asks these first). Used by offline speech (`pc/features/OfflineSpeech.cs`) |
 
 Worked example, `pc/features/StepLimit.cs` (pairs with the Python file above):

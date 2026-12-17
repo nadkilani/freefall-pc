@@ -312,6 +312,7 @@ def test_local_transcription_refuses_redirects(offline, monkeypatch):
         target.close()
 
 
+@pytest.mark.usefixtures("mac_wording")
 def test_local_transcription_says_what_to_do_when_no_server_runs(offline, monkeypatch):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -674,6 +675,7 @@ def test_spanish_request_drives_a_dry_run_session_through_the_scripted_model(off
     assert offline == []
 
 
+@pytest.mark.usefixtures("mac_wording")
 def test_live_mode_is_refused_while_voice_stays_on_the_mac():
     from freefall.server.session import Session
 
@@ -694,6 +696,7 @@ def test_live_mode_is_refused_while_voice_stays_on_the_mac():
     assert sent[-1]["type"] == "live.state" and sent[-1]["data"]["on"] is False
 
 
+@pytest.mark.usefixtures("mac_wording")
 def test_instant_commands_never_open_live_while_voice_stays_local():
     """Instant commands (no model) run next to the Live refusal: they take
     their own path, never create a live agent, and a live.start on the wire

@@ -194,7 +194,7 @@ partial class Desktop {
         Provider.Content=Current;
         ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo; Refresh.Visibility=Show(!Demo);
         Apps(); SetMode(0);
-        Forget(); Feed.Children.Clear(); activity=false;
+        Forget(); Feed.Children.Clear(); activity=false; Raise(HomeReset);
         Add("Ready",Demo?"Plans one click and one line of typing. Nothing is sent.":"Describe a task above. You see what is shared before it starts.");
         SetLive(false);
         Status.Text=Demo?Ui.Facts("Nothing shared","No network"):"Nothing shared";
