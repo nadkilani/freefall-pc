@@ -158,8 +158,13 @@ async def session(req, ctx, cfg, stop):
         if req["vendor"] == "fake":
             args.append("--fake")
         if req.get("app"):
-            args.extend(["--private", req["app"]])
+            # The approved instance by pid, so the client binds that process
+            # and no other window of the same name (issue 17). The fixture
+            # gesture build checks the fixture by name.
+            pid = req["identity"].split("-")[0]
+            args.extend(["--private", req["app"] if req.get("gesture") else "pid:" + pid])
             child_env["FREEFALL_PC_TARGET"] = req["identity"]
+        args.extend(hooks.option_args(ctx))
         extra = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
         proc = await asyncio.create_subprocess_exec(*args, env=child_env, stdin=asyncio.subprocess.DEVNULL,
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **extra)

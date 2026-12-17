@@ -48,6 +48,7 @@ Add a row when you add an op or a kind.
 | worker to UI | `preview` | `text` | A pointer gesture about to run (fixture-only development builds) | gesture (issue 10) |
 | worker to UI | `setup_ping` | `text`, `ok` | The answer of Test model connection (request field `setup_ping`); the worker then stops before the client starts | setup_check |
 | worker to UI | `task_report` | `report`, `detailed`, `steps`, `screen_ms`, `model_ms`, `app_ms` | Once per finished or failed task, before `done`: the report text in two renderings and timing medians (null when not measured) | task_report |
+| worker to UI | `frames_held` | `text` | The client holds frames (a password field it cannot place, the shared app split across displays): a plain sentence; `text` empty once frames flow again | frame_mask (issue 17) |
 
 Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
 
@@ -61,6 +62,8 @@ Request fields today: `vendor model key task context instructions desktop mode a
 | 4 directed speech, playback guard | `HandsFree.cs` (`Classify`, `CheckPlayback`), `Playback.cs` | | |
 | 5 early preparation | `Preparation.cs` | | |
 | 6 adaptive refresh, stale recheck | `App.cs` (`stale_target` message) | `activity.py` (`stale`: no summary) | `runner.rs` `wait_for_task`, `session.rs` `refresh_interval`, `before_post`, `recheck` |
+| 17 password fields, hidden apps | `features/HiddenApps.cs` (`exclude_apps`, review line, `frames_held` row) | `features/frame_mask.py`, `worker.py` (`--private pid:N`), `hooks.client_options` | `windows/src/mask.rs`, `win/ax.rs` `secure_fields`, `win/capture.rs`; `core/src/session.rs` `frame_plan`, `hold_frames`; `protocol` `ClientState.frames_held` |
+| 31 follow the app across displays | | | `core/src/geometry.rs` `placement`; `session.rs` `follow_app`, `geometry_from` |
 | 10 fixture-only gestures | `App.cs` (`#if GESTURE_TEST`, `ui.ps1 -GestureTest`) | `request.py`, `worker.py`, `features/gesture.py` | `windows` feature `fixture-gestures`, `runner.rs`, `win/input.rs` `drive` |
 
 ## Adding a feature
@@ -83,6 +86,7 @@ One feature is one Python file and one C# file, both new:
 | `@memory_lines` | `fn(ctx)` returns `str`, a list or `None` | Extra lines for the brain's memory text (not for Local commands) |
 | `@on_start` | `fn(ctx)` | The request is accepted, before the client starts |
 | `@on_end` | `fn(ctx, outcome)` | `"done"`, `"stopped"` or `"error"` |
+| `@client_options` | `fn(ctx)` returns a list of flag, value strings | Flags for the native client. Only flags in `hooks.OPTION_FLAGS` (`--exclude-app`); anything else stops the task |
 
 A message hook returns `None` to pass the event on, `hooks.DROP` (or `[]`) to drop it, a dict to replace it, or a list of dicts to replace it with several (inject before or after). To hold a message, drop it, keep it in `ctx.state`, and send it later. Binary frames and the first `session.create` are never hooked. A hook that raises is logged and the message goes on unchanged, so a safety hook must not raise: catch and return `DROP`.
 

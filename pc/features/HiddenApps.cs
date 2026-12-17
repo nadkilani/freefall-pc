@@ -1,0 +1,126 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Controls;
+
+// Apps Freefall never shares (#17). The native client blacks out password
+// fields before a frame is encoded, but only fields an app marks as password
+// fields through UI Automation. For apps that hold secrets anywhere else
+// (password managers, authenticators, banking apps), this list hides their
+// windows: on the primary screen they are blacked out in every frame (never
+// the taskbar or the desktop), and they are never the shared app. The names
+// are program names compared without case or ".exe"; they go to the worker in
+// the request field `exclude_apps` and on to the client as --exclude-app.
+// They are never sent to the model. The worker checks the same
+// (pc/freefall_pc/features/frame_mask.py).
+//
+// The worker also reports `frames_held` while the client holds frames (a
+// password field it cannot place, or the shared app split across displays):
+// one plain row, and a caption while it lasts.
+partial class Desktop {
+    public partial class Profile {
+        public string[] HiddenApps=(string[])HiddenDefaults.Clone();
+    }
+
+    // Password managers, authenticators and the Windows sign-in prompt, by program name.
+    static readonly string[] HiddenDefaults={"1password","bitwarden","keepass","keepassxc","keeperpasswordmanager",
+        "nordpass","enpass","lastpass","dashlane","authy desktop","winauth","credentialuibroker"};
+    const int HiddenMax=40, HiddenNameMax=64;
+
+    TextBox hiddenText;
+
+    static string HiddenKey(string name){
+        var key=(name??"").Trim().ToLowerInvariant();
+        if(key.EndsWith(".exe"))key=key.Substring(0,key.Length-4).Trim();
+        return key;
+    }
+    static string[] HiddenLines(string text){
+        return (text??"").Split('\n').Select(l=>l.Trim()).Where(l=>l.Length>0).ToArray();
+    }
+    bool IsHidden(string app){
+        var key=HiddenKey(app);
+        return key!="" && (cfg.HiddenApps??new string[0]).Any(n=>HiddenKey(n)==key);
+    }
+    string HiddenProblem(string[] names){
+        if(names.Length>HiddenMax)return "Keep the list of hidden apps to "+HiddenMax+" names.";
+        var seen=new HashSet<string>();
+        foreach(var n in names){
+            if(n.Length>HiddenNameMax || !System.Text.RegularExpressions.Regex.IsMatch(n,"^[^\\\\/:*?\"<>|\\x00-\\x1f]+$") || HiddenKey(n)=="")
+                return "Write each hidden app as its program name, without slashes or colons.";
+            if(!seen.Add(HiddenKey(n)))return "Each hidden app can be listed once: "+n+".";
+        }
+        return null;
+    }
+
+    void Init_HiddenApps(){
+        AddSettingsSection("Apps Freefall never shares",320,delegate{
+            hiddenText=Ui.TextArea("Apps Freefall never shares",HiddenMax*(HiddenNameMax+2));
+            var s=new StackPanel();
+            s.Children.Add(Ui.Field("Program names, one per line",hiddenText,Ui.Note(
+                "When Freefall shares your primary screen, the windows of these apps are blacked out, and none of them can be the shared app. "+
+                "Freefall also hides password fields, but only where an app marks them as password fields. It cannot recognise a password or other secret anywhere else, so add any app that shows one.")));
+            return s;
+        },delegate(Profile p){
+            hiddenText.Text=String.Join("\n",p.HiddenApps??new string[0]);
+        },delegate(Profile p){
+            p.HiddenApps=HiddenLines(hiddenText.Text);
+        },delegate{
+            return HiddenProblem(HiddenLines(hiddenText.Text));
+        });
+
+        AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){
+            var names=cfg.HiddenApps??new string[0];
+            if(names.Length>0)request["exclude_apps"]=names;
+        });
+        AddRunCheck(delegate(RunPlan plan){
+            return IsHidden(plan.App)?"This app is on your list of apps Freefall never shares. Remove it in Settings to share it.":null;
+        });
+        AddApprovalLine(delegate(RunPlan plan){
+            string fields="Password fields are blacked out only where the app marks them as password fields. Freefall cannot recognise other secrets on screen.";
+            int n=(cfg.HiddenApps??new string[0]).Length;
+            if(!String.IsNullOrEmpty(plan.App) || n==0)return fields;
+            return fields+(n==1?" The app on your hidden list is blacked out.":" The "+n+" apps on your hidden list are blacked out.");
+        });
+        AddAppTag(delegate(Process p){return IsHidden(p.ProcessName)?"never shared":null;});
+
+        On("frames_held",e=>{
+            if(e.Text==""){
+                ClearState("frames_held");
+                Add("Screen","Sharing again.");
+            }else{
+                SetState("frames_held","Screen paused",StateBusy+10);
+                Add("Screen",e.Text);
+            }
+        });
+        TaskEnded+=delegate(TaskResult r){ClearState("frames_held");};
+    }
+
+    async Task Check_HiddenApps(){
+        var saved=cfg.HiddenApps;
+        try{
+            if(HiddenProblem(HiddenDefaults)!=null)throw new Exception("The default hidden apps are not valid names");
+            cfg.HiddenApps=new[]{"KeePass","Bitwarden.exe"};
+            Func<RunPlan,Dictionary<string,object>> request=delegate(RunPlan plan){
+                var fields=new Dictionary<string,object>();
+                foreach(var fill in requestHooks)fill(plan,fields);
+                return fields;
+            };
+            object value;
+            if(!request(new RunPlan{App="",Identity="",Vendor=1}).TryGetValue("exclude_apps",out value) || ((string[])value).Length!=2)
+                throw new Exception("The hidden apps were not sent with the primary screen");
+            if(!runChecks.Any(c=>c(new RunPlan{App="keepass",Identity="10-20",Vendor=1})!=null))throw new Exception("A hidden app could be shared");
+            if(!runChecks.Any(c=>c(new RunPlan{App="bitwarden",Identity="10-20",Vendor=1})!=null))throw new Exception("A hidden app named with .exe could be shared");
+            if(runChecks.Any(c=>{var m=c(new RunPlan{App="notepad",Identity="10-20",Vendor=1});return m!=null && m.Contains("never shares");}))
+                throw new Exception("An app that is not hidden was refused");
+            var lines=approvalHooks.Select(h=>h(new RunPlan{App="",Identity="",Vendor=1})).Where(l=>l!=null).ToList();
+            if(!lines.Any(l=>l.Contains("only where the app marks them") && l.Contains("2 apps on your hidden list")))
+                throw new Exception("The review does not say what is hidden");
+            if(HiddenProblem(new[]{"keepass","KeePass.exe"})==null)throw new Exception("A name listed twice was accepted");
+            if(HiddenProblem(new[]{"C:\\Tools\\keepass"})==null)throw new Exception("A path was accepted");
+            if(HiddenProblem(Enumerable.Range(0,HiddenMax+1).Select(i=>"app"+i).ToArray())==null)throw new Exception("Too many hidden apps were accepted");
+        }finally{cfg.HiddenApps=saved;}
+        await Task.Yield();
+    }
+}

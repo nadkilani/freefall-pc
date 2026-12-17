@@ -970,6 +970,33 @@ mod tests {
     }
 
     #[test]
+    fn a_file_explorer_bound_by_pid_never_brings_the_taskbar_or_desktop() {
+        // The desktop app passes `--private pid:N` from the approved identity
+        // (issue 17). File Explorer in the shell's own process (pid 10): the
+        // pid binds the process, and only the File Explorer window is listed,
+        // captured or read.
+        let raws: Vec<RawWindow> = [
+            ("Shell_TrayWnd", [0, 0, 1920, 48]),
+            ("CabinetWClass", [673, 0, 1798, 634]),
+            ("Progman", [0, 0, 1920, 1080]),
+            ("WorkerW", [0, 0, 1920, 1080]),
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, (class, bounds))| RawWindow {
+            class: (*class).into(),
+            ..raw(i as isize + 1, 10, *bounds)
+        })
+        .collect();
+        let list = window_infos(&raws, &|pid| Some(pid as u64));
+        let image = |_| Some(r"C:\Windows\explorer.exe".to_string());
+        let target = find_target(&list, "pid:10", &image).unwrap();
+        assert_eq!(target.pid, 10);
+        assert_eq!(paint_order(&list, target), [(2, [673.0, 0.0, 1125.0, 634.0])]);
+        assert_eq!(session_app_name("pid:10", Some(r"C:\Windows\explorer.exe")), "explorer");
+    }
+
+    #[test]
     fn a_pid_target_is_named_by_its_app_for_the_session() {
         assert_eq!(app_name(r"C:\Windows\System32\notepad.exe"), "notepad");
         assert_eq!(app_name("Notepad"), "Notepad");

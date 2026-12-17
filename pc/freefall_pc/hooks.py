@@ -11,6 +11,7 @@ so each works as a decorator:
     @hooks.memory_lines                                 # fn(ctx) -> str, list of str or None
     @hooks.on_start                                     # fn(ctx), before the client starts
     @hooks.on_end                                       # fn(ctx, outcome)
+    @hooks.client_options                               # fn(ctx) -> list of client flags
 
 A message hook gets the decoded event (`{"type": ..., "data": {...}}`) and returns:
 - None: pass it on unchanged (observe only);
@@ -39,6 +40,10 @@ RESERVED_OPS = frozenset({"stop"})
 # Lifecycle outcomes passed to on_end hooks.
 OUTCOMES = ("done", "stopped", "error")
 
+# Native client flags a feature may add with client_options, each taking one
+# value. Nothing that widens what is shared or acted on is ever listed here.
+OPTION_FLAGS = frozenset({"--exclude-app"})
+
 
 class Registry:
     def __init__(self):
@@ -50,6 +55,7 @@ class Registry:
         self.memory = []          # fn(ctx)
         self.start = []           # fn(ctx)
         self.end = []             # fn(ctx, outcome)
+        self.options = []         # fn(ctx) -> client flags (OPTION_FLAGS)
 
     def refuse_unknown(self, req):
         """Refuse fields nobody declared."""
@@ -136,6 +142,28 @@ def on_start(fn):
     """`fn(ctx)` runs once the request is accepted, before the native client starts."""
     _registry.start.append(fn)
     return fn
+
+
+def client_options(fn):
+    """`fn(ctx)` returns flags for the native client as a list of strings: flag,
+    value pairs, flags from OPTION_FLAGS only. Anything else stops the task."""
+    _registry.options.append(fn)
+    return fn
+
+
+def option_args(ctx):
+    """The client flags every client_options hook asks for, checked (fail closed)."""
+    args = []
+    for fn in _registry.options:
+        out = fn(ctx) or []
+        if (not isinstance(out, list) or len(out) % 2 or
+                not all(isinstance(x, str) and x and "\0" not in x for x in out)):
+            raise ValueError("A feature asked for a client setting that could not be read.")
+        for flag in out[0::2]:
+            if flag not in OPTION_FLAGS:
+                raise ValueError("A feature asked for a client setting that is not allowed.")
+        args.extend(out)
+    return args
 
 
 def on_end(fn):
