@@ -99,7 +99,7 @@ class VercelProvider(OpenAICompatibleProvider):
             raise ProviderError("no base URL for vercel")
         self.timing = StreamTiming()
         calls: dict[int, dict[str, str]] = {}  # index -> {"name", "arguments"}
-        cut_off = wrote = False
+        cut_off = wrote = ended = False
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
             headers=self.headers(),
@@ -112,7 +112,13 @@ class VercelProvider(OpenAICompatibleProvider):
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"vercel error: {redact_provider_text(msg)[:200]}")
             for choice in ev.get("choices") or []:
-                cut_off = cut_off or choice.get("finish_reason") in CUT_OFF_REASONS
+                reason = choice.get("finish_reason")
+                cut_off = cut_off or reason in CUT_OFF_REASONS
+                if reason is not None:
+                    # A filter or any other abnormal ending does not certify
+                    # a last line that has no newline (issue 57).
+                    ended = True
+                    self.timing.allow_final_line &= reason in ("stop", "tool_calls")
                 delta = choice.get("delta") or {}
                 text = delta.get("content")
                 if text:
@@ -128,6 +134,9 @@ class VercelProvider(OpenAICompatibleProvider):
             if usage:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
+        # A stream that just stops, with no finish reason and no [DONE], is
+        # not a normal ending either.
+        self.timing.allow_final_line &= ended or self.timing.saw_done_marker
         finished = sorted(calls.items())
         if cut_off:
             # The limit stopped the last call while its arguments were being

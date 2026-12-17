@@ -7,6 +7,7 @@ import pytest
 
 from freefall.providers import _http
 from freefall.providers.openai_compatible import OpenAICompatibleProvider
+from freefall.providers.vercel import VercelProvider
 from test_brain import make
 
 ROLE = 'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\n'
@@ -89,6 +90,47 @@ def test_unfinished_action_does_not_run_on_eof_or_filter(monkeypatch, ending):
     result = asyncio.run(run())
     assert result.status == "done" and result.commands == 1 and result.summary == "ready"
     assert not backend.posted
+
+
+@pytest.mark.parametrize("ending", [
+    "",
+    USAGE,
+    'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\n' + END,
+])
+def test_unfinished_action_does_not_run_on_eof_or_filter_through_vercel(monkeypatch, ending):
+    brain, _, backend, _ = make("", verify_done=False)
+    brain.provider = VercelProvider("test/model", "k", "https://gateway.example.invalid/v1")
+    replies = iter(['data: {"choices":[{"delta":{"content":"click 10 20"}}]}\n\n' + ending, COMMAND + END])
+
+    async def run():
+        transport = httpx.MockTransport(lambda _: httpx.Response(200, text=next(replies)))
+        async with httpx.AsyncClient(transport=transport) as client:
+            monkeypatch.setattr(_http, "client", lambda base_url: client)
+            return await brain.run("operate the test window")
+
+    result = asyncio.run(run())
+    assert result.status == "done" and result.commands == 1 and result.summary == "ready"
+    assert not backend.posted
+
+
+def test_a_command_split_over_chunks_runs_once_through_vercel(monkeypatch):
+    brain, _, backend, _ = make("", verify_done=False)
+    brain.provider = VercelProvider("test/model", "k", "https://gateway.example.invalid/v1")
+    body = (
+        'data: {"choices":[{"delta":{"content":"click 10"}}]}\n\n'
+        'data: {"choices":[{"delta":{"content":" 20"}}]}\n\n'
+        'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n' + END
+    )
+    replies = iter([body, COMMAND + END])
+
+    async def run():
+        transport = httpx.MockTransport(lambda _: httpx.Response(200, text=next(replies)))
+        async with httpx.AsyncClient(transport=transport) as client:
+            monkeypatch.setattr(_http, "client", lambda base_url: client)
+            return await brain.run("operate the test window")
+
+    result = asyncio.run(run())
+    assert result.status == "done" and [e.kind for e in backend.posted].count("mouse_down") == 1
 
 
 def test_stopping_before_the_first_token_is_not_a_model_failure(monkeypatch):
