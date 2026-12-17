@@ -48,6 +48,13 @@ fn repo() -> PathBuf {
 }
 
 fn brain() -> Option<FakeBrain> {
+    brain_with("fake:demo", None)
+}
+
+/// The fake brain with `provider`; `script` (one reply per turn, as
+/// FREEFALL_FAKE_SCRIPT_FILE reads it) is what a `fake:` model other than
+/// the demo says.
+fn brain_with(provider: &str, script: Option<(&str, &str)>) -> Option<FakeBrain> {
     let Ok(python) = std::env::var("FREEFALL_PYTHON") else {
         eprintln!("skipped: set FREEFALL_PYTHON to a Python with the brain installed");
         return None;
@@ -55,8 +62,16 @@ fn brain() -> Option<FakeBrain> {
     let root = repo();
     let data = root.join(".scratch/fake-brain");
     std::fs::create_dir_all(&data).unwrap();
-    let mut child = Command::new(python)
+    let mut command = Command::new(python);
+    if let Some((name, text)) = script {
+        let file = data.join(name);
+        std::fs::write(&file, text).unwrap();
+        command.env("FREEFALL_FAKE_SCRIPT_FILE", file);
+    }
+    let mut child = command
         .arg(root.join("clients/scripts/fake_brain.py"))
+        .arg("--provider")
+        .arg(provider)
         .arg("--data-dir")
         .arg(&data)
         .current_dir(&root)
@@ -287,4 +302,65 @@ fn private_background_demo_with_the_real_brain_stays_on_the_target() {
     assert!(posted.iter().all(|(m, _)| *m == Mode::Background));
     assert!(h.ax_reads.borrow().iter().all(|r| *r == APP));
     assert!(!c.log.iter().any(|l| l.starts_with("brain error")), "{:?}", c.log);
+}
+
+#[test]
+fn the_runner_waits_for_its_own_request_past_task_done_lines() {
+    // The planner marks its own task done and finishes a task it added
+    // before its last lines run. The run used to end at the first task.updated
+    // "done", so the PC reported the task finished with lines still to run.
+    let script = concat!(
+        "say \"first part\"\n",
+        "task done 1\n",
+        "task add \"side job\"\n",
+        "task done 2\n",
+        "wait 1500\n",
+        "say \"second part\"\n",
+        "done \"both parts\"\n",
+    );
+    let Some(b) = brain_with("fake:early-done", Some(("early-done.txt", script))) else {
+        return;
+    };
+    let args: Vec<String> = ["--fake", "--brain", &b.url, "--text", "two parts", "--seconds", "20"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let a = freefall_client_core::runner::parse_args(&args).unwrap();
+    let start = Instant::now();
+    let out = freefall_client_core::runner::run("freefall-test/0.1", &a, fakes::backends(None).0).unwrap();
+    assert!(out.iter().any(|l| l == "say: second part"), "{out:?}");
+    assert!(!out.iter().any(|l| l.contains("ok=false")), "{out:?}");
+    // It ends when the request ends, not when the budget runs out.
+    assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+}
+
+#[test]
+fn the_runner_ends_promptly_when_its_request_fails() {
+    // A planner that keeps opening an app outside the shared one: the client
+    // refuses each time, the brain stops the task after its retries, and the
+    // run fails at once instead of waiting out --seconds.
+    let script = "open \"Elsewhere\"\ndone \"opened\"\n";
+    let Some(b) = brain_with("fake:refused", Some(("refused.txt", script))) else {
+        return;
+    };
+    let args: Vec<String> = [
+        "--fake",
+        "--brain",
+        &b.url,
+        "--private",
+        "FakeApp",
+        "--text",
+        "open another app",
+        "--seconds",
+        "60",
+    ]
+    .iter()
+    .map(|s| s.to_string())
+    .collect();
+    let a = freefall_client_core::runner::parse_args(&args).unwrap();
+    let start = Instant::now();
+    let backends = fakes::backends(Some(freefall_client_core::runner::FAKE_TARGET)).0;
+    let err = freefall_client_core::runner::run("freefall-test/0.1", &a, backends).unwrap_err();
+    assert_eq!(err, "task stopped");
+    assert!(start.elapsed() < Duration::from_secs(30), "{:?}", start.elapsed());
 }
