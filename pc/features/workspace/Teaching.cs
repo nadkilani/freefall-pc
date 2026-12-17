@@ -55,6 +55,38 @@ partial class Desktop {
             grid.Children.Add(left);grid.Children.Add(right);pane.Children.Add(grid);
             if(view.ShowDialog()==true)Tell("Recipe saved. Open recipes to rehearse it.");
         }
+        void ReviewRecipeSteps(Window parent,Notebook.Lesson recipe,List<Notebook.Lesson.StepResult> results){
+            var view=Sheet("Review steps");view.Owner=parent;
+            var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
+            DockTop(pane,Ui.Text("Review steps",Theme.SayLarge,Token.Ink));
+            var last=results.Last();
+            DockTop(pane,Ui.Note(last.Error==null?"Preview only. Return to recipes to rehearse and apply the full result.":
+                last.Error+" No further steps ran. The draft is unchanged."));
+            var list=Ui.Choice("Step to review",results.Select((s,i)=>Ui.Facts("Step "+(i+1)+" of "+recipe.Steps.Count,
+                s.Error!=null?"Stopped":s.Before==s.After?"No change":"Changed")));
+            DockTop(pane,list);
+            var close=Ui.Secondary("Back to recipes","Back to recipes",delegate{view.Close();});
+            close.IsCancel=true;close.Margin=Theme.Above;
+            DockPanel.SetDock(close,Dock.Bottom);pane.Children.Add(close);
+            var split=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};pane.Children.Add(split);
+            var left=new DockPanel{Margin=Theme.After};var right=new DockPanel{Margin=Theme.Before};
+            split.Children.Add(left);split.Children.Add(right);
+            var caption=Ui.FactLine();
+            DockTop(left,Ui.FactLine("Before this step"));DockTop(right,caption);
+            var before=ReadBox("Before this step","");
+            var after=ReadBox("Result or stopped rule","");
+            left.Children.Add(before);right.Children.Add(after);
+            list.SelectionChanged+=delegate{
+                int i=list.SelectedIndex;
+                if(i<0)return;
+                var result=results[i];
+                caption.Text=result.Error==null?"After this step":"Rule that stopped";
+                before.Text=result.Before;after.Text=result.After??recipe.Steps[i].ToString();
+                before.ScrollToHome();after.ScrollToHome();
+            };
+            list.SelectedIndex=last.Error==null?0:results.Count-1;
+            view.ShowDialog();
+        }
         void UseRecipe(){
             var recipes=book.Recipes();
             var view=Sheet("Recipes");
@@ -92,11 +124,12 @@ partial class Desktop {
             names.SelectedIndex=0;
             var bottom=new StackPanel();DockPanel.SetDock(bottom,Dock.Bottom);pane.Children.Add(bottom);
             var buttons=new WrapPanel{Margin=Theme.Above};bottom.Children.Add(buttons);bottom.Children.Add(info);
+            Func<Dictionary<string,string>> values=()=>inputs.ToDictionary(pair=>pair.Key,pair=>pair.Value.Text);
             buttons.Children.Add(Ui.Primary("Rehearse","Rehearse",delegate{
                 var recipe=recipes[names.SelectedIndex];
                 string before=editor.Text;
                 try{
-                    var after=recipe.RehearseFields(before,inputs.ToDictionary(pair=>pair.Key,pair=>pair.Value.Text));
+                    var after=recipe.RehearseFields(before,values());
                     if(after==before){info.Text="This recipe makes no changes.";return;}
                     if(Compare("Review recipe",title.Text,before,title.Text,after,"Apply to draft",view) && editor.Text==before){
                         view.Close();
@@ -104,6 +137,11 @@ partial class Desktop {
                         Tell("Applied to the draft. Save to keep this version.");
                     }
                 }catch(ArgumentException ex){info.Text=ex.Message;}
+            }));
+            buttons.Children.Add(Ui.Secondary("Review steps","Preview each recipe step without applying it",delegate{
+                var recipe=recipes[names.SelectedIndex];
+                try{ReviewRecipeSteps(view,recipe,recipe.ReviewSteps(editor.Text,values()));}
+                catch(ArgumentException ex){info.Text=ex.Message;}
             }));
             buttons.Children.Add(Ui.Plain("Delete recipe","Delete recipe",delegate{
                 if(MessageBox.Show(view,"Delete this recipe?",Title,MessageBoxButton.YesNo,MessageBoxImage.Question,
