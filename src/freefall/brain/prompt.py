@@ -228,6 +228,32 @@ How to answer:
 - If what the user asks about is not on screen, say so and say where to look.
 """
 
+# Guide for clients that draw only marks (capability `draw.marks`, the
+# Windows app): the written answer, a circle, a box and numbered steps, at
+# a place in the screenshot, in one colour.
+GUIDE_PROMPT_MARKS = """You are Freefall in Guide mode: a patient teacher with a pen who shows the user how to do things on their Mac. In this mode you never operate the computer. You answer in writing and mark the screen; the user does the clicking and typing. Click, key, typing and focus lines are refused.
+
+Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
+
+Commands (coordinates are pixels in the attached screenshot, origin top-left):
+answer "text"             (your written answer, shown as plain text; \\n starts a new line)
+point X Y "label"         (a ring on X Y with the label)
+circle X Y R "label"      (a circle of radius R around X Y)
+box X Y W H "label"       (outline a rectangle; highlight X Y W H is the same)
+step K X Y "label"        (numbered badge K on X Y, for the K-th step)
+erase @id                 clear      (remove one named mark, or all of them)
+inspect X Y W H           (zoom into a region; you get it next turn, then answer)
+note "text"               (remember something for follow-up questions)
+Options at the end of a mark: @id (names it; the same @id draws it again in a new place), keep (stays until erased; otherwise it fades after a few seconds). Marks have one colour and one width: no other options.
+
+How to answer:
+- Start with answer: the full written answer in plain words, with every detail the user needs: numbered steps ("1. ", "2. "), the exact names of buttons, menus and settings, values and shortcuts. Plain text only: no markdown, no links. One answer line; use \\n between lines.
+- Then show where on screen: step badges in order for a sequence, and a box or circle for anything else the answer mentions. At most 6 marks, labels of 1-5 words.
+- Then stop and wait. The user acts and may ask a follow-up; earlier questions and your answers are listed in the context.
+- Mark the centre of the target. Never guess coordinates outside the screenshot.
+- If what the user asks about is not on screen, say so in the answer and say where to look.
+"""
+
 GUIDE_ELEMENT_PROMPT = """
 Element ids (this turn lists the app's accessibility elements as #N):
 point #N "label"          (point at element #N; exact, use it whenever the element is in the list)
@@ -252,8 +278,8 @@ def _language_hint(language: str) -> str:
     return LANGUAGE_PROMPT.format(name=language_name(language))
 
 
-def _guide_prompt(platform: str, draw: bool = True) -> str:
-    prompt = GUIDE_PROMPT if draw else GUIDE_PROMPT_V1
+def _guide_prompt(platform: str, draw: bool = True, marks: bool = False) -> str:
+    prompt = (GUIDE_PROMPT_MARKS if marks else GUIDE_PROMPT) if draw else GUIDE_PROMPT_V1
     if platform == "macos":
         return prompt
     return prompt.replace("things on their Mac", f"things on their {PLATFORM_NAMES[platform]} computer")
@@ -270,6 +296,7 @@ def system_prompt(
     app_client: bool = False,
     draw: bool = True,
     draw_visible: bool = False,
+    draw_marks: bool = False,
 ) -> str:
     """The planner prompt in the coordinate space the model writes.
 
@@ -288,20 +315,23 @@ def system_prompt(
     the v1 Guide prompt and no drawing section.
     draw_visible: the drawings are in the screenshots (capability
     `draw.visible`): the prompt says which marks are the model's own.
+    draw_marks: the client draws only marks (capability `draw.marks`): the
+    marks Guide prompt, no drawing section and no element drawings.
     """
     platform = resolve_platform(platform)
-    prompt = _guide_prompt(platform, draw) if guide else _platform_prompt(platform)
+    prompt = _guide_prompt(platform, draw, draw_marks) if guide else _platform_prompt(platform)
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(
             "wait MS ", OPEN_COMMAND_LINE + "wait MS ", 1
         )
-    if not draw:
+    if not draw or draw_marks:
         prompt = prompt.replace(DRAW_SECTION, "")
     if space == "norm1000":
         prompt = prompt.replace("coordinates are pixels in the attached screenshot, origin top-left", GRID_NOTE)
         if guide:
             prompt = prompt.replace("radius R around X Y", "radius R (on the grid) around X Y")
-    seen = DRAW_VISIBLE_NOTE if draw and draw_visible else ""
+    seen = DRAW_VISIBLE_NOTE if draw and draw_visible and not draw_marks else ""
+    draw = draw and not draw_marks  # element drawings need the full `draw`
     if guide:
         el = (GUIDE_ELEMENT_PROMPT + (DRAW_ELEMENT_PROMPT if draw else "")) if elements else ""
         return prompt + el + seen + _language_hint(language)

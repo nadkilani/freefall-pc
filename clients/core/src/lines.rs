@@ -22,6 +22,12 @@
 //! do not send the `draw` capability, so the brain sends them only `point` and
 //! the v1 ink lines. Show the latter as text in the terminal without
 //! claiming to have drawn anything. An overlay and `draw.event` come later.
+//!
+//! `draw.marks` (`parse_with(line, true)`): the Freefall PC app draws Guide
+//! marks itself from the worker's copy of these lines, so a client started
+//! with `--marks` advertises the capability and accepts the marks subset
+//! (`box`, `highlight`, `circle`, `step`, `erase`, `clear`, `answer` at a
+//! place, with a label, `@id` and `keep`) as no-input lines. It draws nothing.
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {
@@ -165,6 +171,96 @@ fn ink(verb: &str, rest: &str) -> Result<Line, String> {
         ("highlight", [x, y, w, h]) if *w > 0 && *h > 0 => format!("highlight at ({x}, {y}), size {w} x {h}"),
         ("clear", []) if rest.is_empty() => "clear".into(),
         _ => return Err(format!("invalid v1 {verb}")),
+    };
+    Ok(Line::Ink { hint })
+}
+
+/// Quoted strings (with escapes) or runs of anything but spaces and commas.
+fn quoted_tokens(rest: &str) -> Result<Vec<&str>, String> {
+    let mut out = Vec::new();
+    let b = rest.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c.is_ascii_whitespace() || c == b',' {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        if c == b'"' || c == b'\'' {
+            i += 1;
+            let mut escaped = false;
+            loop {
+                let Some(&d) = b.get(i) else {
+                    return Err("unterminated string".into());
+                };
+                i += 1;
+                if !escaped && d == c {
+                    break;
+                }
+                escaped = !escaped && d == b'\\';
+            }
+        } else {
+            while i < b.len() && !(b[i].is_ascii_whitespace() || b[i] == b',' || b[i] == b'"' || b[i] == b'\'') {
+                i += 1;
+            }
+        }
+        out.push(&rest[start..i]);
+    }
+    Ok(out)
+}
+
+/// Longest label or answer a mark line may carry (the brain's MAX_ANSWER).
+pub const MAX_MARK_TEXT: usize = 4_000;
+
+/// The `draw.marks` subset (see the module notes). The hint is built from
+/// the parsed numbers only, never from model text.
+fn mark(verb: &str, rest: &str) -> Result<Line, String> {
+    let toks = quoted_tokens(rest)?;
+    let mut i = 0;
+    let mut nums = Vec::new();
+    while let Some(t) = toks.get(i).filter(|t| t.starts_with(|c: char| c.is_ascii_digit() || c == '-')) {
+        nums.push(int(Some(t))?);
+        i += 1;
+    }
+    if nums.iter().any(|n| *n < 0) {
+        return Err(format!("negative {verb} coordinate"));
+    }
+    let mut text = None;
+    if let Some(t) = toks.get(i).filter(|t| is_quoted(t)) {
+        let t = unquote(t)?;
+        if t.trim().is_empty() || t.chars().count() > MAX_MARK_TEXT {
+            return Err(format!("{verb} text is empty or too long"));
+        }
+        text = Some(t);
+        i += 1;
+    }
+    let mut id = false;
+    for t in &toks[i..] {
+        match *t {
+            "keep" if verb != "erase" => {}
+            t if t.starts_with('@')
+                && (2..=25).contains(&t.len())
+                && t[1..].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') =>
+            {
+                id = true
+            }
+            t => return Err(format!("{verb} option {t:?} needs the draw capability")),
+        }
+    }
+    let labelled = text.is_some();
+    let hint = match (verb, nums.as_slice()) {
+        ("box" | "highlight", [x, y, w, h]) if *w > 0 && *h > 0 => {
+            format!("{verb} at ({x}, {y}), size {w} x {h}")
+        }
+        ("circle", [x, y, r]) if *r > 0 => format!("circle at ({x}, {y}), radius {r}"),
+        ("step", [k, x, y]) if (1..=99).contains(k) => format!("step {k} at ({x}, {y})"),
+        ("erase", []) if id && !labelled => "erase".into(),
+        ("erase", [x, y, w, h]) if *w > 0 && *h > 0 && !labelled && !id => {
+            format!("erase at ({x}, {y}), size {w} x {h}")
+        }
+        ("answer", [] | [_, _]) if labelled => "answer".into(),
+        _ => return Err(format!("invalid {verb} mark")),
     };
     Ok(Line::Ink { hint })
 }
@@ -330,6 +426,12 @@ fn canonical(verb: &str) -> &str {
 }
 
 pub fn parse(line: &str) -> Result<Line, String> {
+    parse_with(line, false)
+}
+
+/// `marks`: this client advertised `draw.marks` (`--marks`), so the marks
+/// subset parses too (as no-input lines).
+pub fn parse_with(line: &str, marks: bool) -> Result<Line, String> {
     let line = line.trim();
     let end = line
         .find(|c: char| !(c.is_ascii_alphabetic() || c == '_'))
@@ -426,6 +528,12 @@ pub fn parse(line: &str) -> Result<Line, String> {
                 return Err("open needs an app or folder name".into());
             }
             Line::Open { target }
+        }
+        "circle" | "highlight" | "box" | "step" | "erase" | "answer" if marks => {
+            if line.chars().any(char::is_control) {
+                return Err(format!("control character in {verb}"));
+            }
+            return mark(verb, rest);
         }
         "circle" | "arrow" | "highlight" | "clear" => return ink(verb, rest),
         "inspect" | "say" | "done" | "note" | "task" | "point" => Line::NoInput { verb: verb.into() },
@@ -585,6 +693,39 @@ mod tests {
         ] {
             assert!(parse(line).is_err(), "{line}");
         }
+    }
+
+    #[test]
+    fn marks_parse_only_for_a_marks_client() {
+        // The canonical lines the brain sends a `draw.marks` client (format_line);
+        // tests/test_draw_marks_lines.py checks the same file against the brain.
+        let fixture = include_str!("../tests/fixtures/marks_lines.txt");
+        let mut n = 0;
+        for line in fixture.lines().filter(|l| !l.trim().is_empty() && !l.starts_with("//")) {
+            let (ok, line) = line.split_once(' ').unwrap();
+            let parsed = parse_with(line, true);
+            match ok {
+                "ok" => assert!(matches!(parsed, Ok(Line::Ink { .. })), "{line}: {parsed:?}"),
+                "no" => assert!(parsed.is_err(), "{line}"),
+                _ => panic!("bad fixture line {line}"),
+            }
+            if ok == "ok" && !matches!(line.split(' ').next(), Some("clear")) && !is_v1(line) {
+                assert!(parse(line).is_err(), "a client without marks refuses {line}");
+            }
+            n += 1;
+        }
+        assert!(n >= 20);
+        assert_eq!(
+            parse_with(r#"step 2 10 20 "Then, \"Save\"" @s2 keep"#, true).unwrap(),
+            Line::Ink {
+                hint: "step 2 at (10, 20)".into()
+            }
+        );
+        assert!(!parse_with("box 1 2 3 4", true).unwrap().posts_input());
+    }
+
+    fn is_v1(line: &str) -> bool {
+        parse(line).is_ok()
     }
 
     #[test]

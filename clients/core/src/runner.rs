@@ -28,6 +28,8 @@ pub struct Args {
     pub private: Option<String>,
     pub fake: bool,
     pub seconds: u64,
+    /// `--marks`: advertise `draw.marks` (the Freefall PC app draws Guide marks).
+    pub marks: bool,
 }
 
 const CLIENT_FLAGS: &[&str] = &[
@@ -37,6 +39,7 @@ const CLIENT_FLAGS: &[&str] = &[
     "--private",
     "--seconds",
     "--fake",
+    "--marks",
     "--help",
     "-h",
 ];
@@ -49,6 +52,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         private: None,
         fake: false,
         seconds: 30,
+        marks: false,
     };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
@@ -66,6 +70,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
             "--private" => a.private = Some(value()?),
             "--seconds" => a.seconds = value()?.parse().map_err(|_| "seconds must be a number")?,
             "--fake" => a.fake = true,
+            "--marks" => a.marks = true,
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
@@ -86,6 +91,10 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
     if a.mode == Mode::Background && a.private.is_none() {
         return Err("background mode acts on one app: add --private APP, for example --private notepad".into());
     }
+    // Marks are Guide's: in an acting mode the app draws nothing.
+    if a.marks && a.mode != Mode::Guide {
+        return Err("--marks needs --mode guide".into());
+    }
     if a.text.as_ref().is_some_and(|text| text.trim().is_empty()) {
         return Err("--text needs a non-empty request".into());
     }
@@ -93,7 +102,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
 }
 
 pub const USAGE: &str =
-    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N]";
+    "usage: --fake [--brain URL] [--text TEXT] [--mode dry-run|background|guide] [--private NAME] [--seconds N] [--marks]";
 
 /// The fake app instance `--private` binds to in fake runs.
 pub const FAKE_TARGET: TargetBinding = TargetBinding {
@@ -190,6 +199,7 @@ pub fn run_with_output(
     }
     let mut cfg = ClientConfig::new(client_name);
     cfg.mode = a.mode;
+    cfg.draw_marks = a.marks;
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
         let display = if cfg.platform.as_deref() == Some("windows") {
@@ -513,6 +523,49 @@ mod tests {
         assert!(!c.results[4].ok);
         assert!(h.posted.borrow().is_empty());
         assert!(h.acted.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_marks_client_advertises_marks_and_takes_them_without_input() {
+        use crate::protocol::{DRAW_MARKS, encode, ev};
+        use crate::transport::{Incoming, Transport, mem_pair};
+        use serde_json::{Value, json};
+
+        for marks in [false, true] {
+            let (transport, mut brain) = mem_pair();
+            let (backends, h) = fakes::backends(None);
+            let mut cfg = ClientConfig::new("freefall-windows/test");
+            cfg.mode = Mode::Guide;
+            cfg.draw_marks = marks;
+            let mut c = Client::new(cfg, transport, backends);
+            let created = json!({"session": "s_1", "brain": "test"});
+            brain
+                .send_text(encode(ev::SESSION_CREATED, Some("s_1"), 0.0, 1, &created))
+                .unwrap();
+            c.start(Duration::from_secs(1)).unwrap();
+            let Some(Incoming::Text(create)) = brain.recv(Duration::from_secs(1)).unwrap() else {
+                panic!("no session.create");
+            };
+            let create: Value = serde_json::from_str(&create).unwrap();
+            let caps = create["data"]["capabilities"].as_array().unwrap();
+            assert_eq!(caps.contains(&json!(DRAW_MARKS)), marks);
+            let cmds = json!({"cmds": [
+                {"cmd_id":"1","line":"step 1 40 18 \"Chart style\" @s1 keep"},
+                {"cmd_id":"2","line":"box 4 10 80 16 \"Format\""}
+            ]});
+            let done = json!({"task_id":1, "state":"done", "title":"test"});
+            brain
+                .send_text(encode(ev::COMMANDS, Some("s_1"), 1.0, 2, &cmds))
+                .unwrap();
+            brain
+                .send_text(encode(ev::TASK_UPDATED, Some("s_1"), 2.0, 3, &done))
+                .unwrap();
+            let start = Instant::now();
+            wait_for_task(&mut c, "test", Duration::from_secs(2), || start.elapsed(), |_| {}).unwrap();
+            assert!(c.results.iter().all(|r| r.ok == marks), "{:?}", c.results);
+            assert!(h.posted.borrow().is_empty());
+            assert!(h.acted.borrow().is_empty());
+        }
     }
 
     #[test]
@@ -965,6 +1018,17 @@ mod tests {
             end(&[real[0], real[1], lost[0], lost[1]]),
             (Some("stopped: Esc pressed twice".into()), Ok(()))
         );
+    }
+
+    #[test]
+    fn marks_are_for_guide_only() {
+        let a = parse_args(&s(&["--fake", "--mode", "guide", "--marks"])).unwrap();
+        assert!(a.marks);
+        assert!(!parse_args(&s(&["--fake", "--mode", "guide"])).unwrap().marks);
+        assert!(parse_args(&s(&["--marks"])).is_err(), "dry run draws nothing");
+        assert!(parse_args(&s(&["--mode", "background", "--private", "notepad", "--marks"])).is_err());
+        // A flag is never taken as a missing value.
+        assert!(parse_args(&s(&["--private", "--marks"])).is_err());
     }
 
     #[test]
