@@ -2,6 +2,7 @@
 import asyncio
 import ctypes
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -20,8 +21,14 @@ class Planner(BaseHTTPRequestHandler):
     def do_POST(self):
         packet = self.rfile.read(int(self.headers["Content-Length"]))
         assert b"fixture-secret-7f3a" not in packet
-        assert b"image_url" in packet
-        text = "\n".join(part.get("text", "") for part in json.loads(packet)["messages"][-1]["content"])
+        self.gemini = "streamGenerateContent" in self.path
+        if self.gemini:
+            assert b"inline_data" in packet
+            parts = json.loads(packet)["contents"][-1]["parts"]
+        else:
+            assert b"image_url" in packet
+            parts = json.loads(packet)["messages"][-1]["content"]
+        text = "\n".join(part.get("text", "") for part in parts)
         button = next(re.search(r"#\d+", line)[0] for line in text.splitlines() if "Press me" in line and "#" in line)
         self.server.calls += 1
         reason, chunks = self.server.script if self.server.calls == 1 else ("stop", ['done "Replanned"\n'])
@@ -34,11 +41,18 @@ class Planner(BaseHTTPRequestHandler):
         self.wfile.write(b"data: [DONE]\n\n")
 
     def event(self, choice):
-        self.wfile.write(b"data: " + json.dumps({"choices": [choice]}).encode() + b"\n\n")
+        if self.gemini:
+            candidate = {"content": {"parts": [{"text": choice["delta"].get("content", "")}]}}
+            if "finish_reason" in choice:
+                candidate["finishReason"] = "MAX_TOKENS" if choice["finish_reason"] == "length" else "STOP"
+            event = {"candidates": [candidate]}
+        else:
+            event = {"choices": [choice]}
+        self.wfile.write(b"data: " + json.dumps(event).encode() + b"\n\n")
         self.wfile.flush()
 
 
-async def case(mock, name, reason, chunks, expected):
+async def case(mock, name, reason, chunks, expected, vendor="lmstudio"):
     mock.calls = 0
     mock.script = reason, chunks
     with subprocess.Popen([root / "clients/target/debug/freefall-fixture.exe"], stdout=subprocess.PIPE,
@@ -48,7 +62,7 @@ async def case(mock, name, reason, chunks, expected):
             times = (ctypes.c_uint64 * 4)()
             assert ctypes.windll.kernel32.GetProcessTimes(ctypes.c_void_p(fixture._handle),
                 *[ctypes.byref(times, i * 8) for i in range(4)])
-            req = dict(task="Operate the disposable test button", approved=True, vendor="lmstudio",
+            req = dict(task="Operate the disposable test button", approved=True, vendor=vendor, key="fixture-only",
                        model="test", mode="background", app="freefall-fixture",
                        identity=f"{fixture.pid}-{times[0]}")
             result = await asyncio.wait_for(bridge.run(req), 25)
@@ -62,12 +76,19 @@ async def case(mock, name, reason, chunks, expected):
 
 async def main():
     bridge.job_guard().Detach()
+    outside = []
+    def loopback(event, args):
+        if event == "socket.connect" and isinstance(args[1], tuple) and args[1][0] not in {"::1", "127.0.0.1"}:
+            outside.append(True)
+            raise AssertionError("External connection attempted")
+    sys.addaudithook(loopback)
+    os.environ["OPENAI_API_KEY"] = "fixture-only"
     with ThreadingHTTPServer(("127.0.0.1", 0), Planner) as mock:
         Thread(target=mock.serve_forever, daemon=True).start()
         config = bridge.configure
         def configured(req):
             cfg = config(req)
-            cfg.base_urls["lmstudio"] = "http://127.0.0.1:%d/v1" % mock.server_port
+            cfg.base_urls["gemini"] = cfg.base_urls["lmstudio"] = "http://127.0.0.1:%d/v1" % mock.server_port
             return cfg
         bridge.configure = configured
         try:
@@ -76,8 +97,11 @@ async def main():
                 ("rejected across chunks", "stop", ["click 99999 1\n", 'press BUTTON\ndone "OK"\n'], 0),
                 ("truncated", "length", ["press BUTTON"], 0),
                 ("complete without newline", "stop", ["press BUTTON"], 1),
+                ("gemini command ID", "stop", ['press BUTTON\ndone "OK"\n'], 1, "gemini"),
+                ("gemini truncated", "length", ["press BUTTON"], 0, "gemini"),
             ]
             results = [await case(mock, *c) for c in cases]
+            assert not outside, "Non-local connection attempted"
             assert all(results), results
         finally:
             mock.shutdown()

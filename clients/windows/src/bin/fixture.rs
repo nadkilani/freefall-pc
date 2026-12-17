@@ -174,7 +174,11 @@ mod app {
             child(
                 hwnd,
                 w!("BUTTON"),
-                if std::env::var_os("FIXTURE_SEND").is_some() { w!("Send") } else { w!("Press me") },
+                match std::env::var("FIXTURE_SEND").as_deref() {
+                    Ok("confirm") => w!("Confirm"),
+                    Ok(_) => w!("Send"),
+                    Err(_) => w!("Press me"),
+                },
                 WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
                 BUTTON_ID,
                 [100, 110, 140, 34],

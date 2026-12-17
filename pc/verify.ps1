@@ -20,6 +20,10 @@ if ($Fixture) {
     if($LASTEXITCODE){throw 'Win32 test failed'}
     & $runtime -I -B -u pc/review_test.py
     if($LASTEXITCODE){throw 'Action review test failed'}
+    & $runtime -I -B -u pc/review_test.py --confirm
+    if($LASTEXITCODE){throw 'Confirm review test failed'}
+    & $runtime -I -B -u pc/qa_test.py
+    if($LASTEXITCODE){throw 'Planner safety regression'}
 }
 $test="$PWD\.tools\verify-$([guid]::NewGuid().ToString('N').Substring(0,6))"
 New-Item -Path $test -ItemType Directory | Out-Null

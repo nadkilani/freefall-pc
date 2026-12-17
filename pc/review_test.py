@@ -11,10 +11,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixture_test import bridge, root
 
 
-async def check():
+async def check(button="Send"):
     bridge.job_guard().Detach()
     with subprocess.Popen([root / "clients/target/debug/freefall-fixture.exe"], stdout=subprocess.PIPE,
-                          env=dict(os.environ, FIXTURE_SEND="1"), creationflags=subprocess.CREATE_NO_WINDOW) as fixture:
+                          env=dict(os.environ, FIXTURE_SEND=button.lower()), creationflags=subprocess.CREATE_NO_WINDOW) as fixture:
         try:
             assert fixture.stdout.readline().startswith(b"ready pid=")
             times = (ctypes.c_uint64*4)()
@@ -23,7 +23,7 @@ async def check():
             pid = ctypes.c_uint()
             ctypes.windll.user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
             assert pid.value == fixture.pid
-            req = dict(task="Click Send", approved=True, vendor="controls", model="controls",
+            req = dict(task="Click "+button, approved=True, vendor="controls", model="controls",
                        mode="background", app="freefall-fixture", identity=f"{fixture.pid}-{times[0]}")
             decisions = bridge.Decisions()
             original = bridge.report
@@ -75,4 +75,4 @@ async def check():
 
 
 if __name__ == "__main__":
-    asyncio.run(check())
+    asyncio.run(check("Confirm" if "--confirm" in sys.argv else "Send"))
