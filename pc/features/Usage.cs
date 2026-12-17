@@ -81,7 +81,7 @@ partial class Desktop {
             object call;e.Data.TryGetValue("call",out call);
             string id=call as string;
             if((string)e.Data["phase"]=="start")usage.Start(id,(int)Math.Min(1000,UsageInt(e.Data,"images")??0));
-            else if((string)e.Data["phase"]=="live")usage.Live(id,UsageInt(e.Data,"input_tokens"),UsageInt(e.Data,"output_tokens"),(int)Math.Min(1000000,UsageInt(e.Data,"frames")??0));
+            else if((string)e.Data["phase"]=="live")usage.Live(id,UsageInt(e.Data,"input_tokens"),UsageInt(e.Data,"output_tokens"),(int)Math.Min(1000000,UsageInt(e.Data,"frames")??0),UsageDecimal(e.Data,"cost_usd"));
             else usage.End(id,UsageInt(e.Data,"input_tokens"),UsageInt(e.Data,"output_tokens"),
                 UsageMeter.Lite(cfg.Vendor,cfg.Models[cfg.Vendor]) && !liveOn);
             if(e.Data.ContainsKey("checks_uncounted"))usage.ChecksUncounted=true;
@@ -122,6 +122,14 @@ partial class Desktop {
         object v;
         if(!data.TryGetValue(key,out v) || v==null || v is bool)return null;
         try{return Convert.ToInt64(v,System.Globalization.CultureInfo.InvariantCulture);}catch(Exception){return null;}
+    }
+    static decimal? UsageDecimal(Dictionary<string,object> data,string key){
+        object v;
+        if(!data.TryGetValue(key,out v) || v==null || v is bool)return null;
+        try{
+            decimal d=Convert.ToDecimal(v,System.Globalization.CultureInfo.InvariantCulture);
+            return d>=0?(decimal?)d:null;
+        }catch(Exception){return null;}
     }
 
     FrameworkElement UsageCard(){
