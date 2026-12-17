@@ -11,7 +11,7 @@ The [Windows guide](pc/README.md) covers first launch, model setup, privacy, con
 - #1 uses a one-use review over the desktop pipe. The Send fixture checks decline, changed fields, a valid grant, a repeated reply, an unknown ID and a disconnected parent. A conservative screen comparison can also reject harmless animation.
 - #2 discards the worker on takeover. Resume is a new approved task with an updated screen and recent results. The queue test injects input events into the core. Test the physical keyboard and mouse with more apps before claiming universal support.
 - #6 adds adaptive capture and a pre-dispatch check. Run the embedded Python with `pc/bench_screen.py OLD.exe NEW.exe` after building the disposable fixture. Each client sees twelve changes to a field and a button replacement. Times cover the fixture and native protocol, excluding model latency.
-- #10 is restricted to a fixture-only developer build. It has not passed the isolated desktop interruption and termination matrix. Normal builds refuse foreground gestures.
+- #10 Drive is a normal mode in every build, as in the original's Mac app. It uses the real pointer and keyboard on the whole desktop or on one app. Esc twice stops it and releases held keys, and the person's own mouse or keyboard takes over. Its Windows tests run on the GitHub runner. Nobody has tried it by hand on a real PC yet.
 - #3 to #5 use on-device English recognition and per-request workers. The synthetic test checks directed and unrelated speech, a simulated playback flag, mute, a typed turn, cancellation and a delayed preview. Test physical audio, alternate playback devices and actual lock events separately.
 
 ### Verification on Windows 11 Pro x64
@@ -42,7 +42,7 @@ The companion uses Windows desktop dictation with an explicit submission step. T
 
 ## Goal
 
-Launch from an ordinary Windows shortcut. Type or dictate a request, choose what the model may see, review its proposed steps, and explicitly authorize actions inside a single app. Keep the Stop control visible. A fresh install must be useful without a key, network, microphone or screen access.
+Launch from an ordinary Windows shortcut. Type or dictate a request, choose what the model may see, and let it work on the whole desktop or inside a single app. Keep the Stop control visible. A fresh install must be useful without a key, network, microphone or screen access.
 
 ## Build sequence and acceptance criteria
 
@@ -50,14 +50,14 @@ Launch from an ordinary Windows shortcut. Type or dictate a request, choose what
 2. **Connect one task at a time.** Use a short-lived Python process, private loopback port and authenticated WebSocket. Pass the task and credentials over private process channels. Stream readable steps and errors. Terminate the client and server on Stop, exit or timeout. Test with the scripted planner and synthetic screen before enabling real capture.
 3. **Build the desktop experience.** Native WPF, task entry, activity view, model settings, app picker, tray, compact floating companion and optional startup. Default to scripted Demo. Include editable model IDs for OpenAI, Anthropic, Gemini, OpenRouter, Ollama and LM Studio. Store preferences under the current user's profile with Windows data protection for keys. No task history on disk by default.
 4. **Add voice and guidance.** Use Windows desktop speech recognition while holding a configurable shortcut or microphone button. Put the transcript in the editor for review. Offer local spoken replies. Preview proposed pointer locations with a temporary click-through highlight and arrow. Keep synthetic coordinates inside the demo. Check high DPI and avoid misleading guidance on unsupported displays.
-5. **Bound real actions.** Dry run and Guide never type or click. Identify the provider and capture scope before starting a real session. Background requires a selected application and fresh approval for each run. Keep Freefall's risk gate, password protections and double-Esc emergency stop. Refuse confirmations that cannot be safely shown. Do not enable unrestricted Drive until consent, held-key release and takeover have been tested on a disposable desktop.
+5. **Bound real actions.** Dry run and Guide never type or click. Identify the provider and capture scope before starting a real session. Background requires a selected application and fresh approval for each run. Keep Freefall's risk gate, password protections and double-Esc emergency stop. Refuse confirmations that cannot be safely shown. Drive and Live are normal modes, as in the original's Mac app.
 6. **Ship a local build.** Produce a portable app and per-user setup with a Start menu shortcut. Include the upstream license, run instructions and checksums. Exercise the built artifacts with offline smoke tests, Rust unit tests, an isolated test window for Windows capture where available, and a visual review. Record what requires user hardware, paid services or manual testing.
 
 ## Follow-up gates
 
 - Validate specific hosted models with an authorized test key and a nonsensitive test app. Check cancellation during a slow reply and confirm a refused action cannot be retried as approved.
 - Check dictation on the user's installed language and microphone. Test mixed DPI, multi-monitor layouts, sleeping and resuming, Store apps and elevated-window boundaries.
-- Extend Guide to full shape/card rendering and drawing dismissal. For Drive, add per-session foreground consent, test interruption of dragging and modifiers, then audit recovery after a crash. Live continuous audio needs separate recording indicators and consent.
+- Extend Guide to full shape/card rendering and drawing dismissal.
 - Before wider distribution, test upgrade/uninstall on clean Windows machines, review dependency licenses and sign the binaries. Keep startup opt-in and do not publish or enable automatic updates without release credentials.
 
 ## Upstream reports checked (#36)
