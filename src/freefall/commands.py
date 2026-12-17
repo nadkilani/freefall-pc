@@ -858,11 +858,11 @@ def coordinate_space(provider, override: str | None = None) -> str:
 def model_space(model: str) -> str:
     """Convention by model id, for adapters that serve many vendors' models."""
     model = model.lower()
-    # Qwen3-VL and Qwen3.5 (not Omni) use relative coordinates. Qwen2.5-VL
-    # and the text Qwen3 models use pixels. Later Qwen versions are not
-    # matched until one is tested.
+    # Qwen3-VL, Qwen3.5 (not Omni) and Holo3 (H Company's Qwen3.5 fine-tune,
+    # e.g. holo-3.1) use relative coordinates. Qwen2.5-VL and the text Qwen3
+    # models use pixels. Later Qwen versions are not matched until one is tested.
     name = model.rsplit("/", 1)[-1]
-    if re.match(r"qwen3(?:-vl|\.5(?!-omni))(?:$|[:-])", name):
+    if re.match(r"(?:qwen3(?:-vl|\.5(?!-omni))|holo-?3(?:\.\d+)?)(?:$|[:-])", name):
         return NORM1000
     # DeepSeek misses vertically in pixels and lands on the 0-1000 grid, as
     # its own provider plans (providers/deepseek.py); routed ids do the same.
