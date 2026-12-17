@@ -253,8 +253,35 @@ _WIN_SHELL = (
     rf"(?:(?:{_ARGS_SEP}*+(?:-++{_PS_VALUED}|(?:-++|/)(?!{_WIN_COMMANDS})[\w:]++))++\s*+"
     rf"|(?:{_ARGS_SEP}*+(?:-++|/)[\w:]++)++\s++|\s++))"
 )
-# Start-Process (also saps and start) starts the program named after it.
-_WIN_START = r"""\b(?:start-process|saps|start)(?:\s++-f\w*+)?\s++['"]?"""
+# Start-Process (also its aliases saps and start), conhost (`conhost
+# --headless x`), Windows Terminal (`wt -w 0 nt x`, `wt split-pane -H x`) and
+# the Program Compatibility Assistant (`pcalua -a x`) start the program named
+# after their own switches. A switch takes a value or none (`-WindowStyle
+# Hidden`, `-FilePath x`, `-NoNewWindow`, `--headless`), and wt's new-tab or
+# split-pane may come first.
+# Stop a switch value before another launcher, which gets its own scan.
+# A Terminal subcommand must have exactly one reading: if it could also
+# be a switch value, each repeated switch/subcommand pair would double
+# the number of paths tried when there is no match.
+_LAUNCHER = r"(?:start-process|saps|start|conhost|wt|pcalua)"
+_NOT_LAUNCHER = rf"""(?!\b{_LAUNCHER}(?:\.exe)?['"]?\s)"""
+_WT_SUBCOMMAND = r"(?:new-tab|nt|split-pane|sp)(?=\s)"
+_LAUNCH_VALUE = (
+    rf"""(?!{_PS_DASH}|{_WT_SUBCOMMAND})"""
+    rf"""(?:"(?:{_NOT_LAUNCHER}[^"\r\n])*+"|'(?:{_NOT_LAUNCHER}[^'\r\n])*+'|(?:{_NOT_LAUNCHER}[^\s;&|()<>"'@])++)"""
+)
+_LAUNCH_SWITCH = rf"[-–—―]{{1,2}}{_NOT_LAUNCHER}\w++(?:\s++{_LAUNCH_VALUE})?"
+# cmd.exe's start also takes a window title in quotes and / switches before
+# the program (`start "" /b format c: /q`, `start /wait del x`, `start /b ""
+# x`); a / switch is never a value or a title, so each has one reading.
+_START_SWITCH = (
+    r"/(?:b|i|min|max|separate|shared|low|normal|high|realtime|abovenormal|belownormal|wait)\b\s++"
+    r"""|/(?:d|node|affinity)\s++(?:"[^"\r\n]*+"|[^\s'"]++)\s++"""
+)
+_WIN_START = (
+    rf"""\b{_LAUNCHER}(?:\.exe)?['"]?(?:\s++(?:{_LAUNCH_SWITCH}|{_WT_SUBCOMMAND}))*?\s++['"]?"""
+    rf"""|\bstart\b\s++(?:{_START_SWITCH}|"[^"\r\n]*+"\s++|'[^'\r\n]*+'\s++)*+['"]?"""
+)
 # PowerShell with an encoded command, which nobody can read before it runs:
 # -EncodedCommand in any shortened form (-e, -ec, -en ... -EncodedC), after
 # other switches and what Start-Process passes on. pwsh also reads the switch
