@@ -71,6 +71,9 @@ class OpenAIResponses:
                         continue
                     data = line[5:].strip()
                     if data == "[DONE]":
+                        # response.completed returns below. A sentinel alone
+                        # doesn't confirm that the last command was complete.
+                        self.timing.allow_final_line = False
                         self.timing.mark_done()
                         return
                     try:
@@ -83,6 +86,7 @@ class OpenAIResponses:
                         self.timing.mark_token()
                         yield event["delta"]
                     elif kind == "response.completed":
+                        self.timing.allow_final_line = event["response"].get("status", "completed") == "completed"
                         self.timing.mark_done()
                         usage = event["response"].get("usage") or {}
                         self.timing.input_tokens = usage.get("input_tokens")

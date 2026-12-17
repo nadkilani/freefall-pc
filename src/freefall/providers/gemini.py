@@ -98,6 +98,7 @@ class GeminiProvider:
         retried = False
         while True:
             yielded = False
+            finished = False
             try:
                 async for ev in sse_json(
                     url, headers=headers, payload=payload, timing=self.timing, base_url=self.base_url
@@ -108,8 +109,11 @@ class GeminiProvider:
                         detail = redact_provider_text(str(err.get("message") or ""))[:200]
                         raise ProviderError(f"Gemini error: {status}" + (f": {detail}" if detail else ""))
                     for cand in ev.get("candidates", []):
-                        if cand.get("finishReason") == "MAX_TOKENS":
-                            self.timing.truncated = True
+                        reason = cand.get("finishReason")
+                        if reason is not None:
+                            finished = True
+                            self.timing.truncated |= reason == "MAX_TOKENS"
+                            self.timing.allow_final_line &= reason == "STOP"
                         for part in cand.get("content", {}).get("parts", []):
                             text = part.get("text")
                             if text and not part.get("thought"):
@@ -131,6 +135,7 @@ class GeminiProvider:
                 raise
             if retried and yielded:
                 self.thinking = None
+            self.timing.allow_final_line &= finished
             self.timing.mark_done()
             return
 

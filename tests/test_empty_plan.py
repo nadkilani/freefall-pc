@@ -52,6 +52,27 @@ def test_text_can_follow_a_role_and_whitespace_and_end_with_usage(monkeypatch):
     assert result.status == "done" and result.commands == 1 and result.summary == "ready"
 
 
+@pytest.mark.parametrize("ending", [
+    "",
+    USAGE,
+    'data: {"choices":[{"delta":{},"finish_reason":"content_filter"}]}\n\n' + END,
+])
+def test_unfinished_action_does_not_run_on_eof_or_filter(monkeypatch, ending):
+    brain, _, backend, _ = make("", verify_done=False)
+    brain.provider = OpenAICompatibleProvider("test", None, "https://example.invalid")
+    replies = iter(['data: {"choices":[{"delta":{"content":"click 10 20"}}]}\n\n' + ending, COMMAND + END])
+
+    async def run():
+        transport = httpx.MockTransport(lambda _: httpx.Response(200, text=next(replies)))
+        async with httpx.AsyncClient(transport=transport) as client:
+            monkeypatch.setattr(_http, "client", lambda base_url: client)
+            return await brain.run("operate the test window")
+
+    result = asyncio.run(run())
+    assert result.status == "done" and result.commands == 1 and result.summary == "ready"
+    assert not backend.posted
+
+
 def test_stopping_before_the_first_token_is_not_a_model_failure(monkeypatch):
     result = plan(monkeypatch, END, stop=True)
     assert result.status == "stopped" and result.summary == "user stop"

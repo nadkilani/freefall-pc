@@ -1,4 +1,4 @@
-# Freefall PC • 0.4.1 candidate • Windows 11 x64
+# Freefall PC • 0.4.2 candidate • Windows 11 x64
 
 This is a local Windows build based on Freefall 4ddb9ab. It is unsigned. Use the build you trust and keep Windows protections enabled.
 

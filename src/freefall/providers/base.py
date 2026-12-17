@@ -92,6 +92,9 @@ class StreamTiming:
     input_tokens: int | None = None
     output_tokens: int | None = None
     truncated: bool = False
+    # A transport EOF alone doesn't certify a command without a newline.
+    allow_final_line: bool = True
+    saw_done_marker: bool = False
 
     def mark_headers(self) -> None:
         if self.headers_at is None:

@@ -53,6 +53,7 @@ class AnthropicProvider:
         if not self._key:
             raise ProviderError("no Anthropic API key (set ANTHROPIC_API_KEY)")
         self.timing = StreamTiming()
+        finished = False
         headers = {"x-api-key": self._key, "anthropic-version": API_VERSION, "content-type": "application/json"}
         payload = build_payload(self.model, messages, images, max_tokens)
         async for ev in sse_json(
@@ -76,11 +77,15 @@ class AnthropicProvider:
                 self.timing.input_tokens = usage.get("input_tokens")
             elif kind == "message_delta":
                 self.timing.output_tokens = ev.get("usage", {}).get("output_tokens")
-                if (ev.get("delta") or {}).get("stop_reason") == "max_tokens":
-                    self.timing.truncated = True
+                reason = (ev.get("delta") or {}).get("stop_reason")
+                if reason is not None:
+                    finished = True
+                    self.timing.truncated |= reason == "max_tokens"
+                    self.timing.allow_final_line &= reason in ("end_turn", "stop_sequence")
             elif kind == "error":
                 raise ProviderError(f"Anthropic error: {ev.get('error', {}).get('type', 'unknown')}")
             elif kind == "message_stop":
+                self.timing.allow_final_line &= finished
                 self.timing.mark_done()
                 return
         raise ProviderError("Anthropic stream ended before message_stop")

@@ -1897,6 +1897,10 @@ class Brain:
                         self.feedback.append(
                             f"Your reply hit the token limit before finishing {partial!r}; that incomplete line did not run."
                         )
+                    elif parser.buffer.strip() and not getattr(pt, "allow_final_line", True):
+                        self.print("stream ended without a normal stop; dropping the unfinished final line")
+                        self._log("reply_incomplete", turn=turn)
+                        self.feedback.append("Your reply ended abnormally. The unfinished last line did not run.")
                     else:
                         handle(parser.flush(), self.clock.now(), line_start)
             queue.put_nowait(None)
