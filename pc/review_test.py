@@ -12,7 +12,7 @@ from fixture_test import bridge, root
 
 
 async def check():
-    guard = bridge.job_guard()
+    bridge.job_guard().Detach()
     with subprocess.Popen([root / "clients/target/debug/freefall-fixture.exe"], stdout=subprocess.PIPE,
                           env=dict(os.environ, FIXTURE_SEND="1"), creationflags=subprocess.CREATE_NO_WINDOW) as fixture:
         try:
@@ -56,9 +56,13 @@ async def check():
                     if case == "closed":
                         proc.stdin.close()
                     else:
+                        if case == "approved" and os.getenv("PC_SLOW_REVIEW"):
+                            await asyncio.sleep(32)
                         decision = dict(id=packet["id"], approve=case=="approved")
                         proc.stdin.write(json.dumps(decision).encode()+b"\n")
                     status=await asyncio.wait_for(proc.wait(), 10)
+                    if case == "approved":
+                        print((await proc.stdout.read()).decode(errors="replace"))
                     assert (status == 0) == (case == "approved"), (case,status)
                 finally:
                     if proc.returncode is None:
