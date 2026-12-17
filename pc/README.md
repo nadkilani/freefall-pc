@@ -174,6 +174,8 @@ Windows English speech recognition runs locally. The provider gets accepted requ
 
 ## Live voice
 
+**Mute** closes the microphone and clears audio still waiting in the app and worker when each receives the mute command. Audio already forwarded cannot be recalled. Screen sharing and typed requests continue. Choose **End** to stop the session.
+
 Starting **Live** uses your Live voice service even when **Local commands** is selected. It shares microphone audio and the chosen screen or app with that service, and the sharing notice names that service before the microphone starts. Local commands without Live stay offline.
 
 Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays. **Pause before acting** sets how long you can pause before the model answers: Quick (300 ms), Balanced (700 ms, the default) or Patient (1200 ms). A longer pause lets you stop mid-sentence without Live acting on half a request. In our test with Gemini Live a plain request was as fast at Balanced as at Quick, and Patient added about half a second. Gemini full duplex decides turns itself and ignores it.
@@ -294,13 +296,17 @@ Open **Workspace** at the top of the window while no task is running. The previe
 2. Open **Team**. Read the shared brief and choose **Run team**. Offline tools extract an outline, actions and risks in separate processes using headings and keywords. Edit any result. **Check sources** compares the edited results with the brief as it was when you chose Run team. It shows the first matching line after trimming whitespace, flags different wording and highlights numeric strings absent from the input. It cannot verify factual accuracy or infer equivalent quantities. **Use as brief** copies that result into the input for a new round. **Collect results** previews the change before replacing your draft. Cancel to keep editing the results.
 3. Save the new version. **History** lets you compare an older version and restore it as a new edit. Each note retains up to 20 earlier versions. This undo covers workspace notes only.
 4. Select **Teach**. Add a line at the end of the example such as “Prepared for {{input}}”. Capture that step. Review the captured text and name the recipe. Use **Recipes** to supply a client name, rehearse and apply to a draft. For replacements, the original line or group of lines must match exactly once. Up to twelve steps can run together. A failed step leaves the editor untouched.
-5. Close the workspace and reopen it. Search by words in the title and text. Use **Last answer** after a completed desktop task to bring its latest reply into a new draft. Nothing is imported automatically.
+5. Close the workspace and reopen it. Press **Ctrl + F** to search saved notes. Every word must occur somewhere in the title or text. Press **Enter** to open the first result. **F3** and **Shift + F3** move between matching words in the open draft, including unsaved edits. Use **Last answer** after a completed desktop task to bring its latest reply into a new draft. Nothing is imported automatically.
+
+Choose **Past versions** after entering search words to find text removed from saved notes, including notes you renamed. Every word must match the same earlier version. Review up to 50 recent matches beside the current saved text. **Open as copy** creates an unsaved draft and leaves the original note and its history unchanged. Deleted notes are excluded.
 
 ### Parallel model tasks
 
 Choose **Run only** under one task to start it by itself or retry it after a stop. Only that task uses a request when you choose a model. Other results and edits stay in place. With the same brief, a failed or stopped run keeps the previous result. If you change the shared brief, run the whole team to keep the source comparison consistent.
 
 To use your own server, first choose Ollama or LM Studio in Settings and enter the model name. Team supports HTTP on 127.0.0.1 or localhost with a /v1 base path. It shows the destination port before you approve. Choose the server in Team, check the input and edit the three instructions. Each worker sends the brief and its own instruction. A server can forward text or process requests sequentially. Check how yours is configured. The app sends no screen images, history or keys in this mode.
+
+In **Team**, choose **Check sources** and select **New figures** to see lines containing numbers absent from the original brief. **Changed wording** shows all lines without an exact match, including lines with new figures. **Exact matches** shows the first source line for each match. Filter by task to review one result at a time. These filters leave the draft and results unchanged.
 
 The three text workers run as your Windows account. They have no desktop-control tools. Their outputs are editable text. Stop closes the selected client process. A server that already received a request might still finish it. There are no guest operating systems or unattended jobs in this preview.
 
@@ -313,6 +319,8 @@ Saved notes, revisions and recipes share a Windows-account-encrypted file at `%L
 Paste a spreadsheet range into the draft to check column totals. Include a header, at least two labeled rows and a final row labeled **Total**. Keep the tabs between cells. The hint shows the column number, line range and sum. Choose **Locate** to select the suspect value or **Review fix** to preview a change to that cell in the draft. Columns with blanks, formulas, currency symbols or thousands separators are skipped. The original spreadsheet stays untouched.
 
 ### File checkpoints
+
+Under **Files**, the heading shows how many of the 20 checkpoint slots are in use. **Delete checkpoint** frees one slot. When more than one checkpoint has the same stored path, **Clear this path** removes that group after confirmation. These actions leave files on disk unchanged. Copies in other checkpoints, renamed paths and separately saved notes may still contain earlier text.
 
 In **History** or **Files**, choose an earlier version and select **Recover changes**. Move between edits, select the earlier lines you want, then choose **Preview draft**. You can keep newer changes elsewhere in the document. **Use draft** leaves the saved note or external file untouched. Review and save separately. File recovery stops if the file was replaced or changes during review.
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -23,20 +24,30 @@ sealed class BriefEvidence {
         }
         Numbered=preview.ToString();
     }
+    public enum Filter {All,Changed,NewFigures,Matches}
     public string Review(string result){
+        int count;
+        return Review(result,Filter.All,out count);
+    }
+    public string Review(string result,Filter filter,out int count){
+        count=0;
         var report=new StringBuilder();
         foreach(string row in Rows(result)){
             string value=row.Trim();
             if(value.Length==0)continue;
             int line;
-            if(lines.TryGetValue(value,out line))report.Append("Line ").Append(line);
-            else {
+            if(lines.TryGetValue(value,out line)){
+                if(filter==Filter.Changed || filter==Filter.NewFigures)continue;
+                report.Append("Line ").Append(line);
+            }else{
+                if(filter==Filter.Matches)continue;
+                var added=Number.Matches(value).Cast<Match>().Select(m=>m.Value)
+                    .Where(n=>!figures.Contains(n)).Distinct(StringComparer.Ordinal).ToArray();
+                if(filter==Filter.NewFigures && added.Length==0)continue;
                 report.Append("Check wording");
-                var seen=new HashSet<string>(StringComparer.Ordinal);
-                foreach(Match m in Number.Matches(value))
-                    if(!figures.Contains(m.Value) && seen.Add(m.Value))
-                        report.Append("  ·  New figure ").Append(m.Value);
+                foreach(string number in added)report.Append("  ·  New figure ").Append(number);
             }
+            count++;
             report.AppendLine().AppendLine(value).AppendLine();
         }
         return report.ToString();

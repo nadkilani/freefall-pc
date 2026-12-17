@@ -44,7 +44,7 @@ The app sends you a numbered list of what is on screen ("[Screen list]"); it is 
 
 Tools:
 - act(lines): run Freefall command lines in order, one per item:
-    click #12          click @"target"     double @"target"    move @"target"    scroll @"target" 0 5
+    click #12          click @"target"     double @"target"    move @"target"    scroll @"target" 0 {scroll_px}
     type "text"        press enter         press {mod}+a       wait 300
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works.
   To fill a field: click it (#12 or @"the field"), then type "text", then press enter if it should submit.
@@ -87,8 +87,8 @@ def live_prompt(platform: str | None = None, checks: bool = True) -> str:
     tool is not offered."""
     check = CHECK_LINE if checks else ""
     if resolve_platform(platform) == "windows":
-        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check)
-    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check)
+        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check, scroll_px=600)
+    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check, scroll_px=5)
 
 
 def answers_checks(decider) -> bool:
@@ -912,8 +912,9 @@ class LiveAgent:
             text, entries = r.screen.build(elements)
             if text == r.screen.last_text or (not entries and not r.screen.sent):
                 return False
+            wire = r.screen.format_update(text, entries)
             try:
-                ok = await self.backend.send_context(text)
+                ok = await self.backend.send_context(wire)
             except Exception as exc:
                 self.metrics.errors.append(f"screen list: {exc}"[:200])
                 return False
@@ -921,11 +922,11 @@ class LiveAgent:
                 self.lists_ok = False  # this backend takes no context
                 return False
             now = self.s.clock.now()
-            r.screen.record(text, entries, now)
+            r.screen.record(text, entries, now, is_diff=(wire != text))
             self._list_t = now
             self.metrics.lists_sent += 1
-            self.metrics.list_chars += len(text)
-            self.trace.append({"t": round(now, 3), "screen_list": len(entries), "chars": len(text)})
+            self.metrics.list_chars += len(wire)
+            self.trace.append({"t": round(now, 3), "screen_list": len(entries), "chars": len(wire), "diff": wire != text})
             return True
 
     def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:

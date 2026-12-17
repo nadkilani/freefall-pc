@@ -20,7 +20,7 @@ from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
 from freefall.config import Config
 from freefall.elements import ElementStore
-from freefall.live.agent import LiveAgent, live_prompt
+from freefall.live.agent import LiveAgent, _scroll_words, live_prompt
 from freefall.live.base import LiveEvent
 from freefall.live.fake import FakeLiveBackend
 from freefall.live.resolve import LIST_HEADER, LIST_MAX_CHARS, LIST_MAX_LINES, Resolver, ScreenList
@@ -252,6 +252,27 @@ def test_every_form_the_models_write_clicks_the_listed_element(line):
     assert resolved.endswith("click 940 632"), resolved
 
 
+def test_windows_scroll_example_uses_wheel_pixels_and_a_list_number_resolves():
+    # The Windows client turns 120 px into one wheel notch: the prompt's
+    # example must not be 5 px there. Plain "scroll down" stays the page key.
+    a, _, act = agent([el("row", "Entry", 200, 300)])
+    a.s.platform = "windows"
+
+    async def run():
+        await a.refresh_list()
+        n = number(a, "Entry")
+        for dy in (600, -600):
+            line, error = await a._resolve_line(f"scroll #{n} 0 {dy}")
+            assert error is None and line == f"scroll 240 312 0 {dy}"
+        # act() turns a bare "scroll down" into the page key before resolving.
+        assert _scroll_words("scroll down") == "press pagedown"
+        act.assert_not_called()
+
+    asyncio.run(run())
+    assert 'scroll @"target" 0 600' in live_prompt("windows")
+    assert 'scroll @"target" 0 5' in live_prompt("macos")
+
+
 def test_a_quoted_number_is_a_name_when_an_element_has_that_name():
     one = el("button", "1", 10, 10)  # centre 50 22, e.g. a page number
     a, _, _ = agent([SEND, one])
@@ -451,3 +472,45 @@ def test_only_a_command_word_names_the_request_in_the_report():
     asyncio.run(run())
     assert a.metrics.requests[0].action == "act"
     assert "Jev123" not in json.dumps(a.summary()["timings"])
+
+
+def test_screen_list_streams_compact_diff_on_small_change_and_resyncs():
+    from freefall.live.resolve import DIFF_HEADER, DIFF_MAX_STREAK
+
+    screen = ScreenList()
+    base = [el("button", f"Item {i}", 10, 10 + i * 30) for i in range(20)]
+    full, entries = screen.build(base)
+    assert screen.format_update(full, entries) == full
+    screen.record(full, entries, 0.0, is_diff=False)
+
+    # Change 1 control, add 1 control, remove 1 control -> compact diff.
+    updated = [
+        el("button", "Item 0", 10, 10, enabled=False),
+        *base[1:19],
+        el("button", "Saved", 300, 10),
+    ]
+    full2, entries2 = screen.build(updated)
+    wire = screen.format_update(full2, entries2)
+    assert wire.startswith(DIFF_HEADER)
+    assert '~ #1 button "Item 0" (disabled)' in wire
+    assert '+ #21 button "Saved"' in wire
+    assert "- #20" in wire
+    assert len(wire) < len(full2) * 0.4
+    screen.record(full2, entries2, 1.0, is_diff=True)
+
+    # Full page replacement -> falls back to full [Screen list].
+    other_page = [el("link", f"Result {i}", 10, 10 + i * 30) for i in range(20)]
+    full3, entries3 = screen.build(other_page)
+    assert screen.format_update(full3, entries3) == full3
+    screen.record(full3, entries3, 2.0, is_diff=False)
+
+    # After DIFF_MAX_STREAK consecutive diffs, next update resyncs with a full list.
+    for step in range(DIFF_MAX_STREAK):
+        mut = [el("link", "Result 0", 10, 10, value=f"v{step}"), *other_page[1:]]
+        t, e = screen.build(mut)
+        w = screen.format_update(t, e)
+        assert w.startswith(DIFF_HEADER)
+        screen.record(t, e, 3.0 + step, is_diff=True)
+    resync_mut = [el("link", "Result 0", 10, 10, value="resync"), *other_page[1:]]
+    t_resync, e_resync = screen.build(resync_mut)
+    assert screen.format_update(t_resync, e_resync) == t_resync

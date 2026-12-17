@@ -26,15 +26,18 @@ from freefall_pc import hooks, model_calls
 
 MAX_REQUESTS = 100000
 MAX_SECONDS = 7 * 24 * 3600
+MAX_USD = 1000.0
 
 
 def check_budget(value, req):
-    if not isinstance(value, dict) or not value or set(value) - {"requests", "seconds"}:
+    if not isinstance(value, dict) or not value or set(value) - {"requests", "seconds", "usd"}:
         raise ValueError("The usage limit could not be read. Check Settings.")
-    requests, seconds = value.get("requests"), value.get("seconds")
+    requests, seconds, usd = value.get("requests"), value.get("seconds"), value.get("usd")
     if requests is not None and (type(requests) is not int or not 0 <= requests <= MAX_REQUESTS):
         raise ValueError("The usage limit could not be read. Check Settings.")
     if seconds is not None and (type(seconds) not in (int, float) or not 0 <= seconds <= MAX_SECONDS):
+        raise ValueError("The usage limit could not be read. Check Settings.")
+    if usd is not None and (type(usd) not in (int, float) or not 0 <= usd <= MAX_USD):
         raise ValueError("The usage limit could not be read. Check Settings.")
 
 
@@ -43,7 +46,7 @@ hooks.request_field("usage_budget", validate=check_budget)
 
 def _state(ctx):
     return ctx.state.setdefault("usage", {"id": secrets.token_hex(6), "started": time.perf_counter(),
-                                          "tripped": None, "timer": None})
+                                          "tripped": None, "timer": None, "usd": 0.0})
 
 
 def trip(ctx, reason):
@@ -57,6 +60,18 @@ def trip(ctx, reason):
         calls.refused = reason
     ctx.emit("usage_limit", "Paused at your usage limit.", limit=reason)
     ctx.stop()
+
+
+def check_cost(ctx, cost_usd):
+    """Trip the budget if an estimated USD spend reaches the session's `usd` ceiling."""
+    budget = ctx.request.get("usage_budget") or {}
+    limit = budget.get("usd")
+    if limit is None or type(cost_usd) not in (int, float):
+        return False
+    if cost_usd >= limit:
+        trip(ctx, "cost")
+        return True
+    return False
 
 
 @hooks.on_start

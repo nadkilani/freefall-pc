@@ -122,7 +122,17 @@ partial class Desktop {
             liveKeyWhy=Ui.Note(LiveRules.KeyNeeded);
             Ui.Paint(liveKeyWhy,TextBlock.ForegroundProperty,Token.Ink);
             liveKeyWhy.Visibility=Visibility.Collapsed;
-            var key=Ui.Field("Live key",liveKeyBox,Ui.Note("Leave empty to use the saved Gemini or OpenAI key."));
+            int keyVendor=-1;
+            liveProviderBox.SelectionChanged+=delegate{
+                int next=liveProviderBox.SelectedIndex;
+                int vendor=next<0?-1:LiveRules.KeyVendor[next];
+                if(vendor!=keyVendor){
+                    liveKeyBox.Clear();
+                    keyVendor=vendor;
+                    liveKeyWhy.Visibility=Visibility.Collapsed;
+                }
+            };
+            var key=Ui.Field("Live key",liveKeyBox,Ui.Note("Switching between Gemini and OpenAI clears this field. Leave it empty to use the selected service’s saved key."));
             key.Children.Add(liveKeyWhy);
             var pause=Ui.Field("Pause before acting",liveSilenceBox,Ui.Note("Longer pauses avoid cutting you off mid-sentence, but each reply starts that much later."));
             return Ui.Rows(Ui.Field("Live model service",liveProviderBox),key,pause,liveSpeakBox,liveHeadphonesBox);
@@ -285,7 +295,7 @@ partial class Desktop {
         }catch(Exception e){LiveMicFailed(e.Message);}
     }
     void LiveMicFailed(string why){
-        CloseLiveMic();liveMuted=true;
+        SetLiveMuted(true);
         Add("Voice","The microphone is off. "+why);
         LiveShow();
     }
@@ -305,10 +315,25 @@ partial class Desktop {
         ClearState("live");
     }
     void ToggleLiveMute(){
-        if(!liveOn)return;
-        liveMuted=!liveMuted;
-        if(liveMuted)CloseLiveMic();else OpenLiveMic();
+        if(liveOn)SetLiveMuted(!liveMuted);
+    }
+    void SetLiveMuted(bool muted){
+        liveMuted=muted;
+        if(muted){
+            liveEarly.Clear();
+            liveBarge=new BargeIn();liveBargeNext=false;livePeak=0;
+            Array.Clear(liveLevels,0,liveLevels.Length);
+            CloseLiveMic();
+        }
+        if(liveWorkerReady && !SyncLiveMute())return;
+        if(!muted)OpenLiveMic();
         LiveShow();
+    }
+    bool SyncLiveMute(){
+        if(!Busy || Send("live_mute",new Dictionary<string,object>{{"muted",liveMuted}}))return true;
+        EndLiveVoice();
+        Add("Issue","Live ended because the microphone change could not reach the worker.");
+        return false;
     }
     // Esc twice (within a second) while the start is under way ends it.
     void LiveEscTick(){
@@ -352,6 +377,7 @@ partial class Desktop {
         if((string)stage=="client_connected"){liveClientUp=true;liveEsc.Stop();}
         if((string)stage!="worker_ready" || !liveOn || liveWorkerReady)return;
         liveWorkerReady=true;
+        if(liveMuted){liveEarly.Clear();SyncLiveMute();return;}
         foreach(var line in liveEarly.Drain(LivePcm.MaxChunkBytes))LiveAudioLine(line);
     }
     void LiveStage(string stage){
@@ -394,10 +420,17 @@ partial class Desktop {
     bool LiveTyped(string text){
         text=(text??"").Trim();
         if(!liveOn || text.Length==0)return false;
-        if(text.Length>2000)text=text.Substring(0,2000);
+        // Never turn a qualified instruction into a shorter, different command.
+        if(text.Length>2000 || text.IndexOf('\0')>=0){
+            workTyping=true;
+            Add("Issue",text.Length>2000?"Nothing sent. Shorten your request to 2,000 characters or fewer.":"Nothing sent. Remove the null character from your request.");
+            return true;
+        }
         if(!Busy || !Send("live_text",new Dictionary<string,object>{{"text",text}})){
+            workTyping=true;
             Add("Issue","Live is still starting. Send it again in a moment.");return true;
         }
+        lastError="";
         Prompt.Clear();
         SetHeard(text);ShowHome();
         workTyping=false;UpdateFloat();
@@ -647,6 +680,20 @@ partial class Desktop {
         var failures=new List<string>();
         Action<bool,string> expect=(ok,what)=>{if(!ok)failures.Add(what);};
         LiveRuleChecks.Run(expect);
+        int priorProvider=liveProviderBox.SelectedIndex;
+        string priorKey=liveKeyBox.Password;
+        var priorHint=liveKeyWhy.Visibility;
+        try{
+            liveProviderBox.SelectedIndex=0;liveKeyBox.Password="sample-one";
+            liveProviderBox.SelectedIndex=1;
+            expect(liveKeyBox.Password=="sample-one","both Gemini modes keep the same key");
+            liveProviderBox.SelectedIndex=2;
+            expect(liveKeyBox.Password=="","switching to OpenAI clears the previous key");
+            liveKeyBox.Password="sample-two";liveProviderBox.SelectedIndex=0;
+            expect(liveKeyBox.Password=="","switching to Gemini clears the previous key");
+        }finally{
+            liveProviderBox.SelectedIndex=priorProvider;liveKeyBox.Password=priorKey;liveKeyWhy.Visibility=priorHint;
+        }
         int vendor=cfg.Vendor;
         identities.Add("123-456");
         try{
@@ -719,8 +766,15 @@ partial class Desktop {
             expect(response=="Opening the file menu","what the live model says shows in the companion");
             // Typed text goes to Live, never down the task-change path; a step not done is one row.
             expect(!LiveTyped("  "),"nothing typed, nothing sent");
+            var savedDraft=Prompt.Text;
+            var typing=workTyping;
+            Prompt.Text=new string('x',2000)+" do not click";
+            expect(CorrectTask(Prompt.Text) && Prompt.Text.EndsWith(" do not click") && workTyping &&
+                lastError.Contains("2,000"),"long requests stay intact for review");
+            Prompt.Text=savedDraft;
             lastError="";
             expect(CorrectTask("open the inbox") && lastError=="Live is still starting. Send it again in a moment.","typed text while Live starts is not taken as a change of a task: "+lastError);
+            workTyping=typing;
             lastError="";
             int rows=Feed.Children.Count;
             Dispatch(new Dictionary<string,object>{{"kind","declined"},{"text","press enter (needs your approval)"}});
@@ -730,6 +784,20 @@ partial class Desktop {
             await Task.Delay(100);
             CloseLive();
             expect(!liveOn && liveMic==null && liveVoice==null && !states.ContainsKey("live"),"Live closed its devices");
+
+            // Mute can arrive before the worker is listening. Never replay those bytes.
+            sent.Clear();
+            sendLiveAudio=fields=>{sent.Add(fields);return true;};
+            newLiveMicrophone=delegate{return new WavMicrophone(new byte[0],false);};
+            OpenLive();
+            LiveAudioOut(new byte[LivePcm.ChunkBytes]);
+            expect(liveEarly.Bytes>0,"audio queued before mute");
+            ToggleLiveMute();
+            Dispatch(new Dictionary<string,object>{{"kind","live_timing"},{"stage","worker_ready"}});
+            expect(sent.Count==0 && liveEarly.Bytes==0 && liveMuted,"mute discards queued startup audio");
+            ToggleLiveMute();
+            expect(LiveAudioOut(new byte[LivePcm.ChunkBytes]) && sent.Count==1,"only fresh audio after unmute");
+            CloseLive();
 
             // Talking over the reply on speakers: it stops at once, what was said goes out, marked once.
             sent.Clear();

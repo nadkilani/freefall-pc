@@ -314,6 +314,42 @@ def test_recall_is_explicit_refreshable_and_forgettable(tmp_path):
         }
     """)
 
+def test_forget_checkpoint_and_exact_path_preserve_other_history_and_files(tmp_path):
+    run_checks(tmp_path, r"""
+        var first=Path.Combine(folder,"draft.md");
+        var second=Path.Combine(Directory.CreateDirectory("other").FullName,"draft.md");
+        File.WriteAllText(first,"initial");
+        File.WriteAllText(second,"other");
+        using(var b=new Notebook(folder)){
+            string id;
+            for(int i=0;i<Notebook.FileHistoryLimit;i++){
+                var path=i==1?second:first;
+                var before=LocalText.Read(path,out id);
+                b.WriteChecked(path,id,before,LocalText.Encode("value "+i,before));
+            }
+            var selected=b.FileHistory().Last();
+            using(var locked=File.Open(Path.Combine(folder,"workspace.dat"),FileMode.Open,FileAccess.Read,FileShare.Read)){
+                try{b.ForgetCheckpoint(selected,false);Expect(false);}catch(IOException){}
+            }
+            Expect(b.FileHistory().Length==Notebook.FileHistoryLimit);
+            b.ForgetCheckpoint(selected,false);
+            Expect(b.FileHistory().Length==Notebook.FileHistoryLimit-1);
+            Expect(b.FileHistory().All(e=>LocalText.Decode(e.Before)!="initial"));
+            try{b.ForgetCheckpoint(selected,true);Expect(false);}catch(InvalidOperationException){}
+            var now=LocalText.Read(first,out id);
+            b.WriteChecked(first,id,now,LocalText.Encode("fresh",now));
+            b.ForgetCheckpoint(b.FileHistory().First(),true);
+            Expect(File.ReadAllText(first)=="fresh" && File.ReadAllText(second)=="value 1");
+        }
+        using(var b=new Notebook(folder)){
+            var kept=b.FileHistory().Single();
+            Expect(kept.Path==second && LocalText.Decode(kept.Before)=="other");
+            b.ForgetCheckpoint(kept,false);
+            Expect(!b.FileHistory().Any());
+        }
+    """)
+
+
 def test_replaced_file_and_full_checkpoint_undo(tmp_path):
     run_checks(tmp_path, """
         string name=Path.Combine(folder,"draft.md"),id;
@@ -448,4 +484,22 @@ def test_result_review_uses_original_lines_and_flags_unseen_figures(tmp_path):
         }
         Expect(!results.Contains("New figure 12.50"));
         Expect(source.Review("  \r\n")=="");
+    ""","BriefEvidence.cs")
+
+
+def test_team_evidence_filters_count_lines_without_matching_report_labels(tmp_path):
+    run_checks(tmp_path, r"""
+        var source=new BriefEvidence("New figure 20%\r\nBudget 40\r\nBudget 40");
+        const string outputs="New figure 20%\n Budget 40  \n\nNew figure 40\nCost -10 and -10\nFrom 20% to 30%";
+        int count;
+        var figures=source.Review(outputs,BriefEvidence.Filter.NewFigures,out count);
+        Expect(count==2 && figures.Contains("New figure -10") && figures.Contains("New figure 30%"));
+        Expect(!figures.Contains("New figure 40") && !figures.Contains("New figure 20%"));
+        Expect(figures.IndexOf("New figure -10")==figures.LastIndexOf("New figure -10"));
+        var changed=source.Review(outputs,BriefEvidence.Filter.Changed,out count);
+        Expect(count==3 && changed.Contains("New figure 40") && !changed.Contains("Budget 40"));
+        var exact=source.Review(outputs,BriefEvidence.Filter.Matches,out count);
+        Expect(count==2 && exact.Contains("Line 2\r\nBudget 40") && !exact.Contains("Check wording"));
+        Expect(source.Review("Budget 40",BriefEvidence.Filter.NewFigures,out count)=="" && count==0);
+        Expect(source.Review(outputs,BriefEvidence.Filter.All,out count)==source.Review(outputs) && count==5);
     ""","BriefEvidence.cs")
