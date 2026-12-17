@@ -600,6 +600,7 @@ class LiveAgent:
         self._last_act: tuple[tuple[str, ...], int, int, float] | None = None
         self.repeats_skipped = 0
         self.stale_retries = 0
+        self.acted_count = 0
         # One user utterance counts as one input, however many transcript
         # pieces it arrives in (some arrive after the tool call it caused).
         self._utterance_open = False
@@ -1453,8 +1454,42 @@ class LiveAgent:
                             self.denials += 1
                         return {"ok": False, "done": done, "error": status}
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
-        planned = getattr(self.s, "mode", None) == "dry-run"
+        mode = getattr(self.s, "mode", None)
+        planned = mode == "dry-run"
+        if not planned and mode != "guide" and done:
+            self.acted_count += 1
         return {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
+
+    async def undo(self) -> dict[str, Any]:
+        """Undo the most recent mutating Live action via the verified safety path.
+
+        Refuses in read-only modes (dry-run, guide), while frames are held, or
+        when no mutating action has run in this session."""
+        mode = getattr(self.s, "mode", None)
+        if self.closed:
+            return {"ok": False, "error": "Live session is closed.", "remaining": self.acted_count}
+        if mode in ("dry-run", "guide"):
+            return {"ok": False, "error": f"Undo is not available in {mode} mode.", "remaining": self.acted_count}
+        if self._held():
+            return {"ok": False, "error": "Frames are held, so Undo did not run.", "remaining": self.acted_count}
+        if self.acted_count <= 0:
+            return {"ok": False, "error": "Nothing to undo.", "remaining": 0}
+        line = "press cmd+z" if resolve_platform(getattr(self.s, "platform", None)) == "macos" else "press ctrl+z"
+        async with self.act_lock:
+            if self.acted_count <= 0:
+                return {"ok": False, "error": "Nothing to undo.", "remaining": 0}
+            with self.s.live_turn() as held:
+                if not held:
+                    return {"ok": False, "error": "busy: another action is running", "remaining": self.acted_count}
+                out = await self.s.live_act([line])
+            status = out[-1] if out else "no result"
+            now = round(self.s.clock.now(), 3)
+            if act_failed(status):
+                self.trace.append({"t": now, "undo": False, "error": status})
+                return {"ok": False, "error": status, "remaining": self.acted_count}
+            self.acted_count = max(0, self.acted_count - 1)
+            self.trace.append({"t": now, "undo": True, "line": line})
+            return {"ok": True, "line": line, "remaining": self.acted_count}
 
     async def _repeated(self, batch) -> dict:
         """The same act again within REPEAT_WINDOW_S of its success, with no

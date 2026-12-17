@@ -360,6 +360,20 @@ async def _type(agent, text):
         events.log("live: a typed request failed: " + type(exc).__name__)
 
 
+@hooks.on_op("live_undo")
+async def undo(ctx, msg):
+    """Undo the last mutating Live action via the session's verified safety path."""
+    s = _state(ctx)
+    agent = s.get("agent")
+    if not active(ctx) or ctx.stopping or s["failed"] or not s["on"] or agent is None:
+        ctx.emit("live_undo", "Live is not running.", ok=False, remaining=0)
+        return
+    result = await agent.undo()
+    ok = result.get("ok") is True
+    text = "Undid the last step." if ok else str(result.get("error") or "Nothing to undo.")
+    ctx.emit("live_undo", text, ok=ok, remaining=int(result.get("remaining") or 0))
+
+
 def _flush_typed(ctx):
     s = _state(ctx)
     pending, s["typed"] = s["typed"], []
