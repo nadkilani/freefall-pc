@@ -4,6 +4,24 @@ This guide describes Jump Master 0.5.1, an unsigned pre-release for Windows 11 x
 
 Jump Master (formerly Freefall PC) is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
+## Quick navigation
+
+- **Getting started:** [First run](#first-run) · [Models and services](#models-and-services) · [Live voice](#live-voice) · [The floating companion](#the-floating-companion) · [Keyboard shortcuts](#keyboard-shortcuts)
+- **Safety and control:** [Drive](#drive) · [Hidden apps and password fields](#hidden-apps-and-password-fields) · [Usage and the usage limit](#usage-and-the-usage-limit) · [Time limit](#time-limit) · [Full access](#full-access)
+- **Workflows:** [Local commands](#local-commands) · [Routines](#routines) · [Carry items to another app](#carry-items-to-another-app) · [Local MCP client](#local-mcp-client) · [Jump Master workspace preview](#jump-master-workspace-preview)
+- **Help and building:** [Troubleshooting](#troubleshooting) · [Limits](#limits) · [Developer rebuild](#developer-rebuild)
+
+## Keyboard shortcuts
+
+| Shortcut | Where | What it does |
+| --- | --- | --- |
+| **Esc twice** (within 1 s) | Anywhere | Emergency stop: ends the running task or Live session and releases held keys |
+| **Ctrl + Space** | Anywhere | Open or focus the floating companion (configurable in Settings) |
+| **Ctrl + K** | Main window or companion | Jump to an open app by process name or ID without losing your draft |
+| **Ctrl + 1** to **Ctrl + 5** | Local commands results | Point directly at a numbered control result in Guide |
+| **Enter** | Task field | Start the task (or open the sharing review) |
+| **Esc** (once) | Companion | Leaves a typed draft in place instead of dismissing it |
+
 ## Upgrading from Freefall PC
 
 Close the old app before installing Jump Master. The per-user MSI replaces the previous installation: it moves from `%LOCALAPPDATA%\Freefall PC` to `%LOCALAPPDATA%\Jump Master`, and the Start menu entry is now Jump Master. Saved settings and keys stay where they were, in `%LOCALAPPDATA%\FreefallPC`, which keeps its old name on purpose. The old sign-in shortcut goes with the old app, so turn on "Start in the system tray when I sign in" again if you used it. If you turned on Run as administrator, Jump Master asks Windows once more at its first start from the new folder. The hands-free wake phrase is now **Jump Master**. Older portable folders can be retired after you confirm the upgrade.
@@ -227,6 +245,19 @@ When you ask a task to take information from one app to another ("take the dates
 ## Limits
 
 Background never moves your real mouse pointer; Drive does, and has passed automated tests only. Live voice sends your microphone audio to the Live service while a session is on; hands-free requests and dictation send only the text Windows or the offline model makes of your speech. Full drawing tools and conversations that last between sessions are outside this build. Whether an app works depends on Windows screen capture, permissions, how well the app describes its controls to Windows, and your monitor layout. Password fields are found only where an app marks them. Turn on Run as administrator (Full access) only when you need Jump Master in apps that run as administrator. Drive, Live voice, Full access, hosted models, a physical microphone and monitors at different scaling have not been checked by hand for this version.
+
+## Troubleshooting
+
+| Symptom | Likely cause | What to do |
+| --- | --- | --- |
+| Live voice does not hear you while speaking | Speakers are active without headphones | Turn on **Headphones: talk over the reply** in Settings when wearing headphones, or wait until the spoken reply ends |
+| Live voice acts before you finish a sentence | Short pause triggered end-of-speech detection | Speak in one phrase, or shorten pauses mid-sentence |
+| Jump Master cannot click inside a window | Target app is running as administrator (elevated) or minimized | Restore minimized windows first; elevated windows require Settings → **Full access** → Run as administrator |
+| App does not appear in the app picker | App is Windows Terminal or a shared-frame Store app (`ApplicationFrameHost`) | Use **Whole desktop** in Drive mode instead of single-app Background |
+| `Ctrl + Space` does not open the companion | Another installed program claimed that global shortcut | Check the tray menu for the fallback shortcut, or choose a different one in Settings → **Shortcut to open the companion** |
+| Offline speech (Parakeet v3) fails to load | Missing Microsoft Visual C++ Redistributable (x64) | Install the x64 Visual C++ Redistributable and re-run **Check setup** in Settings |
+| A reviewed step fails with `stale_target` | The window moved, a form field changed, or the review timed out after 45 s | Re-run the task on the current screen and approve the fresh review |
+| Local Ollama or LM Studio times out | First model load can take up to 5 minutes | Wait for the model to warm up, or verify the server address (`127.0.0.1:11434` / `127.0.0.1:1234`) with **Check setup** |
 
 ## Developer rebuild
 
