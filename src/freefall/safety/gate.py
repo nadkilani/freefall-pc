@@ -233,7 +233,7 @@ DENY_TEXT = re.compile(
 _WIN_COMMANDS = (
     r"(?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher|remove-item|remove-itemproperty|rp|ri|rm|clear-disk|"
     r"initialize-disk|format-volume|remove-partition|remove-volume|stop-computer|restart-computer|stop-process|"
-    r"invoke-expression|iex|format|sc|reg|vssadmin|wmic|takeown)(?:\.exe|\.com)?\b"
+    r"invoke-expression|iex|format|sc|reg|vssadmin|wmic|takeown|clear-content|clear-item)(?:\.exe|\.com)?\b"
 )
 # PowerShell reads a switch after -, / or a dash look-alike (en dash, em
 # dash, horizontal bar). Some of its switches take a value
@@ -310,7 +310,8 @@ WINDOWS_DENY_TEXT = re.compile(
         (?:
             (?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s+/w|
                remove-item|remove-itemproperty|rp|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|
-               remove-volume|stop-computer|restart-computer|stop-process|spps|invoke-expression|iex|takeown)
+               remove-volume|stop-computer|restart-computer|stop-process|spps|invoke-expression|iex|takeown|
+               clear-content|clear-item)
                (?:\.exe)?(?=[\s/;"']|$)
           | kill\b(?:\.exe)?(?=\s++(?:-\w|\d|\$\w))
           | (?:invoke-expression|iex)\s*+\(
