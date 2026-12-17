@@ -59,6 +59,7 @@ Tools:
 - task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
 
 If what the user asks for is not in the list and not visible, it may be further down or up: press pagedown (or pageup) and read the next list, up to three times, before you say it is not there.
+"The link", "the button" or "the field" means one inside the page or window the user is working in (a link line in the list), never the browser's address bar, tabs or toolbar, and never the address itself.
 
 If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word.{keys}"""
 
@@ -146,6 +147,15 @@ ACT_SCROLLED = (
     "Scrolled. screen_list is what is visible now. If what the user asked for is in it, act on it by its "
     "number now. If it is not, press pagedown again (up to three times) before you say it is not there."
 )
+_ESCAPED_ONLY = re.compile(r'''^(\s*type\s+)\\"(.*)\\"\s*$''', re.S)
+
+
+def _unescape(m: re.Match) -> str:
+    """`type \\"text\\"` (escaped quotes and no real ones, seen from the Live
+    models) is `type "text"`: otherwise the backslashes and quotes are typed."""
+    return m.group(1) + quote(m.group(2).replace('\\"', '"'))
+
+
 _SCROLL_WORDS = re.compile(r"^\s*(?:press\s+)?(?:scroll\s+|page\s*)(down|up)\s*$", re.I)
 
 
@@ -1405,7 +1415,7 @@ class LiveAgent:
         denials = self._denials_at_queue()
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
-        lines = [_scroll_words(str(l)) for l in lines]
+        lines = [_scroll_words(_ESCAPED_ONLY.sub(_unescape, str(l))) for l in lines]
         if not lines:
             return {"ok": False, "error": "no lines"}
         # Refuse an oversized batch before taking the turn or sending a line.

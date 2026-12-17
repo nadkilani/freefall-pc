@@ -19,3 +19,12 @@ def test_only_scrolling_lines_ask_for_the_new_list():
     m = live_agent._SCROLL_LINE.match
     assert m("press pagedown") and m("press end") and m("scroll 10 10 0 600")
     assert not m("press tab") and not m("wait 1") and not m("press down") and not m("click #3")
+
+
+def test_escaped_quotes_around_typed_text_are_read_as_quotes():
+    def sub(line):
+        return live_agent._ESCAPED_ONLY.sub(live_agent._unescape, line)
+
+    assert sub('type \\"hello there\\"') == 'type "hello there"'
+    assert sub('type "hello"') == 'type "hello"'
+    assert sub('click #3') == 'click #3'
