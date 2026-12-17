@@ -1,0 +1,137 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+
+// The usage of one session and its limit (#15). Plain C# with no window, so
+// pc/tests/test_usage.py builds it for .NET 8 with the cases in pc/check/meter.
+// The window side is pc/features/Usage.cs.
+//
+// Counts only: requests, token counts, screenshots and seconds. No task text,
+// prompt, reply or screenshot is ever given to this class.
+//
+// Honesty: a request is counted when it starts (Freefall's own count). Tokens
+// are the model service's own counts and are added only for a request whose
+// service reported them; the rest is said as not known, never as 0. Each
+// request has a unique id from the worker; an event seen twice is counted once.
+//
+// The limit: RequestLimit model requests and MinuteLimit minutes in use (0: none).
+// Reaching either pauses the session. Only AllowMore raises the allowance, by
+// one more limit; the window calls it only from the person's click.
+class UsageMeter {
+    public int Requests, Reported, Unreported, Images;
+    public long InputTokens, OutputTokens;
+    public bool ChecksUncounted;
+    public double ActiveSeconds, ListeningSeconds;
+    public int RequestLimit, MinuteLimit, RequestAllowance;
+    public double SecondAllowance;
+    public string Paused;   // null, "requests" or "time"
+    readonly HashSet<string> started=new HashSet<string>(StringComparer.Ordinal), ended=new HashSet<string>(StringComparer.Ordinal);
+
+    public UsageMeter(int requestLimit,int minuteLimit){Reset(requestLimit,minuteLimit);}
+
+    // A new session: nothing counted, the configured limit, not paused.
+    public void Reset(int requestLimit,int minuteLimit){
+        Requests=Reported=Unreported=Images=0;InputTokens=OutputTokens=0;ChecksUncounted=false;
+        ActiveSeconds=ListeningSeconds=0;Paused=null;started.Clear();ended.Clear();
+        RequestLimit=Math.Max(0,requestLimit);MinuteLimit=Math.Max(0,minuteLimit);
+        RequestAllowance=RequestLimit;SecondAllowance=MinuteLimit*60.0;
+    }
+    public bool Shown {get{return Requests>0 || ActiveSeconds>=1 || ListeningSeconds>=1 || Paused!=null;}}
+    public bool Limited {get{return RequestLimit>0 || MinuteLimit>0;}}
+    public int Running {get{return Math.Max(0,Requests-Reported-Unreported);}}
+
+    // A request started. False when this id was seen before.
+    public bool Start(string call,int images){
+        if(String.IsNullOrEmpty(call) || !started.Add(call))return false;
+        Requests++;Images+=Math.Max(0,images);
+        return true;
+    }
+    // A request ended. Tokens are null when the model service did not report them.
+    public bool End(string call,long? input,long? output){
+        if(String.IsNullOrEmpty(call) || !ended.Add(call))return false;
+        if(started.Add(call))Requests++;   // its start was not seen: it still was a request
+        if(input.HasValue && output.HasValue && input.Value>=0 && output.Value>=0){
+            Reported++;InputTokens+=input.Value;OutputTokens+=output.Value;
+        }else Unreported++;
+        return true;
+    }
+
+    // ---- the limit
+    public int RequestsLeft {get{return RequestLimit==0?-1:Math.Max(0,RequestAllowance-Requests);}}
+    public double SecondsLeft {get{return MinuteLimit==0?-1:Math.Max(0,SecondAllowance-ActiveSeconds);}}
+    // Pause when the limit is reached; returns the reason, or null.
+    public string Check(){
+        if(Paused!=null)return Paused;
+        if(RequestLimit>0 && Requests>=RequestAllowance)Paused="requests";
+        else if(MinuteLimit>0 && ActiveSeconds>=SecondAllowance)Paused="time";
+        return Paused;
+    }
+    // What is left for the next task, for the request field usage_budget; null without a limit.
+    public Dictionary<string,object> Budget(){
+        if(!Limited)return null;
+        var b=new Dictionary<string,object>();
+        b["requests"]=RequestLimit>0?(object)RequestsLeft:null;
+        b["seconds"]=MinuteLimit>0?(object)Math.Round(SecondsLeft,1):null;
+        return b;
+    }
+    // One more limit, from the person's click. Only what is used up grows.
+    public void AllowMore(){
+        if(RequestLimit>0 && RequestsLeft==0)RequestAllowance=Requests+RequestLimit;
+        if(MinuteLimit>0 && SecondsLeft<=0)SecondAllowance=ActiveSeconds+MinuteLimit*60.0;
+        Paused=null;
+    }
+
+    // ---- words (DESIGN.md: numerals, unknown said as not known, where a figure comes from)
+    public static string Count(long n,string one,string many){
+        return n.ToString("N0",CultureInfo.InvariantCulture)+" "+(n==1?one:many);
+    }
+    public static string Clock(double seconds){
+        int s=(int)Math.Floor(Math.Max(0,seconds));
+        return s>=3600?String.Format(CultureInfo.InvariantCulture,"{0}:{1:00}:{2:00}",s/3600,s/60%60,s%60)
+            :String.Format(CultureInfo.InvariantCulture,"{0}:{1:00}",s/60,s%60);
+    }
+    // The tokens fact: the model service's own count, for how many of the requests.
+    public string Tokens(){
+        if(Requests==0)return null;
+        if(Reported==0)return Running>0 && Unreported==0?null:"tokens not known";
+        string total=Count(InputTokens+OutputTokens,"token","tokens")+" by the model's count";
+        return Reported==Requests?total:total+" for "+Reported+" of "+Requests+" requests";
+    }
+    // The fact line after the service ("OpenAI gpt-4.1-mini"): requests, tokens, screenshots, time.
+    public string[] Facts(string service){
+        var f=new List<string>{"This session",service};
+        if(Requests>0)f.Add(Count(Requests,"model request","model requests"));
+        f.Add(Tokens());
+        if(Images>0)f.Add(Count(Images,"screenshot to the model","screenshots to the model"));
+        if(ChecksUncounted)f.Add("step checks not counted");
+        if(ListeningSeconds>=1)f.Add("listening "+Clock(ListeningSeconds));
+        if(ActiveSeconds>=1)f.Add(Clock(ActiveSeconds)+" in use");
+        return f.ToArray();
+    }
+    // A warning before the limit, or null: within a fifth of it (at least 1 request or 1 minute).
+    public string Warning(){
+        if(Paused!=null)return null;
+        var parts=new List<string>();
+        if(RequestLimit>0){
+            int left=RequestsLeft;
+            if(left<=Math.Max(1,RequestLimit/5))parts.Add("after "+Count(left,"more model request","more model requests"));
+        }
+        if(MinuteLimit>0){
+            double left=SecondsLeft;
+            if(left<=Math.Max(60,MinuteLimit*12))parts.Add("in "+Clock(left)+" of use");
+        }
+        return parts.Count==0?null:"Freefall pauses "+String.Join(" or ",parts)+".";
+    }
+    public string PauseText(){
+        if(Paused=="requests")return "Paused at your limit of "+Count(RequestAllowance,"model request","model requests")+".";
+        if(Paused=="time")return "Paused at your limit of "+Count((long)Math.Round(SecondAllowance/60),"minute","minutes")+" in use.";
+        return null;
+    }
+    // The button that allows more: says how much.
+    public string AllowText(){
+        var parts=new List<string>();
+        if(RequestLimit>0 && RequestsLeft==0)parts.Add(Count(RequestLimit,"more request","more requests"));
+        if(MinuteLimit>0 && SecondsLeft<=0)parts.Add(Count(MinuteLimit,"more minute","more minutes"));
+        return parts.Count==0?"Allow more":"Allow "+String.Join(" and ",parts);
+    }
+}

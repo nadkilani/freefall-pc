@@ -1,0 +1,98 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+// Scripted cases for the usage meter (pc/features/UsageRules.cs) and the video
+// search times (pc/features/VideoSearchRules.cs). C# 5, like the app.
+// Prints one line per failure and "meter rules: N checks passed" when all pass.
+static class Program {
+    static int checks, failures;
+    static void Expect(bool ok,string what){
+        checks++;
+        if(!ok){failures++;Console.WriteLine("FAIL "+what);}
+    }
+    static string Line(UsageMeter m){return String.Join(" · ",m.Facts("OpenAI gpt-4.1-mini").Where(f=>!String.IsNullOrEmpty(f)));}
+
+    static int Main(){
+        // Nothing to show before anything happened.
+        var m=new UsageMeter(0,0);
+        Expect(!m.Shown && m.Budget()==null && m.Check()==null && m.Warning()==null,"empty meter shows nothing and has no limit");
+
+        // Complete usage: tokens from the model's own count.
+        Expect(m.Start("a-1",2) && m.End("a-1",1200,34),"first request counted");
+        Expect(m.Shown,"shown once there is usage");
+        Expect(Line(m)=="This session · OpenAI gpt-4.1-mini · 1 model request · 1,234 tokens by the model's count · 2 screenshots to the model",Line(m));
+
+        // Duplicate events are counted once.
+        Expect(!m.Start("a-1",2) && !m.End("a-1",1200,34),"repeated events refused");
+        Expect(m.Requests==1 && m.InputTokens==1200 && m.Images==2,"repeated events not counted");
+
+        // Missing usage: not known, never 0; the total says how many requests it covers.
+        m.Start("a-2",1);m.End("a-2",null,null);
+        Expect(m.Tokens()=="1,234 tokens by the model's count for 1 of 2 requests",m.Tokens());
+        var none=new UsageMeter(0,0);
+        none.Start("b-1",1);none.End("b-1",null,5);
+        Expect(none.Tokens()=="tokens not known" && !Line(none).Contains(" 0 "),Line(none));
+
+        // Delayed usage: the end arrives later, after another request started; and an end
+        // whose start was never seen still counts as a request, once.
+        var late=new UsageMeter(0,0);
+        late.Start("c-1",1);
+        Expect(late.Tokens()==null && late.Running==1,"a running request has no token fact yet: "+late.Tokens());
+        late.Start("c-2",1);late.End("c-2",10,2);
+        Expect(late.Tokens()=="12 tokens by the model's count for 1 of 2 requests",late.Tokens());
+        late.End("c-1",100,1);
+        Expect(late.Tokens()=="113 tokens by the model's count" && late.Requests==2,late.Tokens());
+        late.End("c-3",1,1);late.Start("c-3",1);
+        Expect(late.Requests==3,"an end without its start counts once: "+late.Requests);
+
+        // A request limit: warning before, pause at, nothing past it until the person allows more.
+        var r=new UsageMeter(5,0);
+        Expect(r.Budget()["requests"].Equals(5) && r.Budget()["seconds"]==null,"budget before any request");
+        for(int i=1;i<=3;i++)r.Start("r-"+i,1);
+        Expect(r.Warning()==null,"no warning with 2 of 5 left: "+r.Warning());
+        r.Start("r-4",1);
+        Expect(r.Warning()=="Freefall pauses after 1 more model request.",r.Warning()??"null");
+        Expect(r.Check()==null,"not paused with 1 left");
+        r.Start("r-5",1);
+        Expect(r.Check()=="requests" && r.Budget()["requests"].Equals(0),"paused at the limit");
+        Expect(r.PauseText()=="Paused at your limit of 5 model requests.",r.PauseText());
+        Expect(r.AllowText()=="Allow 5 more requests",r.AllowText());
+        r.Start("r-6",1);
+        Expect(r.Check()=="requests","still paused: a request past the limit never lifts it");
+        r.AllowMore();
+        Expect(r.Paused==null && r.RequestsLeft==5 && r.Check()==null,"allow more gives one more limit from here: "+r.RequestsLeft);
+        r.Reset(5,0);
+        Expect(r.Requests==0 && r.Paused==null && !r.Shown,"reset starts a new session");
+
+        // A time limit, without any pricing.
+        var t=new UsageMeter(0,2);
+        t.ActiveSeconds=50;
+        Expect(t.Warning()==null,"no warning at 50 s of 2 minutes");
+        t.ActiveSeconds=61;
+        Expect(t.Warning()=="Freefall pauses in 0:59 of use.",t.Warning()??"null");
+        Expect(t.Budget()["seconds"].Equals(59.0) && t.Budget()["requests"]==null,"seconds left in the budget");
+        t.ActiveSeconds=120;
+        Expect(t.Check()=="time" && t.PauseText()=="Paused at your limit of 2 minutes in use.",t.PauseText());
+        Expect(t.AllowText()=="Allow 2 more minutes",t.AllowText());
+        t.AllowMore();
+        Expect(t.Check()==null && t.SecondsLeft==120,"two more minutes");
+        Expect(UsageMeter.Clock(3725)=="1:02:05" && UsageMeter.Clock(59.9)=="0:59","clock");
+
+        // Listening time and uncounted checks are said; time in use.
+        var l=new UsageMeter(0,0);
+        l.ListeningSeconds=192;l.ActiveSeconds=340;l.ChecksUncounted=true;
+        Expect(l.Shown && Line(l)=="This session · OpenAI gpt-4.1-mini · step checks not counted · listening 3:12 · 5:40 in use",Line(l));
+
+        // Video search times.
+        Expect(VideoTimes.Parse("1:30")==90 && VideoTimes.Parse("45")==45 && VideoTimes.Parse("1:02:03")==3723,"times");
+        Expect(VideoTimes.Parse("")==-1 && VideoTimes.Parse("1:75")==-2 && VideoTimes.Parse("abc")==-2,"bad times");
+        Expect(VideoTimes.Say(24)=="0:24" && VideoTimes.Say(3723)=="1:02:03","said times");
+        Expect(VideoTimes.Check("the dialog",-1,-1)==null && VideoTimes.Check(" ",-1,-1)!=null,"what to find");
+        Expect(VideoTimes.Check("x",90,60)=="End the time range after it starts.","range order");
+
+        if(failures>0){Console.WriteLine(failures+" of "+checks+" checks failed");return 1;}
+        Console.WriteLine("meter rules: "+checks+" checks passed");
+        return 0;
+    }
+}
