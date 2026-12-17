@@ -6,13 +6,14 @@ from pathlib import Path
 import secrets
 import signal
 import sys
+import time
 
 from freefall.providers import fake
 from freefall.config import DEFAULT_KEY_ENVS
 from freefall.server import Hub, OWNER_APP_ROLE, OWNER_BRAIN_ROLE, listen, owner_proof, ws_logger
 from freefall.server.session import MAX_MEMORY_CHARS
 
-from . import hooks
+from . import STARTED, hooks
 from .activity import Activity
 from .context import TaskContext
 from .control import ControlChannel, LineReader
@@ -29,6 +30,11 @@ _client_path = None
 
 # Native clients still running, ended when the UI goes away.
 _children = set()
+
+# How this process started (main): `ready_ms` from loading the package to
+# waiting for the request, `read` when the request came (time.perf_counter),
+# `warm` when the app started this worker ahead of a request (--warm).
+_start = {"ready_ms": None, "read": None, "warm": False}
 
 
 def client_path():
@@ -121,6 +127,9 @@ async def run(req, control=None):
     hooks.load_features()
     cfg = configure(req)
     ctx = TaskContext(req, cfg)
+    ctx.state["request_read"] = _start["read"] if _start["read"] is not None else time.perf_counter()
+    ctx.state["startup_ms"] = _start["ready_ms"]
+    ctx.state["warm"] = _start["warm"]
     stop = asyncio.Event()
     ctx.on_stop(stop.set)
     if control is not None:
@@ -183,6 +192,11 @@ async def session(req, ctx, cfg, stop):
                     stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **extra)
         _children.add(proc.pid)
         talk = asyncio.ensure_future(proc.communicate())
+        for fn in hooks.registry().client_started:
+            try:
+                fn(ctx)
+            except Exception as exc:  # noqa: BLE001 - a feature never ends the task
+                log("client_started hook " + getattr(fn, "__qualname__", "?") + " failed: " + repr(exc)[:300])
         try:
             asked = asyncio.ensure_future(stop.wait())
             done, _ = await asyncio.wait({talk, asked}, timeout=ctx.worker_seconds, return_when=asyncio.FIRST_COMPLETED)
@@ -236,13 +250,33 @@ def parent_gone():
     os._exit(1)
 
 
-def main():
+def warm_up():
+    """Load what a task and a Live session import, before there is a request:
+    the features and the brain's Live modules. Nothing is read, connected or sent."""
+    hooks.load_features()
+    from .features import live
+    live.preload()
+
+
+def main(warm=False):
+    """`warm`: the app started this worker ahead of the person's request
+    (bridge.py --warm). It loads everything first and then waits on stdin; it
+    holds no key, no microphone and no screen until the request comes, and
+    exits at once without a word if the app closes stdin first."""
     code = 1
     try:
         if sys.platform == "win32":
             job_guard().Detach()  # held until the process has exited (job_guard)
+        if warm:
+            warm_up()
+        _start["warm"] = warm
+        _start["ready_ms"] = round((time.perf_counter() - STARTED) * 1000, 1)
         stdin = LineReader(0)
-        request = json.loads(stdin.readline().decode("utf-8-sig"))
+        first = stdin.readline()
+        _start["read"] = time.perf_counter()
+        if warm and not first.strip():
+            os._exit(0)  # the app closed or did not need this worker
+        request = json.loads(first.decode("utf-8-sig"))
         control = None
         if isinstance(request, dict) and request.get("desktop"):
             # An anonymous pipe stays open until the desktop app exits. Later

@@ -38,7 +38,7 @@ def test_main_exits_with_status_1_after_handlers_and_a_flush():
 
 def test_main_detaches_the_job_and_exits_with_the_task_status():
     source = (PC / "freefall_pc" / "worker.py").read_text(encoding="utf-8")
-    main = source[source.index("def main():"):]
+    main = source[source.index("def main("):]
     assert "job_guard().Detach()" in main
     assert main.rstrip().endswith("sys.exit(code)") and main.count("sys.exit(") == 1
 

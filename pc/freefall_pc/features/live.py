@@ -17,7 +17,10 @@ closes. There is no session time limit (the original has none).
 
 UI to worker  `audio`  {"pcm": base64 PCM16 LE 24 kHz mono, up to 200 ms, "seq": n}
                        goes to the brain as a binary kind-2 frame. Mute is the
-                       UI not sending audio.
+                       UI not sending audio. Audio that comes before the Live
+                       session is up is kept in order (the newest 15 s,
+                       EarlyAudio) and sent the moment it is: nothing the
+                       person says while it connects is lost.
               `live_stop` turns Live off; the session then ends. `stop` does too.
 worker to UI  `voice`  {"pcm", "seq"}: the model's voice (kind-3 frames from the
                        brain), only with speak; never sent to the native client.
@@ -29,10 +32,29 @@ worker to UI  `voice`  {"pcm", "seq"}: the model's voice (kind-3 frames from the
                        audio heard, frames sent, tokens, an estimated cost,
                        screen lists sent, median request timings in ms and
                        the newest plain timing lines).
+              `live_timing` {"stage", "ms"}: how far the start has come, in
+                       ms since the worker read the request (each once):
+                       worker_ready (from now the worker takes `audio`; the
+                       app holds what it heard until this; also `startup_ms`,
+                       the worker's own start before it could read the
+                       request, and `warm`), client_connected, first_frame
+                       (the first screen frame reached the brain), live_on
+                       (the Live socket is up), first_audio (the model got
+                       its first audio; `early_ms` of what it heard was kept
+                       while connecting). Kept audio goes once Live is on and
+                       the first frame is there (or 1 s after Live is on), so
+                       the model sees the screen before it hears a request.
+                       Also one stderr line with every stage.
+
+Started early (worker.main --warm, and on_client_started): the Live modules are
+imported while the app waits for the person or while the native client starts.
+Nothing connects to the Live service and nothing is sent before the request.
 """
 import asyncio
+from collections import deque
 import base64
 import binascii
+import importlib
 import re
 import secrets
 import struct
@@ -52,6 +74,63 @@ MAX_AUDIO_BYTES = RATE * 2 // 5   # 200 ms of PCM16 mono
 USAGE_EVERY_S = 10.0
 END_GRACE_S = 3.0  # after Live turned off, the client has this long to end on its own
 HEADER = struct.Struct(">BdI")
+EARLY_SECONDS = 15  # audio kept while the session connects: the newest 15 s
+# Once the session is up, the kept audio waits for the first screen frame (so
+# the model sees the screen before it hears a request it may act on at once),
+# but never longer than this: a session whose frames are held still hears.
+FRAME_WAIT_S = 1.0
+# The brain modules a Live session imports when it starts (src/freefall/live),
+# and the backend module for each provider the app offers.
+LIVE_MODULES = ("freefall.live",)
+BACKEND_MODULES = {"gemini-live": "freefall.live.gemini", "gemini-duplex": "freefall.live.interactions",
+                   "openai-realtime": "freefall.live.openai", "fake": "freefall.live.fake"}
+
+
+class EarlyAudio:
+    """Microphone audio heard before the Live session is up: kept in order,
+    bounded to the newest `seconds`, and given back joined into chunks of at
+    most `chunk` bytes (fewer, larger frames for the brain to queue)."""
+
+    def __init__(self, seconds=EARLY_SECONDS, chunk=MAX_AUDIO_BYTES):
+        self.limit = RATE * 2 * seconds
+        self.chunk = chunk
+        self.parts = deque()
+        self.size = 0
+        self.dropped = 0   # bytes let go from the oldest end
+        self.total = 0     # bytes ever kept
+
+    def add(self, pcm):
+        self.parts.append(pcm)
+        self.size += len(pcm)
+        self.total += len(pcm)
+        while self.size > self.limit:
+            old = self.parts.popleft()
+            self.size -= len(old)
+            self.dropped += len(old)
+
+    def drain(self):
+        """Everything kept, oldest first, in chunks of at most `chunk` bytes. Empties the buffer."""
+        out, now = [], b""
+        while self.parts:
+            part = self.parts.popleft()
+            if now and len(now) + len(part) > self.chunk:
+                out.append(now)
+                now = b""
+            now += part
+            while len(now) > self.chunk:
+                out.append(now[:self.chunk])
+                now = now[self.chunk:]
+        if now:
+            out.append(now)
+        self.size = 0
+        return out
+
+    def clear(self):
+        self.parts.clear()
+        self.size = 0
+
+    def seconds(self):
+        return self.size / (RATE * 2)
 
 
 def check_live(value, req):
@@ -107,7 +186,38 @@ def active(ctx):
 
 def _state(ctx):
     return ctx.state.setdefault("live", {"on": False, "seen_on": False, "agent": None, "usage": None,
-                                         "id": secrets.token_hex(6), "started": None, "ending": None})
+                                         "id": secrets.token_hex(6), "started": None, "ending": None,
+                                         "early": EarlyAudio(), "seq": 0, "marks": {}, "failed": False,
+                                         "framed": False, "flowing": False, "wait": None})
+
+
+def preload(providers=None):
+    """Import the brain's Live modules now, so starting a session does not wait
+    for them. Only imports: nothing connects, nothing is read or sent.
+    `providers`: the backends to load (default: every one the app offers)."""
+    names = list(LIVE_MODULES)
+    for provider in providers if providers is not None else BACKEND_MODULES:
+        if provider in BACKEND_MODULES:
+            names.append(BACKEND_MODULES[provider])
+    for name in names:
+        try:
+            importlib.import_module(name)
+        except Exception as exc:  # noqa: BLE001 - the session imports it again and says why
+            events.log("live: could not load " + name + " early: " + type(exc).__name__)
+
+
+def mark(ctx, stage, **extra):
+    """One step of the start: a `live_timing` line, once per stage."""
+    s = _state(ctx)
+    if stage in s["marks"]:
+        return
+    since = ctx.state.get("request_read")
+    ms = round((time.perf_counter() - since) * 1000, 1) if since is not None else None
+    s["marks"][stage] = ms
+    ctx.emit("live_timing", stage=stage, ms=ms, **extra)
+    if stage == "first_audio":
+        events.log("live start (ms from the request): " +
+                   ", ".join(f"{k} {v}" for k, v in s["marks"].items()))
 
 
 @hooks.on_config
@@ -133,6 +243,17 @@ def start(ctx):
     ctx.send_to_brain("live.start", {"provider": spec(req), "speak": req["live"].get("speak") is True})
     ctx.on_stop(lambda: _turn_off(ctx))
     s["started"] = time.monotonic()
+    # The control channel is attached: from now on audio lines are kept here
+    # until the session is up. The app holds what it heard until this line.
+    mark(ctx, "worker_ready", startup_ms=ctx.state.get("startup_ms"), warm=ctx.state.get("warm") is True)
+
+
+@hooks.on_client_started
+def load_early(ctx):
+    """While the native client starts and connects: the brain imports these
+    the moment the client asks for Live, so import them now, in its shadow."""
+    if active(ctx):
+        preload([ctx.request["live"]["provider"]])
 
 
 def _turn_off(ctx):
@@ -149,8 +270,8 @@ def flag(ctx):
 @hooks.on_op("audio")
 def audio(ctx, msg):
     s = _state(ctx)
-    if not active(ctx) or not s["on"] or ctx.stopping:
-        return  # before Live is on the brain would keep it for push to talk
+    if not active(ctx) or ctx.stopping or s["failed"]:
+        return
     pcm, seq = msg.get("pcm"), msg.get("seq", 0)
     if not isinstance(pcm, str) or type(seq) is not int:
         events.log("live: an audio line could not be read")
@@ -163,7 +284,39 @@ def audio(ctx, msg):
     if not data or len(data) % 2 or len(data) > MAX_AUDIO_BYTES:
         events.log("live: an audio chunk of " + str(len(data)) + " bytes was dropped")
         return
-    ctx.send_media_to_brain(2, data, seq)
+    if not s["on"]:
+        # Before Live is on the brain would keep it for push to talk: hold it
+        # here. After the session ended it goes nowhere.
+        if not s["seen_on"]:
+            s["early"].add(data)
+        return
+    if not s["flowing"]:
+        s["early"].add(data)  # behind what is kept, in order
+        return
+    _send_audio(ctx, data)
+
+
+def _send_audio(ctx, data):
+    s = _state(ctx)
+    s["seq"] += 1
+    if ctx.send_media_to_brain(2, data, s["seq"]) and "first_audio" not in s["marks"]:
+        mark(ctx, "first_audio", early_ms=round(s["early"].total / (RATE * 2) * 1000))
+
+
+def _replay(ctx):
+    """The audio heard while the session connected, in order, before any newer
+    audio; from then on audio goes straight through."""
+    s = _state(ctx)
+    if s["flowing"] or not s["on"]:
+        return
+    s["flowing"] = True
+    if s["wait"] is not None:
+        s["wait"].cancel()
+    early = s["early"]
+    if early.dropped:
+        events.log(f"live: {early.dropped / (RATE * 2):.1f} s of the oldest early audio were let go")
+    for chunk in early.drain():
+        _send_audio(ctx, chunk)
 
 
 @hooks.on_op("live_stop")
@@ -194,11 +347,19 @@ def state(ctx, event):
              error=str(error)[:300] if error else None)
     if on and not s["on"]:
         s["on"] = s["seen_on"] = True
+        mark(ctx, "live_on")
+        if s["framed"]:
+            _replay(ctx)
+        else:
+            s["wait"] = asyncio.get_running_loop().call_later(FRAME_WAIT_S, _replay, ctx)
         s["agent"] = _agent(ctx)
         if s["usage"] is None:
             s["usage"] = asyncio.ensure_future(_report_usage(ctx))
     elif not on:
         was_on, s["on"] = s["on"], False
+        if not was_on:
+            s["failed"] = True  # Live did not start: what was heard goes nowhere
+        s["early"].clear()
         if was_on or error:
             _usage(ctx)
             if s["usage"] is not None:
@@ -206,6 +367,25 @@ def state(ctx, event):
             if s["ending"] is None:
                 # The client ends on its own when Live is off; if it does not, stop.
                 s["ending"] = asyncio.get_running_loop().call_later(END_GRACE_S, _end, ctx)
+    return None
+
+
+@hooks.on_brain_message("session.created")
+def connected(ctx, event):
+    if active(ctx):
+        mark(ctx, "client_connected")
+    return None
+
+
+@hooks.on_client_message("media.frame.meta")
+def first_frame(ctx, event):
+    """Runs before the frame's metadata reaches the brain; its image went just before."""
+    s = _state(ctx)
+    if active(ctx) and not s["framed"]:
+        s["framed"] = True
+        mark(ctx, "first_frame")
+        if s["on"]:
+            asyncio.get_running_loop().call_soon(_replay, ctx)  # after this frame's metadata
     return None
 
 
@@ -274,6 +454,7 @@ def end(ctx, outcome):
     s = ctx.state.get("live")
     if not s:
         return
-    for name in ("usage", "ending"):
+    for name in ("usage", "ending", "wait"):
         if s[name] is not None:
             s[name].cancel()
+    s["early"].clear()

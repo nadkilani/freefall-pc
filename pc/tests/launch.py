@@ -1,7 +1,7 @@
 """Test launcher: runs pc/bridge.py as the desktop app does, after setting the
 test-only overrides by import (never through the environment or the request).
 
-    python -I -B launch.py SETTINGS_JSON
+    python -I -B launch.py SETTINGS_JSON [bridge.py arguments, e.g. --warm]
 
 SETTINGS_JSON: {"client": path of the native client, "scripts": {model: reply
 or list of replies} for freefall.providers.fake.SCRIPTS, "live_scripts":
@@ -54,5 +54,5 @@ if trace:
         names = sorted(n for n in os.environ if n.startswith("FREEFALL_") or "API_KEY" in n or n.endswith("_KEY"))
         out.write(json.dumps({"dir": "end", "outcome": outcome, "env": names, "pid": os.getpid()}) + "\n")
 
-sys.argv = [os.path.join(PC, "bridge.py")]
+sys.argv = [os.path.join(PC, "bridge.py")] + sys.argv[2:]  # e.g. --warm
 runpy.run_path(sys.argv[0], run_name="__main__")

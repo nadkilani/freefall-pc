@@ -29,6 +29,7 @@ static class LiveRuleChecks {
     public static void Run(Action<bool,string> expect){
         Audio(expect);
         Voice(expect);
+        Early(expect);
         Requests(expect);
         Shared(expect);
         Marker(expect);
@@ -92,7 +93,45 @@ static class LiveRuleChecks {
         expect(!LiveRules.SendMicrophone(false,false,true),"speakers, reply playing: the microphone is held back");
         expect(LiveRules.SendMicrophone(false,true,true),"headphones: the person can talk over the reply");
         expect(!LiveRules.SendMicrophone(true,true,false) && !LiveRules.SendMicrophone(true,false,false),"muted: nothing is sent");
-        expect(LiveRules.MicState(true,false)=="Live \u00B7 mic on" && LiveRules.MicState(true,true)=="Muted","the companion says when the microphone is open");
+        expect(LiveRules.MicState(true,false)=="Listening" && LiveRules.MicState(true,true)=="Muted","the companion says it is listening as soon as the microphone is open");
+        expect(LiveRules.MicState(false,false)=="Live","with no microphone open it does not say it is listening");
+    }
+
+    // Audio heard before the session is up: kept in order, bounded, sent as soon as it can be.
+    static void Early(Action<bool,string> expect){
+        var early=new EarlyAudio();
+        expect(early.Limit==15*LivePcm.BytesPerSecond,"the newest 15 s are kept");
+        var all=new MemoryStream();
+        for(int i=0;i<30;i++){
+            var c=new byte[i%3==0?960:LivePcm.ChunkBytes];
+            for(int b=0;b<c.Length;b++)c[b]=(byte)(i+b);
+            early.Add(c);all.Write(c,0,c.Length);
+        }
+        early.Add(null);early.Add(new byte[0]);
+        var lines=early.Drain(LivePcm.MaxChunkBytes);
+        var joined=new MemoryStream();foreach(var l in lines)joined.Write(l,0,l.Length);
+        expect(joined.ToArray().SequenceEqual(all.ToArray()),"what was heard comes out in order, nothing lost or added");
+        expect(lines.All(l=>l.Length<=LivePcm.MaxChunkBytes && l.Length%2==0),"every line fits one audio line and holds whole samples");
+        expect(lines.Count<30,"lines are joined: "+lines.Count);
+        expect(early.Bytes==0 && early.Drain(LivePcm.MaxChunkBytes).Count==0,"a drain empties it");
+        // 20 s while connecting: the oldest 5 s are let go.
+        for(int i=0;i<500;i++){var c=new byte[LivePcm.ChunkBytes];c[0]=(byte)(i%251);early.Add(c);}
+        expect(early.Bytes==15*LivePcm.BytesPerSecond && early.Dropped==5*LivePcm.BytesPerSecond,"20 s heard, 15 s kept: "+early.Bytes+" kept, "+early.Dropped+" let go");
+        lines=early.Drain(LivePcm.MaxChunkBytes);
+        expect(lines.Count>0 && lines[0][0]==(byte)(125%251) && lines[lines.Count-1][lines[lines.Count-1].Length-LivePcm.ChunkBytes]==(byte)(499%251),"the newest are the ones kept");
+        early.Add(new byte[LivePcm.MaxChunkBytes*2+40]);
+        var split=early.Drain(LivePcm.MaxChunkBytes);
+        expect(split.Count==3 && split[0].Length==LivePcm.MaxChunkBytes && split[2].Length==40,"a long piece is split into lines");
+        early.Add(new byte[100]);early.Clear();
+        expect(early.Bytes==0 && early.Drain(100).Count==0,"Clear lets everything go");
+
+        // Starting: a repeated press while a start is under way does nothing.
+        expect(LiveRules.Press(false,false)==LiveRules.Start,"a press with no session starts one");
+        expect(LiveRules.Press(true,false)==LiveRules.End,"a press during a session ends it");
+        expect(LiveRules.Press(false,true)==LiveRules.Ignore && LiveRules.Press(true,true)==LiveRules.Ignore,"a press while one is starting neither starts a second nor ends it");
+        var ms=new Dictionary<string,double>{{"listening",3.4},{"worker_ready",182},{"live_on",705.6},{"first_audio",707}};
+        expect(LiveRules.StartSummary(ms)=="Last start, after the press: microphone open 3 ms, worker ready 182 ms, Live connected 706 ms, model hearing you 707 ms.","the start in one line: "+LiveRules.StartSummary(ms));
+        expect(LiveRules.StartSummary(new Dictionary<string,double>())==null && LiveRules.StartSummary(null)==null,"no line before a start");
     }
 
     // Requests: Live, Drive and the whole desktop.
