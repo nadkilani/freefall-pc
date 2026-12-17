@@ -1824,7 +1824,9 @@ def far_click(case, text, keep, seen):
     r = case.act("far_click", [f"click #{n}"], wait_s=15.0)
     if not r["ok"]:
         return
-    case.seen("far_click_seen", seen(name), r, timeout=8, show=lambda t: f"{name!r} in view; " + describe_list(t, 3))
+    # Firefox reports a change late (its plain click took 4.6 s to show): on
+    # the runner the list with the clicked row arrived just after 8 s.
+    case.seen("far_click_seen", seen(name), r, timeout=15, show=lambda t: f"{name!r} in view; " + describe_list(t, 3))
 
 
 def case_browser_out_of_view(case, temp, browser):
