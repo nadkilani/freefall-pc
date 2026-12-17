@@ -305,6 +305,57 @@ pub fn element_table(roots: &[AxNode], binding: TargetBinding, frame: [u32; 2]) 
     number(found, MAX_ELEMENTS)
 }
 
+/// Most elements an `ax.result` lists as scrolled out of view.
+pub const MAX_OUT_OF_VIEW: usize = 60;
+/// What may be listed out of view: rows, links, buttons and fields, and the
+/// other controls a click acts on. Never a document or text.
+const OUT_OF_VIEW_ROLES: [&str; 10] = [
+    "button", "field", "link", "row", "cell", "checkbox", "radio", "tab", "menuitem", "combobox",
+];
+
+/// The `out_of_view` of an `ax.result`: what the backend noted scrolled out
+/// of view, in its order (nearest to the view first), with the rules of
+/// [`element_table`]: only `binding`'s nodes, never a secure field (the
+/// backend never notes anything under one). Only named controls with a
+/// size, never numbered and never a value: they are listed for a click by
+/// name, which scrolls them into view first. At most [`MAX_OUT_OF_VIEW`].
+pub fn out_of_view_table(found: &[crate::backend::OutOfView], binding: TargetBinding) -> Vec<AxElement> {
+    let named = |s: &Option<String>| s.as_deref().is_some_and(|t| !t.trim().is_empty());
+    found
+        .iter()
+        .filter(|o| {
+            let n = &o.node;
+            !n.secure
+                && n.owner == Some(binding)
+                && OUT_OF_VIEW_ROLES.contains(&n.role.as_str())
+                && n.rect[2] > 0
+                && n.rect[3] > 0
+                && (named(&n.title) || named(&n.label))
+        })
+        .take(MAX_OUT_OF_VIEW)
+        .map(|o| {
+            let n = &o.node;
+            AxElement {
+                n: None,
+                role: n.role.clone(),
+                title: n.title.clone(),
+                label: n.label.clone(),
+                placeholder: n.placeholder.clone(),
+                id: n.id.clone(),
+                value: None,
+                enabled: (!n.enabled).then_some(false),
+                layer: None,
+                dialog: None,
+                side: Some(o.side.to_string()),
+                x: n.rect[0],
+                y: n.rect[1],
+                w: n.rect[2],
+                h: n.rect[3],
+            }
+        })
+        .collect()
+}
+
 /// Rows the taskbar may take of a whole-desktop table, so a busy window
 /// never pushes "open X from the taskbar" off it, nor the taskbar the window.
 pub const TASKBAR_ROWS: usize = 40;
@@ -410,6 +461,7 @@ fn number(mut found: Vec<Found<'_>>, cap: usize) -> (Vec<AxElement>, bool) {
             enabled: (!n.enabled).then_some(false),
             layer: layer.map(str::to_string),
             dialog: dialog.map(|d| d.to_string()),
+            side: None,
             x: n.rect[0],
             y: n.rect[1],
             w: n.rect[2],

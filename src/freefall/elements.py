@@ -214,9 +214,42 @@ class AxAnswer(list):
     """The elements an `ax.query` answer holds. `final`: the client said it
     cannot give the elements of the window in front (`unreadable`: a game, an
     excluded app, nothing to read on the whole desktop), so asking again finds
-    no more; what it holds (the taskbar) is all there is."""
+    no more; what it holds (the taskbar) is all there is.
+
+    `out_of_view`: only when the query asked for it, the controls scrolled
+    out of view, nearest first, each with its `side`. Kept apart from the
+    list itself, so whatever reads the elements never takes one of them for
+    something on screen."""
 
     final = False
+    out_of_view: tuple[dict, ...] = ()
+    # Only for a query that scrolled an element into view (Session.ax_reveal).
+    revealed: dict | None = None
+    reveal_error: str | None = None
+
+
+SIDES = ("above", "below", "left", "right")
+MAX_OUT_OF_VIEW = 60  # the client sends at most this many
+
+
+def out_of_view_element(e: Any) -> dict | None:
+    """One `out_of_view` entry of an `ax.result`, checked: a role, a name, a
+    whole rectangle with a size and a side. None when it is not one."""
+    if not isinstance(e, dict):
+        return None
+    role = _clean_text(e.get("role"))
+    box = [_int(e.get(k)) for k in ("x", "y", "w", "h")]
+    side = e.get("side")
+    if role is None or None in box or box[2] <= 0 or box[3] <= 0 or side not in SIDES:
+        return None
+    el: dict[str, Any] = {"role": role[:64], "x": box[0], "y": box[1], "w": box[2], "h": box[3], "side": side}
+    for k in ("title", "label", "placeholder", "id"):
+        v = _clean_text(e.get(k))
+        if v:
+            el[k] = v
+    if e.get("enabled") is False:
+        el["enabled"] = False
+    return el if element_name(el) else None
 
 
 def ax_answer(reply: dict) -> AxAnswer | None:
@@ -229,6 +262,10 @@ def ax_answer(reply: dict) -> AxAnswer | None:
     if not out and (unreadable or reply.get("frame") is None):
         return None
     out.final = unreadable
+    hidden = reply.get("out_of_view")
+    if isinstance(hidden, list):
+        checked = (out_of_view_element(e) for e in hidden[:MAX_OUT_OF_VIEW])
+        out.out_of_view = tuple(e for e in checked if e is not None)
     return out
 
 

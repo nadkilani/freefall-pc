@@ -32,7 +32,8 @@ from ..commands import POINTER, VERB_ALIASES, VERBS, Command, Rejected, element_
 from ..decide.base import Question
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
-from .resolve import Found, Resolver, by_role_and_name, centre, confirm, rect_of, role_and_name
+from . import resolve
+from .resolve import Found, Resolver, by_role_and_name, centre, confirm, confirm_same, rect_of, role_and_name
 from ..brain.prompt import named
 from ..platforms import resolve_platform
 
@@ -58,7 +59,7 @@ Tools:
   @"target" becomes the target's centre; a step on a listed element (#12) or a found target outlines that whole element. Drawings fade after a few seconds; Esc clears them.
 - task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
 
-If what the user asks for is not in the list and not visible, it may be further down or up: press pagedown (or pageup) and read the next list, up to three times, before you say it is not there.
+{out_of_view}If what the user asks for is not in the list and not visible, it may be further down or up: press pagedown (or pageup) and read the next list, up to three times, before you say it is not there.
 "The link", "the button" or "the field" means one inside the page or window the user is working in (a link line in the list), never the browser's address bar, tabs or toolbar, and never the address itself.
 
 If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word.{keys}"""
@@ -74,21 +75,35 @@ This is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.
 - Open apps are on the taskbar at the bottom; files are in File Explorer (press win+e)."""
 
 
+# Only with resolve.LIST_OUT_OF_VIEW on: the list then also holds what is
+# scrolled out of view.
+OUT_OF_VIEW_LINE = (
+    'A list line marked out of view (#57 row "Zebra settings" (below, out of view)) is in the app but scrolled away: '
+    "click it by its number like any other line, and it is scrolled into view first.\n"
+)
+
 CHECK_LINE = (
     "- check(question): yes/no question about the current screen, answered by a fast verifier. "
     "Use it to confirm an outcome instead of guessing.\n"
 )
 
 
-def live_prompt(platform: str | None = None, checks: bool = True) -> str:
+def live_prompt(platform: str | None = None, checks: bool = True, out_of_view: bool | None = None) -> str:
     """The Live system prompt for the client's OS (platforms.py): Windows wording
     for a Windows client, the Mac prompt otherwise. `checks`: the session has a
     decider that answers a `check` question (`answers_checks`); without one the
-    tool is not offered."""
+    tool is not offered. `out_of_view`: lists hold what is scrolled out of
+    view (resolve.LIST_OUT_OF_VIEW when not given); off, the prompt reads as
+    before."""
     check = CHECK_LINE if checks else ""
+    if out_of_view is None:
+        out_of_view = resolve.LIST_OUT_OF_VIEW
+    hidden = OUT_OF_VIEW_LINE if out_of_view else ""
     if resolve_platform(platform) == "windows":
-        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check, scroll_px=600)
-    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check, scroll_px=5)
+        return _PROMPT.format(
+            computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check, scroll_px=600, out_of_view=hidden
+        )
+    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check, scroll_px=5, out_of_view=hidden)
 
 
 def answers_checks(decider) -> bool:
@@ -262,6 +277,11 @@ _PAIR = re.compile(r"(-?\d+(?:\.\d+)?)[\s,]+(-?\d+(?:\.\d+)?)")
 # Guide's `point` (it shows a place, never acts), whose target is only the
 # word right after it: `point "instruction"` is text and stays verbatim.
 REF_VERBS = POINTER | {"point"}
+# Lines that scroll an element listed out of view into view before acting.
+REVEAL_VERBS = {"click", "double"}
+# How long a click on an element just scrolled into view waits for a frame
+# of the screen after the scroll (its coordinates are placed on it).
+REVEAL_FRAME_WAIT_S = 1.0
 RAW_TOLERANCE_PX = 16
 
 
@@ -628,6 +648,9 @@ class LiveAgent:
         self._lists_at_act = 0
         self.repeats_skipped = 0
         self.stale_retries = 0
+        # Out-of-view entries scrolled into view, and reveals that failed.
+        self.reveals = 0
+        self.reveals_failed = 0
         # One user utterance counts as one input, however many transcript
         # pieces it arrives in (some arrive after the tool call it caused).
         self._utterance_open = False
@@ -661,7 +684,11 @@ class LiveAgent:
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
         checks = self.checks = answers_checks(self.decider)
-        prompt = live_prompt(getattr(self.s, "platform", None), checks)
+        prompt = live_prompt(
+            getattr(self.s, "platform", None),
+            checks,
+            out_of_view=self.resolver is not None and self.resolver.lists_out_of_view,
+        )
         prompt = named(prompt, getattr(getattr(self.s, "cfg", None), "assistant_name", None))
         prompt += MODE_NOTES.get(getattr(self.s, "mode", None), "")
         memory = getattr(self.s, "memory", "")
@@ -891,6 +918,12 @@ class LiveAgent:
             f = self.s.ring.newest()
             table = await store.wait_for(f.seq, f.width, f.height, timeout=0.3) if f is not None else store.latest
             elements = list(table.elements.values()) if table is not None else None
+            if r.lists_out_of_view:
+                # The pushed table holds nothing out of view: ask the
+                # client, which reads both at once (only with the switch on).
+                asked = await r.refresh()
+                if asked is not None:
+                    elements = asked
         else:
             if self._list_tried and not self._list_busy():
                 return False
@@ -1246,14 +1279,17 @@ class LiveAgent:
             return None
         return n
 
-    async def _numbered(self, n: int) -> tuple[Found | None, str | None]:
+    async def _numbered(self, n: int, reveal: bool = False) -> tuple[Found | None, str | None]:
         """List number n: the element it named, where it is now. Gone: an
-        error, and a fresh list goes to the model."""
+        error, and a fresh list goes to the model. An entry listed out of
+        view is scrolled into view first when `reveal` (a click)."""
         t0 = time.perf_counter()
         r = self.resolver
         entry = r.screen.entry(n) if r is not None else None
         if entry is None:
             return None, f'#{n} is not in the screen list; use a number from the newest list or @"description"'
+        if entry.side:
+            return await self._numbered_out_of_view(n, entry, reveal, t0)
         known = await r.current()
         c = confirm(entry, known or [])
         if c is None:
@@ -1267,12 +1303,63 @@ class LiveAgent:
         self._timed(f)
         return f, None
 
-    async def _described(self, desc: str) -> tuple[Found | None, str | None]:
+    async def _numbered_out_of_view(self, n: int, entry, reveal: bool, t0: float) -> tuple[Found | None, str | None]:
+        """List number n named an element out of view (LIST_OUT_OF_VIEW).
+        One that shows now (the person scrolled) is clicked where it is when
+        it is the only one; otherwise a click scrolls it into view first."""
+        r = self.resolver
+        c = confirm(entry, r.hidden())
+        if c is None:
+            known = await r.current() or []
+            shown = [k for k in known if isinstance(k, dict) and not k.get("side") and confirm_same(entry, k)]
+            if len(shown) == 1:
+                x, y = centre(shown[0])
+                f = Found(x, y, entry.describe(), "list", (time.perf_counter() - t0) * 1000, 1.0)
+                f.role, f.rect = shown[0].get("role", ""), rect_of(shown[0])
+                self._timed(f)
+                return f, None
+            return None, f"#{n} ({entry.describe()}) is no longer in the app; the newest screen list shows what is there"
+        if not reveal:
+            return None, f"#{n} ({entry.describe()}) is out of view ({entry.side}): click it to scroll to it first"
+        return await self._reveal(c, entry.describe(), t0)
+
+    async def _reveal(self, c: dict, label: str, t0: float) -> tuple[Found | None, str | None]:
+        """Scroll `c`, an element out of view, into view and return where it
+        is then: the client scrolls it (its ScrollItemPattern, else the list's
+        scroll pattern), waits for it to hold still and reads its rectangle
+        again; the click goes to its centre on a frame taken after that.
+        Never in Dry run or Guide; if it cannot be brought into view, an
+        error says so and nothing is clicked."""
+        r = self.resolver
+        side = c.get("side", "")
+        if getattr(self.s, "mode", None) not in ("drive", "background"):
+            return None, f"{label} is out of view ({side}) and nothing scrolls in this mode; nothing was clicked"
+        before = self.s.ring.newest()
+        seq = before.seq if before is not None else -1
+        answer = await r.reveal(c)
+        shown = getattr(answer, "revealed", None) if answer is not None else None
+        rect = rect_of(shown) if isinstance(shown, dict) else None
+        if rect is None:
+            why = getattr(answer, "reveal_error", None) or "the app did not answer"
+            self.reveals_failed += 1
+            return None, f"{label} is out of view ({side}) and could not be scrolled into view: {why}"
+        # The click is placed on a frame of the screen after the scroll.
+        await self.s.ring.wait_for(lambda f: f.seq > seq, REVEAL_FRAME_WAIT_S)
+        x, y = centre(shown)
+        r.stats["list"] += 1
+        self.reveals += 1
+        f = Found(x, y, label, "list+reveal", (time.perf_counter() - t0) * 1000, 1.0, shown.get("role", ""), rect)
+        self._timed(f)
+        return f, None
+
+    async def _described(self, desc: str, reveal: bool = False) -> tuple[Found | None, str | None]:
         """@"description": a list number written in quotes, an exact role and
-        name (@"button 'Send'") among the known elements, else the resolver."""
+        name (@"button 'Send'") among the known elements, else the resolver.
+        With LIST_OUT_OF_VIEW on, the best match may be out of view: a click
+        (`reveal`) scrolls it into view first."""
         n = self._list_number(desc)
         if n is not None:
-            return await self._numbered(n)
+            return await self._numbered(n, reveal)
         r = self.resolver
         if r is None:
             return None, f"could not find {desc!r} on screen"
@@ -1280,6 +1367,10 @@ class LiveAgent:
         if rn is not None:
             t0 = time.perf_counter()
             c = by_role_and_name(*rn, await r.current() or [])
+            if c is None and r.hidden():
+                c = by_role_and_name(*rn, r.hidden())
+            if c is not None and c.get("side"):
+                return await self._hidden_target(c, f"{rn[0]} {quote(rn[1][:60])}", reveal, t0)
             if c is not None:
                 x, y = centre(c)
                 f = Found(x, y, f"{rn[0]} {quote(rn[1][:60])}", "list", (time.perf_counter() - t0) * 1000, 1.0)
@@ -1287,15 +1378,26 @@ class LiveAgent:
                 f.rect = rect_of(c)
                 self._timed(f)
                 return f, None
+        t0 = time.perf_counter()
         f = await r.find(desc)
         if f is None:
             return None, f"could not find {desc!r} on screen"
+        if f.hidden is not None:
+            return await self._hidden_target(f.hidden, f.label, reveal, t0)
         self._timed(f)
         return f, None
 
-    async def _target(self, m: re.Match, found: list | None = None) -> tuple[str | None, str | None]:
+    async def _hidden_target(self, c: dict, label: str, reveal: bool, t0: float) -> tuple[Found | None, str | None]:
+        if not reveal:
+            return None, f"{label} is out of view ({c.get('side', '')}): click it to scroll to it first"
+        return await self._reveal(c, label, t0)
+
+    async def _target(
+        self, m: re.Match, found: list | None = None, reveal: bool = False
+    ) -> tuple[str | None, str | None]:
         """One TARGET match as "x y", or an error. `found` collects the
-        element it named (a Found, or None for a raw point)."""
+        element it named (a Found, or None for a raw point). `reveal`: the
+        line clicks, so an element out of view is scrolled into view first."""
         desc, single, quoted_n, n, px, py, at_n, ref = m.groups()
         if px is not None:
             if found is not None:
@@ -1310,9 +1412,9 @@ class LiveAgent:
             return f"{f.x} {f.y}", None
         if desc is not None or single is not None:
             text = re.sub(r"\\(.)", r"\1", desc) if desc is not None else single
-            f, err = await self._described(text)
+            f, err = await self._described(text, reveal)
         else:
-            f, err = await self._numbered(int(quoted_n or n or at_n))
+            f, err = await self._numbered(int(quoted_n or n or at_n), reveal)
         if f is None:
             return None, err
         self._ref(f)
@@ -1328,6 +1430,7 @@ class LiveAgent:
         only_at: int | None = None,
         bare: bool = False,
         found: list | None = None,
+        reveal: bool = False,
     ) -> tuple[str | None, str | None]:
         """Replace each target in `line` (from `start`) with its centre.
         `only_at`: only the target at that index (Guide's point). `bare`: a
@@ -1344,7 +1447,7 @@ class LiveAgent:
                 continue  # inside quoted text
             if only_at is not None and m.start() != only_at:
                 continue
-            xy, err = await self._target(m, found)
+            xy, err = await self._target(m, found, reveal)
             if err:
                 return None, err
             parts.append(line[pos : m.start()] + xy)
@@ -1376,10 +1479,12 @@ class LiveAgent:
         self._ref(f)
         return cx, cy
 
-    async def _resolve_line(self, line: str) -> tuple[str | None, str | None]:
+    async def _resolve_line(self, line: str, *, reveal: bool = False) -> tuple[str | None, str | None]:
         """Replace the targets of a pointer line (#12, @"target", @tN ...)
         with coordinates. Returns (line, error). Other lines (type, press,
-        wait) are never changed: their text is what the user wants typed."""
+        wait) are never changed: their text is what the user wants typed.
+        `reveal` (an act): a click or double click on an element out of view
+        scrolls it into view first."""
         m_verb = _VERB.match(line)
         verb = VERB_ALIASES.get(m_verb.group(1).lower(), m_verb.group(1).lower()) if m_verb else ""
         resolved = line
@@ -1391,6 +1496,7 @@ class LiveAgent:
                 only_at=target_at if verb == "point" else None,
                 # point "instruction" is text for the pointer lane, never a target
                 bare=verb in POINTER,
+                reveal=reveal and verb in REVEAL_VERBS,
             )
             if err:
                 return None, err
@@ -1484,10 +1590,14 @@ class LiveAgent:
                         "done": done,
                         "error": "busy: another action is running (task stop to cancel it)",
                     }
+                # A click on a line listed out of view scrolls it into view
+                # first; only asked for with LIST_OUT_OF_VIEW on.
+                r = getattr(self, "resolver", None)
+                reveal = {"reveal": True} if r is not None and r.lists_out_of_view else {}
                 for line in batch:
                     for attempt in range(STALE_RETRIES + 1):
                         before = self.s.ring.newest()
-                        resolved, err = await self._resolve_line(line.strip())
+                        resolved, err = await self._resolve_line(line.strip(), **reveal)
                         if err:
                             return {"ok": False, "done": done, "error": err}
                         out = await self.s.live_act([resolved])

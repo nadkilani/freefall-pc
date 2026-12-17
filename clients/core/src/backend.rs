@@ -91,6 +91,53 @@ pub trait Accessibility {
     fn front_focus(&mut self) -> FrontFocus {
         FrontFocus::default()
     }
+    /// Whether the reads that follow ([`Accessibility::tree`],
+    /// [`Accessibility::desktop`]) also note what is scrolled out of view,
+    /// for an `ax.query` that asks for it. The session turns it on for that
+    /// one answer only, so frames and their tables read as before. Default:
+    /// this backend notes nothing.
+    fn note_out_of_view(&mut self, _on: bool) {}
+    /// What the last read noted out of view (the bound target's, or the
+    /// window in front's on the whole desktop), nearest to the view first,
+    /// at most [`crate::privacy::MAX_OUT_OF_VIEW`]. Empty when the read was
+    /// not asked to note it.
+    fn out_of_view(&self) -> Vec<OutOfView> {
+        Vec::new()
+    }
+    /// One step towards showing `element`, one of the last read's
+    /// [`Accessibility::out_of_view`] as the table gave it: when it shows
+    /// now, [`Reveal::InView`] with its rectangle read now (pixels of the
+    /// frame that shows `region` at `frame`), and nothing moves; otherwise
+    /// one scroll. Err when it is gone, belongs to another app instance
+    /// than `owner`, or nothing can scroll it. Never moves the pointer and
+    /// never types. Default: this backend scrolls nothing.
+    fn reveal(
+        &mut self,
+        _owner: TargetBinding,
+        _element: &AxElement,
+        _region: [f64; 4],
+        _frame: [u32; 2],
+    ) -> Result<Reveal, String> {
+        Err("this client cannot scroll an element into view".into())
+    }
+}
+
+/// An element a read found scrolled out of view: read as the elements in
+/// view are, without what is under it, and where it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutOfView {
+    pub node: AxNode,
+    /// "above", "below", "left" or "right" of what shows.
+    pub side: &'static str,
+}
+
+/// One step of [`Accessibility::reveal`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reveal {
+    /// It shows, at this rectangle in frame pixels.
+    InView([i64; 4]),
+    /// It did not show yet; one scroll went to the app.
+    Scrolled,
 }
 
 /// [`Accessibility::front_focus`]: `client.state` `frontmost_bundle` and

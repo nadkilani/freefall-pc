@@ -28,9 +28,20 @@ native client (`test_beat`, every 250 ms), so a timeline shows whether
 everything stalled or only the lists. The client's own log is printed only
 when it ends; it is saved to shots/lists/client-log.txt at the end of the run.
 
+Then a second pass, on a worker of its own started with
+FREEFALL_LIST_OUT_OF_VIEW=1, runs Edge, Chrome, Firefox and File Explorer (a
+folder of 150 files): the lists also hold what is scrolled out of view. It
+records how many entries out of view each list holds (none is reported, not
+failed: that app exposes none), the list times against the first pass
+(`list_ms_vs_off`), and whether `click #N` on an entry far below the fold
+scrolled to it and clicked it (`far_click_seen`: the page's status names the
+row, or the file shows in view). `off_pass_unchanged` is false when any list
+of the first pass held a line out of view.
+
 It gates nothing. Every app has its own time limit and closes what it
 opened, a failure in one app never stops the next, the whole run stops after
-eight minutes with what it has, and it always exits 0.
+eight minutes (four more for the second pass) with what it has, and it always
+exits 0.
 
 pc/tests/test_live_apps.py runs the parts that do not need Windows (the
 template filling, the act queue, the reporting) against a stand-in client.
@@ -760,6 +771,7 @@ class Case:
         self.saved = False
         self.start = worker.count()
         self.timelines = []
+        self.profile_suffix = ""  # the switch-on pass starts each browser on a profile of its own
 
     def left(self, cap=None):
         left = max(0.0, self.deadline - time.monotonic())
@@ -1099,10 +1111,15 @@ PAGE = """<!doctype html>
 <p><label for="name">Your name</label> <input id="name" type="text"></p>
 <p><input id="agree" type="checkbox" aria-label="I agree"> <span id="agreetext">I agree</span></p>
 <p><button id="go" type="button">Press me</button> <a href="#bottom">Jump to the end</a></p>
-<ul>%(items)s</ul>
+<ul id="rows">%(items)s</ul>
 <p id="bottom">End of page</p>
 <script>
 var go = document.getElementById("go"), st = document.getElementById("status");
+// One listener on the list, not one per row, so the rows read as before.
+document.getElementById("rows").addEventListener("click", function (e) {
+  var li = e.target.closest("li");
+  if (li) { st.textContent = "Status: " + li.textContent; document.title = "JM Row " + li.textContent; }
+});
 var agree = document.getElementById("agree"), agreetext = document.getElementById("agreetext");
 go.addEventListener("click", function () {
   go.textContent = "Pressed"; st.textContent = "Status: clicked"; document.title = "JM Clicked";
@@ -1215,40 +1232,47 @@ BROWSERS = {
 }
 
 
+def open_page(case, temp, browser, exe, before):
+    """Start the browser on the test page (again with forced accessibility
+    when the page is in no list): the first list that names the page's
+    button, or None."""
+    page = temp / f"jm {browser.name} page.html"  # a space in the path, as real paths have
+    page.write_text(page_html(), encoding="utf-8")
+    url = page.as_uri()
+    listed = lambda t: has(t, "button", "Press me")  # noqa: E731
+    for force in (False, True) if browser.force_retry else (False,):
+        t0 = time.monotonic()
+        after = case.worker.count()
+        profile = temp / f"{browser.name}-profile{'-forced' if force else ''}{case.profile_suffix}"
+        proc = subprocess.Popen(browser.args(exe, url, profile, force), stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, shell=False)
+        track(proc)
+        case.step("launch_forced" if force else "launch", True, detail=f"{exe} {url}")
+        found = case.worker.wait_list(listed, after=after, timeout=case.left(20 if force else 30))
+        step = "page_in_list_forced" if force else "page_in_list"
+        if found is not None:
+            _, t, text = found
+            case.save(text)
+            case.step(step, True, int((t - t0) * 1000), describe_list(text, 4) + f" chars={len(text)}")
+            return text
+        newest = case.worker.newest_list(after)
+        case.save(newest, "(the page's button was in no list; this is the newest list)")
+        front = win().foreground()
+        case.step(step, False, detail=f"foreground={front!r}; newest list: " + describe_list(newest, 10))
+        kill_new(browser.image, before)
+        if case.left() < 15:
+            return None
+    return None
+
+
 def case_browser(case, temp, browser):
     exe = browser.exe()
     if exe is None:
         case.step("present", False, detail=f"absent: {browser.image} not under Program Files, LocalAppData or App Paths")
         return
-    page = temp / f"jm {browser.name} page.html"  # a space in the path, as real paths have
-    page.write_text(page_html(), encoding="utf-8")
-    url = page.as_uri()
     before = pids(browser.image)
-    listed = lambda t: has(t, "button", "Press me")  # noqa: E731
     try:
-        for force in (False, True) if browser.force_retry else (False,):
-            t0 = time.monotonic()
-            after = case.worker.count()
-            profile = temp / f"{browser.name}-profile{'-forced' if force else ''}"
-            proc = subprocess.Popen(browser.args(exe, url, profile, force), stdout=subprocess.DEVNULL,
-                                    stderr=subprocess.DEVNULL, shell=False)
-            track(proc)
-            case.step("launch_forced" if force else "launch", True, detail=f"{exe} {url}")
-            found = case.worker.wait_list(listed, after=after, timeout=case.left(20 if force else 30))
-            step = "page_in_list_forced" if force else "page_in_list"
-            if found is not None:
-                _, t, text = found
-                case.save(text)
-                case.step(step, True, int((t - t0) * 1000), describe_list(text, 4) + f" chars={len(text)}")
-                break
-            newest = case.worker.newest_list(after)
-            case.save(newest, "(the page's button was in no list; this is the newest list)")
-            front = win().foreground()
-            case.step(step, False, detail=f"foreground={front!r}; newest list: " + describe_list(newest, 10))
-            kill_new(browser.image, before)
-            if case.left() < 15:
-                return
-        else:
+        if open_page(case, temp, browser, exe, before) is None:
             return
         click = case.act("click_button", ["click {button:Press me}"])
         if click["ok"]:
@@ -1721,6 +1745,155 @@ CASES = [
 ]
 
 
+# ------------------------------------------------------------ out of view
+# A second pass with FREEFALL_LIST_OUT_OF_VIEW=1 for its worker only: lists
+# also hold what the app has scrolled out of view, and `click #N` on one
+# scrolls it into view first. Browsers and Explorer only, on a worker of its
+# own, after the pass above (whose lists must hold no such line).
+OUT_OF_VIEW_ENV = "FREEFALL_LIST_OUT_OF_VIEW"
+OUT_OF_VIEW_S = 240.0
+OUT_OF_VIEW_MARK = re.compile(r"\((above|below|left|right), out of view\)\s*$")
+EXPLORER_MANY = 150  # files: far more than one Explorer window shows
+# Steps whose ms the two passes share, to compare list times.
+COMPARED = ("page_in_list", "click_seen", "files_listed")
+
+
+def out_of_view_lines(text):
+    """(number, role, name, side) for each list line marked out of view."""
+    out = []
+    for line in (text or "").splitlines():
+        m = OUT_OF_VIEW_MARK.search(line)
+        e = ldt.entries(line)
+        if m and e:
+            out.append((*e[0], m.group(1)))
+    return out
+
+
+def in_view(text, name):
+    """Whether `name` is listed on screen (a line not marked out of view)."""
+    listed = sum(1 for _, _, nm in ldt.entries(text) if nm == name)
+    return listed > sum(1 for _, _, nm, _ in out_of_view_lines(text) if nm == name)
+
+
+def far_below(text, keep=lambda name: True):
+    """The entry out of view furthest below, of those listed: (number, name) or None."""
+    below = [(n, nm) for n, role, nm, side in out_of_view_lines(text) if side == "below" and keep(nm)]
+    return below[-1] if below else None
+
+
+def report_out_of_view(case, text, what):
+    """How many entries out of view the list holds; none is reported, not failed."""
+    hidden = out_of_view_lines(text)
+    sides = {}
+    for *_, side in hidden:
+        sides[side] = sides.get(side, 0) + 1
+    if hidden:
+        detail = f"{len(hidden)} out of view (" + ", ".join(f"{k}:{v}" for k, v in sorted(sides.items())) + ")"
+    else:
+        detail = f"none: {what} exposes nothing out of view here; " + describe_list(text, 4)
+    case.step("out_of_view_listed", True, len(hidden), detail)
+    return hidden
+
+
+def far_click(case, text, keep, seen):
+    """`click #N` on the entry furthest below the fold, then the first list
+    that shows it clicked (`seen(name)`)."""
+    far = far_below(text, keep)
+    if far is None:
+        case.step("far_click", True, detail="skipped: no entry below the fold to click")
+        return
+    n, name = far
+    r = case.act("far_click", [f"click #{n}"], wait_s=15.0)
+    if not r["ok"]:
+        return
+    case.seen("far_click_seen", seen(name), r, timeout=8, show=lambda t: f"{name!r} in view; " + describe_list(t, 3))
+
+
+def case_browser_out_of_view(case, temp, browser):
+    exe = browser.exe()
+    if exe is None:
+        case.step("present", False, detail=f"absent: {browser.image} not under Program Files, LocalAppData or App Paths")
+        return
+    before = pids(browser.image)
+    case.profile_suffix = "-oov"
+    try:
+        text = open_page(case, temp, browser, exe, before)
+        if text is None:
+            return
+        # The first list can come before the page's rows are read.
+        got = case.worker.wait_list(lambda t: bool(out_of_view_lines(t)), after=case.start, timeout=case.left(5))
+        text = got[2] if got else case.worker.newest_list(case.start) or text
+        report_out_of_view(case, text, browser.name)
+        click = case.act("click_button", ["click {button:Press me}"])
+        if click["ok"]:
+            case.seen("click_seen", lambda t: has(t, "button", "Pressed") or "Status: clicked" in t, click)
+        text = case.worker.newest_list(case.start) or text
+        far_click(case, text, lambda nm: bool(ROW.search(nm)),
+                  lambda name: lambda t: f"JM Row {name}" in t or f"Status: {name}" in t)
+    finally:
+        new = kill_new(browser.image, before)
+        case.step("closed", True, detail=f"killed {len(new)} new {browser.image} processes")
+
+
+def case_explorer_out_of_view(case, temp):
+    files = [f"jm-file-{i:03d}.txt" for i in range(EXPLORER_MANY)]
+    folder = make_folder(temp, "jm-explorer-many", files)
+    in_title = lambda t: folder.name.casefold() in t.casefold()  # noqa: E731
+    first = Path(files[0]).stem
+    try:
+        opened = case.act("open", [f"open {q(folder)}"])
+        text = case.seen("files_listed", lambda t: first in t, opened, timeout=20, show=lambda t: describe_list(t, 3))
+        if text is None:
+            return
+        got = case.worker.wait_list(lambda t: bool(out_of_view_lines(t)), after=opened["index"], timeout=case.left(5))
+        text = got[2] if got else text
+        case.save(text)
+        report_out_of_view(case, text, "File Explorer")
+        far_click(case, text, lambda nm: "jm-file-" in nm, lambda name: lambda t: in_view(t, name))
+    finally:
+        closed = win().close(in_title)
+        gone = window_gone(in_title, 5)
+        case.step("closed", gone, detail=f"WM_CLOSE to {closed} window(s); gone={gone}")
+
+
+OUT_OF_VIEW_CASES = [
+    ("edge_oov", lambda case, temp: case_browser_out_of_view(case, temp, BROWSERS["edge"])),
+    ("chrome_oov", lambda case, temp: case_browser_out_of_view(case, temp, BROWSERS["chrome"])),
+    ("firefox_oov", lambda case, temp: case_browser_out_of_view(case, temp, BROWSERS["firefox"])),
+    ("explorer_oov", case_explorer_out_of_view),
+]
+
+
+def lists_of(workers):
+    """Every list the workers saw."""
+    out = []
+    for w in workers:
+        lines = w.out.lines() if getattr(w, "out", None) else []
+        out.extend(w.list_text(line) for line in lines if ldt.kind(line, "test_list"))
+    return out
+
+
+def check_off_pass(report, texts):
+    """The pass with the switch off lists nothing out of view: it must read as
+    it did before the switch existed."""
+    marked = [line for t in texts for line in (t or "").splitlines() if OUT_OF_VIEW_MARK.search(line)]
+    report.add("all", "off_pass_unchanged", not marked, None,
+               f"{len(texts)} lists, none with a line out of view" if not marked
+               else f"{len(marked)} lines out of view with the switch off: " + " / ".join(marked[:3]))
+
+
+def compare_passes(report):
+    """List times with the switch on against off, per app: the steps both
+    passes took (ms from the launch or act to the list that showed it)."""
+    ms = {(app, step): m for app, step, ok, m, _ in report.rows if ok and m is not None}
+    for app, _ in OUT_OF_VIEW_CASES:
+        off_app = app.removesuffix("_oov")
+        parts = [f"{step} on={ms[(app, step)]} off={ms.get((off_app, step), 'n/a')}"
+                 for step in COMPARED if (app, step) in ms]
+        if parts:
+            report.add(app, "list_ms_vs_off", True, None, "; ".join(parts))
+
+
 def client_log_lines(items):
     """The native client's output as the worker logged it when the client
     ended (`freefall_pc: client ...`), without the prefix."""
@@ -1749,7 +1922,7 @@ def save_client_log(report, worker, lists_dir=LISTS_DIR, wait_s=2.0):
                f"stale: " + " / ".join(hits[:5]), limit=600)
 
 
-def main(total_s=TOTAL_S):
+def main(total_s=TOTAL_S, out_of_view_s=OUT_OF_VIEW_S):
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="backslashreplace")
@@ -1767,19 +1940,31 @@ def main(total_s=TOTAL_S):
 
     def overall_limit():
         report.add("all", "time_limit", False, int((time.monotonic() - started) * 1000),
-                   f"stopped after {total_s:.0f} s; what ran is above")
+                   f"stopped after {total_s + out_of_view_s:.0f} s; what ran is above")
         kill_started()
         report.finish()
         sys.stdout.flush()
         os._exit(0)
 
-    timer = threading.Timer(total_s, overall_limit)
+    timer = threading.Timer(total_s + out_of_view_s, overall_limit)
     timer.daemon = True
     timer.start()
     cases = [(name, lambda case, fn=fn: fn(case, temp)) for name, fn in CASES]
+    workers = []
+
+    def make_worker(env=None):
+        workers.append(Worker(env=env))
+        return workers[-1]
+
     try:
-        worker = run_cases(cases, report, Worker, started + total_s)
+        worker = run_cases(cases, report, make_worker, started + total_s)
         save_client_log(report, worker)
+        check_off_pass(report, lists_of(workers))
+        # The same apps with the switch on, for this worker only.
+        env = dict(os.environ, **{OUT_OF_VIEW_ENV: "1"})
+        oov = [(name, lambda case, fn=fn: fn(case, temp)) for name, fn in OUT_OF_VIEW_CASES]
+        run_cases(oov, report, lambda: make_worker(env), time.monotonic() + out_of_view_s)
+        compare_passes(report)
     finally:
         timer.cancel()
         kill_started()

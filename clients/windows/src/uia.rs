@@ -109,6 +109,10 @@ pub mod property {
     /// (`uia::is_dialog`), and one that is not cached reads as "not a dialog".
     /// UIA_IsDialogPropertyId exists from Windows 10 1809 on.
     pub const DIALOG: [i32; 2] = [CLASS_NAME, super::IS_DIALOG];
+
+    /// Cached only by a read that notes what is out of view: a list or
+    /// page that scrolls (`Cached::scrollable`).
+    pub const IS_SCROLL_PATTERN_AVAILABLE: i32 = 30034;
 }
 
 /// A dialog or alert, whose name and text become the `dialog` of every
@@ -274,7 +278,7 @@ impl Budget {
 
 /// One element of a window's cached subtree as the read walks it: the
 /// backend's IUIAutomationElement.
-pub trait Cached: Sized {
+pub trait Cached: Sized + Clone {
     /// UIA_IsOffscreenPropertyId: scrolled or collapsed out of view. None
     /// when it cannot be read.
     fn is_offscreen(&self) -> Option<bool>;
@@ -283,6 +287,150 @@ pub trait Cached: Sized {
     /// BoundingRectangle as `[left, top, width, height]` in screen pixels.
     fn rect(&self) -> [i64; 4];
     fn children(&self) -> impl Iterator<Item = Self>;
+    /// UIA_ControlTypePropertyId, 0 when unknown. Asked only by a read that
+    /// notes what is out of view.
+    fn control_type(&self) -> i32;
+    /// UIA_NamePropertyId, "" when unknown. Asked only by a read that notes
+    /// what is out of view.
+    fn name(&self) -> String;
+    /// UIA_IsScrollPatternAvailablePropertyId: a list or page that scrolls.
+    /// Asked only by a read that notes what is out of view.
+    fn scrollable(&self) -> bool;
+}
+
+/// Where an element scrolled out of view is, from what shows of the list or
+/// page around it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Above,
+    Below,
+    Left,
+    Right,
+}
+
+impl Side {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Side::Above => "above",
+            Side::Below => "below",
+            Side::Left => "left",
+            Side::Right => "right",
+        }
+    }
+}
+
+/// The side of `view` the centre of `rect` lies beyond, and how far beyond
+/// that edge; None when the centre is inside it. Above and below first: a
+/// page scrolls up and down far more often than sideways.
+pub fn side_of(rect: [i64; 4], view: [i64; 4]) -> Option<(Side, i64)> {
+    let (cx, cy) = (rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
+    if cy < view[1] {
+        Some((Side::Above, view[1] - cy))
+    } else if cy >= view[1] + view[3] {
+        Some((Side::Below, cy - (view[1] + view[3]) + 1))
+    } else if cx < view[0] {
+        Some((Side::Left, view[0] - cx))
+    } else if cx >= view[0] + view[2] {
+        Some((Side::Right, cx - (view[0] + view[2]) + 1))
+    } else {
+        None
+    }
+}
+
+/// Controls listed when scrolled out of view: rows, links, buttons and
+/// fields, and the other controls a click acts on. A menu item is not one:
+/// what is out of view in a menu is a closed menu, not a scrolled one.
+pub fn listed_out_of_view(control_type: i32) -> bool {
+    use control::*;
+    matches!(
+        control_type,
+        BUTTON
+            | SPLIT_BUTTON
+            | EDIT
+            | HYPERLINK
+            | LIST_ITEM
+            | TREE_ITEM
+            | DATA_ITEM
+            | CHECK_BOX
+            | RADIO_BUTTON
+            | TAB_ITEM
+            | COMBO_BOX
+    )
+}
+
+/// What opens and closes (a combo box's list, a menu, a split button's
+/// drop-down): what is under it and out of view is closed, never scrolled
+/// away, and no scroll brings it into view.
+fn closes(control_type: i32) -> bool {
+    use control::*;
+    matches!(control_type, COMBO_BOX | MENU | MENU_ITEM | SPLIT_BUTTON)
+}
+
+/// The name an element out of view is listed by: its own, else for a row
+/// with none (a web page's list item) the name of the first text in it.
+pub fn label<E: Cached>(e: &E) -> String {
+    let own = e.name();
+    if !own.trim().is_empty() {
+        return own;
+    }
+    if !matches!(e.control_type(), control::LIST_ITEM | control::TREE_ITEM | control::DATA_ITEM) {
+        return own;
+    }
+    e.children()
+        .take(4)
+        .find(|c| c.control_type() == control::TEXT && !c.name().trim().is_empty())
+        .map(|c| c.name())
+        .unwrap_or(own)
+}
+
+/// What a read that notes it found scrolled out of view: at most `cap`,
+/// nearest to the view first (then in tree order), so a long list costs no
+/// more than its nearest rows.
+pub struct OutOfViewFound<E> {
+    cap: usize,
+    order: usize,
+    found: Vec<(i64, usize, Side, E)>,
+}
+
+impl<E> OutOfViewFound<E> {
+    pub fn new(cap: usize) -> Self {
+        OutOfViewFound {
+            cap,
+            order: 0,
+            found: Vec::new(),
+        }
+    }
+
+    fn offer(&mut self, distance: i64, side: Side, e: E) {
+        let key = (distance, self.order);
+        self.order += 1;
+        if self.cap == 0 {
+            return;
+        }
+        if self.found.len() >= self.cap {
+            match self.found.last() {
+                Some(last) if (last.0, last.1) <= key => return,
+                _ => {
+                    self.found.pop();
+                }
+            }
+        }
+        let at = self.found.partition_point(|f| (f.0, f.1) <= key);
+        self.found.insert(at, (distance, key.1, side, e));
+    }
+
+    pub fn len(&self) -> usize {
+        self.found.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.found.is_empty()
+    }
+
+    /// Nearest first.
+    pub fn into_found(self) -> Vec<(Side, E)> {
+        self.found.into_iter().map(|(_, _, side, e)| (side, e)).collect()
+    }
 }
 
 /// Is an element its provider calls offscreen in view all the same, going by
@@ -314,8 +462,8 @@ fn narrow(view: Option<[i64; 4]>, rect: [i64; 4]) -> Option<[i64; 4]> {
 }
 
 /// A window's cached subtree to the pure structs. `read` reads one element
-/// (told whether it is under a password field); its children are set here.
-/// The root is read with `view` None.
+/// (told whether it is under a password field: then no value or state is
+/// read); its children are set here. The root is read with `view` None.
 ///
 /// An element scrolled or collapsed out of view is not kept: it would be
 /// listed where it is not shown, and a long list scrolled to its end would
@@ -337,30 +485,124 @@ pub fn read_subtree<E: Cached>(
     budget: &mut Budget,
     read: &mut dyn FnMut(&E, bool) -> UiaElement,
 ) -> Option<UiaElement> {
+    let at = At {
+        under_password,
+        depth,
+        view,
+        scrolls: false,
+        closed: false,
+    };
+    walk(e, at, budget, read, &mut None)
+}
+
+/// [`read_subtree`] of a window's root that also notes, in `found`, the
+/// controls scrolled out of view that a scroll can bring back
+/// ([`listed_out_of_view`], with a name, never a password field or anything
+/// under one): those under a list or page that scrolls and is in view, and
+/// not under anything that closes ([`closes`]: a closed combo box's options
+/// are out of view too). They are not kept in the tree, and they cost the
+/// read nothing of its bounds: the walk looks at them already.
+pub fn read_subtree_noting<E: Cached>(
+    e: &E,
+    budget: &mut Budget,
+    read: &mut dyn FnMut(&E, bool) -> UiaElement,
+    found: &mut OutOfViewFound<E>,
+) -> Option<UiaElement> {
+    let at = At {
+        under_password: false,
+        depth: 0,
+        view: None,
+        scrolls: false,
+        closed: false,
+    };
+    walk(e, at, budget, read, &mut Some(found))
+}
+
+/// Where the walk is: under a password field, how deep, what shows of the
+/// elements in view above (`shown`), and for a read that notes what is out
+/// of view, whether a list or page in view above scrolls and whether
+/// something above closes.
+#[derive(Clone, Copy)]
+struct At {
+    under_password: bool,
+    depth: usize,
+    view: Option<[i64; 4]>,
+    scrolls: bool,
+    closed: bool,
+}
+
+fn walk<E: Cached>(
+    e: &E,
+    at: At,
+    budget: &mut Budget,
+    read: &mut dyn FnMut(&E, bool) -> UiaElement,
+    found: &mut Option<&mut OutOfViewFound<E>>,
+) -> Option<UiaElement> {
     budget.seen += 1;
     let rect = e.rect();
-    let in_view = depth == 0 || e.is_offscreen() != Some(true) || shown(rect, view);
+    let in_view = at.depth == 0 || e.is_offscreen() != Some(true) || shown(rect, at.view);
+    // Only a read that notes what is out of view asks more of an element.
+    let (mut scrolls, mut closed) = (at.scrolls, at.closed);
+    let control_type = if found.is_some() {
+        let c = e.control_type();
+        scrolls |= in_view && (c == control::DOCUMENT || e.scrollable());
+        closed |= closes(c);
+        c
+    } else {
+        0
+    };
     // A visible descendant needs its ancestors too. Reserve this slot
     // before walking the children and return it if the branch is dropped.
     budget.kept += 1;
     let mut children = Vec::new();
-    if depth < MAX_DEPTH && !budget.spent() {
-        let under = under_password || e.is_password();
-        let view = if in_view { narrow(view, rect) } else { view };
+    if at.depth < MAX_DEPTH && !budget.spent() {
+        let under = at.under_password || e.is_password();
+        let next = At {
+            under_password: under,
+            depth: at.depth + 1,
+            view: if in_view { narrow(at.view, rect) } else { at.view },
+            scrolls,
+            closed,
+        };
         for c in e.children() {
             if budget.spent() {
                 break;
             }
-            children.extend(read_subtree(&c, under, depth + 1, view, budget, read));
+            children.extend(walk(&c, next, budget, read, found));
         }
     }
     if !in_view && children.is_empty() {
         budget.kept -= 1;
+        if let Some(f) = found.as_deref_mut()
+            && at.scrolls
+            && !at.closed
+            && !at.under_password
+            && listed_out_of_view(control_type)
+            && rect[2] > 1
+            && rect[3] > 1
+            && let Some(view) = at.view
+            && let Some((side, distance)) = side_of(rect, view)
+            && !e.is_password()
+            && !label(e).trim().is_empty()
+        {
+            f.offer(distance, side, e.clone());
+        }
         return None;
     }
-    let mut out = read(e, under_password);
+    let mut out = read(e, at.under_password);
     out.children = children;
     Some(out)
+}
+
+/// How many elements above one being revealed are asked for a scroll
+/// pattern.
+pub const REVEAL_DEPTH: usize = 16;
+
+/// Whether an element being revealed shows now: UI Automation no longer
+/// calls it offscreen, it has a size, and its centre is on the frame.
+pub fn revealed(offscreen: bool, rect: [i64; 4], frame: [u32; 2]) -> bool {
+    let (cx, cy) = (rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
+    !offscreen && rect[2] > 1 && rect[3] > 1 && cx >= 0 && cy >= 0 && cx < frame[0] as i64 && cy < frame[1] as i64
 }
 
 fn non_empty(s: &str) -> Option<String> {
@@ -693,7 +935,7 @@ pub fn focus_report(focused: &FocusNode, ancestors: &[FocusNode], dialog_texts: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use freefall_client_core::privacy::element_table;
+    use freefall_client_core::privacy::{MAX_OUT_OF_VIEW, element_table};
 
     fn node(control_type: i32, name: &str) -> FocusNode {
         FocusNode {
@@ -1658,8 +1900,23 @@ mod tests {
         name: String,
         offscreen: Option<bool>,
         password: bool,
+        scrollable: bool,
         rect: [i64; 4],
         children: Vec<Fake>,
+    }
+
+    thread_local! {
+        /// How often a read asked an element what only a read that notes
+        /// what is out of view asks.
+        static NOTING_ASKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    }
+
+    fn noting_asked() -> u32 {
+        NOTING_ASKS.with(|c| c.get())
+    }
+
+    fn asked() {
+        NOTING_ASKS.with(|c| c.set(c.get() + 1));
     }
 
     impl Cached for &Fake {
@@ -1674,6 +1931,18 @@ mod tests {
         }
         fn children(&self) -> impl Iterator<Item = Self> {
             self.children.iter()
+        }
+        fn control_type(&self) -> i32 {
+            asked();
+            self.control_type
+        }
+        fn name(&self) -> String {
+            asked();
+            self.name.clone()
+        }
+        fn scrollable(&self) -> bool {
+            asked();
+            self.scrollable
         }
     }
 
@@ -2040,5 +2309,172 @@ mod tests {
             deep = fake(GROUP, "Group", [0, 0, 10, 10], vec![deep]);
         }
         assert_eq!(read_fake(&deep).1.kept, MAX_DEPTH + 1);
+    }
+
+    /// One read of a window that notes what is out of view: the tree as
+    /// `read_fake` gives it, and what was noted (side and name, nearest
+    /// first).
+    fn read_noting(root: &Fake) -> (UiaElement, Budget, Vec<(Side, String)>) {
+        let mut budget = Budget::default();
+        let mut found = OutOfViewFound::new(MAX_OUT_OF_VIEW);
+        let e = read_subtree_noting(
+            &root,
+            &mut budget,
+            &mut |e: &&Fake, _| UiaElement {
+                control_type: e.control_type,
+                name: e.name.clone(),
+                is_enabled: true,
+                is_password: e.password,
+                process_id: 10,
+                rect: e.rect,
+                ..Default::default()
+            },
+            &mut found,
+        )
+        .expect("a window's root is always kept");
+        let noted = found.into_found().into_iter().map(|(side, e)| (side, label(&e))).collect();
+        (e, budget, noted)
+    }
+
+    /// A page of `n` links "Entry i", 30 pixels apart from `top`, in a
+    /// browser window 800 high whose page shows from y 90.
+    fn long_page(n: i64, top: i64) -> Fake {
+        let entries = (0..n)
+            .map(|i| {
+                let rect = [20, top + 30 * i, 200, 20];
+                let link = fake(control::HYPERLINK, &format!("Entry {i}"), rect, vec![]);
+                if rect[1] + 10 < 90 || rect[1] + 10 >= 800 { out(link) } else { link }
+            })
+            .collect();
+        fake(
+            control::WINDOW,
+            "Example - Browser",
+            [0, 0, 1280, 800],
+            vec![
+                fake(control::BUTTON, "Back", [8, 40, 32, 32], vec![]),
+                fake(control::DOCUMENT, "Example", [0, 90, 1280, 710], entries),
+            ],
+        )
+    }
+
+    #[test]
+    fn a_read_that_is_not_asked_notes_nothing_and_asks_nothing_more() {
+        let page = long_page(200, -1000);
+        let before = noting_asked();
+        let (e, budget, _) = read_fake(&page);
+        assert_eq!(noting_asked(), before, "a plain read asks no element more than before");
+        // The same tree, and the same use of its bounds, as a read that notes.
+        let (noted, noted_budget, found) = read_noting(&page);
+        assert_eq!(format!("{e:?}"), format!("{noted:?}"));
+        assert_eq!(budget, noted_budget);
+        assert!(!found.is_empty());
+        let shown = listed_rows(&e, [1280, 800]);
+        assert_eq!(shown.first().map(String::as_str), Some("button Back"));
+        assert!(shown.iter().all(|r| !r.starts_with("link ") || r.starts_with("link Entry ")));
+    }
+
+    #[test]
+    fn what_is_scrolled_away_is_noted_nearest_first_with_its_side_and_capped() {
+        // Entries 0 to 35 are above the page's view, 60 and on below it.
+        let (e, _, noted) = read_noting(&long_page(400, -1000));
+        let rows = listed_rows(&e, [1280, 800]);
+        assert!(rows.contains(&"link Entry 36".to_string()) && !rows.contains(&"link Entry 35".to_string()));
+        assert_eq!(noted.len(), MAX_OUT_OF_VIEW);
+        // Nearest first, each side in its own order.
+        assert_eq!(noted[0], (Side::Below, "Entry 60".to_string()));
+        assert_eq!(noted[1], (Side::Above, "Entry 35".to_string()));
+        let below: Vec<&str> = noted.iter().filter(|(s, _)| *s == Side::Below).map(|(_, n)| n.as_str()).collect();
+        assert_eq!(below[..3], ["Entry 60", "Entry 61", "Entry 62"]);
+        let above: Vec<&str> = noted.iter().filter(|(s, _)| *s == Side::Above).map(|(_, n)| n.as_str()).collect();
+        assert_eq!(above[..3], ["Entry 35", "Entry 34", "Entry 33"]);
+        // A cap of 0 keeps nothing, a short page everything.
+        let mut none = OutOfViewFound::new(0);
+        none.offer(1, Side::Below, ());
+        assert!(none.is_empty());
+        let (_, _, few) = read_noting(&long_page(30, -100));
+        assert_eq!(few.len(), 6, "{few:?}");
+    }
+
+    #[test]
+    fn a_long_list_scrolled_to_its_end_notes_the_rows_just_above_it() {
+        let rows = (0..4000i64)
+            .map(|i| {
+                let (name, rect) = (format!("Row {i}"), [20, 100 + (i - 3990) * 20, 300, 20]);
+                let row = fake(control::LIST_ITEM, "", rect, vec![fake(control::TEXT, &name, rect, vec![])]);
+                if i < 3990 { out(row) } else { row }
+            })
+            .collect();
+        let list = Fake {
+            scrollable: true,
+            ..fake(LIST, "Items", [20, 100, 300, 200], rows)
+        };
+        let window = fake(control::WINDOW, "Picker", [0, 0, 1280, 800], vec![list]);
+        let (_, plain, _) = read_fake(&window);
+        let (_, budget, noted) = read_noting(&window);
+        assert_eq!(budget, plain, "noting keeps the read's bounds");
+        assert_eq!(noted.len(), MAX_OUT_OF_VIEW);
+        // A row with no name of its own is named by its text.
+        assert_eq!(noted[0], (Side::Above, "Row 3989".to_string()));
+        assert_eq!(noted[MAX_OUT_OF_VIEW - 1], (Side::Above, format!("Row {}", 3990 - MAX_OUT_OF_VIEW)));
+    }
+
+    #[test]
+    fn out_of_view_notes_keep_the_privacy_rules_and_skip_what_is_closed() {
+        let below = |control_type, name: &str, y| out(fake(control_type, name, [20, y, 200, 20], vec![]));
+        let mut secret = below(control::EDIT, "Password", 900);
+        secret.password = true;
+        let vault = Fake {
+            password: true,
+            ..out(fake(GROUP, "Vault", [0, 950, 400, 100], vec![below(control::BUTTON, "Reveal", 960)]))
+        };
+        let unnamed = out(fake(control::LIST_ITEM, "", [20, 1000, 200, 20], vec![]));
+        let combo = fake(
+            control::COMBO_BOX,
+            "Country",
+            [20, 300, 200, 24],
+            vec![out(fake(
+                LIST,
+                "Countries",
+                [20, 324, 200, 400],
+                vec![below(control::LIST_ITEM, "Albania", 900)],
+            ))],
+        );
+        let page = fake(
+            control::DOCUMENT,
+            "Example",
+            [0, 90, 1280, 710],
+            vec![
+                combo,
+                secret,
+                vault,
+                unnamed,
+                below(control::TEXT, "Footer text", 1100),
+                below(control::BUTTON, "Zebra settings", 1200),
+            ],
+        );
+        // A pane that does not scroll: what is beyond it is not noted.
+        let pane = fake(GROUP, "Pane", [900, 90, 300, 300], vec![below(control::BUTTON, "Clipped", 500)]);
+        let window = fake(control::WINDOW, "Example - Browser", [0, 0, 1280, 800], vec![page, pane]);
+        let (_, _, noted) = read_noting(&window);
+        assert_eq!(noted, [(Side::Below, "Zebra settings".to_string())]);
+    }
+
+    #[test]
+    fn a_revealed_element_shows_only_when_not_offscreen_sized_and_on_the_frame() {
+        assert!(revealed(false, [20, 420, 300, 24], [1280, 800]));
+        assert!(!revealed(true, [20, 420, 300, 24], [1280, 800]), "still called offscreen");
+        assert!(!revealed(false, [20, 1400, 300, 24], [1280, 800]), "below the frame");
+        assert!(!revealed(false, [20, -100, 300, 24], [1280, 800]), "above the frame");
+        assert!(!revealed(false, [20, 420, 1, 24], [1280, 800]), "no size");
+    }
+
+    #[test]
+    fn a_side_is_told_by_the_centre_of_the_box() {
+        let view = [0, 100, 400, 300];
+        assert_eq!(side_of([10, 0, 10, 20], view), Some((Side::Above, 90)));
+        assert_eq!(side_of([10, 395, 10, 20], view), Some((Side::Below, 6)));
+        assert_eq!(side_of([-50, 200, 10, 20], view), Some((Side::Left, 45)));
+        assert_eq!(side_of([500, 200, 10, 20], view), Some((Side::Right, 106)));
+        assert_eq!(side_of([10, 200, 10, 20], view), None);
     }
 }

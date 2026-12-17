@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends, FrontFocus};
+use crate::backend::{AxAction, Backends, FrontFocus, Reveal};
 use crate::geometry::{self, Placement};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
@@ -96,6 +96,21 @@ const FOCUS_ID_LIMIT: usize = 200;
 /// The pointer is compared this coarsely, to keep traffic low (as on macOS).
 const POINTER_STEP: f64 = 50.0;
 const KEEP_TABLES: usize = 8;
+/// Steps an `ax.query` `reveal` takes at most: each one scroll or one look
+/// at where the element is now.
+pub const REVEAL_TRIES: u32 = 8;
+/// The wait after each step of a reveal, for the app to scroll and its
+/// accessibility tree to follow.
+pub const REVEAL_SETTLE: Duration = Duration::from_millis(120);
+
+/// What one `ax.query` read (`Client::read_for_query`).
+struct QueryRead {
+    elements: Vec<AxElement>,
+    frame: Option<[u32; 2]>,
+    unreadable: bool,
+    out_of_view: Option<Vec<AxElement>>,
+    owner: Option<TargetBinding>,
+}
 /// After the window in front changes on the whole desktop, frames (and the
 /// element table with each) go out at the fastest rate for this long: an
 /// app that just opened fills in its window over the next moments.
@@ -756,19 +771,137 @@ impl<T: Transport> Client<T> {
     /// window in front gave any element. A failed read gives an empty
     /// table, so the brain never keeps the last window's.
     fn read_desktop(&mut self, region: [f64; 4], size: [u32; 2]) -> (Vec<AxElement>, bool, bool) {
+        let (elements, truncated, front, _) = self.read_desktop_of(region, size);
+        (elements, truncated, front)
+    }
+
+    /// [`Client::read_desktop`], and the app instance of the window in
+    /// front when one was read.
+    fn read_desktop_of(
+        &mut self,
+        region: [f64; 4],
+        size: [u32; 2],
+    ) -> (Vec<AxElement>, bool, bool, Option<TargetBinding>) {
         match self.b.ax.desktop(region, size) {
             Ok(tree) => {
                 if let Some(why) = &tree.front_refused {
                     self.log.push(format!("window in front not read: {why}"));
                 }
                 let (elements, truncated, front_rows) = privacy::desktop_table(&tree.roots, &tree.hidden, size);
-                (elements, truncated, front_rows > 0)
+                let owner = tree.roots.iter().find(|r| r.front).map(|r| r.owner);
+                (elements, truncated, front_rows > 0, owner)
             }
             Err(why) => {
                 self.log.push(format!("no table: {why}"));
-                (Vec::new(), false, false)
+                (Vec::new(), false, false, None)
             }
         }
+    }
+
+    /// What an `ax.query` answers: the elements of the bound target (on
+    /// the whole desktop, of the window in front and the taskbar), the
+    /// frame size, whether the window in front could not be read, and,
+    /// when `out_of_view` asks, what is scrolled out of view and whose it
+    /// is. Only that question has the backend note what is out of view, so
+    /// the tables sent with frames are read as before.
+    fn read_for_query(&mut self, last: Option<Mapping>, out_of_view: bool) -> QueryRead {
+        if out_of_view {
+            self.b.ax.note_out_of_view(true);
+        }
+        let (elements, frame, unreadable, owner) = match (self.binding(), last) {
+            (Some(target), Some(m)) => {
+                // A failed read answers with no elements, not the end of the session.
+                let tree = self.b.ax.tree(target, m.region, m.frame).unwrap_or_else(|why| {
+                    self.log.push(format!("no elements: {why}"));
+                    Vec::new()
+                });
+                (privacy::element_table(&tree, target, m.frame).0, Some(m.frame), false, Some(target))
+            }
+            (Some(_), None) => (Vec::new(), None, false, None),
+            (None, Some(m)) if self.desktop_elements() => {
+                let (elements, _, front, owner) = self.read_desktop_of(m.region, m.frame);
+                (elements, Some(m.frame), !front, owner)
+            }
+            (None, _) => (Vec::new(), None, true, None),
+        };
+        let hidden = out_of_view.then(|| {
+            let found = self.b.ax.out_of_view();
+            self.b.ax.note_out_of_view(false);
+            owner.map(|o| privacy::out_of_view_table(&found, o)).unwrap_or_default()
+        });
+        QueryRead {
+            elements,
+            frame,
+            unreadable,
+            out_of_view: hidden,
+            owner,
+        }
+    }
+
+    /// `ax.query` `reveal`: scroll `want`, one of an earlier answer's
+    /// `out_of_view`, into view and wait until it holds still there. It is
+    /// found again in a fresh read by role and names, nearest to where it
+    /// was; one that shows already (the person scrolled) is answered as it
+    /// is when it is the only one of its kind. Then at most
+    /// [`REVEAL_TRIES`] steps, each asking the user monitor first as a
+    /// paced line does: Esc twice or the person's own input ends it. Never
+    /// in Dry run or Guide, never while frames are held. Ok: the element
+    /// with its rectangle read after the last scroll settled.
+    fn reveal(&mut self, want: &AxElement, last: Option<Mapping>) -> Result<AxElement, String> {
+        const NOTHING: &str = "nothing was clicked";
+        if self.cfg.mode.posts_nothing() {
+            return Err(format!("this mode never scrolls the app: {NOTHING}"));
+        }
+        if self.stopped {
+            return Err(format!("stopped by the user: {NOTHING}"));
+        }
+        if self.hold.is_some() {
+            return Err(format!("the screen is held: {NOTHING}"));
+        }
+        let m = last.ok_or_else(|| format!("no frame yet: {NOTHING}"))?;
+        let read = self.read_for_query(Some(m), true);
+        let same = |e: &&AxElement| {
+            e.role == want.role
+                && (&e.title, &e.label, &e.placeholder, &e.id) == (&want.title, &want.label, &want.placeholder, &want.id)
+        };
+        let hidden = read.out_of_view.unwrap_or_default();
+        let Some(el) = hidden
+            .iter()
+            .filter(same)
+            .min_by_key(|e| (e.x - want.x).abs() + (e.y - want.y).abs())
+            .cloned()
+        else {
+            let mut shown = read.elements.iter().filter(same);
+            return match (shown.next(), shown.next()) {
+                (Some(e), None) => Ok(AxElement { n: None, ..e.clone() }),
+                (Some(_), Some(_)) => Err(format!("more than one of it shows now: {NOTHING}")),
+                _ => Err(format!("it is no longer in the app: {NOTHING}")),
+            };
+        };
+        let owner = read.owner.ok_or_else(|| format!("no app to scroll: {NOTHING}"))?;
+        let mut settled: Option<[i64; 4]> = None;
+        for _ in 0..REVEAL_TRIES {
+            if self.poll_user()? != Decision::Ignore || self.stopped {
+                return Err(format!("stopped by the user's own input: {NOTHING}"));
+            }
+            match self.b.ax.reveal(owner, &el, m.region, m.frame) {
+                Ok(Reveal::InView(r)) if settled == Some(r) => {
+                    return Ok(AxElement {
+                        side: None,
+                        x: r[0],
+                        y: r[1],
+                        w: r[2],
+                        h: r[3],
+                        ..el
+                    });
+                }
+                Ok(Reveal::InView(r)) => settled = Some(r),
+                Ok(Reveal::Scrolled) => settled = None,
+                Err(why) => return Err(format!("{why}: {NOTHING}")),
+            }
+            (self.sleeper)(REVEAL_SETTLE);
+        }
+        Err(format!("not in view after {REVEAL_TRIES} tries: {NOTHING}"))
     }
 
     fn send_desktop_table(&mut self, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
@@ -906,22 +1039,17 @@ impl<T: Transport> Client<T> {
                 // app's own window); otherwise nothing, and the answer says
                 // so, so the brain does not ask again.
                 let last = self.frames.back().map(|(_, m)| *m);
-                let (elements, frame, unreadable) = match (self.binding(), last) {
-                    (Some(target), Some(m)) => {
-                        // A failed read answers with no elements, not the end of the session.
-                        let tree = self.b.ax.tree(target, m.region, m.frame).unwrap_or_else(|why| {
-                            self.log.push(format!("no elements: {why}"));
-                            Vec::new()
-                        });
-                        (privacy::element_table(&tree, target, m.frame).0, Some(m.frame), false)
+                let (mut revealed, mut reveal_error) = (None, None);
+                if let Some(want) = &q.reveal {
+                    match self.reveal(want, last) {
+                        Ok(e) => revealed = Some(Box::new(e)),
+                        Err(why) => reveal_error = Some(why),
                     }
-                    (Some(_), None) => (Vec::new(), None, false),
-                    (None, Some(m)) if self.desktop_elements() => {
-                        let (elements, _, front) = self.read_desktop(m.region, m.frame);
-                        (elements, Some(m.frame), !front)
-                    }
-                    (None, _) => (Vec::new(), None, true),
-                };
+                }
+                // What is out of view only when asked, and read after a
+                // reveal: the answer shows the app as it is now.
+                let asked = q.out_of_view == Some(true) || q.reveal.is_some();
+                let read = self.read_for_query(last, asked);
                 let app = match &self.cfg.scope {
                     CaptureScope::Private { name, .. } => Some(name.clone()),
                     CaptureScope::FullScreen { .. } => None,
@@ -931,9 +1059,12 @@ impl<T: Transport> Client<T> {
                     &AxResult {
                         query_id: q.query_id.clone(),
                         app,
-                        elements,
-                        frame,
-                        unreadable: unreadable.then_some(true),
+                        elements: read.elements,
+                        frame: read.frame,
+                        unreadable: read.unreadable.then_some(true),
+                        out_of_view: read.out_of_view,
+                        revealed,
+                        reveal_error,
                     },
                 )?;
             }

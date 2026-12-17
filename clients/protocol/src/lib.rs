@@ -338,6 +338,10 @@ pub struct AxElement {
     /// safety gate; omitted outside a dialog.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dialog: Option<String>,
+    /// Only in `AxResult::out_of_view`: where the element is, scrolled out
+    /// of view ("above", "below", "left" or "right").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<String>,
     pub x: i64,
     pub y: i64,
     pub w: i64,
@@ -370,6 +374,18 @@ pub struct AxResult {
     /// `elements` may still hold the taskbar's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreadable: Option<bool>,
+    /// Only when the query asked for it (`AxQuery::out_of_view`): the
+    /// controls of the same app scrolled out of view, nearest first, each
+    /// with its `side`, never numbered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_of_view: Option<Vec<AxElement>>,
+    /// Only for `AxQuery::reveal`: the element once scrolled into view, its
+    /// rectangle read again after the scroll settled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revealed: Option<Box<AxElement>>,
+    /// Only for `AxQuery::reveal`: why it could not be brought into view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reveal_error: Option<String>,
 }
 
 // ------------------------------------------------------------------ brain -> client
@@ -461,6 +477,13 @@ pub struct AxQuery {
     pub query_id: String,
     #[serde(default)]
     pub app: Option<String>,
+    /// Also answer what is scrolled out of view (`AxResult::out_of_view`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_of_view: Option<bool>,
+    /// Scroll this element, from an earlier answer's `out_of_view`, into
+    /// view before reading (`AxResult::revealed` or `reveal_error`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reveal: Option<Box<AxElement>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
