@@ -316,6 +316,28 @@ def test_large_recipe_file_joiner_and_literal_placeholder(tmp_path):
     ""","RecipeFormat.cs")
 
 
+def test_recall_keeps_ranked_results_and_honors_cancellation(tmp_path):
+    run_checks(tmp_path, r"""
+        var file=Path.Combine(folder,"Team Review.txt");
+        var entries=Enumerable.Repeat("Maya",200).Concat(Enumerable.Repeat("Review Maya",30))
+            .Concat(new[]{"Team Maya review","Team MAYA review due","team maya review"});
+        File.WriteAllText(file,"\r\n"+String.Join("\r",entries));
+        int missed;
+        var hits=SourceLine.Search(new[]{file},"review team Maya maya",false,out missed);
+        Expect(missed==0 && hits.Length==20);
+        Expect(hits.Take(3).All(h=>h.Score==3) && hits[0].Line==232);
+        Expect(hits[3].Score==2 && hits[3].Line==202 && hits.Last().Line==218);
+        Expect(SourceLine.Search(new[]{file},"team",true,out missed).Single().Line==233);
+        File.WriteAllText(file,String.Join("\n",Enumerable.Repeat("Team Review",40)));
+        hits=SourceLine.Search(new[]{file},"review team",false,out missed);
+        Expect(hits.Length==20 && hits.Last().Line==20);
+        bool stopped=false;
+        try{SourceLine.Search(new[]{file},"team",false,out missed,new System.Threading.CancellationToken(true));}
+        catch(OperationCanceledException){stopped=true;}
+        Expect(stopped);
+    """)
+
+
 def test_recall_ranks_late_matches_and_distinguishes_duplicate_names(tmp_path):
     run_checks(tmp_path, r"""
         var a=Path.Combine(folder,"review.txt");
