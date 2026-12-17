@@ -38,8 +38,8 @@ use windows::Win32::UI::Accessibility::{
     UIA_IsDialogPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GW_OWNER, GetForegroundWindow, GetWindow, IsHungAppWindow, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
-    WM_GETTEXTLENGTH,
+    GW_OWNER, GWL_STYLE, GetForegroundWindow, GetWindow, GetWindowLongW, IsHungAppWindow, SMTO_ABORTIFHUNG,
+    SendMessageTimeoutW, WM_GETTEXTLENGTH,
 };
 use windows::core::{BSTR, Interface};
 
@@ -328,10 +328,22 @@ impl WinAx {
                 is_password: e.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true), // unknown: treat as secret
                 is_dialog: flag(e, uia::IS_DIALOG),
                 has_text_pattern: flag(e, uia::IS_TEXT_PATTERN_AVAILABLE),
+                ..Default::default()
             };
             let focused = self.uia.GetFocusedElement().ok()?;
             if !own(&focused) {
                 return None;
+            }
+            let mut me = node(&focused);
+            // Its id and whether it takes several lines: never read for a
+            // password field. A classic edit window's style says; its
+            // window is the focused element's own, so of the same process.
+            if !me.is_password {
+                me.automation_id = focused.CurrentAutomationId().map(|s| s.to_string()).unwrap_or_default();
+                let window = focused.CurrentNativeWindowHandle().ok().filter(|h| !h.is_invalid());
+                let class = window.map(probe::class_name);
+                let style = window.map(|h| GetWindowLongW(h, GWL_STYLE) as u32);
+                me.multiline = uia::multiline(me.control_type, class.as_deref(), style);
             }
             let walker = self.uia.ControlViewWalker().ok()?;
             let mut above: Vec<IUIAutomationElement> = Vec::new();
@@ -363,7 +375,7 @@ impl WinAx {
                     }
                 }
             }
-            Some(uia::focus_report(&node(&focused), &nodes, &texts))
+            Some(uia::focus_report(&me, &nodes, &texts))
         }
     }
 }
