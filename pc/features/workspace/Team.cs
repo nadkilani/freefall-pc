@@ -30,21 +30,43 @@ partial class Desktop {
             var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
             DockTop(pane,Ui.Text("Check sources",Theme.SayLarge,Token.Ink));
             DockTop(pane,Ui.FactLine("Line numbers show exact matches after trimming spaces. Check other wording and numbers against the original brief. A match does not verify a claim."));
+            var filters=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};
+            var group=Ui.Choice("Filter results",new[]{"All lines","Changed wording","New figures","Exact matches"});
+            var role=Ui.Choice("Filter by task",new[]{"All tasks"}.Concat(lanes.Select(l=>l.Role)));
+            group.Margin=Theme.After;role.Margin=Theme.Before;
+            filters.Children.Add(group);filters.Children.Add(role);DockTop(pane,filters);
+            var count=Ui.FactLine();DockTop(pane,count);
             var split=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};
             var close=Ui.Secondary("Back to results","Back to results",delegate{view.Close();});
             close.HorizontalAlignment=HorizontalAlignment.Right;close.Margin=Theme.Above;
             DockPanel.SetDock(close,Dock.Bottom);pane.Children.Add(close);
             pane.Children.Add(split);
-            string results=String.Join("\r\n",lanes.Where(l=>!String.IsNullOrWhiteSpace(l.Output.Text))
-                .Select(l=>l.Role+"\r\n"+evidence.Review(l.Output.Text)));
+            var results=ReadBox("Results to review","");
+            Action show=delegate{
+                if(group.SelectedIndex<0 || role.SelectedIndex<0)return;
+                var parts=new List<string>();
+                int total=0;
+                for(int i=0;i<lanes.Count;i++){
+                    if(role.SelectedIndex!=0 && role.SelectedIndex!=i+1)continue;
+                    int lines;
+                    string text=evidence.Review(lanes[i].Output.Text,(BriefEvidence.Filter)group.SelectedIndex,out lines);
+                    if(lines==0)continue;
+                    parts.Add(lanes[i].Role+"\r\n"+text);
+                    total+=lines;
+                }
+                results.Text=String.Join("\r\n",parts);results.ScrollToHome();
+                count.Text=total==0?"No lines match these filters.":total==1?"1 line shown":total+" lines shown";
+            };
+            group.SelectionChanged+=delegate{show();};role.SelectionChanged+=delegate{show();};
+            group.SelectedIndex=role.SelectedIndex=0;
             foreach(bool right in new[]{false,true}){
                 var col=new DockPanel{Margin=right?Theme.Before:Theme.After};split.Children.Add(col);
                 var caption=right?"Results to review":"Brief used for this run";
                 DockTop(col,Ui.FactLine(caption));
-                col.Children.Add(ReadBox(caption,right?results:evidence.Numbered));
+                col.Children.Add(right?results:ReadBox(caption,evidence.Numbered));
             }
             if(teamTest!=null && host.testing){
-                if(!results.Contains("Line 2") || evidence.Numbered.Contains("Changed after the team finished"))
+                if(!results.Text.Contains("Line 2") || evidence.Numbered.Contains("Changed after the team finished"))
                     throw new InvalidOperationException("Review lost the original brief");
                 view.ContentRendered+=delegate{host.Snapshot("workspace-review",view);view.Close();};
             }

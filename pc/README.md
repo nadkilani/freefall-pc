@@ -268,6 +268,8 @@ Open **Workspace** at the top of the window while no task is running. The previe
 
 To use your own server, first choose Ollama or LM Studio in Settings and enter the model name. Team supports HTTP on 127.0.0.1 or localhost with a /v1 base path. It shows the destination port before you approve. Choose the server in Team, check the input and edit the three instructions. Each worker sends the brief and its own instruction. A server can forward text or process requests sequentially. Check how yours is configured. The app sends no screen images, history or keys in this mode.
 
+In **Team**, choose **Check sources** and select **New figures** to see lines containing numbers absent from the original brief. **Changed wording** shows all lines without an exact match, including lines with new figures. **Exact matches** shows the first source line for each match. Filter by task to review one result at a time. These filters leave the draft and results unchanged.
+
 The three text workers run as your Windows account. They have no desktop-control tools. Their outputs are editable text. Stop closes the selected client process. A server that already received a request might still finish it. There are no guest operating systems or unattended jobs in this preview.
 
 ### Data controls
