@@ -10,7 +10,6 @@
 //! or brings it forward: the session stays bound to the app the person
 //! shared, whatever opens.
 
-use std::sync::mpsc;
 use std::time::Duration;
 
 use freefall_client_core::open::{KnownFolder, NOT_FOUND, OpenTarget};
@@ -36,24 +35,24 @@ const LIMIT: Duration = Duration::from_secs(5);
 /// Open what the rules allowed. Returns `observed.via`.
 pub fn open(target: &OpenTarget) -> Result<&'static str, String> {
     let target = target.clone();
-    on_shell_thread(move || open_target(&target))?
+    on_shell_thread(move |wanted| open_target(&target, wanted))?
 }
 
-fn open_target(target: &OpenTarget) -> Result<&'static str, String> {
+fn open_target(target: &OpenTarget, wanted: &dyn Fn() -> bool) -> Result<&'static str, String> {
     match target {
         OpenTarget::App { name } => {
             let id = open::pick_app(name, &entries())?;
-            shell_open(&format!("shell:AppsFolder\\{id}"))
+            shell_open(&format!("shell:AppsFolder\\{id}"), wanted)
         }
-        OpenTarget::Known { folder } => folder_open(&known_folder(*folder).ok_or(NOT_FOUND)?),
-        OpenTarget::Folder { path } => folder_open(path),
-        OpenTarget::Link { url } => shell_open(url),
+        OpenTarget::Known { folder } => folder_open(&known_folder(*folder).ok_or(NOT_FOUND)?, wanted),
+        OpenTarget::Folder { path } => folder_open(path, wanted),
+        OpenTarget::Link { url } => shell_open(url, wanted),
     }
 }
 
 /// An existing folder on a local drive, still local once junctions are
 /// followed, shown in Explorer.
-fn folder_open(path: &str) -> Result<&'static str, String> {
+fn folder_open(path: &str, wanted: &dyn Fn() -> bool) -> Result<&'static str, String> {
     let path = open::local_folder(path)?;
     let p = std::path::Path::new(&path);
     if !p.is_dir() {
@@ -63,12 +62,16 @@ fn folder_open(path: &str) -> Result<&'static str, String> {
     if !open::still_local(&canonical.to_string_lossy()) {
         return Err("open_refused: that folder is not on a local drive".into());
     }
-    shell_open(&path)
+    shell_open(&path, wanted)
 }
 
 /// ShellExecuteExW with the default verb and no parameters: no argument
-/// ever comes from the model.
-fn shell_open(file: &str) -> Result<&'static str, String> {
+/// ever comes from the model. Nothing opens once the session gave up
+/// waiting (it already reported open_timeout).
+fn shell_open(file: &str, wanted: &dyn Fn() -> bool) -> Result<&'static str, String> {
+    if !wanted() {
+        return Err("open_timeout: Windows took too long to open it".into());
+    }
     let file = HSTRING::from(file);
     let mut info = SHELLEXECUTEINFOW {
         cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -83,18 +86,19 @@ fn shell_open(file: &str) -> Result<&'static str, String> {
 }
 
 /// The shell wants its own apartment; a stuck call must not hold up Esc twice.
-fn on_shell_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
-    let (tx, rx) = mpsc::channel();
-    std::thread::spawn(move || {
+fn on_shell_thread<T: Send + 'static>(
+    work: impl FnOnce(&dyn Fn() -> bool) -> T + Send + 'static,
+) -> Result<T, String> {
+    open::bounded(LIMIT, move |wanted| {
         // SAFETY: this thread's own apartment, left again below when entered.
         let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) }.is_ok();
-        let _ = tx.send(work());
+        let out = work(wanted);
         if com {
             // SAFETY: pairs with the successful CoInitializeEx above.
             unsafe { CoUninitialize() };
         }
-    });
-    rx.recv_timeout(LIMIT).map_err(|_| "open_timeout: Windows took too long to open it".to_string())
+        out
+    })
 }
 
 /// A string the shell allocated, freed once.

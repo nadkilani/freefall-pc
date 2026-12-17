@@ -133,6 +133,28 @@ fn only(found: &[&Entry]) -> Result<String, String> {
     }
 }
 
+/// Run `work` on a thread of its own and wait at most `limit` for it: a
+/// stuck shell call must not hold up the session (and Esc twice). Once the
+/// session has given up, the work must not open anything after all: `work`
+/// asks its argument right before it opens, which answers false from the
+/// moment the wait ended.
+pub fn bounded<T: Send + 'static>(
+    limit: std::time::Duration,
+    work: impl FnOnce(&dyn Fn() -> bool) -> T + Send + 'static,
+) -> Result<T, String> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let given_up = Arc::new(AtomicBool::new(false));
+    let gone = Arc::clone(&given_up);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work(&|| !gone.load(Ordering::SeqCst)));
+    });
+    let out = rx.recv_timeout(limit);
+    given_up.store(true, Ordering::SeqCst);
+    out.map_err(|_| "open_timeout: Windows took too long to open it".to_string())
+}
+
 /// A folder may open only on a local drive: a known folder redirected to a
 /// share (`\\server\home\Documents`) would send the person's credentials.
 pub fn local_folder(path: &str) -> Result<String, String> {
@@ -219,6 +241,24 @@ mod tests {
             assert!(pick_app(name, &start()).is_err(), "{name:?} must not open");
         }
         assert!(pick_app("Updates", &start()).unwrap_err().contains("more than one"));
+    }
+
+    #[test]
+    fn an_open_the_session_gave_up_on_never_happens_later() {
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+        let opened = Arc::new(Mutex::new(false));
+        let o = Arc::clone(&opened);
+        let r = bounded(Duration::from_millis(20), move |wanted| {
+            std::thread::sleep(Duration::from_millis(100)); // a slow Start list
+            if wanted() {
+                *o.lock().unwrap() = true;
+            }
+        });
+        assert!(r.unwrap_err().starts_with("open_timeout:"));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!*opened.lock().unwrap(), "opened after the session reported open_timeout");
+        assert_eq!(bounded(Duration::from_secs(5), |wanted| wanted()), Ok(true));
     }
 
     #[test]
