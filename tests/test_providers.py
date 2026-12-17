@@ -438,3 +438,15 @@ def test_anthropic_reports_invalid_text_delta_as_a_provider_error(mock, monkeypa
     with pytest.raises(ProviderError, match="invalid content block delta"):
         collect(provider, images=())
     assert provider.timing.done_at is None
+
+
+def test_openai_compatible_temperature_follows_the_model_family():
+    # Kimi accepts only temperature 1; newer Claude models reject the field.
+    from freefall.providers.openai_compatible import build_payload
+
+    for model in ("kimi-k2.5", "moonshotai/kimi-k2.7-code-highspeed", "Moonshotai/Kimi-K2"):
+        assert build_payload(model, MSGS, (FRAME,), 256)["temperature"] == 1
+    for model in ("claude-haiku-5-5", "anthropic/claude-haiku-5.5", "Claude-Opus-5-5"):
+        assert "temperature" not in build_payload(model, MSGS, (FRAME,), 256)
+    for model in ("qwen/qwen3.5-9b", "google/gemini-3.1-flash-lite", "moonshotai/not-kimi"):
+        assert build_payload(model, MSGS, (FRAME,), 256)["temperature"] == 0.2

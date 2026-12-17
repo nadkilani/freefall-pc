@@ -24,6 +24,18 @@ OLLAMA_THINK_OFF = {"reasoning_effort": "none", "think": False}
 CUT_OFF_REASONS = ("length", "max_tokens")
 
 
+def temperature_for(model: str) -> float | None:
+    """0.2 for steady commands, except where the model family refuses it:
+    Kimi accepts only 1, and newer Claude models reject `temperature` (None:
+    not sent), also behind a gateway (OpenRouter's anthropic/claude-*)."""
+    leaf = model.rsplit("/", 1)[-1].lower()
+    if leaf.startswith("kimi-"):
+        return 1
+    if leaf.startswith("claude"):
+        return None
+    return 0.2
+
+
 def build_payload(model: str, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
     out: list[dict] = [{"role": m.role, "content": m.content} for m in messages]
     if images:
@@ -34,14 +46,17 @@ def build_payload(model: str, messages: list[Message], images: Sequence[Frame], 
         if text:
             parts.append({"type": "text", "text": text})
         out[-1]["content"] = parts
-    return {
+    payload = {
         "model": model,
         "messages": out,
         "stream": True,
         "max_tokens": max_tokens,
-        "temperature": 0.2,
         "stream_options": {"include_usage": True},
     }
+    temperature = temperature_for(model)
+    if temperature is not None:
+        payload["temperature"] = temperature
+    return payload
 
 
 class OpenAICompatibleProvider:
