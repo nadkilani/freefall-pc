@@ -50,6 +50,8 @@ def test_explicit_config_expands_home(monkeypatch, tmp_path):
         ("FREEFALL_MAX_TURNS", "3.5", "must be an integer"),
         ("FREEFALL_POINTER_MAX_PRESSES", "notanint", "must be an integer"),
         ("FREEFALL_POINTER_MAX_SECONDS", "soon", "must be a number"),
+        ("FREEFALL_DRY_RUN", "ture", "must be true or false"),
+        ("FREEFALL_DRY_RUN", "", "must be true or false"),
     ],
 )
 def test_invalid_numeric_env_raises_config_error(env_name, bad_value, expected, monkeypatch, tmp_path):
@@ -67,6 +69,13 @@ def test_cli_exits_2_on_invalid_numeric_env(argv, monkeypatch, tmp_path, capsys)
     captured = capsys.readouterr()
     assert "error: FREEFALL_FPS must be a number" in captured.err
     assert captured.out == ""
+
+
+@pytest.mark.parametrize(("raw", "value"), [("1", True), ("TRUE", True), (" on ", True), ("0", False), ("No", False)])
+def test_a_boolean_env_reads_the_usual_words(raw, value, monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "CONFIG_PATHS", [tmp_path / "absent.toml"])
+    monkeypatch.setenv("FREEFALL_DRY_RUN", raw)
+    assert config.load_config().dry_run is value
 
 
 def test_valid_numeric_env_overrides_load(monkeypatch, tmp_path):
