@@ -14,6 +14,19 @@ static class Program {
     static string Line(UsageMeter m){return String.Join(" · ",m.Facts("OpenAI gpt-4.1-mini").Where(f=>!String.IsNullOrEmpty(f)));}
 
     static int Main(){
+        var lite=new UsageMeter(0,0);
+        Expect(UsageMeter.Lite(3,"models/gemini-3.5-flash-lite") && !UsageMeter.Lite(4,UsageMeter.LiteModel),"only direct Gemini");
+        lite.End("other",1000000,1000000);
+        Expect(lite.Estimate()==null,"no estimate for another model");
+        lite.End("small",2515,34,true);
+        lite.End("small",2515,34,true);
+        Expect(lite.Estimate()=="Flash-Lite estimate $0.0008 USD for 1 of 2 requests","only known rates once");
+        lite.Reset(0,0);
+        lite.End("missing",1000,null,true);
+        Expect(lite.Estimate()==null,"partial count stays unknown");
+        lite.Reset(0,0);
+        lite.End("tiny",1,1,true);
+        Expect(lite.Estimate().Contains("under $0.0001"),"tiny amount is not zero");
         // Nothing to show before anything happened.
         var m=new UsageMeter(0,0);
         Expect(!m.Shown && m.Budget()==null && m.Check()==null && m.Warning()==null,"empty meter shows nothing and has no limit");

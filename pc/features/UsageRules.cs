@@ -18,6 +18,12 @@ using System.Globalization;
 // Reaching either pauses the session. Only AllowMore raises the allowance, by
 // one more limit; the window calls it only from the person's click.
 class UsageMeter {
+    public const string LiteModel="gemini-3.5-flash-lite";
+    int liteReported;
+    decimal liteUsd;
+    public static bool Lite(int vendor,string model){
+        return vendor==3 && (model==LiteModel || model=="models/"+LiteModel);
+    }
     public int Requests, Reported, Unreported, Images;
     public long InputTokens, OutputTokens;
     public bool ChecksUncounted;
@@ -33,6 +39,7 @@ class UsageMeter {
     public void Reset(int requestLimit,int minuteLimit){
         Requests=Reported=Unreported=Images=0;InputTokens=OutputTokens=0;ChecksUncounted=false;
         ActiveSeconds=ListeningSeconds=0;Paused=null;started.Clear();ended.Clear();
+        liteReported=0;liteUsd=0;
         RequestLimit=Math.Max(0,requestLimit);MinuteLimit=Math.Max(0,minuteLimit);
         RequestAllowance=RequestLimit;SecondAllowance=MinuteLimit*60.0;
     }
@@ -47,13 +54,25 @@ class UsageMeter {
         return true;
     }
     // A request ended. Tokens are null when the model service did not report them.
-    public bool End(string call,long? input,long? output){
+    public bool End(string call,long? input,long? output,bool lite=false){
         if(String.IsNullOrEmpty(call) || !ended.Add(call))return false;
         if(started.Add(call))Requests++;   // its start was not seen: it still was a request
         if(input.HasValue && output.HasValue && input.Value>=0 && output.Value>=0){
             Reported++;InputTokens+=input.Value;OutputTokens+=output.Value;
+            if(lite){
+                // Direct Gemini standard rates in USD per million, 2026-12-17.
+                // https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite
+                liteReported++;
+                liteUsd+=(0.30m*input.Value+2.50m*output.Value)/1000000m;
+            }
         }else Unreported++;
         return true;
+    }
+
+    public string Estimate(){
+        if(liteReported==0)return null;
+        string amount=liteUsd>0 && liteUsd<0.0001m?"under $0.0001":"$"+liteUsd.ToString("0.0000",CultureInfo.InvariantCulture);
+        return "Flash-Lite estimate "+amount+" USD"+(liteReported==Requests?"":" for "+liteReported+" of "+Requests+" requests");
     }
 
     // ---- the limit
@@ -102,6 +121,7 @@ class UsageMeter {
         var f=new List<string>{"This session",service};
         if(Requests>0)f.Add(Count(Requests,"model request","model requests"));
         f.Add(Tokens());
+        if(liteReported>0)f.Add(Estimate());
         if(Images>0)f.Add(Count(Images,"screenshot to the model","screenshots to the model"));
         if(ChecksUncounted)f.Add("step checks not counted");
         if(ListeningSeconds>=1)f.Add("listening "+Clock(ListeningSeconds));
