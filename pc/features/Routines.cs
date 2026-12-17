@@ -88,7 +88,8 @@ partial class Desktop {
             request["routine"]=new Dictionary<string,object>{{"name",routineRun.Name},{"plan",json.DeserializeObject(routineRun.Plan)}};
         });
         AddApprovalLine(delegate(RunPlan plan){
-            if(routineRun==null)return null;
+            // Only the task the run check matched: a declined or refused run leaves routineRun set.
+            if(routineRun==null || FindRoutine(plan.Task)!=routineRun)return null;
             int n=routineRun.Steps.Length;
             return "Routine "+routineRun.Name+": "+(n==1?"1 saved step":n+" saved steps")+". Freefall checks each control again before it acts and stops at the first one that changed.";
         });

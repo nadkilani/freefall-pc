@@ -93,6 +93,9 @@ partial class Desktop {
             (cfg.Vendor==7?"Local commands stay on this PC.":"Provider usage charges may apply.")+
             (mode==2?" Each Background task still needs approval.":" Requests start automatically in "+Modes[mode]+" mode. No clicks or typing.")+
             " Mute stops the microphone. End stops the session.";
+        string also;
+        try{also=LiveAlsoSent((string)Scope.SelectedItem,id);}catch(Exception e){Add("Voice",e.Message);return;}
+        if(also.Length>0)details+="\n\n"+also;
         reviewing=true;
         try{
             if(MessageBox.Show(bubble,details,"Start hands-free?",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
@@ -100,6 +103,12 @@ partial class Desktop {
         bound=id; expires=DateTime.UtcNow.AddMinutes(10);lastError="";
         live=true;muted=disconnected=false;Silence();
         health.Start();OpenStream();UpdateFloat();
+    }
+    // Guide and Dry run requests in a session skip the task review, so the review's feature
+    // lines (a step checker or pointer server, app notes, a server address) are said here.
+    string LiveAlsoSent(string scope,string id){
+        var plan=new RunPlan{Task="",Scope=scope,App=scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal)),Identity=id,Mode=mode,Vendor=cfg.Vendor};
+        return String.Join("\n\n",approvalHooks.Select(h=>h(plan)).Where(s=>!String.IsNullOrEmpty(s)));
     }
     void ToggleMute(){
         if(!live)return;

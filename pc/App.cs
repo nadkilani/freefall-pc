@@ -441,7 +441,10 @@ partial class Desktop {
                 string line;
                 while((line=await worker.StandardOutput.ReadLineAsync())!=null){
                     if(cancelled || epoch!=runEpoch)continue;
-                    Dispatch(json.Deserialize<Dictionary<string,object>>(line));
+                    // A line that is not one JSON object is skipped: ending this loop would leave the worker running with Stop gone.
+                    Dictionary<string,object> data;
+                    try{data=json.Deserialize<Dictionary<string,object>>(line);}catch(ArgumentException){continue;}catch(InvalidOperationException){continue;}
+                    if(data!=null)Dispatch(data);
                 }
                 await errors; worker.WaitForExit();
                 if((!finished || worker.ExitCode!=0) && !cancelled && !failed){failed=true;Add("Issue","The task ended early. Check that the runtime folder is intact, then run it again.");}

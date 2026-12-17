@@ -104,6 +104,14 @@ partial class Desktop {
         Disconnect("");
         ExpectEnded("the preview check");
 
+        // The start dialog says what features also send with each request, as the task review does.
+        int savedVendor=cfg.Vendor;string savedPointer=cfg.PointerServer;
+        try{
+            cfg.Vendor=1;cfg.PointerServer="wss://pointer.example.com/ws";
+            string also=LiveAlsoSent("notepad   \u00B7   4312","4312-1");
+            if(!also.Contains("pointer.example.com") || !also.Contains("notepad"))throw new Exception("The hands-free start does not say what else receives images: "+also);
+        }finally{cfg.Vendor=savedVendor;cfg.PointerServer=savedPointer;}
+
         disconnected=false;lastError=response="";currentTask="";Prompt.Clear();
         SetMode(savedMode);Restore();Back();
     }

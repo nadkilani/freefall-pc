@@ -151,16 +151,22 @@ partial class Desktop {
     Dictionary<string,object> PingRequest(){
         int v=Vendor.SelectedIndex;
         string key=Secret.Password.Trim();
-        if(key=="" && cfg.Keys[v]!=null)key=cfg.Keys[v];
-        return new Dictionary<string,object>{{"vendor",Vendors[v]},{"model",v==0?"demo":Model.Text.Trim()},{"key",v>0 && v<5?key:""},
+        // A custom server's key is the one typed for the address shown (Models.cs clears it when the address changes).
+        if(key=="" && cfg.Keys[v]!=null && v!=VendorCustom)key=cfg.Keys[v];
+        var request=new Dictionary<string,object>{{"vendor",Vendors[v]},{"model",v==0?"demo":Model.Text.Trim()},{"key",TakesKey(v)?key:""},
             {"task","Check the model connection"},{"context",""},{"instructions",""},{"desktop",true},{"mode","dry-run"},
             {"app",""},{"identity",""},{"approved",true},{"setup_ping",true}};
+        // The address Settings shows now (endpoints.py), and for a custom server's key, the address it is for.
+        string url=TakesAddress(v) && address!=null?Normal(address.Text):"";
+        if(url!="")request["base_url"]=url;
+        if(v==VendorCustom && key!="")request["key_for"]=url;
+        return request;
     }
     async Task TestModel(){
         if(setupBusy || Busy)return;
         int v=Vendor.SelectedIndex;
         if(v<0 || v==7)return;
-        if(v>0 && v<5 && Secret.Password.Trim()=="" && String.IsNullOrWhiteSpace(cfg.Keys[v])){ShowModelResult(SetupResult.Problem("Add your key above, then test again."));return;}
+        if(NeedsKey(v) && Secret.Password.Trim()=="" && String.IsNullOrWhiteSpace(cfg.Keys[v])){ShowModelResult(SetupResult.Problem("Add your key above, then test again."));return;}
         if(v>0 && String.IsNullOrWhiteSpace(Model.Text)){ShowModelResult(SetupResult.Problem("Enter the model name above, then test again."));return;}
         setupBusy=true;modelTest.IsEnabled=setupRun.IsEnabled=false;
         ShowModelResult(SetupResult.NotChecked("Waiting for the model"));
@@ -362,6 +368,16 @@ partial class Desktop {
         Vendor.SelectedIndex=0;
         var demo=await Ping(PingRequest());
         if(demo.State!="ready")throw new Exception("The offline model check failed: "+demo.Text);
+        // Every service that takes a key gets it, and a server address goes with the test.
+        Vendor.SelectedIndex=8;Secret.Password="sk-test";Model.Text="m";
+        if((string)PingRequest()["key"]!="sk-test")throw new Exception("The model test sends no key for "+Names[8]);
+        Vendor.SelectedIndex=VendorCustom;address.Text="https://gw.example.com/v1";Secret.Password="sk-test";Model.Text="m";
+        var custom=PingRequest();
+        if(!custom.ContainsKey("base_url") || (string)custom["base_url"]!="https://gw.example.com/v1" || (string)custom["key"]!="sk-test" || (string)custom["key_for"]!="https://gw.example.com/v1")
+            throw new Exception("The model test does not send the custom server's address and key");
+        Vendor.SelectedIndex=VendorOllama;
+        if((string)PingRequest()["key"]!="")throw new Exception("The model test sends a key to a local model");
+        Vendor.SelectedIndex=0;
         // A Background task in an elevated app is refused; a plain one is not judged.
         if(ElevatedTarget(new RunPlan{Mode=0,Identity="1-2",App="x"})!=null)throw new Exception("Dry run was refused for elevation");
         // Freefall itself running as administrator (this self-test on the runner) judges no app.
