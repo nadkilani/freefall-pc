@@ -428,14 +428,77 @@ def _cmd_variable_text(text: str) -> str | None:
     return out
 
 
+# PowerShell's call operator on a variable (`$c='Remove-'+'Item'; & $c`,
+# upstream pull request 1303): the command it runs is whatever the variable
+# holds, which the patterns above never see. It is allowed only when every
+# assignment to that variable in the same text is the same plain literal
+# (`$exe = 'C:\Tools\app.exe'; & $exe`); the text is then checked again
+# with the value in its place. Any other value (built, read, a parameter,
+# $env:, $_) denies, and so does a text that sets variables another way.
+# Not a parser: a literal assigned anywhere in the text counts.
+_PS_CALL_VAR = re.compile(r"&[ \t]*+\(?[ \t]*+\$(\{[^{}\r\n]++\}|[\w:]++)")
+_PS_SET_VAR = re.compile(r"\$(\{[^{}\r\n]++\}|[\w:]++)[ \t]*+([-+*/%?]?=)")
+# A quoted string with nothing to expand. A bare word after = is not a
+# value: PowerShell runs it as a command (`$c = Read-Host`).
+_PS_LITERAL = re.compile(r"""[ \t]*+(?:'([^'\r\n]*+)'|"([^"`$\r\n]*+)")[ \t]*+(?:[;}\r\n]|$)""")
+_PS_SETS_OTHERWISE = re.compile(
+    r"\b(?:set-variable|new-variable|sv|nv|set-item|si|foreach)\b|\[ref\]|\bvariable:"
+    r"|[-–—―](?:outvariable|ov|errorvariable|ev|warningvariable|wv|informationvariable|iv|pipelinevariable|pv)\b",
+    re.I,
+)
+_PS_SCOPES = ("global:", "script:", "local:", "private:")
+
+
+def _ps_var_name(raw: str) -> str:
+    name = raw[1:-1] if raw.startswith("{") else raw
+    name = name.lower()
+    for scope in _PS_SCOPES:
+        if name.startswith(scope):
+            return name[len(scope) :]
+    return name
+
+
+def _ps_called_text(text: str) -> str | None:
+    """`text` with each `& $name` call replaced by `& value`, when every
+    variable called this way has a known literal value; `text` unchanged
+    when it calls no variable; None when one is called whose value is not
+    known (the caller denies)."""
+    calls = [m for m in _PS_CALL_VAR.finditer(text) if m.start() == 0 or text[m.start() - 1] != "&"]
+    if not calls:
+        return text
+    if _PS_SETS_OTHERWISE.search(text):
+        return None
+    values: dict[str, str | None] = {}
+    for m in _PS_SET_VAR.finditer(text):
+        name = _ps_var_name(m.group(1))
+        lit = _PS_LITERAL.match(text, m.end()) if m.group(2) == "=" else None
+        value = None if lit is None else (lit.group(1) if lit.group(1) is not None else lit.group(2))
+        # Two different values: which one a call sees depends on order.
+        values[name] = value if values.get(name, value) == value else None
+    out, at = [], 0
+    for m in calls:
+        value = values.get(_ps_var_name(m.group(1)))
+        if value is None:
+            return None
+        out += [text[at : m.start()], "& ", value]
+        at = m.end()
+    out.append(text[at:])
+    return "".join(out)
+
+
 def windows_deny(text: str) -> bool:
     """WINDOWS_DENY_TEXT on the raw text, and again without cmd.exe's ^
     escapes, as the Unix check drops a backslash before a letter; then the
-    same on the text with its cmd.exe variables expanded."""
+    same on the text with its cmd.exe variables expanded, and on the text
+    with the PowerShell variables it calls (`& $c`) replaced by their
+    values (_ps_called_text; a value that is not a known literal denies)."""
     expanded = _cmd_variable_text(text)
     if expanded is None:
         return True  # too long to expand: fail closed
-    for t in dict.fromkeys((text, expanded)):
+    called = _ps_called_text(text)
+    if called is None:
+        return True  # calls a variable whose value is not known: fail closed
+    for t in dict.fromkeys((text, expanded, called)):
         if WINDOWS_DENY_TEXT.search(t):
             return True
         if "^" in t and WINDOWS_DENY_TEXT.search(_CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", t))):

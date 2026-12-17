@@ -45,3 +45,15 @@ pub const WINDOWS_DENY_TEXT: &str = r#"(?:^|[;&|({'\r\n"]|(?:(?:\b(?:cmd|powersh
           | (?:set|add)-mppreference\b[^;&|\r\n]*?\s[-–—―](?:d\w*+|exclusion\w*+)
         )
       | =\s*+(?:invoke-expression|iex)(?=[\s(])"#;
+
+/// `freefall.safety.gate._PS_CALL_VAR` (no flags).
+pub const PS_CALL_VAR: &str = r#"&[ \t]*+\(?[ \t]*+\$(\{[^{}\r\n]++\}|[\w:]++)"#;
+
+/// `freefall.safety.gate._PS_SET_VAR` (no flags).
+pub const PS_SET_VAR: &str = r#"\$(\{[^{}\r\n]++\}|[\w:]++)[ \t]*+([-+*/%?]?=)"#;
+
+/// `freefall.safety.gate._PS_LITERAL` (no flags), matched where an assignment ends.
+pub const PS_LITERAL: &str = r#"[ \t]*+(?:'([^'\r\n]*+)'|"([^"`$\r\n]*+)")[ \t]*+(?:[;}\r\n]|$)"#;
+
+/// `freefall.safety.gate._PS_SETS_OTHERWISE` (re.I).
+pub const PS_SETS_OTHERWISE: &str = r#"\b(?:set-variable|new-variable|sv|nv|set-item|si|foreach)\b|\[ref\]|\bvariable:|[-–—―](?:outvariable|ov|errorvariable|ev|warningvariable|wv|informationvariable|iv|pipelinevariable|pv)\b"#;
