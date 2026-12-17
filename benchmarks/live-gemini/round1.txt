@@ -1,0 +1,277 @@
+=== g1-text run 1
+   0.54 connected gemini-live:gemini-live-1
+   1.59 request sent as text (+0.00s after request)
+   2.19 tool_call act {'lines': ['click @"Send"']} (+0.60s after request)
+   2.20 turn_complete  (+0.61s after request)
+   2.71 transcript_out "Sure, let's send " (+1.11s after request)
+   2.71 first voice audio (+1.12s after request)
+   2.71 tool_call act {'lines': ['click @"Send"']} (+1.12s after request)
+   2.85 transcript_out 'that message.' (+1.26s after request)
+   4.41 turn_complete  (+2.81s after request)
+RESULT gemini-live-1 first_tool 0.60s
+RESULT gemini-live-1 first_audio 1.12s
+=== g1-text run 2
+   0.48 connected gemini-live:gemini-live-1
+   1.49 request sent as text (+0.00s after request)
+   2.15 tool_call act {'lines': ['click @"Send"']} (+0.65s after request)
+   2.15 turn_complete  (+0.66s after request)
+   2.97 transcript_out 'Got it, sending ' (+1.47s after request)
+   2.97 first voice audio (+1.47s after request)
+   2.98 transcript_out 'that now...' (+1.49s after request)
+   4.49 turn_complete  (+2.99s after request)
+RESULT gemini-live-1 first_tool 0.65s
+RESULT gemini-live-1 first_audio 1.47s
+=== g1-text run 3
+   0.38 connected gemini-live:gemini-live-1
+   1.40 request sent as text (+0.00s after request)
+   1.88 tool_call act {'lines': ['click @"Send"']} (+0.48s after request)
+   1.89 turn_complete  (+0.49s after request)
+   2.61 tool_call act {'lines': ['click @"Send button"']} (+1.21s after request)
+   2.62 transcript_out 'Sending that message now.\n' (+1.22s after request)
+   2.62 turn_complete  (+1.22s after request)
+   3.04 transcript_out 'All set, the ' (+1.64s after request)
+   3.04 first voice audio (+1.64s after request)
+   3.15 transcript_out 'message is sent.' (+1.75s after request)
+   4.87 turn_complete  (+3.47s after request)
+RESULT gemini-live-1 first_tool 0.48s
+RESULT gemini-live-1 first_audio 1.64s
+=== g1-voice run 1
+   0.43 connected gemini-live:gemini-live-1
+   3.69 speech ended (+0.00s after request)
+   4.61 transcript_in 'Open the notes fixture and type hello.' (+0.92s after request)
+   4.88 tool_call find {'target': 'notes fixture'} (+1.19s after request)
+   4.88 turn_complete  (+1.19s after request)
+   5.78 tool_call act {'lines': ['press cmd+space', 'wait 500', 'type "notes fixture"', 'press enter']} (+2.09s after request)
+   5.79 turn_complete  (+2.10s after request)
+   7.50 transcript_out 'Sure, typing that ' (+3.81s after request)
+   7.50 first voice audio (+3.81s after request)
+   7.61 transcript_out 'out for you...' (+3.92s after request)
+   9.37 turn_complete  (+5.68s after request)
+RESULT gemini-live-1 first_tool 1.19s
+RESULT gemini-live-1 first_audio 3.81s
+=== g1-voice run 2
+   0.56 connected gemini-live:gemini-live-1
+   3.82 speech ended (+0.00s after request)
+   4.76 transcript_in 'Open the notes fixture and type hello.' (+0.94s after request)
+   5.01 tool_call act {'lines': ['click @"New message"', 'type "hello"']} (+1.19s after request)
+   5.01 turn_complete  (+1.19s after request)
+   6.41 tool_call act {'lines': ['press cmd+space', 'wait 500', 'type "Notes"', 'press enter']} (+2.59s after request)
+   6.42 turn_complete  (+2.60s after request)
+   7.73 tool_call act {'lines': ['press cmd+n', 'type "hello"']} (+3.91s after request)
+   7.74 turn_complete  (+3.92s after request)
+   8.34 transcript_out 'Got it, opening ' (+4.52s after request)
+   8.34 first voice audio (+4.52s after request)
+   8.34 transcript_out 'Notes for' (+4.52s after request)
+   8.46 tool_call check {'lines': ['Is Notes application open with "hello" typed inside it?']} (+4.64s after request)
+   9.24 transcript_out ' you...' (+5.42s after request)
+  10.24 transcript_out " Let's see here..." (+6.42s after request)
+  12.48 turn_complete  (+8.66s after request)
+RESULT gemini-live-1 first_tool 1.19s
+RESULT gemini-live-1 first_audio 4.52s
+=== g1-voice run 3
+   0.35 connected gemini-live:gemini-live-1
+   3.60 speech ended (+0.00s after request)
+   4.53 transcript_in 'Open the notes fixture and type hello.' (+0.93s after request)
+   4.79 tool_call find {'target': 'notes fixture'} (+1.19s after request)
+   4.79 turn_complete  (+1.19s after request)
+   5.73 tool_call act {'lines': ['press cmd+space', 'type "Notes"', 'press enter']} (+2.13s after request)
+   5.74 turn_complete  (+2.13s after request)
+   6.60 tool_call find {'target': 'Notes window'} (+3.00s after request)
+   6.60 turn_complete  (+3.00s after request)
+   7.24 tool_call act {'lines': ['type "hello"']} (+3.64s after request)
+   7.24 turn_complete  (+3.64s after request)
+   7.66 transcript_out 'Sure, opening ' (+4.06s after request)
+   7.66 first voice audio (+4.06s after request)
+   7.78 transcript_out 'Notes...' (+4.18s after request)
+   9.34 turn_complete  (+5.74s after request)
+RESULT gemini-live-1 first_tool 1.19s
+RESULT gemini-live-1 first_audio 4.06s
+=== g4-text run 1
+   0.34 connected gemini-live:gemini-4-live
+   1.36 request sent as text (+0.00s after request)
+   1.71 tool_call act {'lines': ['click @Send button']} (+0.35s after request)
+   1.71 turn_complete  (+0.36s after request)
+   2.32 first voice audio (+0.96s after request)
+   2.32 transcript_out "I've clicked Send " (+0.96s after request)
+   2.33 transcript_out 'for you.' (+0.97s after request)
+   3.84 turn_complete  (+2.48s after request)
+RESULT gemini-4-live first_tool 0.35s
+RESULT gemini-4-live first_audio 0.96s
+=== g4-text run 2
+   0.25 connected gemini-live:gemini-4-live
+   1.27 request sent as text (+0.00s after request)
+   1.99 tool_call act {'lines': ['click @"Send button"']} (+0.72s after request)
+   2.00 turn_complete  (+0.73s after request)
+   2.62 first voice audio (+1.35s after request)
+   2.62 transcript_out 'Sent.' (+1.35s after request)
+   3.38 turn_complete  (+2.12s after request)
+RESULT gemini-4-live first_tool 0.72s
+RESULT gemini-4-live first_audio 1.35s
+=== g4-text run 3
+   0.30 connected gemini-live:gemini-4-live
+   1.31 request sent as text (+0.00s after request)
+   1.92 tool_call act {'lines': ['click @"Send"']} (+0.61s after request)
+   1.93 turn_complete  (+0.62s after request)
+   2.51 first voice audio (+1.20s after request)
+   2.51 transcript_out 'Sent.' (+1.20s after request)
+   3.29 turn_complete  (+1.98s after request)
+RESULT gemini-4-live first_tool 0.61s
+RESULT gemini-4-live first_audio 1.20s
+=== g4-voice run 1
+   0.31 connected gemini-live:gemini-4-live
+   3.57 speech ended (+0.00s after request)
+   4.50 transcript_in 'Open the Notes fixture and type hello.' (+0.93s after request)
+   4.64 tool_call find {'target': 'Notes app icon'} (+1.07s after request)
+   4.64 turn_complete  (+1.07s after request)
+   5.57 tool_call act {'lines': ['press cmd+space', 'wait 500', 'type "Notes"', 'press enter']} (+2.00s after request)
+   5.58 turn_complete  (+2.01s after request)
+   6.71 tool_call act {'lines': ['wait 1000', 'type "hello"']} (+3.14s after request)
+   6.71 turn_complete  (+3.14s after request)
+   7.42 first voice audio (+3.85s after request)
+   7.42 transcript_out 'All set! Notes ' (+3.85s after request)
+   7.59 transcript_out 'is open' (+4.02s after request)
+   8.25 transcript_out " and I've typed hello" (+4.68s after request)
+   9.37 transcript_out ' for you.' (+5.80s after request)
+  10.61 turn_complete  (+7.04s after request)
+RESULT gemini-4-live first_tool 1.07s
+RESULT gemini-4-live first_audio 3.85s
+=== g4-voice run 2
+   0.37 connected gemini-live:gemini-4-live
+   3.62 speech ended (+0.00s after request)
+   4.55 transcript_in 'Open the Notes fixture and type hello.' (+0.94s after request)
+   4.81 tool_call find {'target': 'Notes icon'} (+1.19s after request)
+   4.81 turn_complete  (+1.19s after request)
+   5.43 first voice audio (+1.82s after request)
+   5.43 transcript_out "I don't see the " (+1.82s after request)
+   5.63 transcript_out 'Notes app here,' (+2.01s after request)
+   5.71 tool_call act {'lines': ['press cmd+space', 'wait 500', 'type Notes', 'press enter']} (+2.10s after request)
+   6.21 transcript_out ' but let me open Spotlight' (+2.59s after request)
+   7.29 transcript_out ' for you.' (+3.67s after request)
+   9.21 turn_complete  (+5.59s after request)
+   9.74 tool_call act {'lines': ['type hello']} (+6.13s after request)
+   9.75 turn_complete  (+6.13s after request)
+  10.36 transcript_out "I've opened Notes " (+6.75s after request)
+  10.66 transcript_out 'and typed hello' (+7.04s after request)
+  11.20 transcript_out ' for you.' (+7.59s after request)
+  12.73 turn_complete  (+9.11s after request)
+RESULT gemini-4-live first_tool 1.19s
+RESULT gemini-4-live first_audio 1.82s
+=== g4-voice run 3
+   0.33 connected gemini-live:gemini-4-live
+   3.58 speech ended (+0.00s after request)
+   4.51 transcript_in 'Open the Notes fixture and type hello.' (+0.93s after request)
+   4.83 tool_call find {'target': 'Notes app icon'} (+1.25s after request)
+   4.83 turn_complete  (+1.25s after request)
+   5.45 tool_call act {'lines': ['click "Spotlight search"', 'type "Notes"', 'press enter']} (+1.87s after request)
+   5.46 turn_complete  (+1.88s after request)
+   6.68 tool_call act {'lines': ['wait 1000', 'type "hello"']} (+3.10s after request)
+   6.71 first voice audio (+3.13s after request)
+   6.71 transcript_out 'Opening Notes ' (+3.13s after request)
+   6.84 transcript_out 'now.' (+3.26s after request)
+   8.07 turn_complete  (+4.49s after request)
+   8.68 transcript_out 'Everything is ' (+5.10s after request)
+   8.86 transcript_out 'all set.' (+5.28s after request)
+  10.45 turn_complete  (+6.87s after request)
+RESULT gemini-4-live first_tool 1.25s
+RESULT gemini-4-live first_audio 3.13s
+=== g1-screentext run 1
+   0.47 connected gemini-live:gemini-live-1
+   0.87 transcript_out 'Got it, sending '
+   0.87 first voice audio
+   1.38 transcript_out 'that lunch'
+   1.49 request sent as text (+0.00s after request)
+   1.51 interrupted  (+0.02s after request)
+   1.51 turn_complete  (+0.02s after request)
+   2.22 tool_call act {'lines': ['click @"930,633"']} (+0.73s after request)
+   2.23 turn_complete  (+0.74s after request)
+   3.47 transcript_out 'Sent that ' (+1.98s after request)
+   3.55 transcript_out 'message over.' (+2.06s after request)
+   4.79 turn_complete  (+3.30s after request)
+RESULT gemini-live-1 first_tool 0.73s
+RESULT gemini-live-1 first_audio -0.61s
+=== g1-screentext run 2
+   0.40 connected gemini-live:gemini-live-1
+   0.69 tool_call act {'lines': ['click @"button \'Send\'"']}
+   0.70 turn_complete 
+   1.10 transcript_out 'Sending that email '
+   1.10 first voice audio
+   1.20 transcript_out 'for you now.'
+   1.42 request sent as text (+0.00s after request)
+   1.44 interrupted  (+0.02s after request)
+   1.44 turn_complete  (+0.02s after request)
+   1.83 transcript_out 'That email is already ' (+0.41s after request)
+   1.98 transcript_out 'on its way.' (+0.56s after request)
+   3.64 turn_complete  (+2.22s after request)
+RESULT gemini-live-1 first_tool -0.73s
+RESULT gemini-live-1 first_audio -0.32s
+=== g1-screentext run 3
+   0.37 connected gemini-live:gemini-live-1
+   0.65 tool_call act {'lines': ['click @"Send"']}
+   0.65 turn_complete 
+   1.39 transcript_out 'Sending that off '
+   1.39 first voice audio
+   1.39 request sent as text (+0.00s after request)
+   1.41 interrupted  (+0.02s after request)
+   1.42 turn_complete  (+0.03s after request)
+   1.72 tool_call act {'lines': ['click @"Send"']} (+0.33s after request)
+   1.72 turn_complete  (+0.33s after request)
+   2.22 tool_call act {'lines': ['click @"Send"']} (+0.83s after request)
+   2.23 turn_complete  (+0.84s after request)
+   2.59 transcript_out "I'm pressing " (+1.20s after request)
+   2.72 transcript_out 'it now.' (+1.33s after request)
+   3.77 turn_complete  (+2.38s after request)
+RESULT gemini-live-1 first_tool -0.74s
+RESULT gemini-live-1 first_audio -0.00s
+=== g4-screentext run 1
+   0.30 connected gemini-live:gemini-4-live
+   0.76 tool_call act {'lines': ['click #4']}
+   0.76 turn_complete 
+   1.09 first voice audio
+   1.09 transcript_out 'Sent your '
+   1.26 transcript_out 'message.'
+   1.33 request sent as text (+0.00s after request)
+   1.34 interrupted  (+0.02s after request)
+   1.34 turn_complete  (+0.02s after request)
+   1.65 tool_call act {'lines': ['click "Send"']} (+0.32s after request)
+   1.66 turn_complete  (+0.34s after request)
+   2.15 transcript_out "I've clicked the Send " (+0.82s after request)
+   2.16 transcript_out 'button for you.' (+0.83s after request)
+   3.93 turn_complete  (+2.61s after request)
+RESULT gemini-4-live first_tool -0.57s
+RESULT gemini-4-live first_audio -0.23s
+=== g4-screentext run 2
+   0.29 connected gemini-live:gemini-4-live
+   0.57 tool_call act {'lines': ['click "930,633"']}
+   0.58 turn_complete 
+   0.98 first voice audio
+   0.98 transcript_out 'Sent your '
+   1.12 transcript_out 'email.'
+   1.31 request sent as text (+0.00s after request)
+   1.33 interrupted  (+0.02s after request)
+   1.33 turn_complete  (+0.02s after request)
+   1.68 tool_call act {'lines': ['click "930,633"']} (+0.37s after request)
+   1.69 turn_complete  (+0.38s after request)
+   2.24 tool_call act {'lines': ['click "930,633"']} (+0.94s after request)
+   2.25 turn_complete  (+0.94s after request)
+   2.77 transcript_out "I've already clicked " (+1.47s after request)
+   2.77 transcript_out 'Send for you.' (+1.47s after request)
+   4.52 turn_complete  (+3.21s after request)
+RESULT gemini-4-live first_tool -0.73s
+RESULT gemini-4-live first_audio -0.33s
+=== g4-screentext run 3
+   0.25 connected gemini-live:gemini-4-live
+   0.74 tool_call act {'lines': ['click @4']}
+   0.74 turn_complete 
+   1.17 first voice audio
+   1.17 transcript_out 'Sent your '
+   1.27 request sent as text (+0.00s after request)
+   1.28 transcript_out 'message.' (+0.02s after request)
+   1.28 interrupted  (+0.02s after request)
+   1.28 turn_complete  (+0.02s after request)
+   1.73 tool_call act {'lines': ['click @"Send"']} (+0.46s after request)
+   1.73 turn_complete  (+0.47s after request)
+   2.22 transcript_out "I've clicked the Send " (+0.95s after request)
+   2.27 transcript_out 'button for you.' (+1.01s after request)
+   4.09 turn_complete  (+2.83s after request)
+RESULT gemini-4-live first_tool -0.53s
+RESULT gemini-4-live first_audio -0.10s
