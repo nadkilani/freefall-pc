@@ -2057,7 +2057,17 @@ class Brain:
                 else:
                     handle(parser.flush(), self.clock.now(), line_start)
             queue.put_nowait(None)
-            await disp_task
+            if self.killswitch.stopped:
+                # Esc twice: the dispatcher may be waiting on a gate check (a
+                # risk-model call, or a confirmation nobody will answer now).
+                # End it with the turn: a stopped run sends nothing more, and
+                # the run reports stopped at once. Only for a stop: after a
+                # takeover a line already posted still waits for its answer.
+                for task in [disp_task, *assessments]:
+                    task.cancel()
+                await asyncio.gather(disp_task, *assessments, return_exceptions=True)
+            else:
+                await disp_task
         except (asyncio.CancelledError, Exception) as exc:
             if isinstance(exc, Exception):
                 # The dispatcher re-raises its own failures here too; only the
@@ -2148,6 +2158,15 @@ class Brain:
         i = len(self._turn_actions)
         self._turn_actions.append(cmd.as_written)
         return self._repeat_streak >= 1 and self._turn_actions == self._prev_actions[: i + 1]
+
+    def _stop_wins(self, result: RunResult) -> bool:
+        """Esc twice (the kill switch) ends the run as stopped, whatever the
+        turn, wait or check that was in flight would have reported. Checked
+        after each wait of the run loop."""
+        if not self.killswitch.stopped:
+            return False
+        result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
+        return True
 
     def _after_repeat(self, changes0: int | None, result: RunResult) -> bool:
         """After a turn: update the repeat streak, warn on the first repeat.
@@ -2290,6 +2309,11 @@ class Brain:
             changed = await self.ring.wait_change_after(
                 self._last_dispatch_t, self.cfg.app_response_timeout_s, client_t=self._last_dispatch_client_t
             )
+            if self.killswitch.stopped:
+                # A stop is no sign that the action did nothing on screen: no
+                # "no visible change" note for a run that has ended.
+                self._last_mutating_cmd = None
+                return False
             moved = self._moved_since_mutation(self._last_posted_client_t)
             if changed is None and not moved and self._last_mutating_cmd is not None:
                 cmd = self._last_mutating_cmd
@@ -2475,9 +2499,7 @@ class Brain:
         turn = 0
         reread = False  # this turn was already planned again after an unreadable reply (#1060)
         while turn < self.cfg.max_turns:
-            if self.killswitch.stopped:
-                result.status = "stopped"
-                result.summary = self.killswitch.reason or "stopped"
+            if self._stop_wins(result):
                 break
             if self.clock.now() - start > self.cfg.max_seconds:
                 result.status = "timeout"
@@ -2492,6 +2514,10 @@ class Brain:
                     await asyncio.sleep(0.1)
                 self.interrupted.clear()
                 self.feedback.append("The user interrupted; re-check the screen before acting.")
+                # Check again from the top: Esc twice (or the time limit)
+                # while the user was busy ends the run here, before a new turn
+                # sends the screen to the model or to the step_done check.
+                continue
             if (why := await self._wait_frames()) is not None:
                 result.status, result.error = "error", f"the app stopped sending the screen: {why}"
                 self.print(f"stopped: {result.error}")
@@ -2531,10 +2557,18 @@ class Brain:
                     turn_task.cancel()
                     await asyncio.gather(turn_task, return_exceptions=True)
                     raise
-                if p is not None and p >= self.cfg.early_done_threshold:
+                complete = p is not None and p >= self.cfg.early_done_threshold
+                if complete or self.killswitch.stopped or self.interrupted.is_set():
+                    # Nothing of the planner turn has run yet (its lines wait
+                    # for this answer).
                     turn_task.cancel()
                     await asyncio.gather(turn_task, return_exceptions=True)
                     self._hold = None
+                    if self.killswitch.stopped or self.interrupted.is_set():
+                        # A stop or takeover while the check ran: its verdict
+                        # is about a screen the user has since acted on.
+                        turn -= 1
+                        continue
                     self._log("early_done", turn=turn, p=p)
                     result.status, result.verified_p = "done", p
                     result.summary = f"verified complete by step_done (p={p:.2f}) without another planner turn"
@@ -2572,8 +2606,7 @@ class Brain:
                 break
             reread = False
             result.commands += n
-            if self.killswitch.stopped:  # also when a line stopped it after the stream ended
-                result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
+            if self._stop_wins(result):  # also when a line stopped it after the stream ended
                 break
             # A void reply (`_void_rest`) is never an answer, a question or
             # done: only part of it ran. The screen settles and the planner
@@ -2606,7 +2639,10 @@ class Brain:
                     result.status, result.summary = "done", summary
                     break
                 acted = self._last_mutating_cmd is not None
-                if (self.cfg.verify_done or acted) and await self._settle():
+                no_change = (self.cfg.verify_done or acted) and await self._settle()
+                if self._stop_wins(result):  # Esc twice while the screen caught up
+                    break
+                if no_change:
                     # The done turn's own action changed nothing on screen
                     # (public #624): that is not done, whatever the summary says.
                     self.print("done refused: the last action changed nothing on screen")
@@ -2625,6 +2661,14 @@ class Brain:
                     result.error = "model said done but its last action changed nothing on screen (no turns left)"
                     break
                 p = await self._verify_done(summary) if self.cfg.verify_done else None
+                if self._stop_wins(result):
+                    break
+                if self.interrupted.is_set():
+                    # The user took over during the check: its verdict is
+                    # about a screen they have since changed. Plan again.
+                    self._done_summary = None
+                    self._turn_mutated = False
+                    continue
                 result.verified_p = p
                 if self.cfg.verify_done and not self.cfg.dry_run and p is None:
                     # The action may have succeeded. A missing verdict is no reason to repeat it.
@@ -2660,6 +2704,8 @@ class Brain:
                 break
             # Let the screen react before the next observation.
             await self._settle()
+            if self._stop_wins(result):  # Esc twice during that wait, also after the last turn
+                break
             if self._after_repeat(changes0, result):
                 break
         result.turns = turn
