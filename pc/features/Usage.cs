@@ -247,7 +247,8 @@ partial class Desktop {
         try{
             cfg.UsageRequests=1;UsageReset();
             Prompt.Text="scroll down";await Run();
-            if(!finished || usage.Requests!=1)throw new Exception("The first task under the limit failed");
+            if(!finished || usage.Requests!=1)
+                throw new Exception("The first task under the limit failed: finished "+finished+", "+usage.Requests+" requests, paused "+usage.Paused+", issue "+lastError+", reply "+response);
             int started=0;
             Action<RunPlan> count=p=>started++;
             TaskStarting+=count;
