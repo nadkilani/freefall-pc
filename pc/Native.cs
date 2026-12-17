@@ -74,6 +74,10 @@ partial class Desktop {
         if(hideBar!=null)hideBar.ToolTip=open==""?"Hide the companion":"Hide the companion ("+open+" opens it again)";
     }
     IntPtr OnMessage(IntPtr h,int msg,IntPtr p,IntPtr l,ref bool handled){
+        if(workspaceOpen && msg==0x312 && (p.ToInt32()==102 || p.ToInt32()==103)){
+            handled=true;
+            return IntPtr.Zero;
+        }
         if((paused || live) && !liveOn && msg==0x312 && p.ToInt32()==102)return IntPtr.Zero;
         if(msg!=0x312 || Prefs.Visibility==Visibility.Visible || reviewing)return IntPtr.Zero;
         if(p.ToInt32()==103){
@@ -106,7 +110,7 @@ partial class Desktop {
         }
     }
     void BeginVoice(bool key,System.IO.Stream testAudio=null){
-        if(recording || speech!=null || reviewing)return;
+        if(workspaceOpen || recording || speech!=null || reviewing)return;
         if(testAudio==null && voiceBegin!=null && voiceBegin(key))return;
         try{
             Silence();
