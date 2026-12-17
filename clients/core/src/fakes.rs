@@ -6,7 +6,9 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, DesktopTree, Focus, Frame, FrontFocus, Input};
+use crate::backend::{
+    Accessibility, AxAction, Backends, Capture, DesktopTree, Focus, Frame, FrontFocus, Input, OutOfView, Reveal,
+};
 use crate::open::OpenTarget;
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
@@ -130,11 +132,33 @@ pub struct FakeAccessibility {
     pub desktop: Rc<RefCell<Option<Result<DesktopTree, String>>>>,
     /// The `[region, frame]` of each `desktop` read.
     pub desktop_reads: Rc<RefCell<Vec<DesktopRead>>>,
+    /// What a read asked to note what is out of view finds there.
+    pub out_of_view: Rc<RefCell<Vec<OutOfView>>>,
+    /// Whether reads note what is out of view now, whether the last one
+    /// did, and how many did.
+    pub noting: Rc<RefCell<bool>>,
+    pub last_noted: Rc<RefCell<bool>>,
+    pub noted_reads: Rc<RefCell<u32>>,
+    /// What each `reveal` step answers, in order; once empty, an error.
+    pub reveal_steps: Rc<RefCell<VecDeque<Result<Reveal, String>>>>,
+    /// The element each `reveal` step was asked for.
+    pub reveal_asked: Rc<RefCell<Vec<AxElement>>>,
+}
+
+impl FakeAccessibility {
+    fn read_once(&self) {
+        let noting = *self.noting.borrow();
+        *self.last_noted.borrow_mut() = noting;
+        if noting {
+            *self.noted_reads.borrow_mut() += 1;
+        }
+    }
 }
 
 impl Accessibility for FakeAccessibility {
     fn tree(&mut self, target: TargetBinding, _region: [f64; 4], _frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
         self.reads.borrow_mut().push(target);
+        self.read_once();
         let mut fail = self.fail_trees.borrow_mut();
         if *fail > 0 {
             *fail -= 1;
@@ -164,10 +188,34 @@ impl Accessibility for FakeAccessibility {
     }
     fn desktop(&mut self, region: [f64; 4], frame: [u32; 2]) -> Result<DesktopTree, String> {
         self.desktop_reads.borrow_mut().push((region, frame));
+        self.read_once();
         self.desktop
             .borrow()
             .clone()
             .unwrap_or_else(|| Err("no desktop reader (fake)".into()))
+    }
+    fn note_out_of_view(&mut self, on: bool) {
+        *self.noting.borrow_mut() = on;
+    }
+    fn out_of_view(&self) -> Vec<OutOfView> {
+        if *self.last_noted.borrow() {
+            self.out_of_view.borrow().clone()
+        } else {
+            Vec::new()
+        }
+    }
+    fn reveal(
+        &mut self,
+        _owner: TargetBinding,
+        element: &AxElement,
+        _region: [f64; 4],
+        _frame: [u32; 2],
+    ) -> Result<Reveal, String> {
+        self.reveal_asked.borrow_mut().push(element.clone());
+        self.reveal_steps
+            .borrow_mut()
+            .pop_front()
+            .unwrap_or_else(|| Err("nothing scrolls it (fake)".into()))
     }
     fn secure_fields(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
         self.secure_reads.borrow_mut().push(target);
@@ -314,6 +362,11 @@ pub struct FakeHandles {
     pub desktop: Rc<RefCell<Option<Result<DesktopTree, String>>>>,
     pub desktop_reads: Rc<RefCell<Vec<DesktopRead>>>,
     pub front_window: Rc<RefCell<Option<u64>>>,
+    pub out_of_view: Rc<RefCell<Vec<OutOfView>>>,
+    pub noting: Rc<RefCell<bool>>,
+    pub noted_reads: Rc<RefCell<u32>>,
+    pub reveal_steps: Rc<RefCell<VecDeque<Result<Reveal, String>>>>,
+    pub reveal_asked: Rc<RefCell<Vec<AxElement>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -363,6 +416,11 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         desktop: ax.desktop.clone(),
         desktop_reads: ax.desktop_reads.clone(),
         front_window: probe.front_window.clone(),
+        out_of_view: ax.out_of_view.clone(),
+        noting: ax.noting.clone(),
+        noted_reads: ax.noted_reads.clone(),
+        reveal_steps: ax.reveal_steps.clone(),
+        reveal_asked: ax.reveal_asked.clone(),
     };
     (
         Backends {

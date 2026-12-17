@@ -248,6 +248,10 @@ pub struct AxElement {
     /// of the app ("menu", "popover", "sheet" or "dialog"); listed first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub layer: Option<String>,
+    /// Only in an `ax.result`'s `out_of_view`: where the element is,
+    /// scrolled out of view ("above", "below", "left" or "right").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<String>,
     pub x: i64,
     pub y: i64,
     pub w: i64,
@@ -281,6 +285,12 @@ pub struct AxResult {
     pub frame: Option<[u32; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unreadable: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub out_of_view: Option<Vec<AxElement>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revealed: Option<Box<AxElement>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reveal_error: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

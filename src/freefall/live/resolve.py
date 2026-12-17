@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import re
 import time
 from collections import deque
@@ -140,6 +141,9 @@ class Found:
     # The element's rectangle (x, y, w, h) in the same pixels as x, y, when
     # it came from a listed or read element; None for a grounder's point.
     rect: tuple[int, int, int, int] | None = None
+    # The element when it is scrolled out of view (LIST_OUT_OF_VIEW): x, y
+    # are not on screen, and it is scrolled into view before a click.
+    hidden: dict | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {"x": self.x, "y": self.y, "label": self.label, "via": self.via, "ms": round(self.ms, 1)}
@@ -225,14 +229,18 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
         winners = [(s, c) for s, c in alias if s >= top - 0.05]
         return (winners[0][1], winners[0][0]) if len(winners) == 1 else None
     if ordinal is None:
-        # Equal matches: what sits in an open menu, popover, sheet or dialog
-        # wins (it is on top; the one behind may be covered), then the higher.
-        s, c = max(scored, key=lambda sc: (sc[0], bool(sc[1].get("layer")), -sc[1].get("y", 0)))
+        # Equal matches: one on screen wins over one scrolled out of view
+        # (LIST_OUT_OF_VIEW, marked with its side), what sits in an open
+        # menu, popover, sheet or dialog wins (it is on top; the one behind
+        # may be covered), then the higher.
+        s, c = max(
+            scored, key=lambda sc: (sc[0], not sc[1].get("side"), bool(sc[1].get("layer")), -sc[1].get("y", 0))
+        )
         return c, s
     # Ordinals: among good matches, keep the most common role (rows of
     # results rather than the heading that also says "results"), then count
-    # in reading order.
-    group = [(s, c) for s, c in scored if s >= best - 0.15]
+    # in reading order. Only what is on screen is counted.
+    group = [(s, c) for s, c in scored if s >= best - 0.15 and not c.get("side")]
     counts: dict[str, int] = {}
     for _, c in group:
         counts[c.get("role", "")] = counts.get(c.get("role", ""), 0) + 1
@@ -326,6 +334,9 @@ class ProviderGrounder:
 
 
 AxQuery = Callable[[], Awaitable[list[dict] | None]]
+# Scroll one element of an answer's out_of_view into view: the answer read
+# after it, with `revealed` or `reveal_error` set (Session.ax_reveal).
+AxReveal = Callable[[dict], Awaitable[Any]]
 AX_POLL_S = 0.25
 
 # ---------------------------------------------------------------- screen list
@@ -351,6 +362,15 @@ DIFF_MAX_STREAK = 8    # resend a full list periodically so context compression 
 # list held its menus and status bar and nothing for the text area.
 LIST_ROLES = ACTIONABLE | INTERACTIVE | {"document"}
 KNOWN_FRESH_S = 1.5  # elements read by ax.query count as the screen now for this long
+# Rows, links, buttons and fields the app has but that are scrolled out of
+# view are listed too, after everything on screen and marked "(below, out of
+# view)", and a click on one scrolls it into view first. Off until a real Live
+# model is measured with it; FREEFALL_LIST_OUT_OF_VIEW=1 turns it on (read
+# once, here). Off, nothing is asked of the client and no list changes.
+LIST_OUT_OF_VIEW = False
+if os.environ.get("FREEFALL_LIST_OUT_OF_VIEW", "").strip() == "1":
+    LIST_OUT_OF_VIEW = True
+LIST_OUT_OF_VIEW_MAX = 60  # out-of-view entries in one list, at most (the client sends no more)
 
 
 def centre(c: dict) -> tuple[int, int]:
@@ -389,18 +409,24 @@ class ListEntry:
     count: int  # how many had this role and name when it was listed
     x: int
     y: int
+    # Out of view when listed (LIST_OUT_OF_VIEW): "above", "below", "left"
+    # or "right"; "" for an element on screen. Its numbers are its own.
+    side: str = ""
 
     @property
-    def key(self) -> tuple[str, str, int]:
+    def key(self) -> tuple:
+        if self.side:
+            return (self.role, self.name, self.occurrence, self.side)
         return (self.role, self.name, self.occurrence)
 
     def describe(self) -> str:
         return f"{self.role} {quote(self.name[:LIST_NAME_CHARS])}" if self.name else self.role
 
 
-def list_line(n: int, c: dict) -> str:
+def list_line(n: int, c: dict, side: str = "") -> str:
     """`#12 button "Send"`, with value, (disabled) and (in open menu) as
-    ElementTable.lines writes them, and no coordinates."""
+    ElementTable.lines writes them, and no coordinates. `side`: listed out
+    of view, `#57 row "Zebra settings" (below, out of view)`."""
     name = element_name(c)
     line = f"#{n} {element_role(c)}"
     if name:
@@ -412,7 +438,36 @@ def list_line(n: int, c: dict) -> str:
         line += " (disabled)"
     if c.get("layer"):
         line += f" (in open {c['layer']})"
+    if side:
+        line += f" ({side}, out of view)"
     return line
+
+
+def out_of_view(elements: Any) -> list[dict]:
+    """What an ax.query answer holds scrolled out of view (its
+    `out_of_view`), only while LIST_OUT_OF_VIEW is on; [] otherwise and for
+    anything else (a pushed table)."""
+    if not LIST_OUT_OF_VIEW:
+        return []
+    hidden = getattr(elements, "out_of_view", None) or ()
+    return [c for c in hidden if isinstance(c, dict) and c.get("side") and _usable(c) and element_name(c)]
+
+
+def _keyed_out_of_view(hidden: list[dict]) -> list[tuple[tuple, int, dict]]:
+    """(key, count of its role, name and side, element) for each element
+    out of view, in the order given (nearest to the view first); occurrences
+    counted in reading order among those with the same side."""
+    seen: dict[tuple[str, str, str], int] = {}
+    occ: dict[int, int] = {}
+    for c in sorted(hidden, key=_reading_order):
+        k = (element_role(c), element_name(c), c["side"])
+        occ[id(c)] = seen.get(k, 0)
+        seen[k] = occ[id(c)] + 1
+    out = []
+    for c in hidden:
+        role, name, side = element_role(c), element_name(c), c["side"]
+        out.append(((role, name, occ[id(c)], side), seen[(role, name, side)], c))
+    return out
 
 
 def _keyed(elements: list[dict]) -> list[tuple[tuple[str, str, int], int, dict]]:
@@ -464,7 +519,10 @@ class ScreenList:
     def build(self, elements: list[dict]) -> tuple[str, dict[int, ListEntry]]:
         """The list text for these elements, and its entries by number.
         Numbers are reused for an element seen before (same role, name and
-        occurrence); new ones count up."""
+        occurrence); new ones count up. With LIST_OUT_OF_VIEW on, what an
+        ax.query answer holds out of view follows everything on screen,
+        nearest first in the room the list has left, so it never pushes an
+        element on screen out."""
         lines: list[str] = []
         entries: dict[int, ListEntry] = {}
         size = len(LIST_HEADER)
@@ -483,6 +541,27 @@ class ScreenList:
             entries[n] = ListEntry(n, key[0], key[1], key[2], count, x, y)
             lines.append(line)
             size += 1 + len(line)
+        else:
+            # Only when everything on screen is in: the list was not cut.
+            hidden: list[tuple[str, dict]] = []
+            for key, count, c in _keyed_out_of_view(out_of_view(elements))[:LIST_OUT_OF_VIEW_MAX]:
+                if len(lines) + len(hidden) >= LIST_MAX_LINES:
+                    break
+                n = self.numbers.get(key)
+                line = list_line(n or self.next_n, c, c["side"])
+                if size + 1 + len(line) > LIST_MAX_CHARS:
+                    break
+                if n is None:
+                    n = self.next_n
+                    self.next_n += 1
+                    self.numbers[key] = n
+                x, y = centre(c)
+                entries[n] = ListEntry(n, key[0], key[1], key[2], count, x, y, side=c["side"])
+                hidden.append((line, c))
+                size += 1 + len(line)
+            # Read top to bottom: what is above the view, then what is below.
+            hidden.sort(key=lambda lc: _reading_order(lc[1]))
+            lines.extend(line for line, _ in hidden)
         if len(self.numbers) > 20 * LIST_MAX_LINES:
             # A long session: keep the numbers of what was listed lately.
             keep = {e.key for s in self.sent for e in s.entries.values()} | {e.key for e in entries.values()}
@@ -538,12 +617,16 @@ class ScreenList:
 def confirm(entry: ListEntry, elements: list[dict]) -> dict | None:
     """The element a list entry stands for among the newest elements: same
     role and name; when several, the same occurrence if as many are there as
-    when it was listed, else the one nearest where it was."""
+    when it was listed, else the one nearest where it was. An entry listed
+    out of view stands only for an element on the same side."""
     same = sorted(
         (
             c
             for c in elements
-            if isinstance(c, dict) and _usable(c) and (element_role(c), element_name(c)) == (entry.role, entry.name)
+            if isinstance(c, dict)
+            and _usable(c)
+            and (element_role(c), element_name(c)) == (entry.role, entry.name)
+            and (c.get("side") or "") == entry.side
         ),
         key=_reading_order,
     )
@@ -552,6 +635,11 @@ def confirm(entry: ListEntry, elements: list[dict]) -> dict | None:
     if len(same) == entry.count and entry.occurrence < len(same):
         return same[entry.occurrence]
     return min(same, key=lambda c: abs(centre(c)[0] - entry.x) + abs(centre(c)[1] - entry.y))
+
+
+def confirm_same(entry: ListEntry, c: dict) -> bool:
+    """Whether `c` has the role and name of a list entry."""
+    return _usable(c) and (element_role(c), element_name(c)) == (entry.role, entry.name)
 
 
 _ROLE_NAME = re.compile(r"""^\s*([A-Za-z][A-Za-z ]{0,30}?)\s+(?:"((?:[^"\\]|\\.)+)"|'([^']+)')\s*$""")
@@ -596,8 +684,14 @@ class Resolver:
         *,
         elements: ElementStore | None = None,
         ring: FrameRing | None = None,
+        ax_out_of_view: AxQuery | None = None,
+        ax_reveal: AxReveal | None = None,
     ):
         self.ax_query = ax_query
+        # The same question that also asks what is out of view, and the one
+        # that scrolls an element into view: used only with LIST_OUT_OF_VIEW.
+        self.ax_out_of_view = ax_out_of_view
+        self.ax_reveal = ax_reveal
         self.elements = elements
         self.ring = ring  # a changed frame wakes a pending AX retry
         self.grounder = grounder
@@ -609,12 +703,40 @@ class Resolver:
         # The newest elements an ax.query returned, and when (time.monotonic).
         self._seen: list[dict] | None = None
         self._seen_t = -1e9
+        # What the newest answer that asked held out of view (LIST_OUT_OF_VIEW).
+        self._hidden: list[dict] = []
         # Frame-scoped grounding cache: (sha256(frame.jpeg), {normalized_target: (x, y)}).
         self._ground_cache: tuple[bytes, dict[str, tuple[int, int]]] | None = None
 
     def _note(self, cands: list[dict] | None) -> None:
         if cands is not None:
             self._seen, self._seen_t = cands, time.monotonic()
+            if self.lists_out_of_view:
+                self._hidden = out_of_view(cands)
+
+    @property
+    def lists_out_of_view(self) -> bool:
+        """LIST_OUT_OF_VIEW is on and the session can ask for it."""
+        return LIST_OUT_OF_VIEW and self.ax_out_of_view is not None
+
+    def hidden(self) -> list[dict]:
+        """What the newest answer that asked held scrolled out of view."""
+        return list(self._hidden) if self.lists_out_of_view else []
+
+    async def _ask(self) -> list[dict] | None:
+        if self.lists_out_of_view:
+            return await self.ax_out_of_view()
+        return await self.ax_query()
+
+    async def reveal(self, c: dict):
+        """Have the client scroll `c`, one of hidden(), into view. Its answer
+        (the elements after the scroll, with `revealed` or `reveal_error`),
+        noted as the newest; None when it gave none."""
+        if self.ax_reveal is None:
+            return None
+        answer = await self.ax_reveal(c)
+        self._note(answer)
+        return answer
 
     def known(self, *, fresh_s: float | None = KNOWN_FRESH_S) -> list[dict] | None:
         """The newest elements known without asking the client: the pushed
@@ -633,7 +755,7 @@ class Resolver:
         """Ask the client for its elements now (the same ax.query find uses)."""
         if self.ax_query is None:
             return None
-        cands = await self.ax_query()
+        cands = await self._ask()
         self._note(cands)
         return cands
 
@@ -654,6 +776,7 @@ class Resolver:
             score,
             c.get("role", ""),
             rect_of(c),
+            c if c.get("side") else None,
         )
 
     async def _choose(self, target: str, cands: list[dict]) -> dict | None:
@@ -727,7 +850,7 @@ class Resolver:
             # A list was sent, so the elements on screen are known: match
             # them first, without a round trip to the client.
             known = self.known()
-            m = match_ax(target, known) if known else None
+            m = match_ax(target, known + self.hidden()) if known else None
             if m:
                 c, s = m
                 self.stats["ax_known"] += 1
@@ -737,11 +860,11 @@ class Resolver:
             # A table can arrive while the client is answering ax.query.
             previous = self.elements.latest if self.elements is not None else None
             seq = self.ring.seq if self.ring is not None else 0  # a frame during the query wakes the retry
-            cands = await self.ax_query()
+            cands = await self._ask()
             self._note(cands)
             if cands is None:  # client cannot answer AX queries
                 break
-            m = match_ax(target, cands)
+            m = match_ax(target, cands + self.hidden())
             if m:
                 c, s = m
                 self.stats["ax"] += 1

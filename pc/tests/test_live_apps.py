@@ -458,3 +458,106 @@ def test_opened_again_has_its_own_timeline(tmp_path):
     assert "worker events every 250 ms" in saved
     short = lat.Case("explorer", report, AgainWorker(), timeout=5, lists_dir=tmp_path)
     assert short.again("open x", "s", lambda t: True, ()) is None and report.rows[-1][1] == "open_again"
+
+
+def listed_out_of_view(shown, hidden, monkeypatch):
+    """A list as the switch-on pass sees it: `hidden` scrolled out of view."""
+    from freefall.elements import AxAnswer
+    from freefall.live import resolve
+
+    monkeypatch.setattr(resolve, "LIST_OUT_OF_VIEW", True)
+    answer = AxAnswer(dict(e) for e in shown)
+    answer.out_of_view = tuple(dict(e) for e in hidden)
+    text, _ = ScreenList().build(answer)
+    return text
+
+
+def page_rows(rows, side=None, top=0):
+    return [dict(role="row", title=lat.LAST_ITEM if i == lat.PAGE_ITEMS else f"List entry {i}", x=0,
+                 y=top + i * 50, w=90, h=40, **({"side": side} if side else {})) for i in rows]
+
+
+def test_out_of_view_lines_and_the_row_furthest_below(monkeypatch):
+    text = listed_out_of_view(ELEMENTS + page_rows(range(1, 6)),
+                              page_rows(range(6, 30), "below") + page_rows([0], "above", top=-100), monkeypatch)
+    hidden = lat.out_of_view_lines(text)
+    assert len(hidden) == 25 and {side for *_, side in hidden} == {"above", "below"}
+    assert lat.far_below(text) == next((n, nm) for n, _, nm, _ in hidden if nm == "List entry 29")
+    assert lat.far_below(text, lambda nm: nm.endswith("7")) == next(
+        (n, nm) for n, _, nm, _ in hidden if nm == "List entry 27")
+    assert lat.in_view(text, "List entry 3") and not lat.in_view(text, "List entry 20")
+    assert not lat.in_view(text, "List entry 99")
+    # The rows a list names still count every row, on screen or not.
+    assert lat.rows_listed(text) == list(range(0, 30))
+    assert lat.out_of_view_lines(listed()) == [] and lat.far_below(listed()) is None
+
+
+def test_the_page_names_a_clicked_row_and_its_rows_read_as_before():
+    html = lat.page_html()
+    assert '<ul id="rows">' in html and "<li>List entry 1</li>" in html
+    assert '"JM Row " + li.textContent' in html and '"Status: " + li.textContent' in html
+    assert "<li onclick" not in html
+
+
+def test_none_out_of_view_is_reported_not_failed(monkeypatch):
+    report = lat.Report(lambda _: None)
+    case = lat.Case("firefox_oov", report, FakeWorker(), timeout=30)
+    lat.report_out_of_view(case, listed(), "firefox")
+    row = report.rows[-1]
+    assert row[1] == "out_of_view_listed" and row[2] and row[3] == 0
+    assert row[4].startswith("none: firefox exposes nothing out of view here")
+    text = listed_out_of_view(ELEMENTS, page_rows(range(6, 9), "below"), monkeypatch)
+    lat.report_out_of_view(case, text, "edge")
+    assert report.rows[-1][3] == 3 and report.rows[-1][4] == "3 out of view (below:3)"
+
+
+def test_a_far_click_clicks_the_row_furthest_below_and_waits_for_it(tmp_path, monkeypatch):
+    class Page(FakeWorker):
+        def __init__(self):
+            super().__init__()
+            self.acts, self.lists = [], [listed_out_of_view(page_rows(range(1, 6)), page_rows(range(6, 30), "below"),
+                                                            monkeypatch)]
+
+        def act(self, lines, wait_s=10.0, result_s=20.0):
+            self.acts.append(lines)
+            self.lists.append(listed([dict(role="document", title="JM Row List entry 29", x=0, y=0, w=9, h=9)]))
+            return dict(ok=True, lines=lines, ms=5, index=1, result_t=time.monotonic(), reason="")
+
+        def wait_list(self, test, after=0, timeout=10.0):
+            for text in self.lists[after:]:
+                if test(text):
+                    return len(self.lists) - 1, time.monotonic(), text
+            return None
+
+    report = lat.Report(lambda _: None)
+    worker = Page()
+    case = lat.Case("edge_oov", report, worker, timeout=30, lists_dir=tmp_path)
+    lat.far_click(case, worker.lists[0], lambda nm: bool(lat.ROW.search(nm)),
+                  lambda name: lambda t: f"JM Row {name}" in t)
+    n = lat.far_below(worker.lists[0])[0]
+    assert worker.acts == [[f"click #{n}"]]
+    assert [(r[1], r[2]) for r in report.rows] == [("far_click", True), ("far_click_seen", True)]
+    lat.far_click(case, listed(), lambda nm: True, lambda name: lambda t: True)
+    assert report.rows[-1][1:3] == ("far_click", True) and "skipped" in report.rows[-1][4]
+
+
+def test_the_off_pass_check_and_the_list_times_against_it(monkeypatch):
+    report = lat.Report(lambda _: None)
+    lat.check_off_pass(report, [listed(), listed()])
+    assert report.rows[-1][1:3] == ("off_pass_unchanged", True) and "2 lists" in report.rows[-1][4]
+    bad = listed_out_of_view(ELEMENTS, page_rows([7], "below"), monkeypatch)
+    lat.check_off_pass(report, [listed(), bad])
+    assert report.rows[-1][1:3] == ("off_pass_unchanged", False)
+    assert '(below, out of view)' in report.rows[-1][4]
+
+    report = lat.Report(lambda _: None)
+    report.add("chrome", "page_in_list", True, 900)
+    report.add("chrome", "click_seen", True, 300)
+    report.add("chrome_oov", "page_in_list", True, 1100)
+    report.add("chrome_oov", "click_seen", True, 350)
+    report.add("explorer_oov", "files_listed", True, 700)
+    report.add("edge_oov", "page_in_list", False, None)
+    lat.compare_passes(report)
+    rows = {r[0]: r[4] for r in report.rows if r[1] == "list_ms_vs_off"}
+    assert rows == {"chrome_oov": "page_in_list on=1100 off=900; click_seen on=350 off=300",
+                    "explorer_oov": "files_listed on=700 off=n/a"}

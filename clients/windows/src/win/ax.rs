@@ -5,6 +5,10 @@
 //! and the taskbar. Field values are read afterwards for plain
 //! text fields only; a password field, and anything under one, is never read.
 //! What is scrolled or collapsed out of view is not kept (`uia::read_subtree`).
+//! Only for an `ax.query` that asks is it noted (`uia::read_subtree_noting`,
+//! with a cache request that also holds whether a list scrolls), and one
+//! such element is scrolled into view by `reveal`: ScrollItemPattern, else
+//! the ScrollPattern of the nearest list or page above it that scrolls.
 //!
 //! A Store app is read from its CoreWindow (winlist::owner), never from the
 //! frame host that draws every Store app.
@@ -18,9 +22,11 @@
 
 use std::time::{Duration, Instant};
 
-use freefall_client_core::backend::{Accessibility, AxAction, DesktopRoot, DesktopTree, Focus, FrontFocus};
+use freefall_client_core::backend::{
+    Accessibility, AxAction, DesktopRoot, DesktopTree, Focus, FrontFocus, OutOfView, Reveal,
+};
 use freefall_client_core::plan::PlannedEvent;
-use freefall_client_core::privacy::{AxNode, TargetBinding};
+use freefall_client_core::privacy::{AxNode, MAX_OUT_OF_VIEW, TargetBinding};
 use freefall_client_core::protocol::AxElement;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
@@ -28,8 +34,11 @@ use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VariantClear};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
     IUIAutomationExpandCollapsePattern,
-    IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
-    IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Descendants, TreeScope_Subtree,
+    IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, IUIAutomationScrollItemPattern,
+    IUIAutomationScrollPattern, IUIAutomationSelectionItemPattern,
+    IUIAutomationTogglePattern, IUIAutomationValuePattern, ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement,
+    ScrollAmount_NoAmount, TreeScope_Descendants, TreeScope_Subtree, UIA_IsScrollPatternAvailablePropertyId,
+    UIA_ScrollItemPatternId, UIA_ScrollPatternId,
     UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
     UIA_ExpandCollapsePatternId, UIA_HelpTextPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
     UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId,
@@ -65,6 +74,7 @@ const _: () = {
     assert!(UIA_IsOffscreenPropertyId.0 == property::IS_OFFSCREEN);
     assert!(UIA_ClassNamePropertyId.0 == property::CLASS_NAME);
     assert!(UIA_IsDialogPropertyId.0 == uia::IS_DIALOG);
+    assert!(UIA_IsScrollPatternAvailablePropertyId.0 == property::IS_SCROLL_PATTERN_AVAILABLE);
 };
 
 fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
@@ -72,6 +82,7 @@ fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
 }
 
 /// A cached element of the target, as `uia::read_subtree` walks it.
+#[derive(Clone)]
 struct CachedElement(IUIAutomationElement);
 
 impl uia::Cached for CachedElement {
@@ -104,6 +115,25 @@ impl uia::Cached for CachedElement {
         let n = list.as_ref().and_then(|l| unsafe { l.Length() }.ok()).unwrap_or(0);
         (0..n).filter_map(move |i| unsafe { list.as_ref()?.GetElement(i) }.ok().map(CachedElement))
     }
+
+    fn control_type(&self) -> i32 {
+        // SAFETY: as above.
+        unsafe { self.0.CachedControlType() }.map(|c| c.0).unwrap_or(0)
+    }
+
+    fn name(&self) -> String {
+        // SAFETY: as above.
+        unsafe { self.0.CachedName() }.map(|s| s.to_string()).unwrap_or_default()
+    }
+
+    fn scrollable(&self) -> bool {
+        // SAFETY: as above; only the noting cache request holds it, and
+        // one that is not cached reads as "does not scroll".
+        unsafe { self.0.GetCachedPropertyValue(UIA_IsScrollPatternAvailablePropertyId) }
+            .ok()
+            .and_then(|v| bool::try_from(&v).ok())
+            .unwrap_or(false)
+    }
 }
 
 pub struct WinAx {
@@ -111,6 +141,17 @@ pub struct WinAx {
     background: bool,
     uia: IUIAutomation,
     cache: IUIAutomationCacheRequest,
+    /// `cache` and whether a list scrolls, for a read that notes what is
+    /// out of view; the reads for frames keep the smaller request.
+    cache_noting: IUIAutomationCacheRequest,
+    /// The next reads note what is out of view (`note_out_of_view`).
+    noting: bool,
+    /// What the last read noted out of view, rects in frame pixels,
+    /// nearest first; their live elements are in `store` too.
+    hidden: Vec<(UiaElement, uia::Side)>,
+    /// The element of the last read whose reveal already asked
+    /// ScrollItemPattern: the next steps use the list's scroll pattern.
+    scroll_item_tried: Option<usize>,
     /// Live elements of the last read, indexed by `UiaElement::handle`.
     store: Vec<IUIAutomationElement>,
     last: Vec<UiaElement>,
@@ -148,10 +189,18 @@ impl WinAx {
             cache
                 .SetTreeFilter(&uia.ControlViewCondition().map_err(err("control view"))?)
                 .map_err(err("tree filter"))?;
+            let cache_noting = cache.Clone().map_err(err("cache request"))?;
+            // An older system that refuses it: no list scrolls, and only a
+            // page (a Document) is taken for one.
+            let _ = cache_noting.AddProperty(UIA_IsScrollPatternAvailablePropertyId);
             Ok(WinAx {
                 background,
                 uia,
                 cache,
+                cache_noting,
+                noting: false,
+                hidden: Vec::new(),
+                scroll_item_tried: None,
                 store: Vec::new(),
                 last: Vec::new(),
                 secure_scan: None,
@@ -177,17 +226,21 @@ impl WinAx {
     /// open could not be read (a busy app runs out the transaction time
     /// limit), with how long the read took, so the log tells it from an
     /// app that shows nothing yet.
+    ///
+    /// `note`: also note what is scrolled out of view, into `self.hidden`.
     fn read_windows(
         &mut self,
         pid: u32,
         windows: &[(isize, isize)],
         region: [f64; 4],
         frame: [u32; 2],
+        note: bool,
     ) -> Result<(Vec<UiaElement>, Option<String>), String> {
         let began = Instant::now();
         let mut budget = uia::Budget::default();
         let mut out = Vec::new();
         let mut missed = None;
+        let mut found = note.then(|| uia::OutOfViewFound::new(MAX_OUT_OF_VIEW));
         for (hwnd, root) in windows {
             if probe::pid_of(probe::hwnd(*root)) != pid {
                 continue; // changed owner between the list and the read
@@ -197,8 +250,9 @@ impl WinAx {
             if unsafe { IsHungAppWindow(probe::hwnd(*root)) }.as_bool() {
                 return Err(format!("uia: {}", desktop::NOT_RESPONDING));
             }
+            let cache = if note { &self.cache_noting } else { &self.cache };
             // SAFETY: a window of `pid`, checked just above.
-            let element = match unsafe { self.uia.ElementFromHandleBuildCache(probe::hwnd(*root), &self.cache) } {
+            let element = match unsafe { self.uia.ElementFromHandleBuildCache(probe::hwnd(*root), cache) } {
                 Ok(r) => r,
                 Err(e) => {
                     // Closed between the list and the read: nothing to say.
@@ -213,7 +267,12 @@ impl WinAx {
                 }
             };
             let mut read = |e: &CachedElement, under_password| self.read(e, under_password);
-            if let Some(mut e) = uia::read_subtree(&CachedElement(element), false, 0, None, &mut budget, &mut read) {
+            let root = CachedElement(element);
+            let kept = match found.as_mut() {
+                Some(found) => uia::read_subtree_noting(&root, &mut budget, &mut read, found),
+                None => uia::read_subtree(&root, false, 0, None, &mut budget, &mut read),
+            };
+            if let Some(mut e) = kept {
                 // For uia::layer: a popup menu is a top-level window of its own,
                 // and a dialog of another window has that window as its owner.
                 e.top_level = true;
@@ -225,6 +284,16 @@ impl WinAx {
         }
         // An owned dialog can also be listed under its owner: read it once.
         uia::drop_nested_windows(&mut out);
+        // What is out of view is read last, without its value or state,
+        // and only the nearest few: a long list costs no more than those.
+        for (side, e) in found.map(uia::OutOfViewFound::into_found).unwrap_or_default() {
+            let mut u = self.read(&e, true);
+            if u.name.trim().is_empty() {
+                u.name = uia::label(&e);
+            }
+            map_rects(&mut u, region, frame);
+            self.hidden.push((u, side));
+        }
         Ok((out, missed))
     }
 
@@ -457,6 +526,8 @@ impl Accessibility for WinAx {
     fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
         self.store.clear();
         self.last.clear();
+        self.hidden.clear();
+        self.scroll_item_tried = None;
         if probe::start_time(target.pid) != Some(target.start_time) {
             return Err("uia: the target app exited".into());
         }
@@ -472,8 +543,9 @@ impl Accessibility for WinAx {
             .collect();
         // A target Windows calls not responding: the session sends an
         // empty table for this frame.
+        let note = self.noting;
         self.last = self
-            .read_windows(target.pid, &windows, region, frame)
+            .read_windows(target.pid, &windows, region, frame, note)
             .map_err(|_| "uia: the target app is not responding".to_string())?
             .0;
         let start = probe::memo_start_time();
@@ -489,6 +561,9 @@ impl Accessibility for WinAx {
     fn desktop(&mut self, region: [f64; 4], frame: [u32; 2]) -> Result<DesktopTree, String> {
         self.store.clear();
         self.last.clear();
+        self.hidden.clear();
+        self.scroll_item_tried = None;
+        let note = self.noting;
         let mut raws = probe::raw_windows();
         // SAFETY: no arguments; a null handle when no window is in front.
         let front = unsafe { GetForegroundWindow() }.0 as isize;
@@ -518,7 +593,8 @@ impl Accessibility for WinAx {
         let mut part =
             |ax: &mut WinAx, pid: u32, windows: &[(isize, isize)], front: bool| -> Result<Option<String>, String> {
                 let start_time = start(pid).ok_or("the app exited")?;
-                let (read, missed) = ax.read_windows(pid, windows, region, frame)?;
+                // Only the window in front notes what is out of view.
+                let (read, missed) = ax.read_windows(pid, windows, region, frame, front && note)?;
                 let mut nodes: Vec<AxNode> = read.iter().map(|e| uia::to_ax(e, &start)).collect();
                 if !front {
                     desktop::drop_excluded_names(&mut nodes, &ax.excluded);
@@ -660,6 +736,92 @@ impl Accessibility for WinAx {
             app: Some(app),
             focus: self.focus_in(pid),
         }
+    }
+
+    fn note_out_of_view(&mut self, on: bool) {
+        self.noting = on;
+    }
+
+    fn out_of_view(&self) -> Vec<OutOfView> {
+        let start = probe::memo_start_time();
+        self.hidden
+            .iter()
+            .map(|(e, side)| OutOfView {
+                node: uia::to_ax(e, &start),
+                side: side.as_str(),
+            })
+            .collect()
+    }
+
+    fn reveal(
+        &mut self,
+        owner: TargetBinding,
+        element: &AxElement,
+        region: [f64; 4],
+        frame: [u32; 2],
+    ) -> Result<Reveal, String> {
+        let start = probe::memo_start_time();
+        let noted: Vec<UiaElement> = self.hidden.iter().map(|(e, _)| e.clone()).collect();
+        let found = uia::locate(&noted, element, &start, owner).ok_or("it is no longer where it was listed")?;
+        let handle = found.handle;
+        let live = self.store.get(handle).ok_or("it is no longer where it was listed")?.clone();
+        // SAFETY: live reads and scroll patterns on an element of `owner`
+        // from the last read, and on the elements above it of that same
+        // process; nothing is typed, the pointer never moves.
+        unsafe {
+            // A field that turned into a password field is never scrolled to.
+            if live.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true) {
+                return Err("a password field is never scrolled to".into());
+            }
+            let at = screen_rect(&live).ok_or("its place cannot be read")?;
+            let rect = uia::frame_rect(at, region, frame);
+            let offscreen = live.CurrentIsOffscreen().map(|b| b.as_bool()).unwrap_or(true);
+            if uia::revealed(offscreen, rect, frame) {
+                return Ok(Reveal::InView(rect));
+            }
+            // The element's own ScrollItemPattern first, once: browsers and
+            // most lists scroll it into view in one call.
+            if self.scroll_item_tried != Some(handle) {
+                self.scroll_item_tried = Some(handle);
+                if let Ok(p) = live.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)
+                    && p.ScrollIntoView().is_ok()
+                {
+                    return Ok(Reveal::Scrolled);
+                }
+            }
+            // Then a page at a time, by the scroll pattern of the nearest
+            // list or page above it that it lies beyond.
+            let walker = self.uia.ControlViewWalker().map_err(err("walker"))?;
+            let mut above = walker.GetParentElement(&live).ok();
+            let mut depth = 0;
+            let at = [at[0] as i64, at[1] as i64, at[2] as i64, at[3] as i64];
+            while let Some(a) = above {
+                if depth >= uia::REVEAL_DEPTH || a.CurrentProcessId().map(|p| p as u32).ok() != Some(owner.pid) {
+                    break;
+                }
+                if let Ok(p) = a.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId)
+                    && let Some(r) = screen_rect(&a)
+                    && let Some((side, _)) = uia::side_of(at, [r[0] as i64, r[1] as i64, r[2] as i64, r[3] as i64])
+                {
+                    let vertical = p.CurrentVerticallyScrollable().map(|b| b.as_bool()).unwrap_or(false);
+                    let horizontal = p.CurrentHorizontallyScrollable().map(|b| b.as_bool()).unwrap_or(false);
+                    let step = match side {
+                        uia::Side::Below if vertical => Some((ScrollAmount_NoAmount, ScrollAmount_LargeIncrement)),
+                        uia::Side::Above if vertical => Some((ScrollAmount_NoAmount, ScrollAmount_LargeDecrement)),
+                        uia::Side::Right if horizontal => Some((ScrollAmount_LargeIncrement, ScrollAmount_NoAmount)),
+                        uia::Side::Left if horizontal => Some((ScrollAmount_LargeDecrement, ScrollAmount_NoAmount)),
+                        _ => None,
+                    };
+                    if let Some((h, v)) = step {
+                        p.Scroll(h, v).map_err(err("scroll"))?;
+                        return Ok(Reveal::Scrolled);
+                    }
+                }
+                above = walker.GetParentElement(&a).ok();
+                depth += 1;
+            }
+        }
+        Err("nothing scrolls it into view".into())
     }
 }
 

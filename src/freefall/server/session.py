@@ -1,6 +1,7 @@
 """One app, one task store and at most one acting turn at a time."""
 
 import asyncio
+import functools
 import json
 import math
 import struct
@@ -237,6 +238,9 @@ def failure_note(result, message: str) -> str:
 
 # How long stop waits for cancelled Live tools to send their "stopped" reply.
 LIVE_TOOL_STOP_WAIT_S = 2.0
+# An ax.query that scrolls an element into view: two reads of the app and a
+# few scroll steps the client waits on (its REVEAL_TRIES and REVEAL_SETTLE).
+REVEAL_WAIT_S = 4.0
 
 # Longest push to talk transcribed (24 kHz PCM16 in the buffer); also DeepSeek's cap.
 MAX_TALK_S = 120
@@ -1467,7 +1471,17 @@ class Session:
                 # Pushed tables: of the target app, or on the whole desktop of
                 # the window in front and the taskbar.
                 elements = self.elements if not self.local else None
-                resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
+                resolver = Resolver(
+                    ax,
+                    grounder,
+                    self.ring.newest,
+                    chooser=decider,
+                    elements=elements,
+                    ring=self.ring,
+                    # Asked only with LIST_OUT_OF_VIEW on (live/resolve.py).
+                    ax_out_of_view=functools.partial(self.ax_query, out_of_view=True) if ax else None,
+                    ax_reveal=self.ax_reveal if ax else None,
+                )
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak)
                 await agent.start()
                 break
@@ -1509,13 +1523,40 @@ class Session:
                 detail = {"error": "live session closed"} if disconnected else {}
                 await self.emit("live.state", on=False, provider=agent.backend.name, **detail)
 
-    async def ax_query(self):
+    async def ax_query(self, *, out_of_view: bool = False):
         """Actionable elements of the session's target app (only that app when
         one is set; the window in front and the taskbar without a target), in
         frame px. None when the client cannot give any (ax_answer), and marked
-        `final` when it cannot give the window in front's."""
+        `final` when it cannot give the window in front's. `out_of_view`:
+        also what is scrolled out of view (the answer's `out_of_view`); the
+        question is the one asked before unless it is set."""
         key = "ax_" + uuid.uuid4().hex
-        reply = await self.request(key, "ax.query", 2.0, query_id=key)
+        if out_of_view:
+            reply = await self.request(key, "ax.query", 2.0, query_id=key, out_of_view=True)
+        else:
+            reply = await self.request(key, "ax.query", 2.0, query_id=key)
+        return self._ax_reply(reply)
+
+    async def ax_reveal(self, element: dict):
+        """Have the client scroll `element`, one of an answer's `out_of_view`,
+        into view (ax.query `reveal`). The answer as ax_query gives it, the
+        elements read after the scroll, with `revealed` (the element with its
+        rectangle now) or `reveal_error` (why not) set on it; None when the
+        client did not answer in time."""
+        key = "ax_" + uuid.uuid4().hex
+        keys = ("role", "title", "label", "placeholder", "id", "x", "y", "w", "h", "side")
+        reveal = {k: element[k] for k in keys if k in element}
+        reply = await self.request(key, "ax.query", REVEAL_WAIT_S, query_id=key, out_of_view=True, reveal=reveal)
+        answer = self._ax_reply(reply)
+        if answer is None:
+            return None
+        revealed = reply.get("revealed")
+        answer.revealed = revealed if isinstance(revealed, dict) else None
+        why = reply.get("reveal_error")
+        answer.reveal_error = why if isinstance(why, str) else (None if answer.revealed else "no answer")
+        return answer
+
+    def _ax_reply(self, reply):
         if not reply:
             return None
         wins = reply.get("windows")
