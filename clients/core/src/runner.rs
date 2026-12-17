@@ -279,6 +279,8 @@ fn wait_for_task<T: Transport>(
     mut elapsed: impl FnMut() -> Duration,
 ) -> Result<(), String> {
     let mut last_frame = Duration::ZERO;
+    let mut idle = 0;
+    let mut interval = c.refresh_interval(&mut idle);
     loop {
         let remaining = budget.saturating_sub(elapsed());
         if remaining.is_zero() {
@@ -304,8 +306,14 @@ fn wait_for_task<T: Transport>(
         if now >= budget {
             break;
         }
-        if now.saturating_sub(last_frame) >= Duration::from_secs(1) {
-            c.capture_once()?;
+        let due = if c.refresh_due { interval.min(Duration::from_millis(250)) } else { interval };
+        if now.saturating_sub(last_frame) >= due {
+            c.refresh_due = false;
+            interval = if c.capture_once()? {
+                c.refresh_interval(&mut idle)
+            } else {
+                Duration::from_secs(1)
+            };
             last_frame = elapsed();
         }
     }

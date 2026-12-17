@@ -65,10 +65,19 @@ mod app {
             0x8001 => {
                 unsafe {
                     if let Ok(child) = GetDlgItem(Some(hwnd), NAME_ID) {
-                        let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowTextW(child, w!("changed"));
+                        let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowTextW(child, if wparam.0 == 1 { w!("next") } else { w!("changed") });
                     }
                 }
                 LRESULT((text(hwnd, NAME_ID) == "changed") as isize)
+            }
+            0x8002 => {
+                unsafe {
+                    if let Ok(child) = GetDlgItem(Some(hwnd), BUTTON_ID) {
+                        let _ = windows::Win32::UI::WindowsAndMessaging::SetWindowTextW(child, w!("Replacement"));
+                        let _ = windows::Win32::UI::WindowsAndMessaging::MoveWindow(child, 250, 118, 130, 32, true);
+                    }
+                }
+                LRESULT((text(hwnd, BUTTON_ID) == "Replacement") as isize)
             }
             WM_TIMER => {
                 // SAFETY: our own window and timer.

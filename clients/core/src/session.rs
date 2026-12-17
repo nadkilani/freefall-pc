@@ -92,6 +92,7 @@ pub struct Client<T: Transport> {
     pub session: Option<String>,
     seq: u32,
     frames: VecDeque<(u32, Mapping)>,
+    pub(crate) refresh_due: bool,
     observations: VecDeque<(u32, Vec<u8>, u32)>,
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
@@ -131,6 +132,7 @@ impl<T: Transport> Client<T> {
             session: None,
             seq: 0,
             frames: VecDeque::new(),
+            refresh_due: false,
             observations: VecDeque::new(),
             guard,
             tables: VecDeque::new(),
@@ -286,6 +288,16 @@ impl<T: Transport> Client<T> {
         Ok(true)
     }
 
+    pub(crate) fn refresh_interval(&self, idle: &mut u32) -> Duration {
+        let mut recent = self.observations.iter().rev();
+        let Some((_, image, table)) = recent.next() else { return Duration::from_secs(1); };
+        let same = recent.next().is_some_and(|(_, before, prior)| image == before && prior == table);
+        *idle = if same { (*idle + 1).min(4) } else { 0 };
+        // No capture queue. At most four scheduled grabs/s and roughly 2 MiB/s.
+        let ms = [250, 350, 550, 900, 1500][*idle as usize];
+        Duration::from_millis(ms.max(image.len() as u64 / 2048))
+    }
+
     fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
         let tree = self.b.ax.tree(target, region, size)?;
         let (elements, truncated) = privacy::element_table(&tree, target, size);
@@ -419,6 +431,9 @@ impl<T: Transport> Client<T> {
                 self.wake = None;
             }
             let result = self.execute(&c);
+            if self.queue.is_empty() {
+                break; // A takeover during preflight already NACKed this command.
+            }
             self.finished.push(result);
             self.queue.pop_front();
         }
@@ -520,6 +535,10 @@ impl<T: Transport> Client<T> {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
             return Ok(json!({ "via": "dry-run", "planned": planned }));
         }
+        if target.is_some() && c.reviewed_seq.is_none() {
+            self.recheck(seq)?;
+        }
+        self.before_post()?;
         match self.b.input.post(&events, self.cfg.mode, target) {
             Ok(via) => Ok(json!({ "via": via })),
             Err(e) => {
@@ -609,6 +628,14 @@ impl<T: Transport> Client<T> {
         Err("bad_command: this client cannot open apps or folders yet".into())
     }
 
+    fn before_post(&mut self) -> Result<(), String> {
+        if self.scoped_takeover && self.poll_user()? != Decision::Ignore {
+            return Err("interrupted by user".into());
+        }
+        self.refresh_due = true;
+        Ok(())
+    }
+
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {
         let target = self.binding().ok_or("no_target_app")?;
         let r = c.element.as_ref().ok_or("bad_command: element line without a table")?;
@@ -623,6 +650,16 @@ impl<T: Transport> Client<T> {
         let el = table.iter().find(|e| e.n == Some(n)).cloned().ok_or("stale_target")?;
         // Re-read: the element must still be there with the same role, name and frame.
         let m = self.frames.back().map(|(_, m)| *m).ok_or("no_frame_mapping")?;
+        if self.scoped_takeover {
+            self.b.capture.refresh();
+            let display = self.cfg.scope.display();
+            let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
+            let plan = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows()).map_err(|_| "stale_target")?;
+            let planned = self.frames.iter().find(|(seq, _)| Some(*seq) == c.frame_seq).ok_or("stale_target")?;
+            if planned.1.region != plan.region || m.region != plan.region {
+                return Err("stale_target".into());
+            }
+        }
         let tree = self.b.ax.tree(target, m.region, m.frame)?;
         let (now, _) = privacy::element_table(&tree, target, m.frame);
         let same = |e: &AxElement| {
@@ -676,6 +713,7 @@ impl<T: Transport> Client<T> {
             };
             return Ok(json!({ "via": "dry-run", "planned": [format!("ax {verb} #{n}")], "element": read_back }));
         }
+        self.before_post()?;
         let via = self.b.ax.act(target, &current, &action)?;
         Ok(json!({ "via": via, "element": read_back }))
     }
