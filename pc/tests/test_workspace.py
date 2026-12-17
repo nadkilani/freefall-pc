@@ -314,3 +314,16 @@ def test_recall_ranks_late_matches_and_distinguishes_duplicate_names(tmp_path):
         Expect(hits[0].Caption!=hits[1].Caption);
         Expect(!SourceLine.Search(new[]{a},"noise first",false,out missed).Any());
     """)
+
+
+def test_result_review_uses_original_lines_and_flags_unseen_figures(tmp_path):
+    run_checks(tmp_path, r"""
+        var source=new BriefEvidence("Status\r\n\rBudget 12.50\r\nBudget 12.50\nCut by 5%");
+        var results=source.Review(" Budget 12.50  \nSpend 12.50\nCut by 50%\nLost -12.50");
+        Expect(source.Numbered.Contains("3   Budget 12.50"));
+        Expect(results.Contains("Line 3\r\nBudget 12.50") && !results.Contains("Line 4"));
+        Expect(results.Contains("Check wording\r\nSpend 12.50"));
+        Expect(results.Contains("New figure 50%") && results.Contains("New figure -12.50"));
+        Expect(!results.Contains("New figure 12.50"));
+        Expect(source.Review("  \r\n")=="");
+    ""","BriefEvidence.cs")

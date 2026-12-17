@@ -6,7 +6,7 @@ using System.Windows.Threading;
 
 partial class Desktop {
     sealed partial class Workspace {
-        Action<Window,TextBox,Button,Button> teamTest;
+        Action<Window,TextBox,Button,Button,Button> teamTest;
         public void CheckWalkthrough(){
             if(!host.testing)throw new InvalidOperationException();
             SampleBrief();
@@ -17,7 +17,7 @@ partial class Desktop {
             if(active==null || !active.Body.Contains("= 200"))throw new Exception("Sample was not saved");
             string sample=editor.Text;
             OpenNote(null);
-            teamTest=(view,source,start,take)=>{
+            teamTest=(view,source,start,take,review)=>{
                 var tick=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
                 int polls=0;
                 tick.Tick+=delegate{
@@ -25,6 +25,8 @@ partial class Desktop {
                     tick.Stop();
                     if(!take.IsEnabled){view.Hide();return;}
                     host.Snapshot("workspace-team",view);
+                    source.Text="Changed after the team finished";
+                    review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     take.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 };
                 view.Loaded+=delegate{

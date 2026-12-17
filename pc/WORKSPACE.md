@@ -3,7 +3,7 @@ Jump Master workspace preview for Windows 11 x64
 Extract the entire folder and open JumpMasterPreview.exe. This is an unsigned development build. You can close it at any time. It uses a separate local profile and works offline.
 
 1. Choose Try a sample brief. Turn on the coach and check the incorrect sum.
-2. Save the corrected note. Open Team to work on the brief with three offline text tools. Edit the results, choose Collect results and review the draft.
+2. Save the corrected note. Open Team to work on the brief with three offline text tools. Edit a number. Choose Check sources to see which lines match the original brief and which numbers are new. Choose Collect results and review the draft.
 3. Save your edits. Use History to compare versions and restore an earlier one.
 4. Use Teach to demonstrate a text edit. Rehearse it on a copy before applying it.
 5. Under Project recall, add a few local .txt or .md files. Search for a phrase or look for follow-ups. Inspect the cited lines before saving a brief.

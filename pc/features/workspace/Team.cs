@@ -25,6 +25,30 @@ partial class Desktop {
             return MessageBox.Show(view,text,view.Title,MessageBoxButton.YesNo,MessageBoxImage.Question,
                 MessageBoxResult.No)==MessageBoxResult.Yes;
         }
+        void CheckBrief(Window parent,BriefEvidence evidence,List<Lane> lanes){
+            var view=Sheet("Check sources");view.Owner=parent;
+            var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
+            DockTop(pane,Ui.Text("Check sources",Theme.SayLarge,Token.Ink));
+            DockTop(pane,Ui.FactLine("Line numbers show exact matches after trimming spaces. Check other wording and numbers against the original brief. A match does not verify a claim."));
+            var split=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};
+            var close=Ui.Secondary("Back to results","Back to results",delegate{view.Close();});
+            DockPanel.SetDock(close,Dock.Bottom);pane.Children.Add(close);
+            pane.Children.Add(split);
+            string results=String.Join("\r\n",lanes.Where(l=>!String.IsNullOrWhiteSpace(l.Output.Text))
+                .Select(l=>l.Role+"\r\n"+evidence.Review(l.Output.Text)));
+            foreach(bool right in new[]{false,true}){
+                var col=new DockPanel{Margin=right?Theme.Before:Theme.After};split.Children.Add(col);
+                var caption=right?"Results to review":"Brief used for this run";
+                DockTop(col,Ui.FactLine(caption));
+                col.Children.Add(ReadBox(caption,right?results:evidence.Numbered));
+            }
+            if(teamTest!=null && host.testing){
+                if(!results.Contains("Line 2") || evidence.Numbered.Contains("Changed after the team finished"))
+                    throw new InvalidOperationException("Review lost the original brief");
+                view.ContentRendered+=delegate{host.Snapshot("workspace-review",view);view.Close();};
+            }
+            view.ShowDialog();
+        }
         void OpenTeam(){
             var view=Sheet("Team");
             var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
@@ -100,8 +124,13 @@ partial class Desktop {
                 carry=combined;taken=true;view.Close();
             });
             take.IsEnabled=stop.IsEnabled=false;
+            BriefEvidence evidence=null;
+            var review=Ui.Secondary("Check sources","Check results against the original brief",delegate{
+                if(evidence!=null)CheckBrief(view,evidence,lanes);
+            });
+            review.IsEnabled=false;
             var start=Ui.Primary("Run team","Run team",null);
-            toolbar.Children.Add(start);toolbar.Children.Add(stop);toolbar.Children.Add(take);
+            toolbar.Children.Add(start);toolbar.Children.Add(stop);toolbar.Children.Add(review);toolbar.Children.Add(take);
             start.Click+=async delegate{
                 if(running)return;
                 if(String.IsNullOrWhiteSpace(source.Text)){feedback.Text="Add a brief first.";return;}
@@ -123,18 +152,20 @@ partial class Desktop {
                     if(time)meter.SecondAllowance=meter.ActiveSeconds+meter.MinuteLimit*60.0;
                     meter.Paused=null;host.ClearState("usage");host.UsageShow();
                 }
+                var original=source.Text;
+                evidence=new BriefEvidence(original);review.IsEnabled=false;
                 running=true;
                 start.IsEnabled=take.IsEnabled=choice.IsEnabled=source.IsEnabled=false;
                 stop.IsEnabled=true;
                 feedback.Text="Working on three tasks. Stop any one to keep the others running.";
                 int limit=ai && host.usage.MinuteLimit>0?(int)Math.Min(95000,host.usage.SecondsLeft*1000):95000;
-                var jobs=lanes.Select(l=>DoJob(l,source.Text,ai?Vendors[vendor]:"offline",model,port,limit)).ToArray();
+                var jobs=lanes.Select(l=>DoJob(l,original,ai?Vendors[vendor]:"offline",model,port,limit)).ToArray();
                 await Task.WhenAll(jobs);
                 if(closing)return;
                 running=false;
                 stop.IsEnabled=false;
                 choice.IsEnabled=source.IsEnabled=start.IsEnabled=true;
-                take.IsEnabled=lanes.Any(l=>l.Output.Text.Length>0);
+                review.IsEnabled=take.IsEnabled=lanes.Any(l=>l.Output.Text.Length>0);
                 foreach(var l in lanes)l.Use.IsEnabled=l.Output.Text.Length>0;
                 feedback.Text="Edit any result, use one as a new brief, or collect the results into a draft.";
             };
@@ -144,7 +175,7 @@ partial class Desktop {
                 closing=true;
                 foreach(var l in lanes)if(l.Worker!=null)l.Worker.Stop();
             };
-            if(teamTest!=null)teamTest(view,source,start,take);
+            if(teamTest!=null)teamTest(view,source,start,take,review);
             view.ShowDialog();
             if(carry!=null){
                 editor.SelectAll();editor.SelectedText=carry;
