@@ -196,6 +196,7 @@ class LiveMetrics:
     speech_events: list[tuple[float, bool]] = field(default_factory=list)
     lists_sent: int = 0  # screen lists sent as context
     list_chars: int = 0
+    send_errors: int = 0  # audio chunks and frames dropped because the send failed
     requests: list["RequestTiming"] = field(default_factory=list)  # the newest MAX_REQUESTS
 
 
@@ -372,6 +373,10 @@ _DENIALS_AT_QUEUE: ContextVar[int | None] = ContextVar("denials_at_queue", defau
 _ACT_FAIL = ("denied", "error", "skipped", "busy", "refused")
 
 
+class _SendsFailed(Exception):
+    """Every frame send failed for LiveAgent.SEND_FAIL_S."""
+
+
 def _escaped(text: str, i: int) -> bool:
     """Whether the quote at text[i] is escaped: an odd run of backslashes
     before it. quote() writes a name ending in a backslash as two backslashes
@@ -464,6 +469,10 @@ class LiveAgent:
     # A new utterance on a backend that reports none: a user transcript after
     # this long without one, or after a final transcript or the model's turn.
     UTTERANCE_GAP_S = 1.5
+    # Audio or frame sends that keep failing this long (every send failed, none
+    # went through) end Live with an error; a shorter failure (the provider's
+    # socket being replaced) only drops what could not be sent.
+    SEND_FAIL_S = 5.0
 
     def __init__(
         self,
@@ -548,6 +557,8 @@ class LiveAgent:
         # Set by a spoken "stop" until the user speaks again: the agent's
         # voice is dropped and its tool calls (duplex ones come late) refused.
         self.heard_stop = False
+        # Per stream ("audio", "frame"): since when every send has failed.
+        self._failing_since: dict[str, float] = {}
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
@@ -593,6 +604,26 @@ class LiveAgent:
             pass
 
     # ------------------------------------------------------------------- pumps
+    def _sent(self, stream: str) -> None:
+        self._failing_since.pop(stream, None)
+
+    def _send_failed(self, stream: str, exc: Exception) -> bool:
+        """A send of `stream` failed: count it and drop what it carried. True
+        when every send of it has failed for SEND_FAIL_S: Live should end."""
+        now = time.monotonic()
+        self.metrics.send_errors += 1
+        if stream not in self._failing_since:
+            self._failing_since[stream] = now
+            self.metrics.errors.append(f"{stream} send: {type(exc).__name__}: {exc}"[:200])
+        return now - self._failing_since[stream] >= self.SEND_FAIL_S
+
+    async def _end_failed(self, stream: str) -> None:
+        """Sends kept failing: end Live through the same path as a provider
+        disconnect (the app hears Live is off, with an error)."""
+        self.metrics.errors.append(f"{stream} sends failed for {self.SEND_FAIL_S:.0f} s; Live ended")
+        if self.s.live is self:
+            await self.s.live_stop(disconnected=True)
+
     async def _audio(self) -> None:
         while True:
             pcm = await self.audio_q.get()
@@ -601,7 +632,32 @@ class LiveAgent:
             self.metrics.audio_s += len(pcm) / 2 / 24000
             if voiced(pcm):
                 self.last_voice_t = self.s.clock.now()
-            await self.backend.send_audio(pcm, 24000)
+            try:
+                await self.backend.send_audio(pcm, 24000)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                # One failed chunk (the socket being replaced) is dropped, not
+                # the whole microphone for the rest of the session.
+                if self._send_failed("audio", exc):
+                    await self._end_failed("audio")
+                    return
+                continue
+            self._sent("audio")
+
+    async def _send_frame(self, f: Frame, note: str = "") -> bool | None:
+        """backend.send_frame; None when it failed (counted, the frame
+        dropped). Raises _SendsFailed once frames kept failing."""
+        try:
+            ok = await self.backend.send_frame(f, note)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if self._send_failed("frame", exc):
+                raise _SendsFailed from exc
+            return None
+        self._sent("frame")
+        return ok
 
     def frame_gap(self) -> float:
         """Seconds between frames right now (see __init__)."""
@@ -622,7 +678,15 @@ class LiveAgent:
 
     async def _frames(self) -> None:
         """Change-gated frames at <= the backend's fps (paced by activity);
-        crops of small changes for backends that bill each image separately."""
+        crops of small changes for backends that bill each image separately.
+        A frame whose send fails is dropped and the next one tried; frames
+        that keep failing end Live."""
+        try:
+            await self._frame_loop()
+        except _SendsFailed:
+            await self._end_failed("frame")
+
+    async def _frame_loop(self) -> None:
         ring = self.s.ring
         last_seq, last_sent, prev = 0, -1e9, None
         while True:
@@ -634,7 +698,7 @@ class LiveAgent:
                 # never resend it as if it were the screen now.
                 held = getattr(self.s, "frames_held", None) is not None or (f is not None and self.frame_held(f))
                 if f is not None and prev is not None and idle > self.keepalive_s and not held:
-                    if await self.backend.send_frame(f):  # keeps the 120 s idle timer away
+                    if await self._send_frame(f):  # keeps the 120 s idle timer away
                         self.frames_out += 1
                 continue
             # Wait out the gap, but wake early when the user starts talking.
@@ -658,7 +722,7 @@ class LiveAgent:
             if self.backend.prefers_crops and prev is not None and frac < self.crop_below:
                 send, note = self._crop(f, img, box)
                 self.metrics.crops_sent += 1
-            if await self.backend.send_frame(send, note):
+            if await self._send_frame(send, note):
                 self.frames_out += 1
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
@@ -1378,6 +1442,7 @@ class LiveAgent:
             "errors": m.errors[-5:],
             "lists_sent": m.lists_sent,
             "list_chars": m.list_chars,
+            "send_errors": m.send_errors,
             "timings": self.timings(),
         }
 
