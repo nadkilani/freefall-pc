@@ -59,6 +59,16 @@ partial class Desktop {
         await Settle();
         Look("companion",bubble,CompanionWords,true);
         if(full){
+            // At the old 3,000 UTF-16 unit limit, just the emoji fitted.
+            // That prefix passed Live's 2,000 code point limit on its own.
+            string pasted=String.Concat(Enumerable.Repeat("\U0001F680",1500))+"\r\nDo not click";
+            draft.SelectAll();draft.SelectedText=pasted;
+            if(draft.MaxLength!=0 || !draft.AcceptsReturn || draft.Text!=pasted || Prompt.Text!=pasted)
+                throw new Exception("The companion lost the end of a pasted request");
+            await SubmitBar();
+            if(Busy || draft.Text!=pasted || !lastError.Contains("3,000"))
+                throw new Exception("A long task did not stay editable");
+            lastError="";
             draft.Text="scroll down";
             await SubmitBar();
             if(!finished || failed || !response.Contains("Would scroll down."))throw new Exception("Companion submission failed: "+response);

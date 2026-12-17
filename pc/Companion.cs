@@ -81,8 +81,10 @@ partial class Desktop {
         VoiceSetup();LiveBarSetup();
         foreach(var b in new[]{hideBar,chevron,connect,mute,liveBar,liveMuteBar,halt,barPause,submit,listen}){DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;bar.Children.Add(b);}
         var input=new Grid();bar.Children.Add(input);
+        // Enter is handled by the companion. Keep every pasted line and let
+        // the destination validate the whole request before submitting it.
         draft=new TextBox{Background=Brushes.Transparent,BorderThickness=Theme.NoBorder,Padding=Theme.NoBorder,
-            TextWrapping=TextWrapping.Wrap,MaxHeight=Theme.DraftMax,MaxLength=3000,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+            TextWrapping=TextWrapping.Wrap,MaxHeight=Theme.DraftMax,AcceptsReturn=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         System.Windows.Automation.AutomationProperties.SetName(draft,"Ask Jump Master");
         draft.PreviewKeyDown+=PointByNumber;
         watermark=Ui.Text("Ask Jump Master",Theme.Body,Token.InkFaint);watermark.Margin=Theme.CaretNudge;watermark.IsHitTestVisible=false;
@@ -232,7 +234,13 @@ partial class Desktop {
             replacing=true;Stop();
             try{while(Busy)await Task.Delay(50);}finally{replacing=false;}
         }
-        if(!closing && Floating)await Run();
+        if(!closing && Floating){
+            if(draft.Text.Trim().Length>3000){
+                Add("Issue","Nothing sent. Shorten your task to 3,000 characters or fewer.");
+                return;
+            }
+            await Run();
+        }
     }
     void Compact(){
         if(WorkspaceHolds(Compact))return;
