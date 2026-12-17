@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Threading.Tasks;
 
 partial class Desktop {
     sealed partial class Workspace {
@@ -25,6 +27,8 @@ partial class Desktop {
             if(parent!=null)view.Owner=parent;
             var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
             DockTop(pane,Ui.Text(heading,Theme.SayLarge,Token.Ink));
+            var oldBox=ReadBox("Before",before);var newBox=ReadBox("After",after);
+            AddChangeNavigation(view,pane,oldBox,newBox,oldTitle!=newTitle);
             var bottom=new WrapPanel{Margin=Theme.Above};
             DockPanel.SetDock(bottom,Dock.Bottom);pane.Children.Add(bottom);
             bottom.Children.Add(Ui.Primary(commit,commit,delegate{view.DialogResult=true;}));
@@ -37,9 +41,46 @@ partial class Desktop {
                 string caption=right?"After":"Before";
                 DockTop(col,Ui.FactLine(caption,text.Length+" characters"));
                 DockTop(col,Ui.FactLine(right?newTitle:oldTitle));
-                col.Children.Add(ReadBox(caption,text));split.Children.Add(col);
+                col.Children.Add(right?newBox:oldBox);split.Children.Add(col);
             }
             return view.ShowDialog()==true;
+        }
+        static void SelectChange(TextBox box,int offset,int length){
+            box.IsInactiveSelectionHighlightEnabled=true;
+            box.Select(offset,length);
+            int line=box.GetLineIndexFromCharacterIndex(offset);
+            if(line>=0)box.ScrollToLine(Math.Max(0,line-1));
+        }
+        public static void AddChangeNavigation(Window view,DockPanel pane,TextBox before,TextBox after,bool titleChanged){
+            var changes=ChangeBlock.Between(before.Text,after.Text);
+            if(changes.Count==0){
+                DockTop(pane,Ui.FactLine(titleChanged?"Only the title changed":"No visible text changes"));
+                return;
+            }
+            int index=0;
+            var row=new WrapPanel();DockTop(pane,row);
+            var previous=Ui.Plain("Previous change","Previous change (Shift + F7)",null);
+            var next=Ui.Plain("Next change","Next change (F7)",null);
+            var info=Ui.FactLine();info.VerticalAlignment=VerticalAlignment.Center;
+            row.Children.Add(previous);row.Children.Add(next);row.Children.Add(info);
+            Action<int> show=i=>{
+                if(i<0 || i>=changes.Count)return;
+                index=i;
+                var change=changes[i];
+                previous.IsEnabled=i>0;next.IsEnabled=i+1<changes.Count;
+                info.Text=Ui.Facts("Change "+(i+1)+" of "+changes.Count,
+                    change.Removed==0?"Added lines":change.Added==0?"Removed lines":"Replaced lines",
+                    titleChanged?"Title changed":null);
+                SelectChange(before,change.Before,change.Removed);
+                SelectChange(after,change.After,change.Added);
+            };
+            previous.Click+=delegate{show(index-1);};
+            next.Click+=delegate{show(index+1);};
+            view.Loaded+=delegate{show(0);};
+            view.PreviewKeyDown+=(s,e)=>{
+                if(e.Key!=Key.F7 || (Keyboard.Modifiers!=ModifierKeys.None && Keyboard.Modifiers!=ModifierKeys.Shift))return;
+                e.Handled=true;show(index+(Keyboard.Modifiers==ModifierKeys.Shift?-1:1));
+            };
         }
         partial void PreviewChange(ref bool allow){
             if(active==null)return;
@@ -76,5 +117,29 @@ partial class Desktop {
                 OpenNote(restored);search.Clear();RefreshNotes();Tell("Restored as version "+restored.Number+".");
             }catch(Exception){Tell("Could not restore. The saved version is unchanged.");}
         }
+    }
+    Task Check_ChangeNavigation(){
+        var before=new TextBox{Text="Keep\r\nOld\r\nKeep\r\nLost\r\nEnd",IsReadOnly=true};
+        var after=new TextBox{Text="Keep\r\nNew\r\nKeep\r\nEnd",IsReadOnly=true};
+        var pane=new DockPanel();
+        var view=new Window{Content=pane,ShowActivated=false,ShowInTaskbar=false};
+        try{
+            Workspace.AddChangeNavigation(view,pane,before,after,false);
+            pane.Children.Add(before);pane.Children.Add(after);view.Show();view.UpdateLayout();
+            var row=(WrapPanel)pane.Children[0];
+            var prev=(Button)row.Children[0];var next=(Button)row.Children[1];
+            prev.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            next.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(before.SelectedText!="Lost\r\n" || after.SelectionLength!=0 || next.IsEnabled)
+                throw new Exception("Missing removal in review");
+            prev.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(before.SelectedText!="Old\r\n" || after.SelectedText!="New\r\n" || prev.IsEnabled)
+                throw new Exception("Missing replacement in review");
+            var large=String.Concat(Enumerable.Repeat("x\n",3000));
+            if(ChangeBlock.Between(large,large.Replace("x","y")).Single().Removed!=large.Length ||
+                ChangeBlock.Between("","new").Single().Added!=3 || ChangeBlock.Between("same","same").Any())
+                throw new Exception("Incomplete review range");
+        }finally{view.Close();}
+        return Task.FromResult(true);
     }
 }
