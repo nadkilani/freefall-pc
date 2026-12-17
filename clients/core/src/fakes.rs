@@ -7,6 +7,7 @@ use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
 use crate::backend::{Accessibility, AxAction, Backends, Capture, Focus, Frame, Input};
+use crate::open::OpenTarget;
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode, Point};
@@ -116,11 +117,18 @@ pub struct FakeAccessibility {
     pub secure_next: Rc<RefCell<VecDeque<SecureRead>>>,
     /// The target each `secure_fields` read was for.
     pub secure_reads: Rc<RefCell<Vec<Option<TargetBinding>>>>,
+    /// The next this many tree reads fail, as a hung app's would.
+    pub fail_trees: Rc<RefCell<u32>>,
 }
 
 impl Accessibility for FakeAccessibility {
     fn tree(&mut self, target: TargetBinding, _region: [f64; 4], _frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
         self.reads.borrow_mut().push(target);
+        let mut fail = self.fail_trees.borrow_mut();
+        if *fail > 0 {
+            *fail -= 1;
+            return Err("UIA: element not available (0x80040201) at C:\\Users\\me (fake)".into());
+        }
         Ok(self.tree.borrow().clone())
     }
     fn act(&mut self, _target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
@@ -160,6 +168,8 @@ pub struct FakeInput {
     pub fail_after: Rc<RefCell<Option<usize>>>,
     /// Where the pointer is. None (the default): the session sends no state.
     pub pointer: Rc<RefCell<Option<Point>>>,
+    /// Everything `open` was asked to open (#18).
+    pub opened: Rc<RefCell<Vec<OpenTarget>>>,
 }
 
 impl Input for FakeInput {
@@ -204,6 +214,13 @@ impl Input for FakeInput {
     fn let_go(&mut self) -> Result<Vec<String>, String> {
         let ups = self.held.borrow().let_go_events();
         self.release_with(ups)
+    }
+    fn open(&mut self, target: &OpenTarget) -> Result<&'static str, String> {
+        if matches!(target, OpenTarget::App { name } if name == "Missing") {
+            return Err("open_not_found".into());
+        }
+        self.opened.borrow_mut().push(target.clone());
+        Ok("shell")
     }
 }
 
@@ -257,6 +274,8 @@ pub struct FakeHandles {
     pub focus_reads: Rc<RefCell<Vec<TargetBinding>>>,
     pub pointer: Rc<RefCell<Option<Point>>>,
     pub frontmost: Rc<RefCell<Option<TargetBinding>>>,
+    pub opened: Rc<RefCell<Vec<OpenTarget>>>,
+    pub fail_trees: Rc<RefCell<u32>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -298,6 +317,8 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         focus_reads: ax.focus_reads.clone(),
         pointer: input.pointer.clone(),
         frontmost: probe.frontmost.clone(),
+        opened: input.opened.clone(),
+        fail_trees: ax.fail_trees.clone(),
     };
     (
         Backends {

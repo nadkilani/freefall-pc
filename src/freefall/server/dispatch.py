@@ -375,8 +375,17 @@ RECOVERY_HINTS = {
     "and ask the user to switch to Drive mode.",
     # Windows Background mode posts window messages, which carry no modifier state.
     "background_modifiers": "shortcuts with ctrl, alt, shift or win cannot be sent in Background mode on "
-    "Windows. Use single keys instead (arrows to move, backspace or delete to remove, then type) or the listed "
+    "Windows. Use single keys instead (arrows to move, backspace or del to remove, then type) or the listed "
     "elements; if only a shortcut will do, say so with say.",
+    # Windows open (#18): nothing was opened for any of these.
+    "open_not_approved": "the user did not name that in the request or approve it, so it was not opened. Do "
+    "the task in the shared app, or ask the user with say to name what to open.",
+    "open_refused": "that cannot be opened on this PC: only an app by the name Start shows, a folder, or an "
+    "https link. Never a shell, a script, a file, a network path or another kind of link.",
+    "open_unavailable": "this session cannot open apps, folders or links. Do the task in the shared app, or "
+    "tell the user with say what to open.",
+    # Windows keys: "delete" means Backspace in some places and Delete in others.
+    "ambiguous_key": "write backspace to remove the character before the cursor, or del for the one after it.",
 }
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it

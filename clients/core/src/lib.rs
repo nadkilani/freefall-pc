@@ -11,6 +11,8 @@ pub mod fakes;
 pub mod geometry;
 pub mod lines;
 pub mod media;
+pub mod open;
+pub mod pace;
 pub mod plan;
 pub mod privacy;
 pub use freefall_protocol as protocol;

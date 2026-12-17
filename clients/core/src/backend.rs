@@ -1,6 +1,7 @@
 //! The OS seams. Each client implements these for its platform; `fakes`
 //! implements them for tests on any OS.
 
+use crate::open::OpenTarget;
 use crate::plan::PlannedEvent;
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode, Point};
@@ -110,6 +111,13 @@ pub trait Input {
     /// fire. Backends that hold a button override it.
     fn let_go(&mut self) -> Result<Vec<String>, String> {
         self.release_all()
+    }
+    /// Open what the person approved (#18), already checked by
+    /// [`crate::open::classify`]: an app Start knows by that exact name, a
+    /// folder in the file manager, an https link in the default browser.
+    /// Returns `observed.via`. Default: this client opens nothing.
+    fn open(&mut self, _target: &OpenTarget) -> Result<&'static str, String> {
+        Err("open_unavailable: this client cannot open apps, folders or links".into())
     }
 }
 

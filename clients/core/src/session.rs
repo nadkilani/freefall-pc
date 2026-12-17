@@ -15,6 +15,7 @@ use crate::backend::{AxAction, Backends};
 use crate::geometry::{self, Placement};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
+use crate::pace::Pace;
 use crate::plan::{self, Mapping};
 use crate::privacy::{self, CapturePlan, CaptureScope, FrameGuard, Refusal, TargetBinding, WindowInfo};
 use crate::protocol::*;
@@ -35,6 +36,10 @@ pub struct ClientConfig {
     /// Advertise `draw.marks` and accept the marks lines (lines::parse_with):
     /// the Freefall PC app draws them. Guide only (runner::parse_args).
     pub draw_marks: bool,
+    /// How fast this client's own input goes out (#14). Never the checks.
+    pub pace: Pace,
+    /// `open` may start what the person approved (#18). Off: dry-run only.
+    pub open: bool,
 }
 
 impl ClientConfig {
@@ -47,6 +52,8 @@ impl ClientConfig {
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
             draw_marks: false,
+            pace: Pace::Normal,
+            open: false,
         }
     }
 }
@@ -85,6 +92,15 @@ enum Planned {
     /// A password field may show and cannot be hidden: send nothing.
     Held(String),
 }
+/// Capture caps (#6), whatever the refresh asks for: at most one scheduled
+/// screen frame per [`MIN_REFRESH`] (240 a minute), and frames of at most
+/// [`MAX_FRAME_BYTES_PER_SEC`] on average, about 117 MiB a minute. A larger
+/// frame waits longer before the next. Frames are encoded and sent one at
+/// a time, never queued, so a superseded frame is never sent.
+pub const MIN_REFRESH: Duration = Duration::from_millis(250);
+pub const MAX_FRAME_BYTES_PER_SEC: u64 = 2_048_000;
+pub const MAX_CAPTURES_PER_MINUTE: u64 = 60_000 / MIN_REFRESH.as_millis() as u64;
+pub const MAX_FRAME_BYTES_PER_MINUTE: u64 = MAX_FRAME_BYTES_PER_SEC * 60;
 
 const POINTER_REFUSAL_HINT: &str =
     "Background pointer input refused. Check that the requested point is inside the target window and unobstructed.";
@@ -139,6 +155,13 @@ pub struct Client<T: Transport> {
     queue: VecDeque<WireCommand>,
     /// When the `wait` at the front of the queue is over.
     wake: Option<Instant>,
+    /// When the pace's pause before the command at the front is over, and
+    /// which command it was taken for (#14).
+    pace_wake: Option<(String, Instant)>,
+    /// The pace's pause before each line; tests shorten it.
+    pub pace_pause: Duration,
+    /// Sleeps the gap between typed pieces; tests use a simulated clock.
+    sleeper: Box<dyn FnMut(Duration)>,
     /// Results not sent yet.
     finished: Vec<CommandResult>,
     scoped_takeover: bool,
@@ -197,6 +220,9 @@ impl<T: Transport> Client<T> {
             arbiter: InputArbiter::new(),
             queue: VecDeque::new(),
             wake: None,
+            pace_wake: None,
+            pace_pause: crate::pace::SLOW_PAUSE,
+            sleeper: Box::new(std::thread::sleep),
             finished: Vec::new(),
             scoped_takeover: false,
             stopped: false,
@@ -541,7 +567,14 @@ impl<T: Transport> Client<T> {
         *idle = if same { (*idle + 1).min(4) } else { 0 };
         // No capture queue. At most four scheduled grabs/s and roughly 2 MiB/s.
         let ms = [250, 350, 550, 900, 1500][*idle as usize];
-        Duration::from_millis(ms.max(image.len() as u64 / 2048))
+        Duration::from_millis(ms).max(self.fastest_refresh())
+    }
+
+    /// The shortest wait before the next scheduled frame, also after an
+    /// action asked for a prompt one: the capture caps for the last frame's size.
+    pub(crate) fn fastest_refresh(&self) -> Duration {
+        let bytes = self.observations.back().map_or(0, |(_, image, _)| image.len() as u64);
+        MIN_REFRESH.max(Duration::from_millis(bytes * 1000 / MAX_FRAME_BYTES_PER_SEC))
     }
 
     fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
@@ -593,7 +626,8 @@ impl<T: Transport> Client<T> {
     /// that is over. Returns early when a `wait` ends before `timeout`.
     pub fn pump(&mut self, timeout: Duration) -> Result<Option<BrainEvent>, String> {
         let left = |t: Instant| t.saturating_duration_since(Instant::now());
-        let timeout = self.wake.map_or(timeout, |t| timeout.min(left(t)));
+        let next = self.wake.into_iter().chain(self.pace_wake.as_ref().map(|(_, t)| *t)).min();
+        let timeout = next.map_or(timeout, |t| timeout.min(left(t)));
         let text = match self.t.recv(timeout)? {
             // Only when nothing has arrived: a stop already sent comes first.
             None => {
@@ -627,6 +661,7 @@ impl<T: Transport> Client<T> {
                     // nothing stays held; the brain forgets its holds here too.
                     self.queue.clear();
                     self.wake = None;
+                    self.pace_wake = None;
                     self.release_input();
                 }
                 self.labels.push(l.label.clone());
@@ -698,6 +733,28 @@ impl<T: Transport> Client<T> {
                 }
                 self.wake = None;
             }
+            // The pace's pause before a line that posts input, taken like a
+            // wait: frames, Stop and takeover go on, and the line is checked
+            // against the screen after it, right before it posts (#14).
+            if !self.stopped
+                && !self.cfg.mode.posts_nothing()
+                && let Ok(line) = lines::parse(&c.line)
+                && !self.cfg.pace.before(&line).is_zero()
+            {
+                let now = Instant::now();
+                let due = match &self.pace_wake {
+                    Some((id, due)) if *id == c.cmd_id => *due,
+                    _ => {
+                        let due = now + self.pace_pause;
+                        self.pace_wake = Some((c.cmd_id.clone(), due));
+                        due
+                    }
+                };
+                if now < due {
+                    break;
+                }
+                self.pace_wake = None;
+            }
             let result = self.execute(&c);
             if self.queue.is_empty() {
                 break; // A takeover during preflight already NACKed this command.
@@ -745,7 +802,7 @@ impl<T: Transport> Client<T> {
         let target = self.binding().ok_or("no_target_app")?;
         self.b.capture.refresh();
         let display = self.cfg.scope.display();
-        let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
+        let bounds = self.b.capture.display_bounds(display).ok_or("stale_target")?;
         // The same masked plan as a sent frame: a password field is blacked
         // out of this grab too, and one that cannot be checked refuses.
         let windows = self.b.capture.windows();
@@ -757,11 +814,13 @@ impl<T: Transport> Client<T> {
         if mapping.region != plan.region || *serial != self.table_serial {
             return Err("stale_target".into());
         }
-        let fresh = self.b.capture.grab(display, &plan)?;
+        let fresh = self.b.capture.grab(display, &plan);
+        let fresh = fresh.map_err(|why| read_failed(&mut self.log, "grab", why))?;
         if !self.guard.allow(fresh.owner, self.b.probe.as_ref()) || fresh.jpeg != *jpeg {
             return Err("stale_target".into());
         }
-        let tree = self.b.ax.tree(target, plan.region, mapping.frame)?;
+        let tree = self.b.ax.tree(target, plan.region, mapping.frame);
+        let tree = tree.map_err(|why| read_failed(&mut self.log, "table", why))?;
         let table = privacy::element_table(&tree, target, mapping.frame).0;
         if self.last_table.as_ref() != Some(&(table, mapping.frame)) {
             return Err("stale_target".into());
@@ -801,7 +860,7 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "hid-events", "released": released }));
         }
         if let Line::Open { target } = &line {
-            return self.open(target);
+            return self.open(c, target);
         }
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
         // Planned on a frame from before the app changed display (#31).
@@ -823,7 +882,7 @@ impl<T: Transport> Client<T> {
             self.recheck(seq)?;
         }
         self.before_post()?;
-        match self.b.input.post(&events, self.cfg.mode, target) {
+        match self.post_paced(&line, &events, target) {
             Ok(via) => Ok(json!({ "via": via })),
             Err(e) => {
                 // Part of the events may have gone out: let go of anything
@@ -845,6 +904,44 @@ impl<T: Transport> Client<T> {
                 Err(e)
             }
         }
+    }
+
+    /// Post a line's events. At a slow pace, typed text in Background mode
+    /// goes out in pieces with a gap between them, and the user monitor is
+    /// asked again before each piece after the first: Esc twice or a
+    /// takeover stops the line within one gap (#14).
+    fn post_paced(
+        &mut self,
+        line: &Line,
+        events: &[plan::PlannedEvent],
+        target: Option<TargetBinding>,
+    ) -> Result<&'static str, String> {
+        let (pieces, gap) = match line {
+            Line::Type { text } if self.cfg.mode == Mode::Background => self.cfg.pace.typing(text),
+            _ => (Vec::new(), Duration::ZERO),
+        };
+        if pieces.len() < 2 {
+            return self.b.input.post(events, self.cfg.mode, target);
+        }
+        let mut via = "";
+        for (i, piece) in pieces.into_iter().enumerate() {
+            if i > 0 {
+                (self.sleeper)(gap);
+                if self.poll_user()? != Decision::Ignore || self.stopped {
+                    return Err("interrupted by user".into());
+                }
+            }
+            via = self
+                .b
+                .input
+                .post(&[plan::PlannedEvent::Unicode { text: piece }], self.cfg.mode, target)?;
+        }
+        Ok(via)
+    }
+
+    /// How the gaps between typed pieces are slept (tests: a simulated clock).
+    pub fn set_sleeper(&mut self, sleeper: Box<dyn FnMut(Duration)>) {
+        self.sleeper = sleeper;
     }
 
     /// Let go of every key and button the agent holds (drive mode), as a stop
@@ -896,20 +993,46 @@ impl<T: Transport> Client<T> {
         Ok(strongest)
     }
 
-    /// `open "name"`: no input events. A session with a target app opens only
-    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
-    /// have no launcher yet, so acting says so instead of acknowledging it.
-    fn open(&self, name: &str) -> Result<Value, String> {
+    /// `open "..."`: no input events (#18). The bound app itself (`Notepad`
+    /// is `notepad.exe`) already runs: nothing opens and the person keeps
+    /// the focus. Anything else must pass [`crate::open::classify`], and
+    /// opens only in Background in a session started with `--open`, when
+    /// the command carries exactly this target as approved by the person
+    /// (`open_approved`, set by the Freefall PC worker after its review).
+    /// Dry-run checks and plans it and opens nothing. Opening never changes
+    /// the scope: frames and input stay on the app the person shared.
+    fn open(&mut self, c: &WireCommand, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
-        if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
-            && app(name) != app(target)
-        {
+        let bound = match &self.cfg.scope {
+            CaptureScope::Private { name: target, .. } => app(name) == app(target),
+            CaptureScope::FullScreen { .. } => false,
+        };
+        if bound {
+            return Ok(match self.cfg.mode {
+                Mode::DryRun => json!({ "via": "dry-run", "planned": ["open"] }),
+                _ => json!({ "via": "noop", "open": "app" }),
+            });
+        }
+        // A session that cannot open anything stays on its one app, as before.
+        if !self.cfg.open && matches!(self.cfg.scope, CaptureScope::Private { .. }) {
             return Err("off_target_app".into());
         }
+        let target = crate::open::classify(name)?;
         if self.cfg.mode == Mode::DryRun {
-            return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
+            return Ok(json!({ "via": "dry-run", "planned": ["open"], "open": target.kind() }));
         }
-        Err("bad_command: this client cannot open apps or folders yet".into())
+        if !self.cfg.open || self.cfg.mode != Mode::Background {
+            return Err("open_unavailable: this session cannot open apps, folders or links".into());
+        }
+        if c.open_approved.as_deref() != Some(name) {
+            return Err("open_not_approved: the person did not approve opening this".into());
+        }
+        // The person may have pressed Esc twice while this waited.
+        if self.poll_user()? != Decision::Ignore || self.stopped {
+            return Err("bad_command: interrupted by the user".into());
+        }
+        let via = self.b.input.open(&target)?;
+        Ok(json!({ "via": via, "open": target.kind() }))
     }
 
     fn before_post(&mut self) -> Result<(), String> {
@@ -946,14 +1069,15 @@ impl<T: Transport> Client<T> {
         if self.scoped_takeover {
             self.b.capture.refresh();
             let display = self.cfg.scope.display();
-            let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
+            let bounds = self.b.capture.display_bounds(display).ok_or("stale_target")?;
             let plan = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows()).map_err(|_| "stale_target")?;
             let planned = self.frames.iter().find(|(seq, _)| Some(*seq) == c.frame_seq).ok_or("stale_target")?;
             if planned.1.region != plan.region || m.region != plan.region {
                 return Err("stale_target".into());
             }
         }
-        let tree = self.b.ax.tree(target, m.region, m.frame)?;
+        let tree = self.b.ax.tree(target, m.region, m.frame);
+        let tree = tree.map_err(|why| read_failed(&mut self.log, "table", why))?;
         let (now, _) = privacy::element_table(&tree, target, m.frame);
         let same = |e: &AxElement| {
             e.role == el.role
@@ -1050,6 +1174,7 @@ impl<T: Transport> Client<T> {
         };
         let released = self.release_input();
         self.wake = None;
+        self.pace_wake = None;
         let cmd_ids: Vec<String> = self.queue.drain(..).map(|c| c.cmd_id).collect();
         let at = self.now();
         self.finished.extend(cmd_ids.iter().map(|id| CommandResult {
@@ -1193,6 +1318,15 @@ impl<T: Transport> Drop for Client<T> {
     }
 }
 
+/// A screen or element re-read the OS failed for a moment, right before
+/// acting: nothing is posted, and the command is refused as stale_target,
+/// which the brain answers with a fresh frame. The OS's own words stay in
+/// the local log: they can name paths or windows and are no model input.
+fn read_failed(log: &mut Vec<String>, what: &str, why: String) -> String {
+    log.push(format!("re-read failed ({what}): {why}"));
+    "stale_target".into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1218,6 +1352,44 @@ mod tests {
     }
 
     #[test]
+    fn capture_stays_under_the_stated_rate_and_bytes_a_minute() {
+        let (transport, _peer) = crate::transport::mem_pair();
+        let target = crate::runner::FAKE_TARGET;
+        let (b, _h) = crate::fakes::backends(Some(target));
+        let mut cfg = ClientConfig::new("windows");
+        cfg.scope = CaptureScope::Private { display: 1, binding: target, name: "Test".into() };
+        let mut client = Client::new(cfg, transport, b);
+        assert_eq!((MAX_CAPTURES_PER_MINUTE, MAX_FRAME_BYTES_PER_MINUTE), (240, 122_880_000));
+        // A changing screen (never idle) with an action asking for a prompt
+        // frame every time: the fastest the runner may go (runner.rs
+        // wait_for_task takes the shorter of the two). One simulated minute
+        // at each frame size, from a tiny frame to a 4K screenshot and more.
+        for size in [1_000usize, 20_000, 300_000, 512_000, 900_000, 2_500_000, 8_000_000] {
+            let (mut frames, mut bytes, mut t, mut n) = (0u64, 0u64, Duration::ZERO, 0u32);
+            while t < Duration::from_secs(60) {
+                n += 1;
+                client.observations.push_back((n, vec![n as u8; size], n));
+                frames += 1;
+                bytes += size as u64;
+                let mut idle = 0;
+                let gap = client.refresh_interval(&mut idle).min(client.fastest_refresh());
+                assert_eq!(idle, 0, "a changing screen never backs off");
+                assert!(gap >= MIN_REFRESH);
+                t += gap;
+            }
+            assert!(frames <= MAX_CAPTURES_PER_MINUTE, "{size}: {frames} frames");
+            // The last frame may start just before the minute ends.
+            assert!(bytes <= MAX_FRAME_BYTES_PER_MINUTE + size as u64, "{size}: {bytes} bytes");
+            client.observations.clear();
+        }
+        // A screen that stopped changing backs off to one frame every 1.5 s.
+        client.observations.push_back((1, vec![1; 1_000], 1));
+        client.observations.push_back((2, vec![1; 1_000], 1));
+        let mut idle = 4;
+        assert_eq!(client.refresh_interval(&mut idle), Duration::from_millis(1500));
+    }
+
+    #[test]
     fn a_refusal_hint_needs_one_unambiguous_input_family() {
         use crate::lines::parse;
         use crate::plan::plan;
@@ -1235,3 +1407,4 @@ mod tests {
         assert_eq!(refusal_hint(&mixed), None, "both families: no guess");
     }
 }
+

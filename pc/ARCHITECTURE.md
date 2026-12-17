@@ -69,6 +69,8 @@ Request fields today: `vendor model key task context instructions desktop mode a
 | 31 follow the app across displays | | | `core/src/geometry.rs` `placement`; `session.rs` `follow_app`, `geometry_from` |
 | 23 displays: app titles, companion docking | `features/Displays.cs`, `features/DisplayLayout.cs` (pure, tested on Linux), `Companion.cs` `PositionBar` | | |
 | 10 fixture-only gestures | `App.cs` (`#if GESTURE_TEST`, `ui.ps1 -GestureTest`) | `request.py`, `worker.py`, `features/gesture.py` | `windows` feature `fixture-gestures`, `runner.rs`, `win/input.rs` `drive` |
+| 14 action pace | `features/ActionPace.cs` (Profile `ActionPace`) | `features/pace.py` (request field `pace`, flag `--pace-slow`) | `core/src/pace.rs`, `session.rs` `post_paced` |
+| 18 open apps, folders, links | `features/OpenApproval.cs` (request field `open_allowed`) | `features/review_open.py` (flag `--open`, binds `open_approved`) | `core/src/open.rs`, `session.rs` `open`, `windows/src/open.rs`, `win/open.rs`; `protocol` `WireCommand.open_approved` |
 
 ## Adding a feature
 
@@ -90,7 +92,7 @@ One feature is one Python file and one C# file, both new:
 | `@memory_lines` | `fn(ctx)` returns `str`, a list or `None` | Extra lines for the brain's memory text (not for Local commands) |
 | `@on_start` | `fn(ctx)` | The request is accepted, before the client starts |
 | `@on_end` | `fn(ctx, outcome)` | `"done"`, `"stopped"` or `"error"` |
-| `@client_args` | `fn(ctx)` returns a list of flags or `None` | Extra client flags, only those in `hooks.CLIENT_FLAGS` (today `--marks`) |
+| `@client_args` | `fn(ctx)` returns a list of flags or `None` | Extra client flags, only those in `hooks.CLIENT_FLAGS` (`--marks`, `--pace-slow`, `--open`); any other flag refuses the task |
 | `@on_core_config` | `fn(cfg, req)`, may return a new `Config` | Runs before `@on_config` and may set guarded fields. Only for a feature that owns one (decisions.py: `decider`; endpoints.py: base URLs). Fail closed with `ValueError` |
 | `@settings_query("name")` | `fn(args)` returns a dict, raises `ValueError` | Answer `bridge.py --query name args...` with one JSON line (`{"ok": true, ...}`). No task, no client; the environment is scrubbed first |
 | `@client_options` | `fn(ctx)` returns a list of flag, value strings | Flags for the native client. Only flags in `hooks.OPTION_FLAGS` (`--exclude-app`); anything else stops the task |

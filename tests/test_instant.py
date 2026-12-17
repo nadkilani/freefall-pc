@@ -577,3 +577,13 @@ def test_open_refusals_stay_instant_and_never_call_planner(
 
     asyncio.run(run())
     assert net.calls == []
+
+
+@pytest.mark.parametrize("text", ["press ctrl+.", "press ctrl+..", "Press ctrl+. ", "press ctrl+.!"])
+def test_a_period_after_plus_is_the_key_not_the_end_of_the_sentence(text):
+    assert instant.match(text, platform="windows").keys == ("control", ".")
+    assert instant.plan(instant.match(text, platform="windows"), 640, 400) == ["press control+."]
+
+
+def test_a_full_stop_after_a_whole_key_name_still_ends_the_sentence():
+    assert instant.match("press control.", platform="windows").keys == ("control",)
