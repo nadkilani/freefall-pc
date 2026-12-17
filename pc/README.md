@@ -54,6 +54,8 @@ Settings, **Notes for one app**, keeps up to 5 short lines for each of up to 10 
 
 ## Task report
 
+If a model finishes an action and the engine cannot confirm the result, Jump Master labels the reply and saved report as unchecked. For a single app, choose **Inspect in Guide** to ask the model what is visible now. This starts a fresh read-only request using the same service, which may cost money. It leaves out the previous reply and keeps you in Guide. A second reading can still be wrong.
+
 After a task finishes or fails, the home screen shows how long it took on one line: screen to model, model to first step, and app response ("not known" when nothing measured it). **Save report** shows the report first, then saves one text file where you choose. It lists the steps, problems, mode, model service, model name, versions and the timing of each step. By default it leaves out the task, typed text, key names, labels and window titles; tick the box to include the task and the steps in full. Screenshots are never in it. Nothing is written until you save, and nothing is uploaded. A stopped task has no report.
 
 ## When Jump Master asks a question
