@@ -24,7 +24,7 @@ Its automated tests pass on Linux and on a Windows test machine in GitHub's clou
 ### New since 0.5.1
 
 - After a scroll, the Live model gets the list of what came into view with the result, so it reads on. "Scroll down" and "page down" are understood. In our test with Gemini Live, finding a control below the fold went from 1 of 5 tries to 5 of 10.
-- A window that has just opened is read four times a second for up to ten seconds. This did not fix the delay it was meant to: on the test machine File Explorer's files still took 13 seconds to appear in the screen list.
+- A window that has just opened is read four times a second for up to ten seconds. The long delay we saw on the test machine turned out to be the app starting for the first time: File Explorer's files took 4 to 13 seconds to appear on its first open and 0.7 seconds on its second.
 - The labels of numbered marks no longer cover the buttons they point at or each other.
 - Settings, Live voice has **Pause before acting**. Quick is today's 300 milliseconds. Balanced and Patient wait longer after you stop speaking, for people who pause in the middle of a sentence.
 - The usage line shows an estimated cost in US dollars for a Live session.

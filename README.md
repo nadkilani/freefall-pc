@@ -100,7 +100,7 @@ We also ran Live's acting path against real apps on GitHub's Windows test machin
 
 In all three browsers the page's button, text box and tick box appeared in the screen list, so the model can press them by number. Each row is one run.
 
-A window that has just opened takes longer to show up in the list. File Explorer's files were listed 12 seconds after the folder opened, Paint's buttons after 6 seconds and the Settings menu after 5 seconds. Until then the model has only the picture to go on. Firefox was also slow to report changes.
+An app that starts for the first time on a fresh machine takes longer to show up in the list. On the test machine File Explorer's files were listed 4 to 13 seconds after its first folder opened, and the Settings menu after 2 to 6 seconds. The second time, File Explorer took 0.7 seconds, Settings 1.3 seconds and Paint 0.4 seconds. Until a window is listed the model has only the picture to go on. Firefox was also slow to report changes.
 
 We then gave those real screen lists to the real Gemini Live model with spoken requests such as "click Submit" and "tick the box". It chose the right control in 50 of 55 tries, and its first action came 0.70 to 0.99 seconds after the speech ended. The five misses were one request, "open the link" on a browser page, where it chose the address bar or one of the browser's own buttons every time.
 
