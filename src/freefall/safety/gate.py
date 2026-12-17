@@ -348,6 +348,7 @@ WINDOWS_DENY_TEXT = re.compile(
           | clear-eventlog\b
           | wbadmin(?:\.exe)?\s+delete\b
           | wmic(?:\.exe)?(?:\s++/[^\s;&|]++)++\s++shadowcopy[ \t]++delete\b
+          | icacls(?:\.exe)?\s++[^;&|\r\n]*?\s++/(?:deny|remove|reset|setowner|grant|restore|setintegritylevel|inheritance:r)\b
           | wmic(?:\.exe)?\s++[^;&|\r\n]*?\bcall\s++(?:stopservice|terminate|uninstall)\b
           | robocopy(?:\.exe)?\s++[^;&|\r\n]*?\s++/(?:mir|purge)\b
           | """
