@@ -621,6 +621,8 @@ class SessionBrain(Brain):
             if assessment:
                 assessment.cancel()
             return
+        if self.refuses_task_switch(cmd, timing, assessment):
+            return  # the running request ends through done and its check, not the list
         if self.refuses_draw(cmd, timing, assessment):
             return  # over a limit or not drawable on this client: no command id, the run goes on
         if self.skips_past_stroke_limit(cmd, timing, assessment):
@@ -726,6 +728,30 @@ class SessionBrain(Brain):
             self.killswitch.trigger(
                 f"type refused: over {WINDOWS_DRIVE_TYPE_CHARS} characters, too long for Windows Drive"
             )
+        return True
+
+    def refuses_task_switch(self, cmd, timing, assessment) -> bool:
+        """`task done ID` on the request that is running, or `task activate`
+        of another item while it runs, is skipped with feedback. Done on the
+        list published the request as done before `done` was checked, and an
+        activation moved the run's later notes to an item no job works on."""
+        current = self.executor.s.current
+        if cmd.verb != "task" or current is None:
+            return False
+        op, task_id = cmd.args["op"], cmd.args.get("id")
+        if op == "done" and task_id == current:
+            hint = 'Finish the running request with done "summary", not task done ID.'
+        elif op == "activate" and task_id != current:
+            hint = "task activate cannot switch away from the running request. Go on with the current one."
+        else:
+            return False
+        if assessment is not None:
+            assessment.cancel()
+        timing.dispatched_t = self.clock.now()
+        timing.extra["verdict"] = "deny"
+        self.confirmed.append(f"{cmd.as_written} (skipped: this request is still running)")
+        self.feedback.append(hint)
+        self._finish_timing(timing)
         return True
 
     async def report(self, timing):

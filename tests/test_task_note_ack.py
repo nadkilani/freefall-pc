@@ -106,3 +106,36 @@ def test_stop_while_a_note_is_pending():
             assert all(update["notes"] == [] for update in updates(s))
 
     asyncio.run(run())
+
+
+def test_the_list_cannot_finish_or_switch_away_from_the_running_request():
+    # `task done` on the running request published it as done before its
+    # `done` was checked, and `task activate` moved later notes to an item no
+    # job works on. Both are skipped while a request runs; other items and
+    # an idle list still work.
+    async def run():
+        async with session() as s:
+            first = s.tasks.add("first")
+            second = s.tasks.add("second")
+            third = s.tasks.add("third")
+            s.current = first.id
+
+            async def request(*args, **kwargs):
+                return {"ok": True}
+
+            s.request = request
+            assert await s.call("act", lines=[f"task done {first.id}"]) == [
+                f"task done {first.id} (skipped: this request is still running)"
+            ]
+            assert await s.call("act", lines=[f"task activate {second.id}"]) == [
+                f"task activate {second.id} (skipped: this request is still running)"
+            ]
+            await s.call("act", lines=[f"task done {third.id}", 'note "blue"'])
+            states = {t["task_id"]: t["state"] for t in await s.call("tasks")}
+            assert states == {first.id: "active", second.id: "queued", third.id: "done"}
+            assert s.tasks.notes(first.id) == ["blue"]
+            s.current = None
+            await s.call("act", lines=[f"task activate {second.id}"])
+            assert s.tasks.active().id == second.id
+
+    asyncio.run(run())
