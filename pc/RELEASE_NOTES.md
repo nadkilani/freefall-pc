@@ -57,7 +57,7 @@ Its automated tests pass on Linux and on a Windows test machine in GitHub's clou
 ### Limits
 
 - A model can misread the screen. Asking for the same thing again in one Live session used to be refused or done twice. With the fix in this version, Gemini Live pressed exactly once for 30 of 30 repeated requests in our test.
-- A pause of about half a second in the middle of a sentence can make Gemini Live act on the first half. Setting **Pause before acting** to Balanced or Patient makes it wait longer.
+- A pause of close to a second in the middle of a sentence can still make Gemini Live act on the first half. Setting **Pause before acting** to Patient covers that and adds about half a second to every request.
 - Talking over Jump Master while it speaks through speakers has not been tried on real hardware and may not work. Headphones let you talk over it.
 - The installer is not signed, so Windows shows a warning. The update check stays off until releases are signed.
 - Speech and built-in commands are English only.

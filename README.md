@@ -144,7 +144,7 @@ Your API keys and settings are stored encrypted on your PC. Jump Master keeps no
 
 - Nobody has tried Live voice or Drive by hand on a real PC yet ([#65](https://github.com/nadkilani/jump-master/issues/65) lists what to try).
 - The installer is not signed. The update check is built and stays switched off until releases are signed ([#35](https://github.com/nadkilani/jump-master/issues/35)).
-- A pause of about half a second in the middle of a sentence can make Gemini Live act on the first half.
+- A pause of close to a second in the middle of a sentence can still make Gemini Live act on the first half. Setting **Pause before acting** to Patient covers that and adds about half a second to every request.
 - With speakers, Jump Master may not hear you while it is speaking. Headphones let you talk over it.
 - Speech and the built-in commands work in English only.
 - Some Windows apps do not tell Windows what their buttons are. Jump Master is slower and less sure in those apps.
