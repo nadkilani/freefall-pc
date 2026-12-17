@@ -282,7 +282,7 @@ Use ordinary files on a fixed local drive. The workspace refuses multiple hard l
 
 ### Project recall
 
-Choose **Project recall** and select up to 30 ordinary .txt or .md files. Each search reads those exact paths locally. **Search** matches words in a line or file name. **Follow ups** finds English action, meeting and question cues. It can miss items. Up to 20 hits per file and 60 total are shown. Check a few lines and choose **Draft selected** to bring a copy with names and line numbers into the editor. Review it before any handoff. Other apps can replace a document at the same path. Confirm the source before relying on it.
+Choose **Project recall** and select up to 30 ordinary .txt or .md files. Each search reads those exact paths locally. Press Enter in the search field or choose **Search** to match words in a line or file name. Closing the dialog cancels the remaining search work. **Follow ups** finds English action, meeting and question cues. It can miss items. Up to 20 hits per file and 60 total are shown. Check a few lines and choose **Draft selected** to bring a copy with names and line numbers into the editor. Review it before any handoff. Other apps can replace a document at the same path. Confirm the source before relying on it.
 
 The list lasts for this dialog unless you choose **Save links**. This stores the paths for seven days in the encrypted workspace. Expired saved paths are purged the next time Project recall opens. You can remove a link or forget all saved paths sooner. No content index is kept. Forgetting a link leaves the original file, separately saved notes, recipes and checkpoints alone.
 

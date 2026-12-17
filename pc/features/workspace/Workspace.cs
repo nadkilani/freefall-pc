@@ -250,8 +250,17 @@ partial class Desktop {
             using(var book=new Notebook(folder)){
                 var note=book.Find("MONday phrase").Single();
                 var room=new Workspace(this,book);
-                try{room.Show();await Task.Delay(180);Snapshot("workspace",room);room.CheckWalkthrough();}
-                finally{room.Close();}
+                var previous=voiceBegin;
+                try{
+                    room.Show();await Task.Delay(180);Snapshot("workspace",room);
+                    workspaceOpen=true;
+                    bool started=false;
+                    voiceBegin=delegate{started=true;return true;};
+                    BeginVoice(true);
+                    if(started)throw new Exception("Workspace allowed dictation");
+                    workspaceOpen=false;
+                    room.CheckWalkthrough();
+                }finally{voiceBegin=previous;workspaceOpen=false;room.Close();}
                 book.Remove(null);
                 if(book.Find("").Any())throw new Exception("Deleted note remained");
             }

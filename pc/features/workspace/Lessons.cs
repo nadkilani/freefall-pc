@@ -13,9 +13,13 @@ sealed partial class Notebook {
             if(before==after)throw new ArgumentException("Edit the sample first.");
             // Match whole changed lines, so a shared letter at either end of
             // a client name never becomes a hidden part of the template.
-            if(after.StartsWith(before,StringComparison.Ordinal) && before.Length>0)
+            // Only a separate line is a portable header or footer. Extending
+            // an existing word must still require the original line.
+            if(before.Length>0 && after.StartsWith(before,StringComparison.Ordinal) &&
+               (before.EndsWith("\n",StringComparison.Ordinal) || after[before.Length]=='\n' || after[before.Length]=='\r'))
                 return new Step{Before="",After=after.Substring(before.Length)};
-            if(after.EndsWith(before,StringComparison.Ordinal) && before.Length>0)
+            if(before.Length>0 && after.EndsWith(before,StringComparison.Ordinal) &&
+               (after[after.Length-before.Length-1]=='\n' || before.StartsWith("\n",StringComparison.Ordinal)))
                 return new Step{Before=null,After=after.Substring(0,after.Length-before.Length)};
             var left=before.Replace("\r\n","\n").Split('\n');
             var right=after.Replace("\r\n","\n").Split('\n');
