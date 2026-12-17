@@ -26,7 +26,8 @@ partial class Desktop {
     static readonly string FileName = Path.Combine(Folder,"settings.dat");
     static readonly string[] Vendors = {"fake","openai","anthropic","gemini","openrouter","ollama","lmstudio","controls","deepseek","vercel","openai-compatible","chatgpt"};
     static readonly string[] Names = {"Offline demo","OpenAI","Anthropic","Google Gemini","OpenRouter","Ollama","LM Studio","Local commands","DeepSeek","Vercel AI Gateway","Custom server","ChatGPT plan (Codex CLI)"};
-    static readonly string[] Models = {"demo","gpt-4.1-mini","claude-sonnet-5-5","gemini-2.5-flash","google/gemini-2.5-flash","qwen3-vl:8b","","controls","deepseek-flash","","","default"};
+    const string GeminiDefault="gemini-3.5-flash";
+    static readonly string[] Models = {"demo","gpt-4.1-mini","claude-sonnet-5-5",GeminiDefault,"google/gemini-2.5-flash","qwen3-vl:8b","","controls","deepseek-flash","","","default"};
     static readonly string[] Modes = {"dry-run","guide","background","drive"};
     static readonly string LoginLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),"Jump Master.lnk");
     bool closing;

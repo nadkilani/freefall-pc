@@ -34,7 +34,7 @@ partial class Desktop {
     static readonly Dictionary<int,string[]> Suggestions=new Dictionary<int,string[]>{
         {1,new[]{"gpt-4.1-mini"}},
         {2,new[]{"claude-sonnet-5-5","claude-opus-5-5","claude-haiku-5-5","claude-fable-5-2"}},
-        {3,new[]{"gemini-2.5-flash"}},
+        {3,new[]{GeminiDefault}},
         {8,new[]{"deepseek-flash"}},
     };
     static readonly string[] CatalogVendors={"","","","","openrouter","","","","","vercel","",""};
@@ -45,7 +45,10 @@ partial class Desktop {
         if(v==VendorOllama || v==VendorLmStudio)return "Start your model on this PC, then enter its exact name above.";
         if(v==VendorCustom)return "Your server receives your task and what you share. The key is saved for this address only.";
         if(v==VendorChatGpt)return "Uses the Codex CLI you installed and signed in to. Jump Master never installs it or reads its sign-in.";
-        return Names[v]+" receives your task and what you share. Use may cost money. Windows encrypts the saved key for your account.";
+        string note=Names[v]+" receives your task and what you share. Use may cost money. Windows encrypts the saved key for your account.";
+        if(v==3 && (Model.Text.Trim()=="gemini-2.5-flash" || Model.Text.Trim()=="models/gemini-2.5-flash"))
+            note+=" If this model is unavailable, try "+GeminiDefault+" from the model list.";
+        return note;
     }
     static string Normal(string url){return (url??"").Trim().TrimEnd('/');}
     static string HostOf(string url){
@@ -82,6 +85,7 @@ partial class Desktop {
             pick=Ui.Secondary("Choose a model","Choose a model from a list",delegate{ChooseModel();});
             pick.HorizontalAlignment=HorizontalAlignment.Left;
             pickRow=pick;
+            Model.TextChanged+=delegate{if(Vendor.SelectedIndex==3)Privacy.Text=VendorNote(3);};
             Vendor.SelectionChanged+=delegate{ShowModelRows();};
             var s=new StackPanel();s.Children.Add(addressRow);s.Children.Add(pickRow);
             return s;
@@ -212,6 +216,14 @@ partial class Desktop {
         if(Names.Length!=Vendors.Length || Models.Length!=Vendors.Length || VendorHosts.Length!=Vendors.Length || CatalogVendors.Length!=Vendors.Length)
             throw new Exception("Model service tables differ in length");
         Edit();
+        Vendor.SelectedIndex=3;
+        if(new Profile().Models[3]!=GeminiDefault || Suggestions[3][0]!=GeminiDefault)
+            throw new Exception("Gemini defaults disagree");
+        Model.Text="gemini-2.5-flash";
+        if(Model.Text!="gemini-2.5-flash" || !Privacy.Text.Contains(GeminiDefault))
+            throw new Exception("Cannot recover from an unavailable Gemini model");
+        Model.Text="my-model";
+        if(Privacy.Text.Contains(GeminiDefault))throw new Exception("Stale Gemini model hint");
         Vendor.SelectedIndex=VendorCustom;
         if(addressRow.Visibility!=Visibility.Visible || !Secret.IsEnabled)throw new Exception("Custom server settings failed");
         address.Text="http://192.168.1.9:8000/v1";
