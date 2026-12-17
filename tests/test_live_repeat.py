@@ -79,15 +79,66 @@ def test_a_repeat_after_the_user_starts_talking_runs():
     assert act.await_count == 2
 
 
-def test_a_repeat_after_a_new_frame_runs():
+def test_a_repeat_after_a_new_frame_and_the_window_runs():
     a, act = agent()
 
     async def run():
         await a.tool_act(['click @"Send"'])
         a.frames_out += 1  # what _frames does when a changed frame goes out
+        key, frames, inputs, t = a._last_act
+        a._last_act = (key, frames, inputs, t - a.REPEAT_WINDOW_S - 0.1)  # its success was a while ago
         return await a.tool_act(['click @"Send"'])
 
     assert asyncio.run(run())["note"] == ACT_DONE
+    assert act.await_count == 2
+
+
+def test_a_repeat_inside_the_window_is_skipped_even_after_a_new_frame():
+    # Measured: the same act again 0.35 to 1.0 s after "done", by when a new
+    # frame has often gone out.
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(['click @"Send"'])
+        a.frames_out += 1
+        return await a.tool_act(['click @"Send"'])
+
+    assert asyncio.run(run())["repeated"] is True
+    assert act.await_count == 1
+    assert LiveAgent.REPEAT_WINDOW_S == 2.0
+
+
+def test_a_repeat_after_new_user_input_inside_the_window_runs():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(['click @"Send"'])
+        a.frames_out += 1
+        await a._on_event(LiveEvent("transcript_in", text="again", final=True))
+        return await a.tool_act(['click @"Send"'])
+
+    assert asyncio.run(run())["note"] == ACT_DONE
+    assert act.await_count == 2
+
+
+def test_late_pieces_of_the_same_utterance_are_not_new_input():
+    # Transcription of the words that caused the act can arrive after it.
+    a, act = agent()
+
+    async def run():
+        await a._on_event(LiveEvent("transcript_in", text="click", final=False))
+        await a.tool_act(['click @"Send"'])
+        await a._on_event(LiveEvent("transcript_in", text=" send", final=False))
+        return await a.tool_act(['click @"Send"'])
+
+    assert asyncio.run(run())["repeated"] is True
+    assert act.await_count == 1
+
+
+def test_a_batch_with_the_same_line_twice_runs_both():
+    a, act = agent()
+    result = asyncio.run(a.tool_act(['click @"Next"', 'click @"Next"']))
+    assert result["ok"] is True and len(result["done"]) == 2
     assert act.await_count == 2
 
 
