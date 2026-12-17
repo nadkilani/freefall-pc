@@ -51,8 +51,13 @@ fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
 }
 
 /// The window is the bound instance's (same pid, same start time).
+/// Resolves Store app frames (`ApplicationFrameWindow` and their frame-host
+/// children) through `probe::window_owner_pid` so Private mode recognizes a
+/// foreground or clicked Store app without matching other Store apps.
 fn owned_by(h: HWND, target: TargetBinding) -> bool {
-    !h.0.is_null() && probe::pid_of(h) == target.pid && probe::start_time(target.pid) == Some(target.start_time)
+    !h.0.is_null()
+        && probe::window_owner_pid(h) == target.pid
+        && probe::start_time(target.pid) == Some(target.start_time)
 }
 
 /// The target's control that takes keys: the thread's focus window; when
