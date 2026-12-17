@@ -20,7 +20,7 @@ from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
 from freefall.config import Config
 from freefall.elements import ElementStore
-from freefall.live.agent import LiveAgent, live_prompt
+from freefall.live.agent import LiveAgent, _scroll_words, live_prompt
 from freefall.live.base import LiveEvent
 from freefall.live.fake import FakeLiveBackend
 from freefall.live.resolve import LIST_HEADER, LIST_MAX_CHARS, LIST_MAX_LINES, Resolver, ScreenList
@@ -252,18 +252,20 @@ def test_every_form_the_models_write_clicks_the_listed_element(line):
     assert resolved.endswith("click 940 632"), resolved
 
 
-def test_windows_scroll_guidance_resolves_a_real_list_target_without_guessing_the_pane():
+def test_windows_scroll_example_uses_wheel_pixels_and_a_list_number_resolves():
+    # The Windows client turns 120 px into one wheel notch: the prompt's
+    # example must not be 5 px there. Plain "scroll down" stays the page key.
     a, _, act = agent([el("row", "Entry", 200, 300)])
     a.s.platform = "windows"
 
     async def run():
         await a.refresh_list()
         n = number(a, "Entry")
-        for direction, dy in (("down", 600), ("up", -600)):
-            line, error = await a._resolve_line("scroll " + direction)
-            assert line is None and f"scroll #N 0 {dy}" in error
+        for dy in (600, -600):
             line, error = await a._resolve_line(f"scroll #{n} 0 {dy}")
             assert error is None and line == f"scroll 240 312 0 {dy}"
+        # act() turns a bare "scroll down" into the page key before resolving.
+        assert _scroll_words("scroll down") == "press pagedown"
         act.assert_not_called()
 
     asyncio.run(run())

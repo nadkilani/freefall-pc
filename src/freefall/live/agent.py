@@ -71,7 +71,6 @@ This is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.
 - To open an app, a folder or a link, act with one line: open "Notepad", open "Downloads", open "https://example.com". If open fails, press win, then type "the app name", then press enter.
 - Shortcuts use ctrl: ctrl+c copy, ctrl+v paste, ctrl+n new, ctrl+s save, ctrl+w close a tab or document, ctrl+a select all.
 - alt+tab changes apps, alt+f4 closes a window, esc cancels, tab moves between fields.
-- Scroll over an item in the intended pane. Use its current list number and pixel distances, for example scroll #12 0 600 for down or scroll #12 0 -600 for up. Check the visible rows before reporting movement. A successful wheel event alone does not prove the page moved.
 - Open apps are on the taskbar at the bottom; files are in File Explorer (press win+e)."""
 
 
@@ -1367,13 +1366,6 @@ class LiveAgent:
         wait) are never changed: their text is what the user wants typed."""
         m_verb = _VERB.match(line)
         verb = VERB_ALIASES.get(m_verb.group(1).lower(), m_verb.group(1).lower()) if m_verb else ""
-        if verb == "scroll" and line.strip().lower() in ("scroll up", "scroll down"):
-            if resolve_platform(getattr(self.s, "platform", None)) == "windows":
-                dy = -600 if line.strip().lower() == "scroll up" else 600
-                return None, (
-                    "Choose a visible item in the intended pane and use its current screen list number "
-                    f"in scroll #N 0 {dy}. Check the visible rows afterwards."
-                )
         resolved = line
         if verb in REF_VERBS:
             target_at = len(line) - len(line[m_verb.end() :].lstrip())
