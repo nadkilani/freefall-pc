@@ -329,7 +329,9 @@ async def run(req, decisions=None):
 
 if __name__ == "__main__":
     try:
-        guard = job_guard()
+        # Windows must close this handle at process exit. A PyHANDLE
+        # destructor can terminate our own job early with exit code zero.
+        job_guard().Detach()
         request = json.loads(sys.stdin.buffer.readline().decode("utf-8-sig"))
         sys.exit(asyncio.run(run(request)))
     except (KeyError, ValueError) as exc:

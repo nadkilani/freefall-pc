@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 import sys
 import unittest
+import subprocess
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"dist"/os.getenv("PC_STAGE","FreefallPC")/"runtime"))
 from bridge import configure, control_script
@@ -13,6 +14,13 @@ class DesktopPolicy(unittest.TestCase):
     def reject(self, **change):
         with self.assertRaises(ValueError):
             configure(self.req | change)
+
+    def test_job_preserves_child_exit_code(self):
+        for code in (0, 37):
+            child = subprocess.run([sys.executable, "-I", "-B", "-c",
+                f"import bridge; bridge.job_guard().Detach(); raise SystemExit({code})"],
+                cwd=Path(sys.executable).parent, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(child.returncode, code)
 
     def test_consent(self):
         self.reject(approved=False)

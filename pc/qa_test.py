@@ -55,13 +55,13 @@ async def case(mock, name, reason, chunks, expected):
         finally:
             fixture.terminate()
         presses = len(fixture.stdout.read().splitlines())
-        assert mock.calls > 0
+        assert mock.calls > 0 and result == 0, (name, result)
         print(f"{name}: presses={presses} expected={expected} calls={mock.calls} status={result}", flush=True)
-        return presses == expected and (not expected or result == 0)
+        return presses == expected
 
 
 async def main():
-    job = bridge.job_guard()
+    bridge.job_guard().Detach()
     with ThreadingHTTPServer(("127.0.0.1", 0), Planner) as mock:
         Thread(target=mock.serve_forever, daemon=True).start()
         config = bridge.configure

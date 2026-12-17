@@ -41,7 +41,7 @@ class FakeEndpoint(BaseHTTPRequestHandler):
 
 def main():
     global mode
-    guard = bridge.job_guard()
+    bridge.job_guard().Detach()
     with ThreadingHTTPServer(("127.0.0.1",0), FakeEndpoint) as mock:
         Thread(target=mock.serve_forever,daemon=True).start()
         config = bridge.configure
