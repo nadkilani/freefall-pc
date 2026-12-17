@@ -16,7 +16,11 @@ ms=<n> detail=<short>` (ms: from the act to its result for an act, from the
 act's result to the first list that shows the change for a `*_seen` or
 `*_listed` step, -1 when there is none), writes a table to
 GITHUB_STEP_SUMMARY and saves each app's first screen list to
-shots/lists/<app>.txt (the workflow uploads shots/**).
+shots/lists/<app>.txt (the workflow uploads shots/**). For the apps whose
+window is opened by an act (Explorer, Settings, Paint or Task Manager) it
+also records every list that arrives from that act until the expected content
+is listed (or 20 s): one `list_timeline` RESULT line and the whole timeline,
+with the worker's log lines of that interval, in shots/lists/<app>-timeline.txt.
 
 It gates nothing. Every app has its own time limit and closes what it
 opened, a failure in one app never stops the next, the whole run stops after
@@ -49,6 +53,10 @@ APP_TIMEOUT_S = 60.0
 TOTAL_S = 480.0  # eight minutes: nine apps
 ACT_GAP_S = 1.5  # quiet between two requests, as a person leaves
 MAX_TURNS = 400
+TIMELINE_S = 20.0  # how long a list timeline follows an act that opens a window
+TIMELINE_CHARS = 1500  # the list_timeline RESULT line's detail
+ERR_KEEP = 5000  # worker stderr lines kept (their times are searched per timeline)
+LOG_WORDS = re.compile(r"time ?out|timed out|not read|uia|budget|stale", re.I)
 NO_WINDOW = ldt.NO_WINDOW
 
 # ------------------------------------------------------------ act templates
@@ -108,15 +116,114 @@ def has(text, role, names):
     return find_number(text or "", role, names) is not None
 
 
-def describe_list(text, keep=6):
-    """A short account of a screen list: its size, roles and first lines."""
-    items = ldt.entries(text or "")
+def role_counts(items, keep=6):
+    """`text:20,button:5`: the commonest roles of list entries, most first."""
     roles = {}
     for _, r, _ in items:
         roles[r] = roles.get(r, 0) + 1
+    return ",".join(f"{r}:{c}" for r, c in sorted(roles.items(), key=lambda rc: -rc[1])[:keep])
+
+
+def describe_list(text, keep=6):
+    """A short account of a screen list: its size, roles and first lines."""
+    items = ldt.entries(text or "")
     top = "; ".join(line.strip() for line in (text or "").splitlines()[1 : keep + 1])
-    kinds = ",".join(f"{r}:{c}" for r, c in sorted(roles.items(), key=lambda rc: -rc[1])[:6])
-    return f"lines={len(items)} roles={kinds or 'none'} first: {top or '(none)'}"
+    return f"lines={len(items)} roles={role_counts(items) or 'none'} first: {top or '(none)'}"
+
+
+# ------------------------------------------------------------ list timelines
+def timeline_entry(ms, text, base_n, marks, fg, content):
+    """One list in a timeline: ms since the act, its size and roles, whether
+    it shows the new window (`name:<mark>` when an entry names one of marks,
+    `jump` when it has clearly more lines than the list before the act,
+    else `no`), the foreground window then, and whether it had the content."""
+    items = ldt.entries(text or "")
+    names = [norm(nm) for _, _, nm in items]
+    hit = next((m for m in marks if any(norm(m) in nm for nm in names)), None)
+    n = len(items)
+    jump = base_n is not None and n - base_n >= max(5, base_n // 5)
+    new = f"name:{hit}" if hit else "jump" if jump else "no"
+    return dict(ms=int(round(ms)), n=n, roles=role_counts(items, keep=8) or "none", new=new, fg=str(fg or ""),
+                content=bool(content))
+
+
+def timeline_part(e):
+    fg = " ".join(e["fg"].replace(";", ",").split())[:40] or "?"
+    return f"t={e['ms']} n={e['n']} new={e['new']} fg={fg}" + (" CONTENT" if e["content"] else "")
+
+
+def format_timeline(entries, limit=TIMELINE_CHARS):
+    """The timeline as one line of at most `limit` characters: when too long,
+    its first entries and its last three, with how many were left out."""
+    parts = [timeline_part(e) for e in entries]
+    text = "; ".join(parts)
+    if len(text) <= limit:
+        return text or "(no list arrived)"
+    tail = parts[-3:]
+    head = []
+    for p in parts[:-3]:
+        trial = "; ".join(head + [p, f"... {len(parts) - len(head) - 4} more ..."] + tail)
+        if len(trial) > limit:
+            break
+        head.append(p)
+    text = "; ".join(head + [f"... {len(parts) - len(head) - len(tail)} more ..."] + tail)
+    return text[:limit]
+
+
+def log_hits(items, t0, t1):
+    """(time, line) items between t0 and t1 that mention a timeout, "not
+    read", uia, budget or stale."""
+    return [(t, line) for t, line in items if t0 <= t <= t1 and LOG_WORDS.search(line)]
+
+
+def timeline_text(app, act_line, base_n, entries, logs, t0, note=""):
+    """The whole timeline as the text of shots/lists/<app>-timeline.txt."""
+    out = [
+        f"{app}: every screen list from the act {act_line!r} (t=0) until the expected content was listed "
+        f"or {TIMELINE_S:.0f} s",
+        f"lines in the newest list before the act: {base_n if base_n is not None else 'none'}",
+    ]
+    if note:
+        out.append(note)
+    out.append("")
+    for e in entries:
+        out.append(f"t={e['ms']} ms n={e['n']} new={e['new']} content={'yes' if e['content'] else 'no'} "
+                   f"fg={e['fg']!r} roles={e['roles']}")
+    if not entries:
+        out.append("(no list arrived)")
+    out += ["", "worker log lines in this interval that mention a timeout, not read, uia, budget or stale:"]
+    out += [f"t={int((t - t0) * 1000)} ms {line}" for t, line in logs] or ["(none)"]
+    out += ["", "(the native client's own output reaches this script only through the worker when the client "
+            "ends, so only the worker's stderr is searched here)"]
+    return "\n".join(out) + "\n"
+
+
+class Timeline:
+    """Every screen list that arrives while it is open, with the time it
+    arrived and the foreground window's title then: hooked where the worker's
+    output is read (Worker.watch), not polled."""
+
+    def __init__(self, worker, marks=(), foreground=None):
+        self.worker, self.marks, self.foreground = worker, tuple(marks), foreground
+        self.seen = []  # (time, test_list line, foreground title)
+        self.created_t = time.monotonic()
+        self.base = worker.newest_list() if hasattr(worker, "newest_list") else None
+        self.open = True
+        worker.watch(self._on)
+
+    def _on(self, t, line):
+        fg = ""
+        if self.foreground is not None:
+            try:
+                fg = self.foreground()
+            except Exception as exc:  # noqa: BLE001 - measurement only
+                fg = f"? ({type(exc).__name__})"
+        self.seen.append((t, line, fg))
+
+    def close(self):
+        if self.open:
+            self.open = False
+            self.worker.unwatch(self._on)
 
 
 # ------------------------------------------------------------ the worker child
@@ -224,6 +331,7 @@ class Worker:
         self.reviews = 0
         self.texts = {}  # list seq -> whole text
         self.last_result_t = 0.0
+        self.watchers = []  # fn(time, line) for each test_list line, called as it is read
 
     # -- plumbing
     def send(self, op, **fields):
@@ -234,7 +342,30 @@ class Worker:
             except (OSError, ValueError, AttributeError):
                 pass
 
+    def watch(self, fn):
+        self.watchers.append(fn)
+
+    def unwatch(self, fn):
+        try:
+            self.watchers.remove(fn)
+        except ValueError:
+            pass
+
+    def err_items(self):
+        """The worker's stderr lines kept, as (time, line)."""
+        if self.err is None:
+            return []
+        with self.err.cond:
+            return list(self.err.items)
+
     def _on_line(self, line):
+        if self.watchers and ldt.kind(line, "test_list"):
+            t = time.monotonic()
+            for fn in list(self.watchers):
+                try:
+                    fn(t, line)
+                except Exception:  # noqa: BLE001 - a timeline never stops the reader
+                    pass
         if ldt.kind(line, "review"):  # the gate asks: approve, as the person would (counted)
             self.reviews += 1
             self.send("review", id=ldt.event(line).get("id"), approve=True)
@@ -281,7 +412,7 @@ class Worker:
         )
         track(self.proc)
         self.out = ldt.Lines(self.proc.stdout, on_line=self._on_line)
-        self.err = ldt.Lines(self.proc.stderr, keep=60)
+        self.err = ldt.Lines(self.proc.stderr, keep=ERR_KEEP)
         with self.lock:
             self.proc.stdin.write((json.dumps(ldt.request("drive")) + "\n").encode())
             self.proc.stdin.flush()
@@ -394,13 +525,13 @@ def one_line(text, limit=180):
     return " ".join(str(text).split())[:limit]
 
 
-def result_line(app, step, ok, ms, detail):
+def result_line(app, step, ok, ms, detail, limit=180):
     return "RESULT app=%s step=%s ok=%s ms=%d detail=%s" % (
         app,
         step,
         "true" if ok else "false",
         -1 if ms is None else int(ms),
-        one_line(detail),
+        one_line(detail, limit),
     )
 
 
@@ -410,12 +541,12 @@ class Report:
         self.lock = threading.Lock()
         self.closed = False
 
-    def add(self, app, step, ok, ms=None, detail=""):
+    def add(self, app, step, ok, ms=None, detail="", limit=180):
         with self.lock:
             if self.closed:
                 return
-            self.rows.append((app, step, bool(ok), ms, one_line(detail)))
-            self.emit(result_line(app, step, ok, ms, detail))
+            self.rows.append((app, step, bool(ok), ms, one_line(detail, limit)))
+            self.emit(result_line(app, step, ok, ms, detail, limit))
 
     def markdown(self):
         def cell(v):
@@ -463,13 +594,14 @@ class Case:
         self.lists_dir = lists_dir
         self.saved = False
         self.start = worker.count()
+        self.timelines = []
 
     def left(self, cap=None):
         left = max(0.0, self.deadline - time.monotonic())
         return left if cap is None else min(cap, left)
 
-    def step(self, step, ok, ms=None, detail=""):
-        self.report.add(self.name, step, ok, ms, detail)
+    def step(self, step, ok, ms=None, detail="", limit=180):
+        self.report.add(self.name, step, ok, ms, detail, limit)
         return ok
 
     def save(self, text, note=""):
@@ -508,7 +640,67 @@ class Case:
         self.step(step, True, ms, show(text) if show else describe_list(text, 3))
         return text
 
+    def timeline(self, marks=(), foreground=None):
+        """Start recording every list that arrives (before the act that opens a window)."""
+        if foreground is None and sys.platform == "win32":
+            try:
+                foreground = win().foreground  # Win made here, on this thread
+            except Exception:  # noqa: BLE001 - the timeline goes on without titles
+                foreground = None
+        tl = Timeline(self.worker, marks, foreground)
+        self.timelines.append(tl)
+        return tl
+
+    def list_timeline(self, tl, act, test):
+        """Report the lists `tl` saw from the act's line until the first that
+        passes test (or TIMELINE_S): one list_timeline step and
+        shots/lists/<app>-timeline.txt. Never raises: a measurement only."""
+        tl.close()
+        try:
+            return self._list_timeline(tl, act, test)
+        except Exception as exc:  # noqa: BLE001 - the app's other steps still run
+            self.step("list_timeline", False, detail=f"{type(exc).__name__}: {exc}")
+            return []
+
+    def _list_timeline(self, tl, act, test):
+        t0 = (act or {}).get("act_t")
+        note = ""
+        if not t0:
+            t0 = tl.created_t
+            note = "the act never reached the model: t=0 is when the timeline started"
+        end = t0 + TIMELINE_S
+        base = tl.base
+        entries, first = [], None
+        for t, line, fg in tl.seen:
+            text = self.worker.list_text(line)
+            if t < t0:
+                base = text  # the newest list before the act
+                continue
+            if t > end:
+                break
+            e = timeline_entry((t - t0) * 1000, text, None, tl.marks, fg, test(text))
+            entries.append((e, text))
+            if e["content"]:
+                first = e["ms"]
+                break
+        base_n = len(ldt.entries(base)) if base else None
+        rows = [timeline_entry(e["ms"], text, base_n, tl.marks, e["fg"], e["content"]) for e, text in entries]
+        stop = t0 + (first / 1000 if first is not None else TIMELINE_S)
+        logs = log_hits(self.worker.err_items() if hasattr(self.worker, "err_items") else [], t0, stop)
+        act_line = " ; ".join((act or {}).get("lines") or []) or "(no act)"
+        path = self.lists_dir / f"{self.name}-timeline.txt"
+        try:
+            self.lists_dir.mkdir(parents=True, exist_ok=True)
+            path.write_text(timeline_text(self.name, act_line, base_n, rows, logs, t0, note), encoding="utf-8")
+        except OSError as exc:
+            self.step("save_timeline", False, detail=str(exc))
+        detail = format_timeline(rows) + (f" | {len(logs)} worker log hits" if logs else "")
+        self.step("list_timeline", True, first, detail, limit=TIMELINE_CHARS + 40)
+        return rows
+
     def finish(self):
+        for tl in self.timelines:
+            tl.close()
         if not self.saved:
             newest = self.worker.newest_list(self.start)
             self.save(newest, "(no list matched; this is the newest list seen while the app ran)")
@@ -890,11 +1082,57 @@ def case_browser(case, temp, browser):
         case.step("closed", True, detail=f"killed {len(new)} new {browser.image} processes")
 
 
+SCROLLS = (("scroll_down_words", None), ("scroll_1_notch", 120), ("scroll_600px", 600))
+SCROLL_AT = re.compile(r"\bscroll (-?\d+) (-?\d+) (-?\d+) (-?\d+)")
+DONE = re.compile(r'"done": \[(.*?)\]')
+
+
+def scroll_target(text):
+    """Where a pixel scroll goes, from this (the newest) list: the page row in
+    the middle of those listed, as the first and last listed rows can be cut
+    by the edge of the page (their centre can then be off the page, on the
+    browser's toolbar); with fewer than three rows the page's document.
+    (number, description) or (None, why)."""
+    items = ldt.entries(text or "")
+    rows = {}
+    for n, role, nm in items:
+        for r in ROW.findall(nm):
+            rows.setdefault(int(r), (n, role, nm))
+    order = sorted(rows)
+    if len(order) >= 3:
+        r = order[len(order) // 2]
+        n, role, nm = rows[r]
+        return n, f"#{n} {role} {nm!r}: row {r}, the middle of rows {order[0]}-{order[-1]} listed"
+    doc = next(((n, nm) for n, role, nm in items if role == "document"), None)
+    if doc is not None:
+        return doc[0], f"#{doc[0]} document {doc[1]!r}: the page ({len(order)} rows listed)"
+    if order:
+        n, role, nm = rows[order[0]]
+        return n, f"#{n} {role} {nm!r}: the only rows listed are {order}"
+    return None, "no page row or document in the newest list"
+
+
+def scroll_point(result):
+    """(x, y) the client scrolled at, read from an act result's `done` line."""
+    m = SCROLL_AT.search(result or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def act_done(r):
+    """The act result in short: its `done` lines, else its reason or text."""
+    text = r.get("result") or ""
+    m = DONE.search(text)
+    if m:
+        return m.group(1).replace('\\"', '"')[:150]
+    return (r.get("reason") or text or "no result")[:150]
+
+
 def scroll_steps(case):
     """Scroll as a model would and report which page row is at the top after
-    each scroll. `scroll X Y DX DY` (the only scroll an act line takes): DY in
-    screenshot pixels, > 0 down; the Windows client turns 40 px into one wheel
-    line (WHEEL_DELTA 120 = 3 lines = 120 px)."""
+    each scroll. Each pixel scroll's target is picked from the newest list
+    (scroll_target) as `scroll #N 0 DY`: DY in screenshot pixels, > 0 down;
+    the Windows client turns 40 px into one wheel line (WHEEL_DELTA 120 = 3
+    lines = 120 px). `scroll down` runs as page down."""
     last = lambda t: LAST_ITEM.casefold() in t.casefold()  # noqa: E731
     newest = case.worker.newest_list(case.start) or ""
     rows = rows_listed(newest)
@@ -903,26 +1141,45 @@ def scroll_steps(case):
     if not rows:
         return
     visible = len(rows)
-    for step, line in (("scroll_down_words", "scroll down"), ("scroll_1_notch", "scroll {row/text:%s} 0 120"),
-                       ("scroll_600px", "scroll {row/text:%s} 0 600")):
-        top = rows_listed(case.worker.newest_list(case.start))
-        if not top or last(case.worker.newest_list(case.start) or ""):
+    for step, dy in SCROLLS:
+        text = case.worker.newest_list(case.start) or ""
+        top = rows_listed(text)
+        if not top or last(text):
             break
-        r = case.act(step, [line % f"List entry {top[0]}" if "%s" in line else line])
+        what = None
+        if dy is None:
+            line = "scroll down"
+        else:
+            n, what = scroll_target(text)
+            if n is None:
+                case.step("scroll_target", False, detail=f"{step}: {what}")
+                continue
+            line = f"scroll #{n} 0 {dy}"
+        r = case.act(step, [line])
+        if what is not None:
+            pt = scroll_point(r.get("result"))
+            at = f"at x={pt[0]} y={pt[1]}" if pt else "at a point the act result does not give"
+            case.step("scroll_target", bool(r["ok"]), detail=f"{step}: {what}; {at}", limit=300)
+        head = f"line={line!r}; act={act_done(r)}"
         if not r["ok"]:
+            case.step(step + "_moved", False, detail=f"{head}; top row was {top[0]}", limit=400)
             continue
         moved = case.worker.wait_list(lambda t, first=top[0]: rows_listed(t)[:1] not in ([], [first]),
                                       after=r["index"], timeout=case.left(4))
-        if moved is None:
-            case.step(step + "_moved", False, detail=f"top row stayed {top[0]} (no new list with other rows in 4 s)")
-            continue
-        now = rows_listed(moved[2])
-        dy = 120 if "120" in line else 600 if "600" in line else None
+        if moved is not None:
+            now = rows_listed(moved[2])
+            ms = int((moved[1] - r["result_t"]) * 1000) if r.get("result_t") else None
+        else:
+            now = rows_listed(case.worker.newest_list(r["index"])) or top
+            ms = None
         px = (now[0] - top[0]) * ROW_PX
-        per = f"; page px per scroll px {px / dy:.2f}; one screen (~{visible * ROW_PX} px) needs DY about " \
-              f"{int(visible * ROW_PX * dy / px)}" if dy and px > 0 else ""
-        case.step(step + "_moved", now[0] > top[0], int((moved[1] - r["result_t"]) * 1000),
-                  f"top row {top[0]} -> {now[0]} ({now[0] - top[0]} rows, ~{px} px){per}")
+        ratio = f"{px / dy:.2f}" if dy else "n/a (no pixel amount)"
+        per = f"; one screen (~{visible * ROW_PX} px) needs DY about {int(visible * ROW_PX * dy / px)}" \
+            if dy and px > 0 else ""
+        stayed = "" if moved is not None else " (no new list with another top row in 4 s)"
+        case.step(step + "_moved", now[0] > top[0], ms,
+                  f"{head}; top row {top[0]} -> {now[0]}{stayed} ({now[0] - top[0]} rows, ~{px} px); "
+                  f"page px per scroll px {ratio}{per}", limit=400)
     if not last(case.worker.newest_list(case.start) or ""):
         end = case.act("press_end", ["press end"])
         if end["ok"]:
@@ -1051,12 +1308,17 @@ def case_explorer(case, temp):
     def names_found(text):
         return [s for s in stems if s.casefold() in (text or "").casefold()]
 
+    def all_found(t):
+        return len(names_found(t)) == len(stems)
+
     try:
         poll = ExplorerPoll(folder.name)
+        tl = case.timeline((folder.name, *EXPLORER_FILES, *stems))
         opened = case.act("open", [f"open {q(folder)}"])
-        text = case.seen("files_listed", lambda t: len(names_found(t)) == len(stems), opened, timeout=20,
+        text = case.seen("files_listed", all_found, opened, timeout=20,
                          show=lambda t: "found " + ", ".join(names_found(t)) + "; " + describe_list(t, 3))
         poll.report(case, opened, text)
+        case.list_timeline(tl, opened, all_found)
         if text is None and not opened["ok"]:
             after = case.worker.count()
             run(["explorer.exe", str(folder)])  # returns at once (exit code 1 is normal)
@@ -1084,6 +1346,11 @@ SETTINGS_NAV = ("Home", "System", "Bluetooth & devices", "Network & internet", "
                 "Update & Security", "Devices", "Phone", "Ease of Access", "Search")
 
 
+# Names that only the Settings window lists (its title and its pages).
+SETTINGS_MARKS = ("Settings", "Bluetooth & devices", "Network & internet", "Personalization", "Time & language",
+                  "Privacy & security", "Windows Update", "Update & Security", "Ease of Access")
+
+
 def settings_listed(text):
     names = {norm(nm) for _, _, nm in ldt.entries(text or "")}
     return [n for n in SETTINGS_NAV if norm(n) in names]
@@ -1091,10 +1358,13 @@ def settings_listed(text):
 
 def case_settings(case, temp):
     before = pids("SystemSettings.exe")
+    nav = lambda t: len(settings_listed(t)) >= 3  # noqa: E731
     try:
+        tl = case.timeline(SETTINGS_MARKS)
         opened = case.act("open", ['open "Settings"'])
-        text = case.seen("nav_listed", lambda t: len(settings_listed(t)) >= 3, opened, timeout=20,
+        text = case.seen("nav_listed", nav, opened, timeout=20,
                          show=lambda t: "found " + ", ".join(settings_listed(t)))
+        case.list_timeline(tl, opened, nav)
         if text is None:
             after = case.worker.count()
             try:
@@ -1190,10 +1460,13 @@ def case_extra(case, temp):
         app, image, target = "Task Manager", "Taskmgr.exe", "{tab/menuitem/button/row/radio:Performance|More details}"
     case.step("which", True, detail=app)
     before = pids(image)
+    ready = lambda t: fill([target], t) is not None  # noqa: E731
+    marks = ("Untitled - Paint", "Paint") if image == "mspaint.exe" else ("Task Manager",)
     try:
+        tl = case.timeline(marks)
         opened = case.act("open", [f"open {q(app)}"])
-        text = case.seen("listed", lambda t: fill([target], t) is not None, opened, timeout=20,
-                         show=lambda t: describe_list(t, 6))
+        text = case.seen("listed", ready, opened, timeout=20, show=lambda t: describe_list(t, 6))
+        case.list_timeline(tl, opened, ready)
         if text is None:
             return
         case.save(text)
