@@ -71,7 +71,11 @@ partial class Desktop {
         DockPanel.SetDock(time,Dock.Right);top.Children.Add(time);
         facts=Ui.FactLine();top.Children.Add(facts);
         stack.Children.Add(top);
-        box=Ui.TextField("Your answer",500);box.Margin=Theme.NoteGap;
+        // Validate on submit. MaxLength clips pasted text before we can
+        // inspect it, and a single-line box can lose a second line.
+        box=Ui.TextField("Your answer",0);box.Margin=Theme.NoteGap;
+        box.AcceptsReturn=true;box.TextWrapping=TextWrapping.Wrap;
+        box.MaxHeight=Theme.DraftMax;box.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
         var field=box;
         box.PreviewKeyDown+=(s,e)=>{
             if(e.Key==Key.Enter){e.Handled=true;if(!e.IsRepeat)AnswerQuestion(field.Text);}
@@ -132,6 +136,15 @@ partial class Desktop {
                 return !p.HasExited && p.Id+"-"+p.StartTime.ToFileTimeUtc()==taskIdentity;
         }catch(Exception){return false;}
     }
+    static bool AnswerTooLong(string text){
+        // The Python worker counts Unicode code points, not UTF-16 units.
+        int count=0;
+        for(int i=0;i<text.Length;i++){
+            if(++count>500)return true;
+            if(Char.IsSurrogatePair(text,i))i++;
+        }
+        return false;
+    }
     // Send the answer to the open question. True when a question was open (handled).
     bool AnswerQuestion(string text){
         if(questionId==null)return false;
@@ -139,10 +152,18 @@ partial class Desktop {
         if(text.Length==0)return true;
         if(!Busy){CloseQuestion();return true;}
         if(!TargetStillThere()){CloseQuestion();Add("Issue","The app closed, so the task stopped.");Stop();return true;}
+        if(AnswerTooLong(text)){
+            // Keep the question and its timer alive. A spoken reply can be
+            // edited here too, but must never overwrite an existing draft.
+            var field=Floating && answerBar!=null?answerBar:answerBox;
+            if(field.Text.Length==0)field.Text=text;
+            Add("Issue","Nothing sent. Shorten your answer to 500 characters or fewer.");
+            return true;
+        }
         string id=questionId;
         CloseQuestion();
         // One control line on the worker's own stdin pipe: {"op":"answer","id":...,"text":...}.
-        if(!Send("answer",new Dictionary<string,object>{{"id",id},{"text",text.Length>500?text.Substring(0,500):text}})){Stop();return true;}
+        if(!Send("answer",new Dictionary<string,object>{{"id",id},{"text",text}})){Stop();return true;}
         Add("Answer",text);
         return true;
     }
@@ -165,6 +186,9 @@ partial class Desktop {
         if(questionTime.Text!="2:00 to answer" && questionTime.Text!="1:59 to answer")throw new Exception("Bad answer time: "+questionTime.Text);
         if(Captioned("",StateBusy)!="Waiting for your answer")throw new Exception("The caption does not say it waits");
         if(liveAnswer!=questionVoice)throw new Exception("Hands-free does not take the answer");
+        string edge=new string('x',499)+"\U0001F680";
+        if(answerBox.MaxLength!=0 || !answerBox.AcceptsReturn || AnswerTooLong(edge) || !AnswerTooLong(edge+"!"))
+            throw new Exception("The answer field can lose part of a reply");
         int filled=FindAll<Button>(win).Count(b=>b.IsVisible && Ui.Filled(b));
         if(filled!=1)throw new Exception("Question: "+filled+" filled buttons in view, want 1");
         // A late or unknown end leaves it; its own end closes it.

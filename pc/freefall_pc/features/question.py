@@ -183,10 +183,10 @@ def _updated(ctx, event):
 
 def clean(text):
     """The answer as one line of text, or None."""
-    if not isinstance(text, str):
+    if not isinstance(text, str) or len(text.strip()) > MAX_ANSWER:
         return None
     text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
-    return text[:MAX_ANSWER] if text else None
+    return text or None
 
 
 @hooks.on_op("answer")
@@ -195,7 +195,7 @@ def answer(ctx, msg):
     future = s["future"]
     text = clean(msg.get("text"))
     if text is None or not isinstance(msg.get("id"), str) or msg["id"] != s["open"] or future is None or future.done():
-        return  # unknown, repeated, late or empty: ignored
+        return  # unknown, repeated, late, oversized or empty: ignored
     s["open"] = None
     future.set_result(text)
 
