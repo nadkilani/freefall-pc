@@ -389,7 +389,7 @@ impl<T: Transport> Client<T> {
         // the grab. If either moved while it ran, the mask may be in the
         // wrong place: this frame is dropped, never sent, and the next
         // capture reads both again.
-        let after = self.b.ax.secure_fields(self.binding());
+        let after = self.b.ax.secure_fields_fresh(self.binding());
         let (before, now) = (self.layout(&windows), self.layout(&self.b.capture.windows()));
         if before != now || after.as_ref() != Ok(&secure) {
             // What changed, for the log: a frame that never arrives needs a reason.

@@ -370,6 +370,12 @@ impl Accessibility for WinAx {
     fn secure_fields(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
         self.secure(target)
     }
+    fn secure_fields_fresh(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
+        // The check after a grab: a scan reused from before it would only
+        // agree with itself.
+        self.secure_scan = None;
+        self.secure(target)
+    }
 
     fn focus(&mut self, target: TargetBinding) -> Option<Focus> {
         if probe::start_time(target.pid) != Some(target.start_time) {
