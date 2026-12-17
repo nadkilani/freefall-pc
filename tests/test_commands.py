@@ -201,10 +201,10 @@ def test_a_reply_that_starts_over_runs_once():
 
 def test_ordinary_replies_are_not_cut():
     for text in (
-        "```\nclick 10 20\ntype \"hello\"\n```\n",  # one fenced plan
+        '```\nclick 10 20\ntype "hello"\n```\n',  # one fenced plan
         "```text\nclick 10 20\n```\n",
         "press down\npress down\npress return\n",  # the same key again, no prose between
-        "I will open it.\nclick 10 20\nNow type.\ntype \"x\"\n",  # prose between different lines
+        'I will open it.\nclick 10 20\nNow type.\ntype "x"\n',  # prose between different lines
     ):
         ran, p = _feed_all(text)
         assert not p.cut_why and ran, text

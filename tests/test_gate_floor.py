@@ -197,4 +197,3 @@ def test_dont_save_in_a_risky_dialog_is_not_backing_out():
     dialog = "Delete the draft? This cannot be undone."
     assert SafetyGate.floor(cmd, targets=[el(1, "AXButton", "Don't Allow", 10, 20, dialog=dialog)]) == ""
     assert SafetyGate.floor(cmd, targets=[el(1, "AXButton", "Don't Save", 10, 20, dialog=dialog)])
-

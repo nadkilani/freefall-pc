@@ -1411,7 +1411,7 @@ def test_live_start_error_hides_proxy_passwords_with_slash_or_at(monkeypatch, ca
 
 def test_a_brain_refusal_counts_as_a_denial():
     assert act_denied("type (1200 characters) (refused: too long for Windows Drive)")
-    assert act_denied('click 1 2 (denied: risk 1.00 (not confirmed))')
+    assert act_denied("click 1 2 (denied: risk 1.00 (not confirmed))")
     assert not act_denied('type "refused (ok)" (ok)')
 
 

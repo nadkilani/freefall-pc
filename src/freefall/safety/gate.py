@@ -494,9 +494,7 @@ def _ps_called_text(text: str) -> str | None:
 # arguments (`reg delete`, `vssadmin delete shadows`) is still caught. Only
 # plain pieces join: a double-quoted piece with ` or $ in it is not plain.
 _PS_JOIN_PIECE = r"""(?:'[^'\r\n]*+'|"[^"`$\r\n]*+")"""
-_PS_JOINED_CALL = re.compile(
-    rf"&[ \t]*+\([ \t]*+({_PS_JOIN_PIECE}(?:[ \t]*+\+[ \t]*+{_PS_JOIN_PIECE})++)[ \t]*+\)"
-)
+_PS_JOINED_CALL = re.compile(rf"&[ \t]*+\([ \t]*+({_PS_JOIN_PIECE}(?:[ \t]*+\+[ \t]*+{_PS_JOIN_PIECE})++)[ \t]*+\)")
 _PS_PIECE = re.compile(r"""'([^'\r\n]*+)'|"([^"\r\n]*+)\"""")
 
 
