@@ -8,7 +8,8 @@ using System.Windows.Threading;
 using Microsoft.Win32;
 
 // A time limit per task that the person sets and can extend (issue 28). Settings
-// picks the limit (2 to 30 minutes, 2 by default); the sharing review says how long
+// picks the limit (2 to 30 minutes or no limit, 2 by default; `time_limit` 0 is no
+// limit, and a Live session always has none); the sharing review says how long
 // the task may run and that the model gets screenshots all that time. While a task
 // runs, the home screen and the companion show the time left as a figure. 30 seconds
 // before the end they offer "Add 2 minutes"; at the end the next step waits 20
@@ -18,7 +19,7 @@ using Microsoft.Win32;
 // when the PC locks or the shared app closes.
 partial class Desktop {
     public partial class Profile { public int TimeLimit=2; }   // minutes
-    static readonly int[] TimeChoices={2,5,10,15,30};
+    static readonly int[] TimeChoices={2,5,10,15,30,0};   // 0: no limit
     const int TimeCeiling=30;   // minutes, time_limit.CEILING_S
     ComboBox timeLimitBox;
     FrameworkElement timeCard, timeBarCard;
@@ -34,14 +35,14 @@ partial class Desktop {
 
     void Init_TimeLimit(){
         AddSettingsSection("Time limit per task",430,delegate{
-            timeLimitBox=Ui.Choice("Time limit per task",TimeChoices.Select(m=>m+" minutes"));
+            timeLimitBox=Ui.Choice("Time limit per task",TimeChoices.Select(m=>m==0?"No limit":m+" minutes"));
             var panel=new StackPanel();panel.Children.Add(timeLimitBox);
             panel.Children.Add(Ui.Note("A longer limit sends more screenshots to the model. You can add time while a task runs, up to "+TimeCeiling+" minutes in all."));
             return panel;
         },delegate(Profile p){timeLimitBox.SelectedIndex=Math.Max(0,Array.IndexOf(TimeChoices,p.TimeLimit));},
         delegate(Profile p){p.TimeLimit=TimeChoices[Math.Max(0,timeLimitBox.SelectedIndex)];},
         delegate{return timeLimitBox.SelectedIndex>=0 && timeLimitBox.SelectedIndex<TimeChoices.Length?null:"Choose a time limit per task.";});
-        AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){request["time_limit"]=TimeLimitMinutes()*60;});
+        AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){request["time_limit"]=plan.Live?0:TimeLimitMinutes()*60;});
         AddApprovalLine(TimeApprovalLine);
         timeCard=BuildTime(out timeFacts,out timeFigure,out timeMore);
         AddDashboardCard(480,delegate{return timeCard;});
@@ -64,6 +65,9 @@ partial class Desktop {
     // In the sharing review: how long, and that screenshots go to the model all that time.
     string TimeApprovalLine(RunPlan plan){
         int m=TimeLimitMinutes();
+        if(plan.Vendor==0)return null;
+        if(m==0 || plan.Live)return plan.Vendor==7?"This task runs until it is done or you stop it.":
+            "This task runs until it is done or you stop it, and "+Current+" receives screenshots for as long as it runs.";
         string longest=m<TimeCeiling?" You can add time while it runs, up to "+TimeCeiling+" minutes in all.":"";
         if(plan.Vendor==7)return "This task stops after "+m+" minutes."+longest;
         if(plan.Vendor==0)return null;
@@ -150,6 +154,16 @@ partial class Desktop {
             if(TimeApprovalLine(new RunPlan{Vendor=0})!=null)throw new Exception("The offline demo got a time line");
             cfg.TimeLimit=30;
             if(TimeApprovalLine(new RunPlan{Vendor=1}).Contains("add time"))throw new Exception("The longest limit offers more time");
+            // No limit: offered, sent as 0, and said in the review. A Live session never has one.
+            cfg.TimeLimit=0;
+            if(TimeLimitMinutes()!=0)throw new Exception("No limit was not kept");
+            request.Clear();
+            foreach(var fill in requestHooks)fill(new RunPlan{Vendor=1,Mode=2},request);
+            if(!request.ContainsKey("time_limit") || (int)request["time_limit"]!=0)throw new Exception("No limit was not sent as 0");
+            if(!TimeApprovalLine(new RunPlan{Vendor=1}).Contains("until it is done"))throw new Exception("The review does not say there is no limit");
+            cfg.TimeLimit=2;request.Clear();
+            foreach(var fill in requestHooks)fill(new RunPlan{Vendor=1,Mode=3,Live=true},request);
+            if(!request.ContainsKey("time_limit") || (int)request["time_limit"]!=0)throw new Exception("A live voice session got a time limit");
         }finally{cfg.TimeLimit=saved;}
         // Not running: no block. The figures are times, not a bar.
         TimeLeft(new WorkerEvent{Kind="time_left",Text="",Data=new Dictionary<string,object>{{"seconds",95},{"state","warning"},{"can_continue",true}}});

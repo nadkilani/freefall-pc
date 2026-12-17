@@ -83,16 +83,17 @@ static class Program {
         var twin=Target("Dark mode","checkbox","off");twin.AutomationId="Other";
         say=GuideActRules.Resolve(new[]{dark,twin},GuideActRules.Parse("turn on dark mode"),out chosen,out want);
         Expect(say!=null && chosen==null,"two controls with one name ask Guide again");
-        // Expiry: another app, a replaced instance, a moved window, an unreadable window, too old.
+        // Expiry: another app or a replaced instance. A moved, resized or unreadable window and
+        // an old pointer are fine: the worker checks the control again on a fresh screen.
         var now=dark.At.AddMinutes(1);
         Expect(GuideActRules.Expired(dark,"4242-1",true,new double[]{100,80,640,480},now)==null,"a live target");
         Expect(GuideActRules.Expired(dark,"4242-1",true,new double[]{102,81,640,480},now)==null,"a pixel of jitter");
         Expect(GuideActRules.Expired(dark,"5000-1",true,new double[]{100,80,640,480},now)!=null,"another app");
         Expect(GuideActRules.Expired(dark,"4242-1",false,new double[]{100,80,640,480},now)!=null,"a replaced app");
-        Expect(GuideActRules.Expired(dark,"4242-1",true,new double[]{300,80,640,480},now)!=null,"a moved window");
-        Expect(GuideActRules.Expired(dark,"4242-1",true,new double[]{100,80,800,480},now)!=null,"a resized window");
-        Expect(GuideActRules.Expired(dark,"4242-1",true,null,now)!=null,"an unreadable window");
-        Expect(GuideActRules.Expired(dark,"4242-1",true,new double[]{100,80,640,480},dark.At.AddMinutes(11))!=null,"too old");
+        Expect(GuideActRules.Expired(dark,"4242-1",true,new double[]{300,80,640,480},now)==null,"a moved window");
+        Expect(GuideActRules.Expired(dark,"4242-1",true,new double[]{100,80,800,480},now)==null,"a resized window");
+        Expect(GuideActRules.Expired(dark,"4242-1",true,null,now)==null,"an unreadable window");
+        Expect(GuideActRules.Expired(dark,"4242-1",true,new double[]{100,80,640,480},dark.At.AddMinutes(11))==null,"an hour-old pointer");
         // Keep: the same control replaces its older entry; at most MaxTargets.
         var kept=new List<GuideTarget>();
         GuideActRules.Keep(kept,dark);GuideActRules.Keep(kept,Target("Dark mode","checkbox","on"));
