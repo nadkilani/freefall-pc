@@ -438,3 +438,15 @@ def test_a_follow_up_call_belongs_to_the_same_request_and_new_input_starts_anoth
     assert first.heard == "typed" and first.action == "click" and len(first.finds) == 1
     assert first.done_t is not None and second.heard == "typed"
     assert a.summary()["timings"]["lines"][0].startswith("Typed to click: ")
+
+
+def test_only_a_command_word_names_the_request_in_the_report():
+    a, _, _ = agent([SEND])
+
+    async def run():
+        await a._on_event(LiveEvent("tool_call", call_id="c1", name="act", args={"lines": ["Jev123 is my code"]}))
+        await asyncio.gather(*a.tasks)
+
+    asyncio.run(run())
+    assert a.metrics.requests[0].action == "act"
+    assert "Jev123" not in json.dumps(a.summary()["timings"])

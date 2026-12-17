@@ -28,7 +28,7 @@ from PIL import Image, ImageChops
 
 from .. import draw
 from ..audio.utterance import is_stop
-from ..commands import POINTER, VERB_ALIASES, Command, Rejected, element_name, parse_line, quote
+from ..commands import POINTER, VERB_ALIASES, VERBS, Command, Rejected, element_name, parse_line, quote
 from ..decide.base import Question
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
@@ -959,7 +959,9 @@ class LiveAgent:
             lines = ev.args.get("lines") if isinstance(ev.args, dict) else None
             first = (lines.splitlines() or [""])[0] if isinstance(lines, str) else (lines or [""])[0]
             m = _VERB.match(str(first))
-            row.action = VERB_ALIASES.get(m.group(1).lower(), m.group(1).lower()) if m else ev.name
+            verb = VERB_ALIASES.get(m.group(1).lower(), m.group(1).lower()) if m else ""
+            # Only a command word goes in the report, never other text.
+            row.action = verb if verb in VERBS else ev.name
             row.acted = True
         elif not row.action:
             row.action = ev.name
