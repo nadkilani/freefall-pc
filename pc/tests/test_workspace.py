@@ -129,6 +129,40 @@ def test_demonstration_round_trip_and_safe_rehearsal(tmp_path):
         }
     """)
 
+def test_recipe_named_fields_rehearse_without_carrying_values_into_exports(tmp_path):
+    run_checks(tmp_path, r"""
+        const string before="Draft";
+        const string sample="Draft\r\nClient {{input:client}} due {{input:due_date}}";
+        const string next="Draft\r\nFor {{input:client}} by {{input:due_date}}\r\nOwner {{input}}";
+        var lesson=new Notebook.Lesson{Name="Follow up"};
+        lesson.Steps.Add(Notebook.Step.Learn(before,sample));
+        lesson.Steps.Add(Notebook.Step.Learn(sample,next));
+        Expect(lesson.Fields().SequenceEqual(new[]{"{{input:client}}","{{input:due_date}}","{{input}}"}));
+        var values=lesson.Fields().ToDictionary(key=>key,key=>key);
+        Expect(lesson.RehearseFields(before,values)==next);
+        values["{{input:client}}"]="A $1 {{input:due_date}}";
+        values["{{input:due_date}}"]="Friday";
+        values["{{input}}"]="Maya";
+        string exported=RecipeFormat.Export(lesson);
+        var copy=RecipeFormat.Parse(exported);
+        Expect(copy.RehearseFields("Plan",values)=="Plan\r\nFor A $1 {{input:due_date}} by Friday\r\nOwner Maya");
+        Expect(RecipeFormat.Export(copy)==exported && !exported.Contains("Maya"));
+        values.Remove("{{input:due_date}}");
+        try{copy.RehearseFields(before,values);Expect(false);}catch(ArgumentException){}
+        try{copy.Rehearse(before,"Maya");Expect(false);}catch(ArgumentException){}
+        var hint=EditorHint.Check(sample,0);
+        Expect(sample.Substring(hint.Start,hint.Length)=="{{input:client}}");
+        hint=EditorHint.Check(sample,hint.Start+hint.Length);
+        Expect(sample.Substring(hint.Start,hint.Length)=="{{input:due_date}}");
+        foreach(var invalid in new[]{"{{input:bad name}}","{{input:}}",
+            String.Join(" ",Enumerable.Range(1,9).Select(i=>"{{input:x"+i+"}}"))}){
+            var bad=new Notebook.Lesson();
+            bad.Steps.Add(Notebook.Step.Learn("A","A\n"+invalid));
+            try{bad.Fields();Expect(false);}catch(ArgumentException){}
+        }
+    ""","EditorHints.cs","RecipeFormat.cs")
+
+
 def test_coach_reasons_and_exact_replacement_spans(tmp_path):
     run_checks(tmp_path, r"""
         string body="Draft\r\nDraft\r\n  1.20 + 3 = 5\r\n2026-12-17 Friday\r\n{{input}}";

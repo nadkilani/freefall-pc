@@ -292,6 +292,12 @@ The list lasts for this dialog unless you choose **Save links**. This stores the
 
 The file preview also records the opened file's Windows identity. Replacing it with another file, even one with identical text, invalidates the preview. At the 20-change limit a matching restore can exchange that checkpoint for its inverse. A separate confirmation is needed to preview an empty or whitespace-only replacement.
 
+### Use several values in one recipe
+
+In **Teach**, add a line such as **Prepared for {{input:client}} by {{input:owner}}**. Repeat a field wherever the same value belongs. Use up to eight distinct fields, including the original **{{input}}**. Names are case sensitive. Start with a letter and use up to 24 English letters, digits or underscores.
+
+Capture the step and save the recipe. In **Recipes**, fill in each value, choose **Rehearse** and review the draft. Switching recipes clears the fields. Rehearsal values stay out of the saved recipe and its export. Any text you type directly into the teaching example can be captured.
+
 ### Share a text recipe
 
 Open **Recipes**, choose a recipe, inspect the complete captured rules and choose **Export**. Choose a local fixed drive for both export and import. The new .txt file is unencrypted and limited to 512 KiB. It contains the name and the exact sample fragments in every rule. Remove private material before sharing. The app will not overwrite an existing file or upload it.

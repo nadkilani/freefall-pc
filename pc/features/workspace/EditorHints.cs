@@ -21,8 +21,8 @@ sealed class EditorHint {
             var line=raw.Trim();
             int offset=body.IndexOf(line,start,end-start,StringComparison.Ordinal);
             if(line.Length>0 && end>=skip){
-                int token=line.IndexOf("{{input}}",Math.Min(line.Length,Math.Max(0,skip-offset)),StringComparison.Ordinal);
-                if(token>=0)return new EditorHint{Start=offset+token,Length=9,Reason="This draft still has an unfilled value."};
+                var token=Notebook.Lesson.FieldPattern.Match(line,Math.Min(line.Length,Math.Max(0,skip-offset)));
+                if(token.Success)return new EditorHint{Start=offset+token.Index,Length=token.Length,Reason="This draft still has an unfilled value."};
                 if(start>=skip && line.Length>=4 && previous==raw)
                     return new EditorHint{Start=start,Length=Math.Min(body.Length,end+1)-start,
                         Reason="This line repeats the one above it.",Replacement=""};

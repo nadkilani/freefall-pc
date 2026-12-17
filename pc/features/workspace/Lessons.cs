@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.RegularExpressions;
 
 sealed partial class Notebook {
     public sealed partial class Data {
@@ -37,10 +38,13 @@ sealed partial class Notebook {
             return step;
         }
         public string Apply(string text,string value){
-            string replacement=After.Replace("{{input}}",value);
+            return ApplyWith(text,s=>s.Replace("{{input}}",value),!String.IsNullOrEmpty(value));
+        }
+        internal string ApplyWith(string text,Func<string,string> fill,bool fillTarget=true){
+            string replacement=fill(After);
             if(Before==null)return replacement+text;
             if(!WholeLine && Before=="")return text+replacement;
-            string target=String.IsNullOrEmpty(value)?Before:Before.Replace("{{input}}",value);
+            string target=fillTarget?fill(Before):Before;
             int match=Locate(text,target);
             if(target!=Before){
                 int literal=Locate(text,Before);
@@ -74,15 +78,39 @@ sealed partial class Notebook {
     public sealed class Lesson {
         public string Name;
         public List<Step> Steps=new List<Step>();
+        internal static readonly Regex FieldPattern=new Regex(@"\{\{input(?::[A-Za-z][A-Za-z0-9_]{0,23})?\}\}",RegexOptions.CultureInvariant);
+        public string[] Fields(){
+            var fields=new List<string>();
+            foreach(var step in Steps){
+                if(step.After.Contains("{{input:") && FieldPattern.Replace(step.After,"").Contains("{{input:"))
+                    throw new ArgumentException("Use a short field name such as {{input:client}}.");
+                foreach(Match token in FieldPattern.Matches(step.After)){
+                    if(!fields.Contains(token.Value))fields.Add(token.Value);
+                    if(fields.Count>8)throw new ArgumentException("Use at most eight different fields.");
+                }
+            }
+            return fields.ToArray();
+        }
         public string Describe(){
             return String.Join("\n\n",Steps.Select((s,i)=>(i+1)+". "+s));
         }
         public string Rehearse(string text,string value){
+            return RehearseFields(text,new Dictionary<string,string>{{"{{input}}",value}});
+        }
+        public string RehearseFields(string text,IDictionary<string,string> values){
             if(Steps.Count<1 || Steps.Count>12)throw new ArgumentException("Record one to twelve steps.");
-            if(Steps.Any(s=>s.After.Contains("{{input}}")) && String.IsNullOrWhiteSpace(value))
-                throw new ArgumentException("Enter a value for the placeholder.");
+            var inputs=new Dictionary<string,string>();
+            foreach(string key in Fields()){
+                string v;
+                if(!values.TryGetValue(key,out v) || String.IsNullOrWhiteSpace(v) || v.Length>500)
+                    throw new ArgumentException("Enter a value for "+key+".");
+                inputs.Add(key,v);
+            }
+            // Match the template once. A supplied value is always literal text,
+            // even if it resembles another field or a regex substitution.
+            Func<string,string> fill=s=>FieldPattern.Replace(s,m=>inputs.ContainsKey(m.Value)?inputs[m.Value]:m.Value);
             foreach(var step in Steps){
-                text=step.Apply(text,value);
+                text=step.ApplyWith(text,fill);
                 if(text.Length>32000)throw new ArgumentException("The result is too long for a note.");
             }
             return text;
@@ -90,6 +118,7 @@ sealed partial class Notebook {
     }
     public Lesson[] Recipes(){return current.Lessons.ToArray();}
     public void RememberLesson(Lesson lesson){
+        lesson.Fields();
         if(String.IsNullOrWhiteSpace(lesson.Name) || lesson.Name.Length>60 ||
            current.Lessons.Any(l=>String.Equals(l.Name,lesson.Name,StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException("Give this recipe a unique name.");
