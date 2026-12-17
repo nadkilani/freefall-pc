@@ -131,10 +131,11 @@ def test_cancelling_the_run_during_the_wait_leaves_no_waiter():
     assert not brain.ring._waiters
 
 
-def test_with_the_local_decider_a_done_still_ends_done_and_esc_twice_still_stops():
-    # Freefall PC runs the local decider, whose step_done is always 0.5: the
-    # done threshold passes, so a done ends done; Esc twice while the done
-    # turn waits for the screen ends the run stopped instead.
+def test_with_the_local_decider_a_done_ends_unchecked_and_esc_twice_still_stops():
+    # Freefall PC runs the local decider, which never looks at the screen: its
+    # step_done gives no verdict, so a done ends unverified and unchecked (the
+    # session words that as a finish Freefall could not check); Esc twice
+    # while the done turn waits for the screen ends the run stopped instead.
     from freefall.decide.local import LocalDecider
 
     for stop in (False, True):
@@ -156,5 +157,6 @@ def test_with_the_local_decider_a_done_still_ends_done_and_esc_twice_still_stops
 
         backend.post = posting
         result = asyncio.run(brain.run("type hello"))
-        assert result.status == ("stopped" if stop else "done"), result
+        assert result.status == ("stopped" if stop else "unverified"), result
+        assert result.unchecked is not stop
         assert len(provider.calls) == 1
