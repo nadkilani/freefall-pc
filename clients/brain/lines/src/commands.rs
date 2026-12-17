@@ -208,6 +208,13 @@ fn quoted(s: &str) -> bool {
     c.len() >= 2 && (c[0] == '"' || c[0] == '\'') && c[c.len() - 1] == c[0]
 }
 
+/// `wrapped(text) is not None` for a tail `_clean` has made straight: quoted,
+/// and the closing quote not escaped by an odd run of backslashes.
+fn closed(text: &str) -> bool {
+    let s = strip(text);
+    quoted(s) && (s.chars().count() - 1 - s[..s.len() - 1].trim_end_matches('\\').chars().count()) % 2 == 0
+}
+
 /// `_unquote`: strip, then drop matching quotes and read the escapes.
 pub fn unquote(text: &str) -> String {
     let s = strip(text);
@@ -445,7 +452,11 @@ fn element_line(
         if let Some(t) = tail.strip_prefix(':') {
             tail = strip(t);
         }
-        if !quoted(tail) {
+        if !closed(tail) {
+            // Cut off, or the last quote is escaped (`"say \\"hi\\"`): not closed.
+            if unterminated_quote(tail) || quoted(tail) {
+                return bad("unterminated quoted string".into());
+            }
             return bad("type #N needs quoted text: type #N \"text\"".into());
         }
         let t = unquote(tail);

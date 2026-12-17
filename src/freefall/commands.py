@@ -224,6 +224,26 @@ Parsed = Union[Command, Rejected]
 _PREFIX = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?")
 _NUM = r"-?\d+(?:\.\d+)?"
 _SMART = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'"})
+_MARKS = "\"'“”„‘’"
+
+
+def quote_mark(ch: str) -> str | None:
+    """The straight quote a quote mark stands for (`“` -> `"`), or None."""
+    return ch.translate(_SMART) if len(ch) == 1 and ch in _MARKS else None
+
+
+def wrapped(text: str, *, escapes: bool = True) -> str | None:
+    """The text between the quote marks when `text` is one quoted string: a
+    quote mark first and one of the same kind last (`"..."`, `“...”`,
+    `‘...’`), else None. With `escapes`, a closing mark after an odd run of
+    backslashes is part of the text (`"say \\"hi\\"`), so the string is not
+    closed. Escapes are not read here (`_unquote` reads them)."""
+    s = text.strip()
+    if len(s) < 2 or quote_mark(s[0]) is None or quote_mark(s[-1]) != quote_mark(s[0]):
+        return None
+    if escapes and (len(s) - 1 - len(s[:-1].rstrip("\\"))) % 2:
+        return None
+    return s[1:-1]
 
 
 def _unquote(text: str) -> str:
@@ -384,7 +404,10 @@ def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str,
     else:
         if tail.startswith(":"):
             tail = tail[1:].strip()
-        if not (len(tail) >= 2 and tail[0] in "\"'" and tail[-1] == tail[0]):
+        if wrapped(tail) is None:
+            # Cut off, or the last quote is escaped (`"say \\"hi\\"`): not closed.
+            if _unterminated_quote(tail) or (len(tail) >= 2 and tail[0] in "\"'" and tail[-1] == tail[0]):
+                return bad("unterminated quoted string")
             return bad('type #N needs quoted text: type #N "text"')
         text = _unquote(tail)
         if not text:
