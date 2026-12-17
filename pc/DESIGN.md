@@ -1,6 +1,6 @@
-# Freefall PC design
+# Jump Master design
 
-This file decides how Freefall PC looks and reads. It applies Nad's design brief
+This file decides how Jump Master looks and reads. It applies Nad's design brief
 ("What good design is, to Nad", 16 December 2026) to a Windows desktop assistant.
 Where the two differ, this file wins. Where this file is silent, the brief applies.
 
@@ -9,19 +9,19 @@ Read sections 1 to 3 before changing any screen. Record every looks decision in 
 ## 1. Direction
 
 **Checklist.** A pilot's checklist beside your work: plain ruled lines that say what
-will happen, in order, and one signal colour that only ever means Freefall can see or
+will happen, in order, and one signal colour that only ever means Jump Master can see or
 act on your screen right now.
 
 What that means on screen:
 
-- The person's own apps are the content. Freefall takes the least room that still tells
+- The person's own apps are the content. Jump Master takes the least room that still tells
   the truth about what it sees and does.
-- A task reads as a short list of lines: what Freefall will do, then what it did.
+- A task reads as a short list of lines: what Jump Master will do, then what it did.
   Ruled rows, no cards.
-- Colour is off until Freefall is live. When an app is shared or an action is running,
+- Colour is off until Jump Master is live. When an app is shared or an action is running,
   the signal colour appears on the status line, the edge of the shared window and the
   Stop button. When nothing is shared there is no colour on screen at all.
-- Serif for what Freefall says to you (answers, the plan in words). Sans for what you
+- Serif for what Jump Master says to you (answers, the plan in words). Sans for what you
   act on (buttons, fields, settings). Tabular figures for times, counts and coordinates.
 - It follows Windows: light or dark from the system setting.
 
@@ -74,7 +74,7 @@ Neutrals plus one signal. Two palettes with the same token names.
 
 | Token | Family | Size | Used for |
 |---|---|---|---|
-| `Say` | Sitka Text, Georgia | 16 | What Freefall tells you: answers, the plan in words |
+| `Say` | Sitka Text, Georgia | 16 | What Jump Master tells you: answers, the plan in words |
 | `SayLarge` | Sitka Text, Georgia | 22 | The one line at the top of the home screen |
 | `Body` | Segoe UI Variable Text, Segoe UI | 14 | Controls, rows, settings |
 | `Small` | Segoe UI Variable Text, Segoe UI | 12 | Labels, the status line |
@@ -159,7 +159,7 @@ These are rules, not style.
   0 and never a tick.
 - Waiting names the real work: "Reading the screen", "Waiting for the model". No
   percentages unless something is counted.
-- A step Freefall could not check is "not checked", never "done".
+- A step Jump Master could not check is "not checked", never "done".
 - Cost and usage figures say where they come from (the model's own count, or an estimate
   from text length) and when.
 
@@ -170,7 +170,7 @@ These are rules, not style.
 - **Companion.** A single bar at the screen edge: the live dot, the field, send. No orb.
   Light or dark with the system, the same as the main window.
 - **On-screen marks** (pointer, labels, boxes). The signature mark: one thin `Signal`
-  ring and a small label in `Raised`. Used only for what Freefall is pointing at.
+  ring and a small label in `Raised`. Used only for what Jump Master is pointing at.
 - **Settings.** Sections with ruled rows. Every row is a label, a control and at most
   one sentence. Fields and menus share one height and one radius.
 - **Approval.** What will be done, to which app, as a fact line. Two buttons that say
@@ -196,7 +196,7 @@ new snapshot from the Windows runner and reading it cold.
 
 - [ ] Opened the Windows runner's snapshot of it in light and dark, at 100% and 150% scale.
 - [ ] The main action is visible without scrolling at the smallest window size.
-- [ ] One filled button. No colour unless Freefall is live.
+- [ ] One filled button. No colour unless Jump Master is live.
 - [ ] No fact twice. No shortcut twice. No row with one item.
 - [ ] No word alone on a last line. No clipped or wrapped label.
 - [ ] Every slot filled for every row, or for none.

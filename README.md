@@ -52,7 +52,7 @@ Compare the full hash with the entry for that filename. Stop if they differ. A m
 
 You need a PC with Windows 11 (64-bit). You do not need an account. Once the app is downloaded, the demo works without the internet. These steps are for the v0.4.0 download, which still carries the Freefall PC name.
 
-1. **Download it.** Open the [latest release](https://github.com/nadkilani/jump-master/releases/latest) and download `FreefallPC-Setup-x64.msi`. Open the file, then open **Freefall PC** from the Start menu. If you would rather not install anything, download `FreefallPC-Portable-x64.zip`, right-click it, choose **Extract All**, and open `FreefallPC.exe` in the new folder.
+1. **Download it.** Open the [v0.4.0 release](https://github.com/nadkilani/jump-master/releases/tag/v0.4.0) and download `FreefallPC-Setup-x64.msi`. Open the file, then open **Freefall PC** from the Start menu. If you would rather not install anything, download `FreefallPC-Portable-x64.zip`, right-click it, choose **Extract All**, and open `FreefallPC.exe` in the new folder.
 2. **Get past the Windows warning.** The preview is not signed yet, so Windows may show a blue box that says "Windows protected your PC". Choose **More info**, then **Run anyway**. Do this only for a file you downloaded from the link above.
 3. **Run the demo.** Click **Run demo**. It plays a practice task on a pretend screen. It does not look at your screen and it does not use the internet.
 4. **Choose what does the thinking.** Click the gear to open Settings and pick one of the options in the table under [Choose how much to share](#choose-how-much-to-share).
@@ -82,7 +82,7 @@ A hosted model needs an API key. You create one on the provider's website after 
 
 ## Using your voice
 
-Hold **Ctrl + Alt + Space**, speak, and let go. Check the text it heard, then press Enter. For several requests in a row, open the companion, choose an app and click **Hands-free**. Start each request with the wake word: "Jump Master, show me Name" in this repository's code, or "Freefall, show me Name" in the v0.4.0 download. Windows turns your speech into text on your PC, and the sound of your voice is never sent anywhere.
+Hold **Ctrl + Alt + Space**, speak, and let go. Check the text it heard, then press Enter. For several requests in a row, open the companion, choose an app and click **Hands-free**. Start each request with the wake word: "Jump Master, show me Name" in this repository's code, or "Freefall, show me Name" in the v0.4.0 download. Windows turns your speech into text on your PC, and the sound of your voice is not sent. Only Live voice, in this repository's code, sends your voice to a model.
 
 **Live voice** is in the code in this repository and not in the v0.4.0 download. With a Gemini or OpenAI key, a realtime model hears the microphone, watches what you share and speaks its replies while you talk. Your voice and the shared screen then go to that service. See [Live voice](pc/README.md#live-voice) in the full guide.
 
