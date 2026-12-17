@@ -11,7 +11,7 @@ from freefall.commands import parse_line
 from freefall.config import Config
 from freefall.decide.fake import FakeDecider
 from freefall.safety.gate import Verdict
-from freefall.server.dispatch import RECHECK_REASON, WireGate
+from freefall.server.dispatch import RECHECK_REASON, RETRY_REASON, WireGate, _activation
 from freefall.server.session import RECHECK_KEPT, RECHECK_MAX, Session
 
 
@@ -49,6 +49,29 @@ def test_an_exact_repeat_asks_and_other_steps_do_not():
     assert verdicts[1].action == "deny" and verdicts[1].reason.startswith(RECHECK_REASON)
     assert asked == [("click 200 150", RECHECK_REASON)]
     assert left == {"click 200 150"}  # declined: still asks next time
+
+
+def test_windows_button_retry_across_input_methods_needs_one_review():
+    s = Session(Config(decider="fake", confirmations=False))
+    try:
+        s.mode, s.platform, s.current, s.target_app = "background", "windows", 42, "Sample"
+        g = WireGate(s, FakeDecider({"risk": 0}))
+        click = parse_line("click 167 422 left")
+        button = parse_line("press #5", elements={5: dict(role="button", x=67, y=391, w=203, h=64)})
+        for first, second in ((click, button), (button, click)):
+            s.last_activation = (42, "Sample", s.clock.now(), _activation(first))
+            v = g.ordered_verdict(second, Verdict("allow", "ordinary button"))
+            assert v.action == "confirm" and v.reason == RETRY_REASON
+            assert g.ordered_verdict(second, v).reason == RETRY_REASON
+            assert g.ordered_verdict(second, Verdict("deny", "blocked")).action == "deny"
+        assert g.ordered_verdict(parse_line("click 270 422"), Verdict("allow", "")).action == "allow"
+        s.current = 43
+        assert g.ordered_verdict(click, Verdict("allow", "")).action == "allow"
+        s.current = 42
+        s.last_activation = (42, "Sample", s.clock.now()-16, _activation(button))
+        assert g.ordered_verdict(click, Verdict("allow", "")).action == "allow"
+    finally:
+        s.tasks.close()
 
 
 def test_an_allowed_repeat_runs_once_and_is_not_asked_again():
