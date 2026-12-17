@@ -139,3 +139,15 @@ def test_wire_opens_without_planner_and_refuses_unknown_scheme():
             await asyncio.wait_for(session.job, 2)
 
     asyncio.run(asyncio.wait_for(run(), 6))
+
+
+@pytest.mark.parametrize("path", ["C:\\Users\\me\\Reports", "d:/Projects", "C:\\"])
+def test_a_windows_drive_path_is_a_folder_for_the_client_not_a_scheme(path):
+    """The Windows client checks it (clients/core/src/open.rs, #18)."""
+    cmd = parse_line("open " + quote(path))
+    assert isinstance(cmd, Command) and cmd.args["text"] == path
+
+
+@pytest.mark.parametrize("address", ["c:evil", "C:file.txt", "cc:/x"])
+def test_a_one_letter_scheme_without_a_path_stays_refused(address):
+    assert isinstance(parse_line("open " + quote(address)), Rejected)

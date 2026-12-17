@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::backend::{Accessibility, AxAction, Backends, Capture, Focus, Frame, Input};
+use crate::open::OpenTarget;
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
 use crate::protocol::{AxElement, DisplayInfo, Mode, Point};
@@ -126,6 +127,8 @@ pub struct FakeInput {
     pub fail_after: Rc<RefCell<Option<usize>>>,
     /// Where the pointer is. None (the default): the session sends no state.
     pub pointer: Rc<RefCell<Option<Point>>>,
+    /// Everything `open` was asked to open (#18).
+    pub opened: Rc<RefCell<Vec<OpenTarget>>>,
 }
 
 impl Input for FakeInput {
@@ -171,6 +174,13 @@ impl Input for FakeInput {
         let ups = self.held.borrow().let_go_events();
         self.release_with(ups)
     }
+    fn open(&mut self, target: &OpenTarget) -> Result<&'static str, String> {
+        if matches!(target, OpenTarget::App { name } if name == "Missing") {
+            return Err("open_not_found".into());
+        }
+        self.opened.borrow_mut().push(target.clone());
+        Ok("shell")
+    }
 }
 
 impl FakeInput {
@@ -215,6 +225,7 @@ pub struct FakeHandles {
     pub focus_reads: Rc<RefCell<Vec<TargetBinding>>>,
     pub pointer: Rc<RefCell<Option<Point>>>,
     pub frontmost: Rc<RefCell<Option<TargetBinding>>>,
+    pub opened: Rc<RefCell<Vec<OpenTarget>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -248,6 +259,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         focus_reads: ax.focus_reads.clone(),
         pointer: input.pointer.clone(),
         frontmost: probe.frontmost.clone(),
+        opened: input.opened.clone(),
     };
     (
         Backends {

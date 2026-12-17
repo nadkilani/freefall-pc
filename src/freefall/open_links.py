@@ -34,10 +34,15 @@ def instant_link(name: str) -> str | None:
     return None
 
 
+# A Windows drive path (C:\Users or C:/Users) is a folder for the client to
+# check, not a URL scheme named "C" (upstream pull requests 921 and 1196).
+_DRIVE = re.compile(r"^[a-zA-Z]:[\\/]")
+
+
 def link_error(name: str) -> str | None:
     """Plain app and folder names are resolved by the client as before."""
     name = name.strip()
-    if not SCHEME.match(name):
+    if not SCHEME.match(name) or _DRIVE.match(name):
         return None
     if name.partition(":")[0].lower() not in {"http", "https", "mailto"}:
         return REFUSED

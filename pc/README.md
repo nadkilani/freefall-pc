@@ -55,6 +55,12 @@ Click **Pause** during Background, or click, scroll or type directly in the targ
 
 Settings, **Action pace**, sets how fast Freefall's own clicks and typing go out in Background. **Normal** is the usual speed. **Slow, to learn by watching** waits about a second before each click, key and typed line, and types one character at a time (a long line goes out a few characters at a time, so no step takes more than about 8 seconds longer). The model, the model service and every check stay the same: Freefall still checks the app right before each step, and Stop, Esc twice or your own click in the app stops a slow step at once. There is no faster setting: Normal already sends each step without waiting, and the waits that remain are for the app to respond.
 
+## Opening apps, folders and links
+
+In Background, Freefall can open an app, a folder or a web link when your request names it, such as "Open Notepad and type hello" or "Open the Downloads folder". The sharing review lists what it may open, and it opens nothing else. Anything else the model tries to open is refused, unless the safety check asked you about that one step and you chose to allow it once.
+
+Freefall opens only an app the Start menu lists, by its name; a folder on this PC, such as Downloads, Documents or a full path like C:\Users\you\Reports; or an https link, in your default browser. It never opens a command prompt, PowerShell, a script, an installer, a program from a temporary or Downloads folder, a network path or any other kind of link, and it never adds options to what it opens. Opening an app does not share it: Freefall still sees and acts only in the app you shared. Guide and Dry run open nothing.
+
 ## Controls
 
 - Ctrl + Enter runs your request. Press Stop, use the tray menu, or press Esc twice within a second during a real task, in any app or in Freefall's own windows. One Esc in a text box that holds text closes nothing and clears nothing: press Esc again to close. The Esc shortcut can fail while an elevated window has focus. Use Stop in that case.

@@ -62,6 +62,8 @@ Request fields today: `vendor model key task context instructions desktop mode a
 | 5 early preparation | `Preparation.cs` | | |
 | 6 adaptive refresh, stale recheck | `App.cs` (`stale_target` message) | `activity.py` (`stale`: no summary) | `runner.rs` `wait_for_task`, `session.rs` `refresh_interval`, `before_post`, `recheck` |
 | 10 fixture-only gestures | `App.cs` (`#if GESTURE_TEST`, `ui.ps1 -GestureTest`) | `request.py`, `worker.py`, `features/gesture.py` | `windows` feature `fixture-gestures`, `runner.rs`, `win/input.rs` `drive` |
+| 14 action pace | `features/ActionPace.cs` (Profile `ActionPace`) | `features/pace.py` (request field `pace`, flag `--pace-slow`) | `core/src/pace.rs`, `session.rs` `post_paced` |
+| 18 open apps, folders, links | `features/OpenApproval.cs` (request field `open_allowed`) | `features/review_open.py` (flag `--open`, binds `open_approved`) | `core/src/open.rs`, `session.rs` `open`, `windows/src/open.rs`, `win/open.rs`; `protocol` `WireCommand.open_approved` |
 
 ## Adding a feature
 

@@ -507,6 +507,9 @@ impl Input for WinInput {
     fn let_go(&mut self) -> Result<Vec<String>, String> {
         self.release_both(keys::let_go_records)
     }
+    fn open(&mut self, target: &freefall_client_core::open::OpenTarget) -> Result<&'static str, String> {
+        super::open::open(target)
+    }
 }
 
 type Records = fn(&Held, keys::VirtualScreen, &dyn Fn(char) -> Option<i16>) -> Vec<keys::Record>;

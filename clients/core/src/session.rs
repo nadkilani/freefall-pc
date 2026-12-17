@@ -659,7 +659,7 @@ impl<T: Transport> Client<T> {
             return Ok(json!({ "via": "hid-events", "released": released }));
         }
         if let Line::Open { target } = &line {
-            return self.open(target);
+            return self.open(c, target);
         }
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
         let mapping = self
@@ -788,20 +788,46 @@ impl<T: Transport> Client<T> {
         Ok(strongest)
     }
 
-    /// `open "name"`: no input events. A session with a target app opens only
-    /// that app (`Notepad` is `notepad.exe`). Dry-run plans it; the clients
-    /// have no launcher yet, so acting says so instead of acknowledging it.
-    fn open(&self, name: &str) -> Result<Value, String> {
+    /// `open "..."`: no input events (#18). The bound app itself (`Notepad`
+    /// is `notepad.exe`) already runs: nothing opens and the person keeps
+    /// the focus. Anything else must pass [`crate::open::classify`], and
+    /// opens only in Background in a session started with `--open`, when
+    /// the command carries exactly this target as approved by the person
+    /// (`open_approved`, set by the Freefall PC worker after its review).
+    /// Dry-run checks and plans it and opens nothing. Opening never changes
+    /// the scope: frames and input stay on the app the person shared.
+    fn open(&mut self, c: &WireCommand, name: &str) -> Result<Value, String> {
         let app = |s: &str| s.trim().to_lowercase().trim_end_matches(".exe").to_string();
-        if let CaptureScope::Private { name: target, .. } = &self.cfg.scope
-            && app(name) != app(target)
-        {
+        let bound = match &self.cfg.scope {
+            CaptureScope::Private { name: target, .. } => app(name) == app(target),
+            CaptureScope::FullScreen { .. } => false,
+        };
+        if bound {
+            return Ok(match self.cfg.mode {
+                Mode::DryRun => json!({ "via": "dry-run", "planned": ["open"] }),
+                _ => json!({ "via": "noop", "open": "app" }),
+            });
+        }
+        // A session that cannot open anything stays on its one app, as before.
+        if !self.cfg.open && matches!(self.cfg.scope, CaptureScope::Private { .. }) {
             return Err("off_target_app".into());
         }
+        let target = crate::open::classify(name)?;
         if self.cfg.mode == Mode::DryRun {
-            return Ok(json!({ "via": "dry-run", "planned": ["open"] }));
+            return Ok(json!({ "via": "dry-run", "planned": ["open"], "open": target.kind() }));
         }
-        Err("bad_command: this client cannot open apps or folders yet".into())
+        if !self.cfg.open || self.cfg.mode != Mode::Background {
+            return Err("open_unavailable: this session cannot open apps, folders or links".into());
+        }
+        if c.open_approved.as_deref() != Some(name) {
+            return Err("open_not_approved: the person did not approve opening this".into());
+        }
+        // The person may have pressed Esc twice while this waited.
+        if self.poll_user()? != Decision::Ignore || self.stopped {
+            return Err("bad_command: interrupted by the user".into());
+        }
+        let via = self.b.input.open(&target)?;
+        Ok(json!({ "via": via, "open": target.kind() }))
     }
 
     fn before_post(&mut self) -> Result<(), String> {

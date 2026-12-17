@@ -384,6 +384,11 @@ pub struct WireCommand {
     pub target: Option<Target>,
     #[serde(default)]
     pub element: Option<ElementRef>,
+    /// The exact `open` target the person approved for this command (#18),
+    /// set only by the Freefall PC worker after its review. Without it an
+    /// `open` line opens nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open_approved: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

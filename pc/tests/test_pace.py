@@ -46,7 +46,7 @@ def test_slow_reaches_the_client_as_one_flag_in_background_only(bridge, tmp_path
     w.finish()
     argv = json.loads(out.read_text())
     assert ("--pace-slow" in argv) is flag, argv
-    assert "--open" not in argv
+    assert argv.count("--pace-slow") == int(flag), argv
 
 
 @posix
