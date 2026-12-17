@@ -23,8 +23,7 @@ What that means on screen:
   Stop button. When nothing is shared there is no colour on screen at all.
 - Serif for what Freefall says to you (answers, the plan in words). Sans for what you
   act on (buttons, fields, settings). Tabular figures for times, counts and coordinates.
-- It follows Windows: light or dark from the system setting, and High Contrast when it
-  is on.
+- It follows Windows: light or dark from the system setting.
 
 Status: recommended on 17 December 2026 and not yet picked by Nad. Two alternatives are
 rendered next to it for comparison (section 9).
@@ -68,9 +67,6 @@ Neutrals plus one signal. Two palettes with the same token names.
 - The filled button is `Ink` on `Ground` reversed (ink fill, ground text). It is not
   coloured. While a task is live the one filled button is Stop, in `Signal`.
 - An error is said in words on a ruled row with a plain "Problem" label. It is not red.
-- High Contrast: every token maps to a Windows system colour (`WindowColor`,
-  `WindowTextColor`, `HighlightColor`, `GrayTextColor`, `ControlTextColor`). No custom
-  colour survives.
 - Text contrast is at least 4.5 to 1 against its background in both palettes, checked
   by a test, not by eye.
 
@@ -190,7 +186,7 @@ These are rules, not style.
 | No banned word, exclamation mark, em dash or title case in interface strings | `pc/tests/test_words.py` |
 | First screen word budgets | `--check` self-test, written to `check.log` |
 | One filled button in each snapshot state | `--check` self-test |
-| Every screen rendered on a real Windows runner, light, dark and High Contrast | `windows` workflow, `shots/` in the build artifact |
+| Every screen rendered on a real Windows runner, light and dark | `windows` workflow, `shots/` in the build artifact |
 
 A passing check is not a look. Every change to a screen ends with someone opening the
 new snapshot from the Windows runner and reading it cold.
@@ -206,12 +202,18 @@ new snapshot from the Windows runner and reading it cold.
 - [ ] Practice, plans, estimates and unknowns each look like what they are.
 - [ ] The words pass section 4 and still say why the thing is worth doing.
 - [ ] Keyboard only: every control reachable, focus visible, Esc does what the screen says.
-- [ ] Narrator reads the status line and each new row.
 - [ ] Said what could not be verified on a real PC.
 
 ## 9. Decisions
 
 Newest first. Each entry: what was recommended, what was picked, what was rejected and why.
+
+**17 December 2026. Who it is for.** Nad: "focus on only building for me as a customer so
+don't worry about other languages or blind people or deaf people". Picked: one customer,
+English, sighted and hearing, on his own Windows 11 PC. Dropped: High Contrast palette,
+Narrator work, pointer tolerance settings, risk words and quick commands in other
+languages, multilingual speech. Kept because he uses them: a visible keyboard focus
+ring, light and dark with the Windows setting.
 
 **17 December 2026. Direction.** Recommended: Checklist (section 1), with an amber
 signal. Rendered beside it for Nad to compare, on the real app with token overrides only:
@@ -243,5 +245,4 @@ that reads as a field name ("Vision model ID").
 
 Nobody has looked at this on a physical Windows 11 PC. Snapshots come from a Windows
 Server runner, which may lack Segoe UI Variable and render Segoe UI instead. Display
-scaling above 100%, multiple monitors, Narrator output and real microphone use have no
-human check yet.
+scaling above 100%, multiple monitors and real microphone use have no human check yet.
