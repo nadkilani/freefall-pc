@@ -66,7 +66,7 @@ class GeminiLiveBackend:
         silence_ms: int | None = 300,
         proactive_video: bool = False,
         thinking_level: str | None = None,
-        media_resolution: str | None = "MEDIA_RESOLUTION_LOW",
+        media_resolution: str | None = "MEDIA_RESOLUTION_MEDIUM",
     ):
         if not api_key:
             raise ProviderError("no Gemini API key (set GEMINI_API_KEY)")
@@ -192,7 +192,22 @@ class GeminiLiveBackend:
             await self.session.close()
 
 
+# Config.live_media_resolution -> the API's mediaResolution.
+MEDIA_RESOLUTIONS = {
+    "low": "MEDIA_RESOLUTION_LOW",
+    "medium": "MEDIA_RESOLUTION_MEDIUM",
+    "high": "MEDIA_RESOLUTION_HIGH",
+}
+
+
+def media_resolution(config) -> str:
+    """The session's frame resolution from the config (medium when unset or unknown)."""
+    value = str(getattr(config, "live_media_resolution", "") or "medium").strip().lower()
+    return MEDIA_RESOLUTIONS.get(value, MEDIA_RESOLUTIONS["medium"])
+
+
 def create(model: str, config, **kw) -> GeminiLiveBackend:
+    kw.setdefault("media_resolution", media_resolution(config))
     return GeminiLiveBackend(
         model or "gemini-live-1",
         api_key=config.api_key("gemini"),
