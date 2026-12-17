@@ -12,10 +12,11 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::backend::{AxAction, Backends};
+use crate::geometry::{self, Placement};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
 use crate::plan::{self, Mapping};
-use crate::privacy::{self, CaptureScope, FrameGuard, TargetBinding};
+use crate::privacy::{self, CapturePlan, CaptureScope, FrameGuard, Refusal, TargetBinding, WindowInfo};
 use crate::protocol::*;
 use crate::safety::{self, ConfirmPolicy, Decision, InputArbiter, UserEvent};
 use crate::transport::{Incoming, Transport};
@@ -66,6 +67,20 @@ const KEEP_TABLES: usize = 8;
 /// nothing and the next refresh, a second later, tries again: about half a
 /// minute of failures.
 pub const MAX_CAPTURE_FAILURES: u32 = 30;
+/// Frames held this long (seconds) go into `client.state` as
+/// `frames_held`: the brain starts no turn until they flow again, and the
+/// app says why. Shorter holds only refuse input.
+pub const HOLD_REPORT_AFTER: f64 = 2.0;
+/// Why no frame went out this time, besides an OS failure.
+enum Planned {
+    /// Capture this; the rects are what `secure_fields` answered, to
+    /// compare with a read after the grab.
+    Plan(CapturePlan, Vec<[f64; 4]>),
+    /// Nothing to capture (Private mode, the target has no window on screen).
+    Refused(Refusal),
+    /// A password field may show and cannot be hidden: send nothing.
+    Held(String),
+}
 
 const POINTER_REFUSAL_HINT: &str =
     "Background pointer input refused. Check that the requested point is inside the target window and unobstructed.";
@@ -143,6 +158,17 @@ pub struct Client<T: Transport> {
     pub results: Vec<CommandResult>,
     /// Local Windows diagnostics, kept separate from the session log and wire results.
     refusals: Vec<InputRefusal>,
+    /// Frames held now: why, and since when (session clock). Input that
+    /// would post is refused as stale_target while it lasts.
+    hold: Option<(String, f64)>,
+    /// The hold went out in `client.state` (it lasted `hold_report_after`).
+    hold_reported: bool,
+    /// See [`HOLD_REPORT_AFTER`]; tests shorten it.
+    pub hold_report_after: f64,
+    /// The first frame seq after the shared app moved to another display
+    /// (#31). A command planned on an earlier frame is refused as
+    /// stale_target: its coordinates are on the old display.
+    geometry_from: u32,
 }
 
 impl<T: Transport> Client<T> {
@@ -180,7 +206,16 @@ impl<T: Transport> Client<T> {
             labels: Vec::new(),
             results: Vec::new(),
             refusals: Vec::new(),
+            hold: None,
+            hold_reported: false,
+            hold_report_after: HOLD_REPORT_AFTER,
+            geometry_from: 0,
         }
+    }
+
+    /// Why frames are held now, if they are.
+    pub fn frames_held(&self) -> Option<&str> {
+        self.hold.as_ref().map(|(why, _)| why.as_str())
     }
 
     pub fn now(&self) -> f64 {
@@ -266,19 +301,24 @@ impl<T: Transport> Client<T> {
         // Live layout first (#748): bounds, windows and input must agree
         // with the OS right now, not with startup coordinates.
         self.b.capture.refresh();
+        let windows = self.b.capture.windows();
+        // The shared app moved to another display, or is split across two (#31).
+        if let Some(why) = self.follow_app(&windows) {
+            return self.hold_frames(why);
+        }
         let display = self.cfg.scope.display();
         // A display can go away between captures (lid closed, monitor
         // unplugged, a resolution change): no frame this time.
         let Some(bounds) = self.b.capture.display_bounds(display) else {
             return self.capture_failed(format!("UnknownDisplay {display}"));
         };
-        let windows = self.b.capture.windows();
-        let plan = match privacy::plan_capture(&self.cfg.scope, bounds, &windows) {
-            Ok(p) => p,
-            Err(why) => {
+        let (plan, secure) = match self.frame_plan(bounds, &windows) {
+            Planned::Plan(plan, secure) => (plan, secure),
+            Planned::Refused(why) => {
                 self.log.push(format!("no frame: {why:?}"));
                 return Ok(false);
             }
+            Planned::Held(why) => return self.hold_frames(why),
         };
         // Commands run in this same loop, so every input acknowledged so far
         // was posted before this instant and none during the grab.
@@ -306,6 +346,18 @@ impl<T: Transport> Client<T> {
                 .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
             return Ok(false);
         }
+        // The mask was made for the windows and password fields read before
+        // the grab. If either moved while it ran, the mask may be in the
+        // wrong place: this frame is dropped, never sent, and the next
+        // capture reads both again.
+        let after = self.b.ax.secure_fields(self.binding());
+        if self.b.capture.windows() != windows || after.as_ref() != Ok(&secure) {
+            self.log.push("frame dropped: the screen changed while it was captured".into());
+            self.refresh_due = true;
+            return Ok(false);
+        }
+        // Frames flow again: the brain hears it before the frame arrives.
+        self.release_hold()?;
         self.seq += 1;
         let seq = self.seq;
         let size = [frame.width, frame.height];
@@ -353,6 +405,126 @@ impl<T: Transport> Client<T> {
         }
         self.log.push(format!("no frame: {why}"));
         Ok(false)
+    }
+
+    /// What one frame may show, with the password fields to black out of
+    /// it (#17). Every path that grabs pixels plans through here: sent
+    /// frames and the recheck before a reviewed or Private-mode step.
+    fn frame_plan(&mut self, bounds: [f64; 4], windows: &[WindowInfo]) -> Planned {
+        let mut plan = match privacy::plan_capture(&self.cfg.scope, bounds, windows) {
+            Ok(plan) => plan,
+            Err(why) => return Planned::Refused(why),
+        };
+        let secure = match self.b.ax.secure_fields(self.binding()) {
+            Ok(rects) => rects,
+            Err(why) => return Planned::Held(held_reason(&why)),
+        };
+        // A field the backend says is there but cannot place is not masked
+        // anywhere: hold, as for a field it cannot check.
+        if !secure.iter().all(geometry::maskable) {
+            return Planned::Held("frame held: a password field has no usable bounds".into());
+        }
+        plan.mask = secure
+            .iter()
+            .filter(|r| geometry::intersect(**r, plan.region).is_some())
+            .copied()
+            .collect();
+        Planned::Plan(plan, secure)
+    }
+
+    /// Send nothing this time and say why: in the log at once, in
+    /// `client.state` once the hold has lasted [`HOLD_REPORT_AFTER`]. The
+    /// next capture comes sooner than after a failure.
+    fn hold_frames(&mut self, why: String) -> Result<bool, String> {
+        let now = self.now();
+        let changed = match &mut self.hold {
+            Some((held, _)) if *held == why => false,
+            Some((held, _)) => {
+                *held = why.clone();
+                true
+            }
+            None => {
+                self.hold = Some((why.clone(), now));
+                true
+            }
+        };
+        if changed {
+            self.log.push(why);
+        }
+        self.refresh_due = true;
+        let since = self.hold.as_ref().map_or(now, |(_, since)| *since);
+        if self.hold_reported && changed {
+            self.report_hold()?;
+        } else if !self.hold_reported && now - since >= self.hold_report_after {
+            self.hold_reported = true;
+            self.report_hold()?;
+        }
+        Ok(false)
+    }
+
+    /// A frame is about to go out: the hold is over.
+    fn release_hold(&mut self) -> Result<(), String> {
+        if self.hold.take().is_none() {
+            return Ok(());
+        }
+        self.log.push("frames flow again".into());
+        if std::mem::take(&mut self.hold_reported) {
+            self.report_hold()?;
+        }
+        Ok(())
+    }
+
+    /// `client.state` now, whatever is queued: a hold that starts, changes
+    /// or ends. It carries no focus (the brain then asks before Space or
+    /// Return until the next report names one).
+    fn report_hold(&mut self) -> Result<(), String> {
+        if self.session.is_none() {
+            return Ok(());
+        }
+        let Some(pointer) = self.b.input.pointer() else {
+            return Ok(());
+        };
+        let state = self.state(self.b.input.held(), pointer, self.b.probe.frontmost(), None);
+        self.last_state = None;
+        self.send(ev::CLIENT_STATE, &state)
+    }
+
+    /// Windows, Private mode: capture follows the bound app to the display
+    /// that shows its top window, without a new approval, because the
+    /// scope is still that one app instance (#31). Returns a reason to
+    /// hold frames when its window is split across displays.
+    fn follow_app(&mut self, windows: &[WindowInfo]) -> Option<String> {
+        let CaptureScope::Private { display, binding, .. } = &self.cfg.scope else {
+            return None;
+        };
+        if self.cfg.platform.as_deref() != Some("windows") {
+            return None;
+        }
+        let (current, binding) = (*display, *binding);
+        match geometry::placement(binding, &self.b.capture.displays(), windows) {
+            Placement::On(display) if display != current => {
+                self.follow_to(display);
+                None
+            }
+            Placement::Split(displays) => Some(geometry::split_reason(&displays)),
+            _ => None,
+        }
+    }
+
+    /// Capture moves to `display`. Everything planned on the old display is
+    /// dropped: commands that name an earlier frame or table are refused as
+    /// stale_target, and the recheck before a step has no observation to
+    /// match until a fresh frame is sent.
+    fn follow_to(&mut self, display: u32) {
+        if let CaptureScope::Private { display: current, .. } = &mut self.cfg.scope {
+            self.log.push(format!("the shared app moved from display {current} to display {display}"));
+            *current = display;
+        }
+        self.geometry_from = self.seq + 1;
+        self.tables.clear();
+        self.last_table = None;
+        self.observations.clear();
+        self.refresh_due = true;
     }
 
     pub(crate) fn refresh_interval(&self, idle: &mut u32) -> Duration {
@@ -567,8 +739,12 @@ impl<T: Transport> Client<T> {
         self.b.capture.refresh();
         let display = self.cfg.scope.display();
         let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
-        let plan = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows())
-            .map_err(|_| "stale_target")?;
+        // The same masked plan as a sent frame: a password field is blacked
+        // out of this grab too, and one that cannot be checked refuses.
+        let windows = self.b.capture.windows();
+        let Planned::Plan(plan, _) = self.frame_plan(bounds, &windows) else {
+            return Err("stale_target".into());
+        };
         let (_, mapping) = self.frames.iter().find(|(n, _)| *n == seq).ok_or("stale_target")?;
         let (_, jpeg, serial) = self.observations.iter().find(|(n, ..)| *n == seq).ok_or("stale_target")?;
         if mapping.region != plan.region || *serial != self.table_serial {
@@ -621,6 +797,10 @@ impl<T: Transport> Client<T> {
             return self.open(target);
         }
         let seq = c.frame_seq.or(c.seq).ok_or("no_frame_mapping")?;
+        // Planned on a frame from before the app changed display (#31).
+        if seq < self.geometry_from {
+            return Err("stale_target".into());
+        }
         let mapping = self
             .frames
             .iter()
@@ -726,6 +906,12 @@ impl<T: Transport> Client<T> {
     }
 
     fn before_post(&mut self) -> Result<(), String> {
+        // Frames are held: the planner's newest frame may no longer show
+        // the screen (a field may have moved under its mask, the app may be
+        // split across displays). Nothing is posted until frames flow.
+        if self.hold.is_some() {
+            return Err("stale_target".into());
+        }
         if self.scoped_takeover && self.poll_user()? != Decision::Ignore {
             return Err("interrupted by user".into());
         }
@@ -742,6 +928,9 @@ impl<T: Transport> Client<T> {
         };
         if n != r.n {
             return Err("bad_command: element id differs from the table reference".into());
+        }
+        if c.frame_seq.is_some_and(|seq| seq < self.geometry_from) {
+            return Err("stale_target".into());
         }
         let (_, table) = self.tables.iter().find(|(t, _)| *t == r.table).ok_or("stale_target")?;
         let el = table.iter().find(|e| e.n == Some(n)).cloned().ok_or("stale_target")?;
@@ -915,7 +1104,13 @@ impl<T: Transport> Client<T> {
             pointer,
             ax_focus,
             drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
+            frames_held: self.reported_hold().map(|(why, _)| why.clone()),
+            frames_held_since: self.reported_hold().map(|(_, since)| *since),
         }
+    }
+
+    fn reported_hold(&self) -> Option<&(String, f64)> {
+        self.hold.as_ref().filter(|_| self.hold_reported)
     }
 
     /// Send `client.state` when it changed: held keys, the pointer, whether
@@ -970,6 +1165,18 @@ impl<T: Transport> Client<T> {
     pub fn refusal_hints(&self) -> impl Iterator<Item = String> + '_ {
         self.refusals.iter().map(|r| format!("{}: {}", r.cmd_id, r.hint))
     }
+}
+
+/// The backend's reason, as the brain and the log say it ("frame held: ...").
+fn held_reason(why: &str) -> String {
+    let why = why.trim();
+    let why = if why.starts_with("frame held:") {
+        why.to_string()
+    } else {
+        format!("frame held: {why}")
+    };
+    // client.state's frames_held is at most 200 printable characters.
+    why.chars().filter(|c| !c.is_control()).take(200).collect()
 }
 
 /// Exit, an error or a panic: never leave a key or button down.

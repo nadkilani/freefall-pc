@@ -14,6 +14,8 @@
 //! none of those patterns). One action is chosen in `uia::plan_act`; never a
 //! password field.
 
+use std::time::{Duration, Instant};
+
 use freefall_client_core::backend::{Accessibility, AxAction, Focus};
 use freefall_client_core::plan::PlannedEvent;
 use freefall_client_core::privacy::{AxNode, TargetBinding};
@@ -32,12 +34,13 @@ use windows::Win32::UI::Accessibility::{
     UIA_TogglePatternId, UIA_ValuePatternId, UIA_WindowIsModalPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GW_OWNER, GetWindow, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETTEXTLENGTH,
+    GW_OWNER, GetForegroundWindow, GetWindow, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETTEXTLENGTH,
 };
 use windows::core::BSTR;
 
 use super::probe;
 use crate::background::{self, Msg};
+use crate::mask::{self, FocusedRead, ScanKey};
 use crate::uia::{self, FocusNode, Patterns, UiaAct, UiaElement, property};
 use crate::winlist;
 
@@ -103,6 +106,8 @@ pub struct WinAx {
     /// Live elements of the last read, indexed by `UiaElement::handle`.
     store: Vec<IUIAutomationElement>,
     last: Vec<UiaElement>,
+    /// The last scan for password fields: when, under which key, the rects.
+    secure_scan: Option<(Instant, ScanKey, Vec<[f64; 4]>)>,
 }
 
 impl WinAx {
@@ -125,6 +130,7 @@ impl WinAx {
                 cache,
                 store: Vec::new(),
                 last: Vec::new(),
+                secure_scan: None,
             })
         }
     }
@@ -361,6 +367,10 @@ impl Accessibility for WinAx {
         .map_err(err("act"))?;
         Ok(act.via())
     }
+    fn secure_fields(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
+        self.secure(target)
+    }
+
     fn focus(&mut self, target: TargetBinding) -> Option<Focus> {
         if probe::start_time(target.pid) != Some(target.start_time) {
             return None;
@@ -422,5 +432,132 @@ impl Accessibility for WinAx {
             }
             Some(uia::focus_report(&node(&focused), &nodes, &texts))
         }
+    }
+}
+
+fn screen_rect(e: &IUIAutomationElement) -> Option<[f64; 4]> {
+    // SAFETY: a live read of an element's bounds.
+    unsafe { e.CurrentBoundingRectangle() }.ok().map(|r| {
+        [
+            r.left as f64,
+            r.top as f64,
+            (r.right - r.left) as f64,
+            (r.bottom - r.top) as f64,
+        ]
+    })
+}
+
+impl WinAx {
+    /// Password fields to black out of the next frame (#17): bounds only,
+    /// never a value. See `Accessibility::secure_fields`.
+    ///
+    /// - The focused element fails closed: when UI Automation cannot say
+    ///   whether it is a password field, or cannot place one, the frame is
+    ///   held. In Private mode only the bound app's focus counts, since no
+    ///   other app's pixels enter its frames.
+    /// - Other password fields: `FindAll` on IsPassword over the bound
+    ///   app's windows (Private mode) or the window in front (full screen),
+    ///   at most `SECURE_SCAN_LIMIT` (more holds the frame), reused for `SECURE_SCAN_TTL_MS` while
+    ///   those windows stay put and the focus does not move. A window that
+    ///   cannot be searched holds the frame.
+    fn secure(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
+        // SAFETY: live reads of the focused element's process, IsPassword
+        // and bounds on this thread's UIA client; never a value.
+        let focused = unsafe { self.uia.GetFocusedElement() }.map_err(|_| mask::HOLD_UNKNOWN.to_string())?;
+        let pid = unsafe { focused.CurrentProcessId() }.ok().map(|p| p as u32);
+        let mut rects = Vec::new();
+        let mut focused_rect = None;
+        let counts = match target {
+            Some(t) => {
+                pid.ok_or(mask::HOLD_UNKNOWN)?;
+                uia::is_targets(t.pid, pid)
+            }
+            None => true,
+        };
+        if counts {
+            let read = FocusedRead {
+                is_password: unsafe { focused.CurrentIsPassword() }.ok().map(|b| b.as_bool()),
+                rect: screen_rect(&focused),
+            };
+            focused_rect = read.rect;
+            rects.extend(mask::focused_secure(Some(&read))?);
+        }
+        // The windows to search: the target's (a Store app from its
+        // CoreWindow), or the one in front on the full screen.
+        let windows = probe::windows();
+        let rect_of = |hwnd: isize| windows.iter().find(|(h, _)| *h == hwnd).map(|(_, w)| w.rect);
+        let roots: Vec<(isize, [f64; 4])> = match target {
+            Some(t) => winlist::paint_order(&windows, t)
+                .into_iter()
+                .filter_map(|(hwnd, rect)| {
+                    let (pid, root) = probe::owner_of(probe::hwnd(hwnd));
+                    (pid == t.pid).then_some((root, rect))
+                })
+                .collect(),
+            None => {
+                // SAFETY: no arguments; a null handle means no window in front.
+                let front = unsafe { GetForegroundWindow() };
+                if front.0.is_null() {
+                    Vec::new()
+                } else {
+                    let h = front.0 as isize;
+                    vec![(h, rect_of(h).unwrap_or_default())]
+                }
+            }
+        };
+        let key = ScanKey {
+            roots,
+            focused: focused_rect,
+        };
+        if let Some((at, of, found)) = &self.secure_scan
+            && *of == key
+            && at.elapsed() < Duration::from_millis(mask::SECURE_SCAN_TTL_MS)
+        {
+            rects.extend(found.iter().copied());
+            return Ok(rects);
+        }
+        let found = self.scan_secure(&key)?;
+        rects.extend(found.iter().copied());
+        self.secure_scan = Some((Instant::now(), key, found));
+        Ok(rects)
+    }
+
+    fn scan_secure(&self, key: &ScanKey) -> Result<Vec<[f64; 4]>, String> {
+        let mut rects = Vec::new();
+        // SAFETY: UIA finds on windows from this thread's client; only
+        // IsPassword and the bounds of the matches are read.
+        unsafe {
+            let is_password = self
+                .uia
+                .CreatePropertyCondition(UIA_IsPasswordPropertyId, &VARIANT::from(true))
+                .map_err(|_| mask::HOLD_SCAN_FAILED.to_string())?;
+            for (root, _) in &key.roots {
+                // A window that closed since the list adds nothing; the
+                // session drops the frame when the layout changed meanwhile.
+                let Ok(window) = self.uia.ElementFromHandle(probe::hwnd(*root)) else {
+                    continue;
+                };
+                let found = window
+                    .FindAll(TreeScope_Subtree, &is_password)
+                    .map_err(|_| mask::HOLD_SCAN_FAILED.to_string())?;
+                let n = found.Length().map_err(|_| mask::HOLD_SCAN_FAILED.to_string())?;
+                if rects.len() + n.max(0) as usize > mask::SECURE_SCAN_LIMIT {
+                    return Err(mask::HOLD_TOO_MANY.into());
+                }
+                for i in 0..n {
+                    // A match that cannot be placed cannot be masked: hold.
+                    let r = found
+                        .GetElement(i)
+                        .ok()
+                        .and_then(|e| screen_rect(&e))
+                        .ok_or(mask::HOLD_SCAN_FAILED)?;
+                    // Zero size: not drawn (a hidden field), nothing to mask.
+                    if r[2] > 0.0 && r[3] > 0.0 {
+                        rects.push(r);
+                    }
+                }
+            }
+        }
+        Ok(rects)
     }
 }

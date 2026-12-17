@@ -164,6 +164,8 @@ fn client_payloads_fit_the_spec() {
                 after_cmd: Some("c_1".into()),
             }),
             drive_consent: Some(false),
+            frames_held: Some("frame held: a password field could not be checked".into()),
+            frames_held_since: Some(4.5),
         },
     );
     let me = TargetBinding { pid: 1, start_time: 2 };

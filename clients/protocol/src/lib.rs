@@ -269,6 +269,14 @@ pub struct ClientState {
     pub ax_focus: Option<AxFocus>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drive_consent: Option<bool>,
+    /// While the client has held every frame for about 2 s (it cannot hide a
+    /// password field, or the shared app is split across displays): why. The
+    /// brain starts no turn until it is gone and a newer frame arrives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames_held: Option<String>,
+    /// Session clock time the hold began.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frames_held_since: Option<f64>,
 }
 
 /// The element with keyboard focus in the target app. `context` is the title

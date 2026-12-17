@@ -5,8 +5,9 @@ use std::mem::ManuallyDrop;
 
 use windows::Win32::Foundation::HGLOBAL;
 use windows::Win32::Graphics::Imaging::{
-    CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR, IWICBitmapFrameEncode,
-    IWICImagingFactory, WICBitmapEncoderNoCache,
+    CLSID_WICImagingFactory, GUID_ContainerFormatJpeg, GUID_WICPixelFormat24bppBGR, GUID_WICPixelFormat32bppBGRA,
+    IWICBitmapFrameEncode, IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache,
+    WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
 };
 use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, IPropertyBag2, PROPBAG2};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET};
@@ -94,6 +95,40 @@ impl Jpeg {
                 return Err("jpeg: encoder wrote no JPEG".into());
             }
             Ok(out)
+        }
+    }
+
+    /// A JPEG back to pixels: for tests that check what a sent frame shows
+    /// (the masked password field is black). Never used to send anything.
+    pub fn decode(&self, bytes: &[u8]) -> Result<Bgra, String> {
+        // SAFETY: `bytes` outlives the stream that reads it (this call); every
+        // out buffer is sized for the call.
+        unsafe {
+            let stream = self.factory.CreateStream().map_err(err("stream"))?;
+            stream.InitializeFromMemory(bytes).map_err(err("memory"))?;
+            let decoder = self
+                .factory
+                .CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand)
+                .map_err(err("decoder"))?;
+            let frame = decoder.GetFrame(0).map_err(err("decode frame"))?;
+            let converter = self.factory.CreateFormatConverter().map_err(err("converter"))?;
+            converter
+                .Initialize(
+                    &frame,
+                    &GUID_WICPixelFormat32bppBGRA,
+                    WICBitmapDitherTypeNone,
+                    None,
+                    0.0,
+                    WICBitmapPaletteTypeCustom,
+                )
+                .map_err(err("convert"))?;
+            let (mut width, mut height) = (0u32, 0u32);
+            converter.GetSize(&mut width, &mut height).map_err(err("decoded size"))?;
+            let mut data = vec![0u8; width as usize * height as usize * 4];
+            converter
+                .CopyPixels(std::ptr::null(), width * 4, &mut data)
+                .map_err(err("copy"))?;
+            Ok(Bgra { width, height, data })
         }
     }
 }
