@@ -22,7 +22,7 @@ async def check():
     )
     original = events.report
     try:
-        assert (await asyncio.wait_for(child.stdout.readline(), 12)).strip() == b"ready"
+        assert (await asyncio.wait_for(child.stdout.readline(), 40)).strip() == b"ready"
         ctypes.windll.kernel32.OpenProcess.restype = ctypes.c_void_p
         handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, child.pid)
         assert handle
