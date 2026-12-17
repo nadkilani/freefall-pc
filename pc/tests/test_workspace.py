@@ -352,6 +352,30 @@ def test_recall_ranks_late_matches_and_distinguishes_duplicate_names(tmp_path):
     """)
 
 
+def test_recall_checks_context_and_drafts_against_current_sources(tmp_path):
+    run_checks(tmp_path, r"""
+        var a=Path.Combine(folder,"status.txt");
+        var b=Path.Combine(folder,"plan.md");
+        const string original="Outside\nEarlier\r\n\rOwner Maya\nLater\nEnd\nOutside";
+        File.WriteAllText(a,original);
+        File.WriteAllText(b,"Owner Jay");
+        int missed;
+        var hits=SourceLine.Search(new[]{a,b},"owner",false,out missed);
+        var hit=hits.Single(h=>h.File==a);
+        Expect(hit.Context()=="  2   Earlier\r\n  3   \r\n> 4   Owner Maya\r\n  5   Later\r\n  6   End");
+        var token=System.Threading.CancellationToken.None;
+        Expect(SourceLine.Draft(new[]{hit},token)==hit.Caption+"\r\nOwner Maya");
+        File.WriteAllText(a,original.Replace("Later","Never"));
+        try{hit.Context();Expect(false);}catch(IOException){}
+        try{SourceLine.Draft(hits,token);Expect(false);}catch(IOException){}
+        File.Move(a,a+".old");
+        File.WriteAllText(a,original);
+        try{hit.Context();Expect(false);}catch(IOException){}
+        File.Delete(b);
+        try{SourceLine.Draft(new[]{hits.Single(h=>h.File==b)},token);Expect(false);}catch(IOException){}
+    """)
+
+
 def test_result_review_uses_original_lines_and_flags_unseen_figures(tmp_path):
     run_checks(tmp_path, r"""
         var source=new BriefEvidence("Status\r\n\rBudget 12.50\r\nBudget 12.50\nCut by 5%");
