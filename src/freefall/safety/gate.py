@@ -864,12 +864,23 @@ def _unquoted(r: str) -> str:
 # $@ and $* (also ${@}, ${*}) expand to nothing when the shell has no
 # positional parameters, as in an interactive terminal: rm$@ -rf runs rm -rf.
 _EMPTY_PARAMS = re.compile(r"\$(?:[@*]|\{[@*]\})")
+# Brace expansion: {rm,-rf} is the two words rm -rf. Only a group of plain
+# words (letters, digits, . / = -) is expanded; its items hold no comma or
+# brace, so a group that never closes is scanned once.
+_BRACE_GROUP = re.compile(r"\{([^{}\r\n,]++(?:,[^{}\r\n,]++)++)\}")
+_BRACE_ITEM = re.compile(r"[\w./=-]+")
+
+
+def _brace_words(m: re.Match) -> str:
+    parts = m.group(1).split(",")
+    return " ".join(parts) if all(_BRACE_ITEM.fullmatch(p) for p in parts) else m.group(0)
 
 
 def _shell_expanded(text: str) -> str:
-    """`text` with what an interactive shell expands away dropped. An extra
-    reading for normalize_for_deny: it never replaces one."""
-    return _EMPTY_PARAMS.sub("", text)
+    """`text` with what an interactive shell expands away dropped and its
+    simple brace groups expanded. An extra reading for normalize_for_deny:
+    it never replaces one."""
+    return _BRACE_GROUP.sub(_brace_words, _EMPTY_PARAMS.sub("", text))
 
 
 def normalize_for_deny_v1(text: str) -> str:
