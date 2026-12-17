@@ -18,11 +18,10 @@ closes. There is no session time limit (the original has none).
 UI to worker  `audio`  {"pcm": base64 PCM16 LE 24 kHz mono, up to 200 ms, "seq": n,
                        "barge": true on the first line after the person talked
                        over the reply on speakers (counted: `barge_ins`)}
-                       goes to the brain as a binary kind-2 frame. Mute is the
-                       UI not sending audio. Audio that comes before the Live
-                       session is up is kept in order (the newest 15 s,
-                       EarlyAudio) and sent the moment it is: nothing the
-                       person says while it connects is lost.
+                       goes to the brain as a binary kind-2 frame. Keep up to
+                       15 seconds while connecting unless muted.
+              `live_mute` {"muted"}: discard queued audio and ignore microphone
+                       chunks until unmuted. Typed requests stay available.
               `live_text` {"text"}: typed in the companion while Live is on. It
                        goes to the Live model as a typed request (the agent's
                        request_text), kept until the session is up.
@@ -200,7 +199,7 @@ def active(ctx):
 def _state(ctx):
     return ctx.state.setdefault("live", {"on": False, "seen_on": False, "agent": None, "usage": None,
                                          "id": secrets.token_hex(6), "started": None, "ending": None,
-                                         "early": EarlyAudio(), "seq": 0, "marks": {}, "failed": False,
+                                         "early": EarlyAudio(), "muted": False, "seq": 0, "marks": {}, "failed": False,
                                          "framed": False, "flowing": False, "wait": None, "why": None,
                                          "typed": [], "lines": {}, "asks": {}, "barge_ins": 0})
 
@@ -281,10 +280,20 @@ def flag(ctx):
     return ["--live"] if active(ctx) else []
 
 
+@hooks.on_op("live_mute")
+def live_mute(ctx, msg):
+    if not active(ctx) or type(msg.get("muted")) is not bool:
+        return
+    s = _state(ctx)
+    s["muted"] = msg["muted"]
+    if s["muted"]:
+        s["early"] = EarlyAudio()
+
+
 @hooks.on_op("audio")
 def audio(ctx, msg):
     s = _state(ctx)
-    if not active(ctx) or ctx.stopping or s["failed"]:
+    if not active(ctx) or ctx.stopping or s["failed"] or s["muted"]:
         return
     pcm, seq = msg.get("pcm"), msg.get("seq", 0)
     if msg.get("barge") is True:

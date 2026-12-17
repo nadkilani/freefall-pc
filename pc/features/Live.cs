@@ -280,7 +280,7 @@ partial class Desktop {
         }catch(Exception e){LiveMicFailed(e.Message);}
     }
     void LiveMicFailed(string why){
-        CloseLiveMic();liveMuted=true;
+        SetLiveMuted(true);
         Add("Voice","The microphone is off. "+why);
         LiveShow();
     }
@@ -300,10 +300,25 @@ partial class Desktop {
         ClearState("live");
     }
     void ToggleLiveMute(){
-        if(!liveOn)return;
-        liveMuted=!liveMuted;
-        if(liveMuted)CloseLiveMic();else OpenLiveMic();
+        if(liveOn)SetLiveMuted(!liveMuted);
+    }
+    void SetLiveMuted(bool muted){
+        liveMuted=muted;
+        if(muted){
+            liveEarly.Clear();
+            liveBarge=new BargeIn();liveBargeNext=false;livePeak=0;
+            Array.Clear(liveLevels,0,liveLevels.Length);
+            CloseLiveMic();
+        }
+        if(liveWorkerReady && !SyncLiveMute())return;
+        if(!muted)OpenLiveMic();
         LiveShow();
+    }
+    bool SyncLiveMute(){
+        if(!Busy || Send("live_mute",new Dictionary<string,object>{{"muted",liveMuted}}))return true;
+        EndLiveVoice();
+        Add("Issue","Live ended because the microphone change could not reach the worker.");
+        return false;
     }
     // Esc twice (within a second) while the start is under way ends it.
     void LiveEscTick(){
@@ -347,6 +362,7 @@ partial class Desktop {
         if((string)stage=="client_connected"){liveClientUp=true;liveEsc.Stop();}
         if((string)stage!="worker_ready" || !liveOn || liveWorkerReady)return;
         liveWorkerReady=true;
+        if(liveMuted){liveEarly.Clear();SyncLiveMute();return;}
         foreach(var line in liveEarly.Drain(LivePcm.MaxChunkBytes))LiveAudioLine(line);
     }
     void LiveStage(string stage){
@@ -725,6 +741,20 @@ partial class Desktop {
             await Task.Delay(100);
             CloseLive();
             expect(!liveOn && liveMic==null && liveVoice==null && !states.ContainsKey("live"),"Live closed its devices");
+
+            // Mute can arrive before the worker is listening. Never replay those bytes.
+            sent.Clear();
+            sendLiveAudio=fields=>{sent.Add(fields);return true;};
+            newLiveMicrophone=delegate{return new WavMicrophone(new byte[0],false);};
+            OpenLive();
+            LiveAudioOut(new byte[LivePcm.ChunkBytes]);
+            expect(liveEarly.Bytes>0,"audio queued before mute");
+            ToggleLiveMute();
+            Dispatch(new Dictionary<string,object>{{"kind","live_timing"},{"stage","worker_ready"}});
+            expect(sent.Count==0 && liveEarly.Bytes==0 && liveMuted,"mute discards queued startup audio");
+            ToggleLiveMute();
+            expect(LiveAudioOut(new byte[LivePcm.ChunkBytes]) && sent.Count==1,"only fresh audio after unmute");
+            CloseLive();
 
             // Talking over the reply on speakers: it stops at once, what was said goes out, marked once.
             sent.Clear();

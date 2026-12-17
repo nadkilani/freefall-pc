@@ -186,6 +186,36 @@ def test_what_is_said_while_live_connects_reaches_the_model_in_order(bridge, tmp
     assert "live start (ms from the request)" in w.stderr
 
 
+def test_mute_drops_startup_audio_and_allows_only_fresh_audio_after_unmute():
+    from types import SimpleNamespace
+    from freefall_pc.features import live
+
+    sent = []
+    ctx = SimpleNamespace(request=live_request(), state={}, stopping=False,
+                          emit=lambda *a, **kw: None,
+                          send_media_to_brain=lambda kind, data, seq: sent.append(data))
+    op = hooks.registry().ops
+    state = live._state(ctx)
+
+    def audio(value):
+        op["audio"](ctx, {"pcm": base64.b64encode(value).decode()})
+
+    audio(b"aa")
+    assert state["early"].size == 2
+    op["live_mute"](ctx, {"muted": True})
+    audio(b"bb")
+    op["live_text"](ctx, {"text": "test"})
+    assert not state["early"].size and state["typed"] == ["test"]
+    state["on"] = True
+    live._replay(ctx)
+    op["live_mute"](ctx, {"muted": "false"})
+    audio(b"cc")
+    assert sent == []
+    op["live_mute"](ctx, {"muted": False})
+    audio(b"dd")
+    assert sent == [b"dd"]
+
+
 def test_early_audio_is_kept_in_order_and_bounded():
     from freefall_pc.features.live import EARLY_SECONDS, MAX_AUDIO_BYTES, EarlyAudio
     early = EarlyAudio()
