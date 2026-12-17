@@ -417,11 +417,12 @@ def test_config_default_and_untrusted_cwd_config():
 
 
 # ---------------------------------------------- brain and server, no model
-async def run_task(monkeypatch, script, platform="macos", reply=None, sent=None, risk_score=0):
+async def run_task(monkeypatch, script, platform="macos", reply=None, sent=None, risk_score=0, events=None):
     """Fake planner writes `script` against FIELD/SEARCH/SEND; returns
     (lines the client ran, first line of each risk question). `reply(cmd)`
     gives the client's result fields for a command (default ok); `sent`
-    collects every command dict the client got."""
+    collects every command dict the client got; `events` every event, and
+    at the end ("typed_line", the gate's typed line)."""
     decider = FakeDecider({"risk": risk_score, "step_done": 1.0})
     monkeypatch.setattr("freefall.decide.fake.create", lambda *_: decider)
     planner = FakeProvider(script=[script, 'done "stopped"\n'])
@@ -436,6 +437,8 @@ async def run_task(monkeypatch, script, platform="macos", reply=None, sent=None,
             while True:
                 event = json.loads(await ws.recv())
                 kind, data = event["type"], event["data"]
+                if events is not None:
+                    events.append((kind, data))
                 if kind == "computer.commands":
                     for c in data["cmds"]:
                         if sent is not None:
@@ -450,6 +453,8 @@ async def run_task(monkeypatch, script, platform="macos", reply=None, sent=None,
                     await send(ws, "confirm.reply", confirm_id=data["confirm_id"], approved=False)
                 elif kind == "task.updated" and data.get("state") in ("done", "failed", "stopped", "cancelled"):
                     break
+        if events is not None:
+            events.append(("typed_line", s.typed_line.text))
     risk = [c["text"].split("\n")[0] for c in decider.calls if "risk" in c["questions"]]
     return ran, risk
 
@@ -468,6 +473,24 @@ def test_a_fast_line_whose_ax_focus_fails_is_checked_again_and_resent(monkeypatc
     assert [c.get("ax_only") for c in typed] == [True, None]
     assert risk == ['Proposed action: type #1 "Jev"']
     assert ran[0] == 'type #1 "Jev"'
+
+
+def test_a_fast_line_sent_again_gets_a_new_id_and_is_typed_once_on_the_gate(monkeypatch):
+    # The client already answered the first id, so the re-send has its own,
+    # with its own safety.started; and the gate's typed line holds the text
+    # once, not once per finalize.
+    sent, events = [], []
+
+    def reply(c):
+        return dict(ok=False, error="ax_focus_failed") if c.get("ax_only") else {}
+
+    ran, _ = asyncio.run(run_task(monkeypatch, 'type #1 "Jev"\ndone "typed"\n', reply=reply, sent=sent, events=events))
+    ids = [c["cmd_id"] for c in sent if c["line"] == 'type #1 "Jev"']
+    assert len(ids) == 2 and ids[0] != ids[1], ids
+    started = [d["cmd_id"] for k, d in events if k == "computer.safety.started"]
+    assert set(ids) <= set(started), (ids, started)
+    assert ran[0] == 'type #1 "Jev"'
+    assert events[-1] == ("typed_line", "Jev")
 
 
 def test_a_fast_line_whose_recheck_asks_is_not_resent_when_declined(monkeypatch):

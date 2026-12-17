@@ -629,26 +629,16 @@ class SessionBrain(Brain):
             return  # too long for Windows Drive: no command id, the model splits it next turn
         if not s.local:
             sync_held(self.executor.held, s.state.get("held", []))
-        s.serial += 1
-        s.cmd_id = f"c_{s.serial:012d}"
-        # Where the line will act, so the overlay can fly there while the gate
-        # decides (feedback only: nothing is posted before the gate allows it,
-        # and a denied or stopped line never reaches the client).
-        preview = target(cmd, frame) if cmd.verb in MUTATING and cmd.verb != "copy" and s.mode != "guide" else None
-        cmd_id = s.cmd_id
-        if preview:
-            await s.emit("computer.safety.started", cmd_id=cmd_id, target=preview, frame_seq=frame.seq)
-        else:
-            await s.emit("computer.safety.started", cmd_id=cmd_id)
+        preview = await self._next_cmd_id(cmd, frame)
         try:
             await super()._dispatch(cmd, timing, frame, assessment, plan)
         finally:
-            if preview and s.sent_cmd_id != cmd_id:
+            if preview and s.sent_cmd_id != s.cmd_id:
                 # It showed where it would act but never went out (blocked,
                 # declined, stale target, repeat guard, stopped): the client
                 # takes the overlay back instead of leaving it on that target.
                 with suppress(Exception):
-                    await s.emit("computer.safety.finished", cmd_id=cmd_id, withdrawn=True)
+                    await s.emit("computer.safety.finished", cmd_id=s.cmd_id, withdrawn=True)
         timing.extra["cmd_id"] = s.cmd_id
         await self.report(timing)
         if timing.extra.get("repeat_skipped") or timing.extra.get("skipped"):
@@ -688,6 +678,23 @@ class SessionBrain(Brain):
                     x, y = ("x1", "y1") if cmd.verb == "drag" else ("x", "y")
                     hit = self._hit(cmd.args[x], cmd.args[y])
                 self.recording.acknowledge(cmd, hit)
+
+    async def _next_cmd_id(self, cmd, frame):
+        """A new command id for this line, also when it is sent again after an
+        `ax_focus_failed` fast-path refusal: the client has already answered
+        the first id. Returns the overlay target it showed, if any."""
+        s = self.executor.s
+        s.serial += 1
+        s.cmd_id = f"c_{s.serial:012d}"
+        # Where the line will act, so the overlay can fly there while the gate
+        # decides (feedback only: nothing is posted before the gate allows it,
+        # and a denied or stopped line never reaches the client).
+        preview = target(cmd, frame) if cmd.verb in MUTATING and cmd.verb != "copy" and s.mode != "guide" else None
+        if preview:
+            await s.emit("computer.safety.started", cmd_id=s.cmd_id, target=preview, frame_seq=frame.seq)
+        else:
+            await s.emit("computer.safety.started", cmd_id=s.cmd_id)
+        return preview
 
     def refuses_long_type(self, cmd, timing, assessment) -> bool:
         """A Windows Drive `type` line over WINDOWS_DRIVE_TYPE_CHARS is refused
