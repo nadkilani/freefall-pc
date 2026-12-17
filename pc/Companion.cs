@@ -31,7 +31,7 @@ partial class Desktop {
     // level meter, the state word over the request being done, Mute (or Pause) and End (or Stop).
     DockPanel workBar;
     StackPanel workMeter, barBody;
-    TextBlock workState, workLine;
+    TextBlock workState, workSep, workLine;
     Button workType, workHold, workEnd;
     bool workTyping;   // the person opened the field to type to Live or change the task
     const int WorkLineChars=26;
@@ -134,17 +134,25 @@ partial class Desktop {
         DockPanel.SetDock(workMeter,Dock.Left);workBar.Children.Add(workMeter);
         workEnd=Ui.Role(Ui.Primary("End","End live voice",delegate{if(liveOn || livePending)StartOrEndLive();else Stop();}),Ui.RoleLive);
         workHold=Ui.Secondary("Mute","Mute or unmute the microphone",delegate{if(liveOn)ToggleLiveMute();else PauseOrResume();});
-        workType=Ui.Glyph("\uE765","Type to Jump Master",delegate{
+        // The keyboard: a square bordered icon button, as high as Mute.
+        workType=Ui.AsGlyph(Ui.Secondary("\uE765","Type instead",delegate{
             workTyping=true;UpdateFloat();QuietBar(false);bubble.Activate();draft.Focus();
-        });
+        }),"Type instead");
+        workType.FontSize=Theme.SizeWorkGlyph;workType.Padding=Theme.NoBorder;
+        workType.Width=workType.Height=Theme.ControlHeight;workType.MinWidth=0;
+        workType.Resources["RadiusControl"]=Theme.RadiusSurface;
         foreach(var b in new[]{workEnd,workHold,workType}){
             DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;b.VerticalAlignment=VerticalAlignment.Center;workBar.Children.Add(b);
         }
         foreach(var b in new[]{workEnd,workHold}){b.FontWeight=FontWeights.Medium;b.Resources["RadiusControl"]=Theme.RadiusSurface;}
-        var what=new StackPanel{VerticalAlignment=VerticalAlignment.Center,MinWidth=Theme.WorkWhatMin};
-        workState=Ui.Text("Listening",Theme.Body,Token.Ink);
-        workLine=Ui.Text("",Theme.Small,Token.InkSoft);workLine.MaxWidth=Theme.WorkLineMax;
-        what.Children.Add(workState);what.Children.Add(workLine);
+        // One line, centred: the state word, then what was heard, cut short with an ellipsis.
+        var what=new DockPanel{VerticalAlignment=VerticalAlignment.Center,MinWidth=Theme.WorkWhatMin,LastChildFill=true};
+        workState=Ui.Text("Listening",Theme.Body,Token.Ink);workState.VerticalAlignment=VerticalAlignment.Center;
+        workSep=Sep();workSep.VerticalAlignment=VerticalAlignment.Center;
+        workLine=Ui.Text("",Theme.Small,Token.InkSoft);
+        workLine.TextWrapping=TextWrapping.NoWrap;workLine.TextTrimming=TextTrimming.CharacterEllipsis;workLine.VerticalAlignment=VerticalAlignment.Center;
+        DockPanel.SetDock(workState,Dock.Left);DockPanel.SetDock(workSep,Dock.Left);
+        what.Children.Add(workState);what.Children.Add(workSep);what.Children.Add(workLine);
         workBar.Children.Add(what);
         return workBar;
     }
@@ -165,13 +173,15 @@ partial class Desktop {
         workLine.Text=String.IsNullOrWhiteSpace(line)?(voice?"Say what you want done":""):Quoted(LiveRules.Tail(line,WorkLineChars));
         workLine.ToolTip=String.IsNullOrWhiteSpace(line)?null:line;
         workLine.Visibility=Show(workLine.Text.Length>0);
+        workSep.Visibility=workLine.Visibility;
         workHold.Content=voice?(liveMuted?"Unmute":"Mute"):paused?"Resume":"Pause";
         workHold.Visibility=voice?Show(liveOn):PauseTask.Visibility;
         workHold.IsEnabled=voice || PauseTask.IsEnabled;
         System.Windows.Automation.AutomationProperties.SetName(workHold,voice?"Mute or unmute the microphone":"Pause or resume task");
         workEnd.Content=voice?"End":"Stop";
         System.Windows.Automation.AutomationProperties.SetName(workEnd,voice?"End live voice":"Stop task");
-        workType.ToolTip=voice?"Type to Jump Master":"Change the task";
+        workType.ToolTip=voice?"Type instead":"Change the task";
+        System.Windows.Automation.AutomationProperties.SetName(workType,voice?"Type instead":"Change the task");
     }
     static TextBlock Sep(){
         var t=Ui.Text("·",Theme.Small,Token.InkSoft);t.Margin=Theme.Between;

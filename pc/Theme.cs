@@ -194,7 +194,7 @@ static class Theme {
     public static readonly FontFamily Display=new FontFamily("Segoe UI Variable Display, Segoe UI");
     public static readonly FontFamily Glyphs=new FontFamily("Segoe MDL2 Assets");
     public const double SizeHeading=34, SizeSayLarge=22, SizeLarge=17, SizeSay=16, SizeField=15, SizeBody=14, SizeFoot=13, SizeSmall=12,
-        SizeGlyph=14, SizeGoGlyph=18, SizeTick=10;
+        SizeGlyph=14, SizeWorkGlyph=16, SizeGoGlyph=18, SizeTick=10;
     public static readonly TextStyle Heading=new TextStyle(Display,SizeHeading,FontWeights.SemiBold);
     public static readonly TextStyle SayLarge=new TextStyle(Display,SizeSayLarge,FontWeights.SemiBold);
     public static readonly TextStyle Say=new TextStyle(Sans,SizeSay,FontWeights.Normal);
@@ -257,7 +257,7 @@ static class Theme {
         StepBadge=20, MarkEdge=1, MarkPad=32, CardWidth=320, CardMaxHeight=280, PracticeWidth=560, PracticeHeight=320,
         // The home screen and the Live meter (the 17 December mock-up).
         HeadingLine=39, LargeHeight=54, FieldHeight=46, SendSize=30, SaidLabel=88, FootHeight=28,
-        MeterHeight=34, BarMeterHeight=26, MeterBar=5, MeterMin=6, CompanionBarHeight=58, WorkLineMax=190, WorkWhatMin=150,
+        MeterHeight=34, BarMeterHeight=26, MeterBar=5, MeterMin=6, CompanionBarHeight=58, WorkWhatMin=150,
         ShadowBlur=10, ShadowDepth=2, ShadowOpacity=.18;
 
     // Every token as an application resource: brushes by token name, every
