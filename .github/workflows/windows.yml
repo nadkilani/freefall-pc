@@ -1,0 +1,120 @@
+# Builds Freefall PC on a Windows runner and runs its checks, including the
+# fixture test on the runner's desktop. Upstream's publishing jobs stay
+# archived in upstream-github and do not run here.
+name: windows
+
+on:
+  push:
+    branches: [main, "claude/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: "1.98.1"
+
+jobs:
+  app:
+    name: build, package and verify
+    runs-on: windows-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Rust toolchain (pinned)
+        run: |
+          rustup toolchain install $env:RUST_TOOLCHAIN --profile minimal --no-self-update
+          rustup default $env:RUST_TOOLCHAIN
+      - name: Engine
+        run: |
+          try { ./pc/engine.ps1 } catch { Write-Host "::error title=engine::$($_.Exception.Message)"; throw }
+      - name: Desktop app
+        run: |
+          try { ./pc/ui.ps1 2>&1 | Tee-Object -FilePath ui.log }
+          catch {
+            foreach ($l in (Select-String -Path ui.log -Pattern 'error' -ErrorAction SilentlyContinue | Select-Object -First 25)) { Write-Host "::error title=ui::$($l.Line)" }
+            Write-Host "::error title=ui::$($_.Exception.Message)"; throw
+          }
+      - name: Package
+        run: |
+          try { ./pc/package.ps1 } catch { Write-Host "::error title=package::$($_.Exception.Message)"; throw }
+      - name: Verify with the fixture window
+        run: |
+          try { ./pc/verify.ps1 -Fixture 2>&1 | Tee-Object -FilePath verify.log }
+          catch {
+            Write-Host "::error title=verify::$($_.Exception.Message)"
+            foreach ($f in (Get-ChildItem .tools -Recurse -Filter check.log -ErrorAction SilentlyContinue)) {
+              $text = (Get-Content $f.FullName -Raw)
+              Write-Host "::error title=check.log::$($text.Substring(0,[Math]::Min(900,$text.Length)).Replace("`r",' ').Replace("`n",' | '))"
+            }
+            foreach ($l in (Get-Content verify.log -Tail 25 -ErrorAction SilentlyContinue)) { Write-Host "::error title=verify.log::$l" }
+            throw
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: always()
+        with:
+          name: freefall-pc
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            dist/*.msi
+            dist/*.zip
+            dist/SHA256SUMS.txt
+            .tools/verify-*/**/*.png
+            .tools/verify-*/**/check.log
+            verify.log
+
+  tests:
+    name: brain and client tests on Windows
+    runs-on: windows-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Rust toolchain (pinned)
+        run: rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --component clippy --no-self-update
+      - name: Brain tests
+        run: |
+          python -m pip install --disable-pip-version-check -e ".[dev]"
+          python -m pytest -p no:cacheprovider -q --no-header 2>&1 | tee pytest.log || {
+            grep -E "^(FAILED|ERROR)" pytest.log | head -30 | while read -r l; do echo "::error title=pytest::$l"; done; exit 1; }
+      - name: Clippy and client tests
+        run: |
+          FREEFALL_PYTHON="$(python -c 'import sys; print(sys.executable)')"
+          export FREEFALL_PYTHON
+          echo "FREEFALL_PYTHON=$FREEFALL_PYTHON" >> "$GITHUB_ENV"
+          rustup run "$RUST_TOOLCHAIN" cargo clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets -- -D warnings
+          rustup run "$RUST_TOOLCHAIN" cargo test --locked --manifest-path clients/Cargo.toml 2>&1 | tee cargo.log || {
+            grep -E "FAILED|panicked|^error" cargo.log | head -30 | while read -r l; do echo "::error title=cargo::$l"; done; exit 1; }
+      - name: End to end on the runner's desktop (fixture app, UI Automation, capture, hooks)
+        env:
+          FREEFALL_WINDOWS_E2E: "1"
+        run: |
+          e2e() { rustup run "$RUST_TOOLCHAIN" cargo test --locked --manifest-path clients/Cargo.toml -p freefall-windows --test e2e_windows -- "$@"; }
+          tests=$(e2e --list --format terse | sed -n 's/: test$//p')
+          [ -n "$tests" ] || { echo "no e2e tests listed"; exit 1; }
+          failed=0
+          for t in $tests; do
+            e2e --exact "$t" --test-threads=1 --nocapture || { echo "::error title=e2e::$t failed"; failed=1; }
+          done
+          exit $failed
