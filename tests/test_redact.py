@@ -21,6 +21,17 @@ ODD_KEY = "zz9plural-z-alpha-synthetic-777"  # no known shape: only caught as a 
 GOOGLE_KEY = "AIza" + "S" * 35
 
 
+def test_dotted_google_token_in_provider_text(keys):
+    from freefall.redact import redact_provider_text
+
+    token = "AQ." + "fake-_0123" * 5
+    message = f"HTTP 400: rejected ({token}). Try again."
+    expected = f"HTTP 400: rejected ({MARK}). Try again."
+    assert redact(message) == expected
+    assert redact_provider_text(message) == expected
+    assert redact("AQ. short reference AQ.123") == "AQ. short reference AQ.123"
+
+
 @pytest.fixture
 def keys(monkeypatch):
     for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
