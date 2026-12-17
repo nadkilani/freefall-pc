@@ -229,6 +229,19 @@ Use PowerShell 7 in the checkout root, Git, Python 3.11+ with pip, a recent Rust
 
 The output is under dist. The desktop and MSI share the release number in pc/VERSION. Rebuild the desktop after changing that file. The installer is per user. For another local build with the same MSI version, uninstall the old one first. Check SHA256SUMS.txt against Get-FileHash for file integrity. Omit -Fixture to skip the temporary window tests and -Voice to skip the synthetic speech checks. The fixture tests cover two simultaneous app instances, separate action review (Send, and Confirm with --confirm) and a loopback model with malformed and truncated responses. On a PC with English Windows speech installed, run JumpMaster.exe --check-voice from a writable test folder to transcribe synthetic speech into voice-check.txt without activating a microphone. Run JumpMaster.exe --check-live to test addressed speech, playback suppression, muted typing and late partial results with synthetic input. This test requires a default Windows audio output. Run JumpMaster.exe --check-session for a continuous synthetic English audio stream, two spoken turns, a muted typed request, unmute and end. This test does not open a microphone. The screen benchmark accepts two native executable paths, for example, runtime/python.exe -I -B pc/bench_screen.py OLD.exe NEW.exe from an appropriately staged checkout. It prints one row a client: the time from a change in the window to the first frame that shows it, the time from that frame to the action, and the frames and megabytes sent a minute while nothing changes, next to the client's caps of 240 frames and 123 MB a minute. Add --json results.json to keep the numbers. [QA-0.4.1.md](QA-0.4.1.md) and [QA-0.4.2.md](QA-0.4.2.md) list the Windows checks behind 0.4.1 and 0.4.2, with a slow review run (PC_SLOW_REVIEW=1 with pc/review_test.py) and a worker shutdown check (pc/check_workers.py, developer Python with psutil).
 
+### Run the desktop beside an installed copy
+
+After a full Windows build, copy the runtime and native client into a new directory and compile the preview.
+
+```powershell
+New-Item -ItemType Directory dist/DesktopPreview
+Copy-Item dist/JumpMaster/runtime,dist/JumpMaster/freefall-windows.exe,dist/JumpMaster/LICENSE.txt dist/DesktopPreview -Recurse
+./pc/ui.ps1 -BuildName DesktopPreview -DesktopPreview
+./dist/DesktopPreview/JumpMasterDesktopPreview.exe
+```
+
+The preview uses its own instance and stores desktop settings in `%LOCALAPPDATA%\JumpMasterDesktopPreview`. It skips global shortcuts, startup registration, Full access, the MCP endpoint and the updater. The preview still controls real apps and can use network providers. Use the practice window for experiments. Close the preview before rebuilding it.
+
 ## Jump Master workspace preview
 
 Open **Workspace** beside **Open companion** while no task is running. The preview is for local documents. It never starts a model, watches another window or opens a microphone on its own.

@@ -28,7 +28,7 @@ partial class Desktop {
 
     const int RoutineMaxName=80;   // no count limit: routines.dat holds what the serializer can (about 2 MB)
     static readonly string RoutinesFile=Path.Combine(Folder,"routines.dat");
-    const string RoutinesWhere="Saved on this PC in your FreefallPC app data folder (routines.dat), encrypted for your Windows account.";
+    static readonly string RoutinesWhere="Saved on this PC in your "+(DesktopPreview?"JumpMasterDesktopPreview":"FreefallPC")+" app data folder (routines.dat), encrypted for your Windows account.";
 
     List<RoutineEntry> routineList=new List<RoutineEntry>();
     List<RoutineEntry> routinePending;     // the settings page's copy until Save settings
