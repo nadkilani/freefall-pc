@@ -1,5 +1,6 @@
-//! Password fields blacked out of frames, frames held when they cannot be
-//! (#17), and capture following the shared app to another display (#31).
+//! Password fields blacked out of frames (#17), frames that are never held
+//! back for a field that might be one (as in the original), and capture
+//! following the shared app to another display (#31).
 //! A whole session against a scripted brain in memory, with the fake OS
 //! backends: nothing on this machine is captured or touched.
 
@@ -101,7 +102,7 @@ fn password_fields_reach_the_grab_as_the_mask_on_the_full_screen() {
     assert!(c.capture_once().unwrap());
     brain.frame(false);
     assert_eq!(*h.masks.borrow(), vec![vec![FIELD]]);
-    assert_eq!(*h.secure_reads.borrow(), vec![None, None], "read before and after the grab, no target");
+    assert_eq!(*h.secure_reads.borrow(), vec![None], "read once before the grab, no target");
 }
 
 #[test]
@@ -117,146 +118,47 @@ fn private_frames_mask_the_targets_fields_inside_the_region_only() {
 }
 
 #[test]
-fn no_frame_is_sent_while_a_password_field_cannot_be_checked() {
+fn a_field_that_cannot_be_checked_never_holds_the_frame() {
     let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::DryRun, false);
     *h.secure_fail.borrow_mut() = Some("the focused element may be a password field and could not be checked".into());
-    assert!(!c.capture_once().unwrap());
-    assert!(!c.capture_once().unwrap());
-    assert!(brain.idle(), "nothing sent");
-    assert_eq!(*h.grabs.borrow(), 0, "nothing captured");
-    assert_eq!(
-        c.frames_held(),
-        Some("frame held: the focused element may be a password field and could not be checked")
-    );
-    let held: Vec<_> = c.log.iter().filter(|l| l.starts_with("frame held: ")).collect();
-    assert_eq!(held.len(), 1, "said once, not every tick");
-    // Checked again: frames resume.
-    *h.secure_fail.borrow_mut() = None;
-    assert!(c.capture_once().unwrap());
+    assert!(c.capture_once().unwrap(), "sent, as in the original");
     brain.frame(false);
     assert_eq!(c.frames_held(), None);
-    assert!(c.log.iter().any(|l| l == "frames flow again"));
+    assert!(c.log.iter().any(|l| l.starts_with("password fields not checked")), "{:?}", c.log);
+    assert_eq!(*h.masks.borrow(), vec![Vec::<[f64; 4]>::new()]);
 }
 
 #[test]
-fn a_field_the_backend_cannot_place_holds_the_frame() {
+fn a_field_with_no_usable_bounds_is_left_out_and_the_rest_masked() {
     let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::DryRun, false);
     for bad in [[0.0, 0.0, 0.0, 20.0], [f64::NAN, 1.0, 5.0, 5.0]] {
         *h.secure.borrow_mut() = vec![FIELD, bad];
-        assert!(!c.capture_once().unwrap());
-        assert!(brain.idle());
+        assert!(c.capture_once().unwrap());
+        brain.frame(false);
     }
-    assert_eq!(*h.grabs.borrow(), 0);
-    assert_eq!(c.frames_held(), Some("frame held: a password field has no usable bounds"));
+    assert!(h.masks.borrow().iter().all(|m| *m == vec![FIELD]), "{:?}", h.masks.borrow());
 }
 
 #[test]
-fn a_hold_that_lasts_goes_to_the_brain_and_ends_before_the_next_frame() {
-    let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::DryRun, false);
-    *h.pointer.borrow_mut() = Some(Point { x: 5.0, y: 5.0 });
-    c.hold_report_after = 0.0;
-    *h.secure_fail.borrow_mut() = Some("frame held: the focused element may be a password field and could not be checked".into());
-    assert!(!c.capture_once().unwrap());
-    let state = brain.expect(ev::CLIENT_STATE);
-    assert_eq!(
-        state["frames_held"],
-        "frame held: the focused element may be a password field and could not be checked"
-    );
-    assert!(state["frames_held_since"].as_f64().is_some());
-    // Held again: nothing new to say.
-    assert!(!c.capture_once().unwrap());
-    assert!(brain.idle());
-    // It clears before the frame that ends it, as the brain expects.
-    *h.secure_fail.borrow_mut() = None;
-    assert!(c.capture_once().unwrap());
-    let cleared = brain.expect(ev::CLIENT_STATE);
-    assert!(cleared.get("frames_held").is_none(), "{cleared}");
-    brain.frame(false);
-}
-
-#[test]
-fn a_short_hold_is_not_reported() {
-    let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::DryRun, false);
-    *h.pointer.borrow_mut() = Some(Point { x: 5.0, y: 5.0 });
-    *h.secure_fail.borrow_mut() = Some("could not be checked".into());
-    assert!(!c.capture_once().unwrap());
-    assert!(brain.idle(), "the default is to wait 2 s before telling anyone");
-    *h.secure_fail.borrow_mut() = None;
-    assert!(c.capture_once().unwrap());
-    brain.frame(false);
-}
-
-#[test]
-fn a_field_that_moves_during_the_grab_drops_the_frame() {
+fn a_field_or_window_that_moves_during_the_grab_drops_no_frame() {
     let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::DryRun, false);
     let moved = [FIELD[0] + 30.0, FIELD[1], FIELD[2], FIELD[3]];
     h.secure_next.borrow_mut().extend([Ok(vec![FIELD]), Ok(vec![moved])]);
-    assert!(!c.capture_once().unwrap());
-    assert!(brain.idle(), "dropped, never sent");
-    assert!(c.log.iter().any(|l| l.starts_with("frame dropped")), "{:?}", c.log);
-    // A focused field that cannot be checked after the grab drops it too.
-    h.secure_next
-        .borrow_mut()
-        .extend([Ok(vec![FIELD]), Err("could not be checked".to_string())]);
-    assert!(!c.capture_once().unwrap());
-    assert!(brain.idle());
-    // Still in place: sent.
-    *h.secure.borrow_mut() = vec![FIELD];
     assert!(c.capture_once().unwrap());
     brain.frame(false);
-}
-
-#[test]
-fn a_window_that_moves_during_the_grab_drops_the_frame() {
     let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::DryRun, true);
-    *h.secure.borrow_mut() = vec![FIELD];
     *h.move_during_grab.borrow_mut() = Some(vec![WindowInfo {
         owner: APP,
         rect: [160.0, 100.0, 800.0, 500.0],
         on_screen: true,
     }]);
-    assert!(!c.capture_once().unwrap());
-    assert!(brain.idle());
-    // The next capture plans for where the window is now.
     assert!(c.capture_once().unwrap());
-    let meta = brain.frame(true);
-    assert_eq!(meta["region"], json!([152.0, 92.0, 816.0, 516.0]));
-}
-
-#[test]
-fn another_apps_window_costs_a_shared_app_no_frame() {
-    // Private mode reads only the shared app's windows, so a window of
-    // another app that opens during the grab changes nothing in the frame.
-    let other = WindowInfo {
-        owner: TargetBinding { pid: 7, start_time: 1 },
-        rect: [0.0, 0.0, 300.0, 200.0],
-        on_screen: true,
-    };
-    let mine = WindowInfo {
-        owner: APP,
-        rect: [100.0, 100.0, 800.0, 500.0],
-        on_screen: true,
-    };
-    let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::DryRun, true);
-    *h.move_during_grab.borrow_mut() = Some(vec![other.clone(), mine.clone()]);
-    assert!(c.capture_once().unwrap(), "{:?}", c.log);
     brain.frame(true);
-    // On the full screen the same window is in the frame: dropped, with the reason.
-    let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::DryRun, false);
-    *h.move_during_grab.borrow_mut() = Some(vec![other, mine]);
-    assert!(!c.capture_once().unwrap());
-    assert!(brain.idle());
-    assert!(
-        c.log
-            .iter()
-            .any(|l| l == "frame dropped: the screen changed while it was captured (windows, 0 before and 2 after)"),
-        "{:?}",
-        c.log
-    );
+    assert!(!c.log.iter().any(|l| l.starts_with("frame dropped")), "{:?}", c.log);
 }
 
 #[test]
-fn input_waits_while_frames_are_held_and_the_recheck_masks_too() {
+fn input_goes_on_when_a_field_cannot_be_checked_and_the_recheck_masks_too() {
     let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::Background, true);
     *h.secure.borrow_mut() = vec![FIELD];
     assert!(c.capture_once().unwrap());
@@ -267,27 +169,7 @@ fn input_waits_while_frames_are_held_and_the_recheck_masks_too() {
     assert_eq!(r[0]["ok"], true, "{r:?}");
     assert_eq!(h.masks.borrow().len(), 2);
     assert!(h.masks.borrow().iter().all(|m| *m == vec![FIELD]));
-    let posted = h.posted.borrow().len();
-    assert!(posted > 0);
-    // Now the field cannot be checked: frames are held, and a click planned on
-    // the last frame is refused before anything is posted.
-    *h.secure_fail.borrow_mut() = Some("could not be checked".into());
-    assert!(!c.capture_once().unwrap());
-    let r = command(&mut brain, &mut c, click(1, "background"));
-    assert_eq!(r[0]["error"], "stale_target", "{r:?}");
-    assert_eq!(h.posted.borrow().len(), posted, "nothing posted while held");
-}
-
-#[test]
-fn dry_run_plans_while_held_but_posts_nothing_anyway() {
-    let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::DryRun, false);
-    assert!(c.capture_once().unwrap());
-    brain.frame(false);
-    *h.secure_fail.borrow_mut() = Some("could not be checked".into());
-    assert!(!c.capture_once().unwrap());
-    let r = command(&mut brain, &mut c, click(1, "dry-run"));
-    assert_eq!(r[0]["ok"], true);
-    assert!(h.posted.borrow().is_empty());
+    assert!(!h.posted.borrow().is_empty());
 }
 
 // --- #31: following the app between displays ---

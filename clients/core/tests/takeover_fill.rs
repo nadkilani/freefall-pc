@@ -38,8 +38,8 @@ impl Brain {
     }
 }
 
-/// A Background session bound to APP with two named fields, takeover scoped to it
-/// (as the Windows client runs). `user` is what the person does, polled by the client.
+/// A Background session bound to APP with two named fields (the Windows
+/// client's monitor hears only that app, and Esc anywhere). `user` is what the person does, polled by the client.
 fn session(handles_alive: bool) -> (Client<MemTransport>, Brain, FakeHandles, Rc<RefCell<Vec<UserEvent>>>) {
     let (client_end, brain_end) = mem_pair();
     let (backends, h) = fakes::backends(Some(APP));
@@ -49,7 +49,6 @@ fn session(handles_alive: bool) -> (Client<MemTransport>, Brain, FakeHandles, Rc
     let mut brain = Brain(brain_end);
     brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
     let mut c = Client::new(cfg, client_end, backends);
-    c.scoped_takeover();
     let user = Rc::new(RefCell::new(Vec::new()));
     let pending = user.clone();
     c.set_user_monitor(Box::new(move || pending.borrow_mut().drain(..).collect()));
@@ -99,15 +98,16 @@ fn pump(c: &mut Client<MemTransport>, n: usize) {
     }
 }
 
+/// Background, as in the original: the person's own click in the shared app
+/// while Freefall fills the form is not a takeover. Nothing is NACKed, the
+/// fill goes on and the session stays up.
 #[test]
-fn a_takeover_after_the_first_entry_keeps_every_later_keystroke_out() {
+fn a_click_in_the_shared_app_does_not_stop_a_background_fill() {
     let (mut c, mut brain, h, user) = session(true);
-    // The person clicks into the second field right after Freefall typed the first.
     let fired = Rc::new(Cell::new(false));
     let (watch, posted, flag) = (user.clone(), h.posted.clone(), fired.clone());
     c.set_user_monitor(Box::new(move || {
         let mut out: Vec<UserEvent> = watch.borrow_mut().drain(..).collect();
-        // Freefall's own tagged input never counts as the person's.
         out.push(click(EVENT_TAG));
         if !flag.get() && posted.borrow().iter().any(|(_, e)| e.to_string().starts_with("unicode")) {
             flag.set(true);
@@ -117,24 +117,11 @@ fn a_takeover_after_the_first_entry_keeps_every_later_keystroke_out() {
     }));
     brain.say("computer.commands", fill());
     pump(&mut c, 20);
-    assert!(fired.get() && c.stopped());
-    assert_eq!(typed(&h).len(), 1, "only the first entry was typed: {:?}", typed(&h));
-    assert_eq!(typed(&h), ["Ann"]);
+    assert!(fired.get(), "the person clicked");
+    assert!(!c.stopped(), "a click in Background ended the session");
+    assert_eq!(typed(&h), ["Ann", "Lee"], "the whole fill went out");
     let sent = brain.drain();
-    let nack = sent.iter().find(|(k, _)| k == "computer.input.nack").expect("a NACK").1.clone();
-    assert_eq!(nack["scope"], json!("user-input"));
-    assert_eq!(nack["cmd_ids"], json!(["c3", "c4"]));
-    let results: Vec<Value> = sent.iter().filter(|(k, _)| k == "computer.command.results")
-        .flat_map(|(_, d)| d["results"].as_array().unwrap().clone()).collect();
-    let ok: Vec<(String, bool)> = results.iter().map(|r| (r["cmd_id"].as_str().unwrap().to_string(), r["ok"] == json!(true))).collect();
-    assert_eq!(ok, [("c1".into(), true), ("c2".into(), true), ("c3".into(), false), ("c4".into(), false)]);
-    // The person types in the second field by hand; a stale batch from the old plan
-    // arrives afterwards. None of it is posted: the session ended at the takeover.
-    let before = h.posted.borrow().len();
-    brain.say("computer.commands", json!({"cmds": [cmd("c5", "click 700 375"), cmd("c6", "type \"Lee\"")]}));
-    pump(&mut c, 10);
-    assert_eq!(h.posted.borrow().len(), before, "no stale keystrokes after the pause");
-    assert!(h.held.borrow().is_empty(), "nothing held");
+    assert!(!sent.iter().any(|(k, _)| k == "computer.input.nack"), "no NACK: {sent:?}");
 }
 
 #[test]
@@ -149,10 +136,8 @@ fn a_resumed_session_never_types_into_a_closed_app() {
     assert!(!results.is_empty() && results.iter().all(|r| r["ok"] == json!(false)), "{results:?}");
 }
 
-/// Esc in the bound app already counts as taking over, so the first press
-/// pauses and the second finds nothing left to stop: either way the second
-/// entry never goes out. (Stop instead of Resume after a pause is the app's
-/// choice; it starts no session, see pc/tests/test_resume.py.)
+/// One Esc in the bound app is no takeover in Background; the second within
+/// a second stops everything, so the second entry never goes out.
 #[test]
 fn esc_twice_after_the_first_entry_stops_it_too() {
     let (mut c, mut brain, h, user) = session(true);

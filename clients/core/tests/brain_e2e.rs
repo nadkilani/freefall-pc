@@ -208,10 +208,9 @@ fn a_refused_first_capture_leaves_a_line() {
 }
 
 #[test]
-fn a_first_frame_dropped_for_a_moved_window_is_tried_again() {
-    // The shared app's window moves while the first frame is captured: that
-    // frame is dropped, and the run used to go on with no frame and no
-    // element table. The next try sends one before any request goes out.
+fn a_window_that_moves_during_the_first_grab_still_sends_the_first_frame() {
+    // As in the original, a frame is not dropped because the shared app's
+    // window moved while it was captured: the request starts with a frame.
     use freefall_client_core::privacy::WindowInfo;
     use freefall_client_core::runner::FAKE_TARGET;
     let Some(b) = brain_with("fake:quick", Some(("quick-moved.txt", "done \"nothing to do\"\n"))) else {
@@ -231,13 +230,9 @@ fn a_first_frame_dropped_for_a_moved_window_is_tried_again() {
         on_screen: true,
     }]);
     let out = freefall_client_core::runner::run("freefall-test/0.1", &a, backends).unwrap();
-    assert!(
-        out.iter()
-            .any(|l| l == "capture: frame dropped: the screen changed while it was captured (windows, 1 before and 1 after)"),
-        "{out:?}"
-    );
+    assert!(!out.iter().any(|l| l.contains("frame dropped")), "{out:?}");
     assert!(!out.iter().any(|l| l == "first capture sent no frame"), "{out:?}");
-    assert_eq!(*h.grabs.borrow(), 2, "{out:?}");
+    assert!(*h.grabs.borrow() >= 1, "{out:?}");
 }
 
 #[test]

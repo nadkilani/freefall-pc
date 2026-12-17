@@ -17,9 +17,6 @@ path = "src/main.rs"
 name = "freefall-fixture"
 path = "src/bin/fixture.rs"
 
-[features]
-fixture-gestures = []
-
 [dependencies]
 freefall-client-core.workspace = true
 

@@ -461,7 +461,21 @@ pub enum BrainEvent {
     Error(ErrorEvent),
     AxQuery(AxQuery),
     TaskUpdated(TaskUpdated),
+    /// `live.state`: whether Live mode is on (the `--live` run ends when it
+    /// goes off) and, when it ended or never started, why.
+    LiveState(LiveStatus),
     Other(String),
+}
+
+/// What a client needs from `live.state`. Read leniently (unknown fields
+/// are ignored): a field the brain adds must never hide that Live went off.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct LiveStatus {
+    pub on: bool,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
 }
 
 impl BrainEvent {
@@ -489,6 +503,7 @@ impl BrainEvent {
             ev::ERROR => BrainEvent::Error(data(&env)?),
             ev::AX_QUERY => BrainEvent::AxQuery(data(&env)?),
             ev::TASK_UPDATED => BrainEvent::TaskUpdated(data(&env)?),
+            ev::LIVE_STATE => BrainEvent::LiveState(data(&env)?),
             other if BRAIN_TO_CLIENT.contains(&other) => BrainEvent::Other(other.to_string()),
             other => return Err(format!("unknown event {other}")),
         })
@@ -567,6 +582,12 @@ mod tests {
         assert_eq!(
             BrainEvent::parse(r#"{"type":"clock.report","data":{"cmd_id":"c"}}"#).unwrap(),
             BrainEvent::Other("clock.report".into())
+        );
+        // live.state is read whatever else it carries.
+        let off = r#"{"type":"live.state","data":{"on":false,"provider":"fake","fps":1.0,"audio_rate":24000,"error":"gone","later":1}}"#;
+        assert_eq!(
+            BrainEvent::parse(off).unwrap(),
+            BrainEvent::LiveState(LiveStatus { on: false, provider: Some("fake".into()), error: Some("gone".into()) })
         );
     }
 }

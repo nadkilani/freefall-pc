@@ -658,6 +658,43 @@ pub fn records_with(
     Ok(out)
 }
 
+/// Pixels per step of a drag in drive mode, and the pause after each step.
+pub const DRAG_STEP_PX: f64 = 40.0;
+pub const DRAG_STEP_MS: u64 = 10;
+const DRAG_MAX_STEPS: usize = 12;
+
+/// Drive mode: a move while a mouse button is down goes in steps, with a
+/// short pause after each, so the app sees the pointer travel (one jump
+/// from start to end drops many drag-and-drop and slider targets). `start`
+/// is where the pointer is before the batch; `button_down` says whether the
+/// agent already holds a button (a drag across lines: `hold mouse left`,
+/// `move`, `release mouse left`). Other events pass unchanged.
+pub fn stepped_drag(events: &[PlannedEvent], start: (f64, f64), button_down: bool) -> Vec<PlannedEvent> {
+    let mut out = Vec::with_capacity(events.len());
+    let (mut at, mut down) = (start, button_down);
+    for e in events {
+        match e {
+            PlannedEvent::MouseDown { .. } => down = true,
+            PlannedEvent::MouseUp { .. } => down = false,
+            PlannedEvent::MouseMove { x, y } => {
+                let (dx, dy) = (x - at.0, y - at.1);
+                let steps = ((dx.hypot(dy) / DRAG_STEP_PX).ceil() as usize).clamp(1, DRAG_MAX_STEPS);
+                if down && steps > 1 {
+                    for i in 1..steps {
+                        let f = i as f64 / steps as f64;
+                        out.push(PlannedEvent::MouseMove { x: at.0 + dx * f, y: at.1 + dy * f });
+                        out.push(PlannedEvent::Sleep { ms: DRAG_STEP_MS });
+                    }
+                }
+                at = (*x, *y);
+            }
+            _ => {}
+        }
+        out.push(e.clone());
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1520,5 +1557,35 @@ mod tests {
             assert_eq!(keys.len(), 1, "press {name}");
             assert_eq!(virtual_key(&keys[0]), Ok(Vk::NeedsLayout(c)), "press {name}");
         }
+    }
+
+    #[test]
+    fn a_drag_goes_in_steps_and_other_moves_jump() {
+        use freefall_client_core::lines::Button;
+        let mv = |x: f64, y: f64| PlannedEvent::MouseMove { x, y };
+        let down = PlannedEvent::MouseDown { button: Button::Left };
+        let up = PlannedEvent::MouseUp { button: Button::Left };
+        // A plain click: unchanged.
+        let click = [mv(100.0, 100.0), down.clone(), up.clone()];
+        assert_eq!(stepped_drag(&click, (0.0, 0.0), false), click);
+        // A 200 px drag: five steps of 40 px, a pause after each but the last.
+        let drag = [mv(0.0, 0.0), down.clone(), mv(200.0, 0.0), up.clone()];
+        let out = stepped_drag(&drag, (500.0, 500.0), false);
+        let moves: Vec<f64> = out
+            .iter()
+            .filter_map(|e| match e {
+                PlannedEvent::MouseMove { x, .. } => Some(*x),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(moves, [0.0, 40.0, 80.0, 120.0, 160.0, 200.0]);
+        assert_eq!(out.iter().filter(|e| matches!(e, PlannedEvent::Sleep { .. })).count(), 4);
+        assert_eq!(out.last(), Some(&up), "the button goes up at the end");
+        // A button held from an earlier line: the move alone is stepped.
+        let out = stepped_drag(&[mv(0.0, 80.0)], (0.0, 0.0), true);
+        assert_eq!(out, [mv(0.0, 40.0), PlannedEvent::Sleep { ms: DRAG_STEP_MS }, mv(0.0, 80.0)]);
+        // A very long drag stays a short gesture.
+        let out = stepped_drag(&[mv(10_000.0, 0.0)], (0.0, 0.0), true);
+        assert_eq!(out.iter().filter(|e| matches!(e, PlannedEvent::MouseMove { .. })).count(), DRAG_MAX_STEPS);
     }
 }
