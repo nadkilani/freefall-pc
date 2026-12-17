@@ -53,6 +53,11 @@ static class Driver {
                 case "screen": r=MarkGeometry.FrameToScreen(n[0],n[1],B(n,2),B(n,6)); break;
                 case "anchor": r=MarkGeometry.Anchor(n[0],n[1],B(n,2),B(n,6),B(n,10)); break;
                 case "beside": r=MarkGeometry.Beside(B(n,0),B(n,4),n[8],n[9],n[10],n[11]); break;
+                case "label":
+                    var avoid=new System.Collections.Generic.List<Box>();
+                    for(int i=11;i<n.Length;i+=4)avoid.Add(B(n,i));
+                    r=MarkGeometry.Label(B(n,0),n[4],n[5],n[6],B(n,7),avoid);
+                    break;
                 case "stack":
                     var boxes=new System.Collections.Generic.List<Box>();
                     for(int i=11;i<n.Length;i+=4)boxes.Add(B(n,i));
@@ -203,3 +208,48 @@ def test_full_right_column_uses_the_left_before_closing_a_card(geometry):
     near(out[0], [68, 20, 320, 58])
     near(out[1], [68, 90, 320, 58])
     assert out[2] is None
+
+
+def label(geometry, target, w, h, screen, avoid):
+    return geometry(("label", *target, w, h, 8, *screen, *[v for b in avoid for v in b]))[0]
+
+
+def overlaps(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+
+def test_labels_of_three_adjacent_steps_never_cover_a_target_ring_or_label(geometry):
+    screen = [0, 0, 1920, 1080]
+    # Three toolbar buttons side by side, a ring with its badge on each, and a
+    # boxed chart right below them (another mark's target).
+    rings = [[96, 120, 38, 38], [176, 120, 38, 38], [256, 120, 38, 38]]
+    chart = [80, 170, 500, 200]
+    sizes = [(120, 28), (116, 28), (70, 28)]
+    placed = []
+    for k, ring in enumerate(rings):
+        others = [r for j, r in enumerate(rings) if j != k] + [chart] + placed
+        got = label(geometry, ring, *sizes[k], screen, others)
+        assert got is not None
+        for other in [ring] + others:
+            assert not overlaps(got, other), (k, got, other)
+        assert 0 <= got[0] and got[0] + got[2] <= 1920 and 0 <= got[1] and got[1] + got[3] <= 1080
+        placed.append(got)
+    # The chart is below, so the labels go above the toolbar, side by side.
+    assert all(p[1] + p[3] <= 120 for p in placed)
+
+
+def test_a_label_goes_below_when_free_and_stays_on_screen_at_the_edges(geometry):
+    screen = [0, 0, 1920, 1080]
+    near(label(geometry, [400, 400, 40, 40], 100, 28, screen, []), [400, 448, 100, 28])
+    # Bottom right corner: no room below or right, so above, slid left into the screen.
+    got = label(geometry, [1880, 1040, 40, 40], 100, 28, screen, [])
+    near(got, [1820, 1004, 100, 28])
+    # Top edge with the target filling the height: right of it.
+    got = label(geometry, [0, 0, 40, 1080], 100, 28, screen, [])
+    assert got[0] == 48 and 0 <= got[1] <= 1052
+
+
+def test_a_label_with_no_free_place_is_left_out(geometry):
+    screen = [0, 0, 200, 100]
+    assert label(geometry, [50, 30, 100, 40], 100, 28, screen, [[0, 0, 200, 30], [0, 70, 200, 30]]) is None
+    assert label(geometry, [0, 0, 10, 10], 300, 28, screen, []) is None

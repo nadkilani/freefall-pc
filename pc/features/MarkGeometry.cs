@@ -140,4 +140,38 @@ static class MarkGeometry {
         if(y+h>work.Bottom)y=Math.Max(work.Y,work.Bottom-h);
         return new Box(x,y,w,h);
     }
+
+    // Where a mark's label of w x h goes (all device independent pixels). It
+    // never covers its own target, anything in `avoid` (other marks' targets,
+    // rings and labels already placed) or leaves `screen`. Below the target
+    // first, then above, right, left; on each side it slides along the edge
+    // past what is in the way, nearest first. Null when no place is free: the
+    // mark is then drawn without its label rather than over something.
+    public static Box Label(Box target,double w,double h,double gap,Box screen,IList<Box> avoid){
+        if(target==null || screen==null || !target.Valid || !screen.Valid || !(w>0) || !(h>0))return null;
+        if(w>screen.W || h>screen.H)return null;
+        var others=(avoid??new List<Box>()).Where(b=>b!=null && b.Valid).ToList();
+        var sides=new[]{
+            new{Along=true,Fixed=target.Bottom+gap,Start=target.X},
+            new{Along=true,Fixed=target.Y-gap-h,Start=target.X},
+            new{Along=false,Fixed=target.Right+gap,Start=target.CenterY-h/2},
+            new{Along=false,Fixed=target.X-gap-w,Start=target.CenterY-h/2}};
+        double reach=Math.Max(w,h)*2+Math.Max(target.W,target.H);
+        foreach(var side in sides){
+            double lo=side.Along?screen.X:screen.Y, hi=side.Along?screen.Right-w:screen.Bottom-h;
+            double fixLo=side.Along?screen.Y:screen.X, fixHi=side.Along?screen.Bottom-h:screen.Right-w;
+            if(side.Fixed<fixLo || side.Fixed>fixHi)continue;
+            double start=Math.Min(Math.Max(side.Start,lo),hi);
+            var tries=new List<double>{start};
+            foreach(var o in others.Concat(new[]{target})){
+                if(side.Along){tries.Add(o.Right+gap);tries.Add(o.X-gap-w);}
+                else{tries.Add(o.Bottom+gap);tries.Add(o.Y-gap-h);}
+            }
+            foreach(var at in tries.Where(t=>t>=lo && t<=hi && Math.Abs(t-start)<=reach).OrderBy(t=>Math.Abs(t-start)).ThenBy(t=>t)){
+                var box=side.Along?new Box(at,side.Fixed,w,h):new Box(side.Fixed,at,w,h);
+                if(!box.Intersects(target) && !others.Any(o=>o.Intersects(box)))return box;
+            }
+        }
+        return null;
+    }
 }

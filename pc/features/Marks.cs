@@ -30,7 +30,7 @@ partial class Desktop {
     }
     sealed class ScreenMark {
         public string Id, Shape, Label; public int N, Pid; public bool Keep, Pending;
-        public IntPtr Hwnd; public Box At, Window, Dip; public double Scale;
+        public IntPtr Hwnd; public Box At, Window, Dip, Note; public double Scale;
         public DateTime Until; public Window View; public Canvas Canvas;
     }
     readonly List<MarkFrame> markFrames=new List<MarkFrame>();
@@ -221,41 +221,52 @@ partial class Desktop {
         return s;
     }
     static void Put(Canvas c,UIElement e,double x,double y){Canvas.SetLeft(e,x);Canvas.SetTop(e,y);c.Children.Add(e);}
-    void DrawMark(ScreenMark m,Box dip,double screenRight){
+    // What a mark covers on screen (device independent pixels): its ring with
+    // the number badge for a step, else the marked rectangle.
+    static Box MarkTarget(ScreenMark m,Box dip){
+        if(m.Shape!="step")return dip;
+        double r=Theme.MarkRing/2, b=Theme.StepBadge/2;
+        return new Box(dip.X-r-b,dip.Y-r-b,Theme.MarkRing+b,Theme.MarkRing+b);
+    }
+    // `avoid` is every other mark's target and the labels placed before this one.
+    void DrawMark(ScreenMark m,Box dip,Box screen,IList<Box> avoid){
         var c=m.Canvas;c.Children.Clear();
         double pad=Theme.MarkPad, edge=Theme.MarkStroke+2*Theme.MarkEdge;
         double w=dip.W, h=dip.H;
         if(m.Shape=="step"){w=h=Theme.MarkRing;}
+        double cx=m.Shape=="step"?dip.X:dip.CenterX, cy=m.Shape=="step"?dip.Y:dip.CenterY;
         FrameworkElement note=null;
-        double noteW=0;
+        Box noteAt=null;
         if(m.Label.Length>0){
             var text=Ui.Text(m.Label,Theme.Small,Token.Ink);text.MaxWidth=Theme.MarkLabelMax;
             var tag=new Border{Child=text,CornerRadius=Theme.RadiusControl,Padding=Theme.TipPad,BorderThickness=Theme.Hairline};
             Ui.Paint(tag,Border.BackgroundProperty,Token.Raised);Ui.Paint(tag,Border.BorderBrushProperty,Token.Line);
             tag.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
-            note=tag;noteW=tag.DesiredSize.Width+Theme.S2;
+            noteAt=MarkGeometry.Label(MarkTarget(m,dip),tag.DesiredSize.Width,tag.DesiredSize.Height,Theme.S2,screen,avoid);
+            if(noteAt!=null)note=tag;
         }
-        double cx=m.Shape=="step"?dip.X:dip.CenterX, cy=m.Shape=="step"?dip.Y:dip.CenterY;
-        bool left=note!=null && cx+w/2+noteW+pad>screenRight;
-        double originX=cx-w/2-pad-(left?noteW:0), originY=cy-h/2-pad;
+        m.Note=noteAt;
+        // The window spans the mark (with room for its edge) and its label.
+        double originX=cx-w/2-pad, originY=cy-h/2-pad, right=cx+w/2+pad, bottom=cy+h/2+pad;
+        if(noteAt!=null){
+            originX=Math.Min(originX,noteAt.X);originY=Math.Min(originY,noteAt.Y);
+            right=Math.Max(right,noteAt.Right);bottom=Math.Max(bottom,noteAt.Bottom);
+        }
         double ox=cx-originX, oy=cy-originY;   // the mark's centre inside the canvas
         var under=Outline(m.Shape!="box",w,h,Token.Ground,edge);
         var line=Outline(m.Shape!="box",w,h,Token.Signal,Theme.MarkStroke);
         Put(c,under,ox-w/2,oy-h/2);Put(c,line,ox-w/2,oy-h/2);
         if(m.Shape=="step"){
+            // On the ring's top-left edge, off the middle where the control's text is.
             var badge=new Grid{Width=Theme.StepBadge,Height=Theme.StepBadge};
             var dot=new Ellipse();Ui.Paint(dot,Shape.FillProperty,Token.Signal);Ui.Paint(dot,Shape.StrokeProperty,Token.Ground);dot.StrokeThickness=Theme.MarkEdge;
             var number=Ui.Text(m.N.ToString(System.Globalization.CultureInfo.InvariantCulture),Theme.StepNumber,Token.OnSignal);
-            number.HorizontalAlignment=HorizontalAlignment.Center;number.TextTrimming=TextTrimming.None;
+            number.HorizontalAlignment=HorizontalAlignment.Center;number.VerticalAlignment=VerticalAlignment.Center;number.TextTrimming=TextTrimming.None;
             badge.Children.Add(dot);badge.Children.Add(number);
-            double r=Theme.MarkRing/2*0.7071;
-            Put(c,badge,ox-r-Theme.StepBadge/2,oy-r-Theme.StepBadge/2);
+            Put(c,badge,ox-w/2-Theme.StepBadge/2,oy-h/2-Theme.StepBadge/2);
         }
-        if(note!=null){
-            double nx=left?ox-w/2-noteW:ox+w/2+Theme.S2;
-            Put(c,note,nx,oy-note.DesiredSize.Height/2);
-        }
-        double width=w+2*pad+noteW, height=Math.Max(h,note==null?0:note.DesiredSize.Height)+2*pad;
+        if(note!=null)Put(c,note,noteAt.X-originX,noteAt.Y-originY);
+        double width=right-originX, height=bottom-originY;
         c.Width=width;c.Height=height;
         var v=m.View;
         v.Left=originX;v.Top=originY;v.Width=width;v.Height=height;
@@ -269,6 +280,8 @@ partial class Desktop {
         IntPtr front=Overlay.GetForegroundWindow();
         int frontPid=front==IntPtr.Zero?0:Overlay.ProcessOf(front);
         var now=DateTime.UtcNow;
+        var drawn=new List<Tuple<ScreenMark,Box,Box,bool>>();
+        bool moved=false;
         foreach(var m in screenMarks.ToArray()){
             if(!m.Keep && now>m.Until){RemoveMark(m,null);continue;}
             Box window;
@@ -288,9 +301,20 @@ partial class Desktop {
             var dip=MonitorMap.ToDip(display,at);
             if(at==null){RemoveMark(m,m.Hwnd==IntPtr.Zero?"the screen changed":"the app changed size");continue;}
             if(dip==null){Conceal(m.View);continue;}
-            if(m.Dip==null || !dip.SameAs(m.Dip,0.25))DrawMark(m,dip,MonitorMap.Whole(display).Right);
-            if(show)Reveal(m.View);else Conceal(m.View);
+            if(m.Dip==null || !dip.SameAs(m.Dip,0.25))moved=true;
+            drawn.Add(Tuple.Create(m,dip,MonitorMap.Whole(display),show));
         }
+        // One mark moved or came: every label is placed again, in order, so
+        // none covers another mark, its ring or a label placed before it.
+        if(moved){
+            var placed=new List<Box>();
+            foreach(var d in drawn){
+                var avoid=drawn.Where(o=>o.Item1!=d.Item1).Select(o=>MarkTarget(o.Item1,o.Item2)).Concat(placed).ToList();
+                DrawMark(d.Item1,d.Item2,d.Item3,avoid);
+                if(d.Item1.Note!=null)placed.Add(d.Item1.Note);
+            }
+        }
+        foreach(var d in drawn){if(d.Item4)Reveal(d.Item1.View);else Conceal(d.Item1.View);}
         TrackCards(monitors,frontPid);
         if(screenMarks.Count==0 && pinned.Count==0)overlayTimer.Stop();
     }
