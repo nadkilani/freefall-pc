@@ -282,6 +282,11 @@ _WIN_START = (
     rf"""\b{_LAUNCHER}(?:\.exe)?['"]?(?:\s++(?:{_LAUNCH_SWITCH}|{_WT_SUBCOMMAND}))*?\s++['"]?"""
     rf"""|\bstart\b\s++(?:{_START_SWITCH}|"[^"\r\n]*+"\s++|'[^'\r\n]*+'\s++)*+['"]?"""
 )
+# PowerShell runs the command on the right of an assignment (`$x =
+# Remove-Item x` deletes x), and cmd.exe's call runs the command after it
+# (`call del x`, `cmd /c call del x`): both start a command.
+_PS_ASSIGN = r"\$(?:\{[^\r\n{}]+\}|[\w:]+)\s*+=\s*+"
+_WIN_CALL = r"\bcall\s++"
 # PowerShell with an encoded command, which nobody can read before it runs:
 # -EncodedCommand in any shortened form (-e, -ec, -en ... -EncodedC), after
 # other switches and what Start-Process passes on. pwsh also reads the switch
@@ -299,7 +304,7 @@ _DEFENDER_OFF = (
     r"(?:d\w*+|exclusion\w*+)"
 )
 WINDOWS_DENY_TEXT = re.compile(
-    rf"""(?:^|[;&|({{'\r\n"]|{_WIN_SHELL}|{_WIN_START})\s*+"""
+    rf"""(?:^|[;&|({{'\r\n"]|{_WIN_SHELL}|{_WIN_START}|{_PS_ASSIGN}|{_WIN_CALL})\s*+"""
     r"""
         @?(?:(?:[a-z]:|\$env:\w++|\$\{env:\w++\})?[^\s;&|(){}<>'":]*[\\/])?
         (?:
