@@ -389,10 +389,17 @@ partial class Desktop {
     bool LiveTyped(string text){
         text=(text??"").Trim();
         if(!liveOn || text.Length==0)return false;
-        if(text.Length>2000)text=text.Substring(0,2000);
+        // Never turn a qualified instruction into a shorter, different command.
+        if(text.Length>2000 || text.IndexOf('\0')>=0){
+            workTyping=true;
+            Add("Issue",text.Length>2000?"Nothing sent. Shorten your request to 2,000 characters or fewer.":"Nothing sent. Remove the null character from your request.");
+            return true;
+        }
         if(!Busy || !Send("live_text",new Dictionary<string,object>{{"text",text}})){
+            workTyping=true;
             Add("Issue","Live is still starting. Send it again in a moment.");return true;
         }
+        lastError="";
         Prompt.Clear();
         SetHeard(text);ShowHome();
         workTyping=false;UpdateFloat();
@@ -714,8 +721,15 @@ partial class Desktop {
             expect(response=="Opening the file menu","what the live model says shows in the companion");
             // Typed text goes to Live, never down the task-change path; a step not done is one row.
             expect(!LiveTyped("  "),"nothing typed, nothing sent");
+            var savedDraft=Prompt.Text;
+            var typing=workTyping;
+            Prompt.Text=new string('x',2000)+" do not click";
+            expect(CorrectTask(Prompt.Text) && Prompt.Text.EndsWith(" do not click") && workTyping &&
+                lastError.Contains("2,000"),"long requests stay intact for review");
+            Prompt.Text=savedDraft;
             lastError="";
             expect(CorrectTask("open the inbox") && lastError=="Live is still starting. Send it again in a moment.","typed text while Live starts is not taken as a change of a task: "+lastError);
+            workTyping=typing;
             lastError="";
             int rows=Feed.Children.Count;
             Dispatch(new Dictionary<string,object>{{"kind","declined"},{"text","press enter (needs your approval)"}});
