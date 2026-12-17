@@ -143,6 +143,14 @@ pub struct FakeAccessibility {
     pub reveal_steps: Rc<RefCell<VecDeque<Result<Reveal, String>>>>,
     /// The element each `reveal` step was asked for.
     pub reveal_asked: Rc<RefCell<Vec<AxElement>>>,
+    /// The items of a list that makes them only when scrolled to, in list
+    /// order: `find_item` finds one by its title, `item_names` walks them.
+    pub items: Rc<RefCell<Vec<AxNode>>>,
+    /// The name each `find_item` was asked for.
+    pub items_asked: Rc<RefCell<Vec<String>>>,
+    /// Where the `item_names` walk is, and how many steps it took.
+    pub item_walk: Rc<RefCell<usize>>,
+    pub item_steps: Rc<RefCell<u32>>,
 }
 
 impl FakeAccessibility {
@@ -216,6 +224,38 @@ impl Accessibility for FakeAccessibility {
             .borrow_mut()
             .pop_front()
             .unwrap_or_else(|| Err("nothing scrolls it (fake)".into()))
+    }
+    fn find_item(
+        &mut self,
+        owner: TargetBinding,
+        name: &str,
+        _region: [f64; 4],
+        _frame: [u32; 2],
+    ) -> Result<Option<AxNode>, String> {
+        self.items_asked.borrow_mut().push(name.to_string());
+        *self.item_walk.borrow_mut() = 0;
+        Ok(self
+            .items
+            .borrow()
+            .iter()
+            .find(|n| n.owner == Some(owner) && n.title.as_deref() == Some(name))
+            .cloned())
+    }
+    fn item_names(&mut self, owner: TargetBinding, max: usize) -> Result<Option<Vec<String>>, String> {
+        *self.item_steps.borrow_mut() += 1;
+        let items = self.items.borrow();
+        let mut at = self.item_walk.borrow_mut();
+        if *at >= items.len() {
+            return Ok(None);
+        }
+        let end = (*at + max).min(items.len());
+        let names = items[*at..end]
+            .iter()
+            .filter(|n| n.owner == Some(owner) && !n.secure)
+            .filter_map(|n| n.title.clone())
+            .collect();
+        *at = end;
+        Ok(Some(names))
     }
     fn secure_fields(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
         self.secure_reads.borrow_mut().push(target);
@@ -367,6 +407,9 @@ pub struct FakeHandles {
     pub noted_reads: Rc<RefCell<u32>>,
     pub reveal_steps: Rc<RefCell<VecDeque<Result<Reveal, String>>>>,
     pub reveal_asked: Rc<RefCell<Vec<AxElement>>>,
+    pub items: Rc<RefCell<Vec<AxNode>>>,
+    pub items_asked: Rc<RefCell<Vec<String>>>,
+    pub item_steps: Rc<RefCell<u32>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -421,6 +464,9 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         noted_reads: ax.noted_reads.clone(),
         reveal_steps: ax.reveal_steps.clone(),
         reveal_asked: ax.reveal_asked.clone(),
+        items: ax.items.clone(),
+        items_asked: ax.items_asked.clone(),
+        item_steps: ax.item_steps.clone(),
     };
     (
         Backends {

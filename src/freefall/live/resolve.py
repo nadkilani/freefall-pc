@@ -144,6 +144,9 @@ class Found:
     # The element when it is scrolled out of view (LIST_OUT_OF_VIEW): x, y
     # are not on screen, and it is scrolled into view before a click.
     hidden: dict | None = None
+    # Why there is no place to click (a row looked for by name in the app's
+    # lists was found but could not be shown): x, y mean nothing then.
+    error: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         return {"x": self.x, "y": self.y, "label": self.label, "via": self.via, "ms": round(self.ms, 1)}
@@ -202,8 +205,9 @@ def score_candidate(target_words: list[str], roles: set[str] | None, c: dict, sy
     return min(s, 1.0)
 
 
-def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tuple[dict, float] | None:
-    """Best AX candidate for a description, with ordinals ("second result")."""
+def _target_words(target: str) -> tuple[list[str], set[str] | None, int | None]:
+    """A description's content words, the roles its role words name, and
+    its ordinal ("second result")."""
     toks = words(target)
     ordinal = next((ORDINALS[t] for t in toks if t in ORDINALS), None)
     roles: set[str] | None = None
@@ -211,6 +215,12 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
         if t in ROLE_WORDS:
             roles = (roles or set()) | ROLE_WORDS[t]
     content = [t for t in toks if t not in STOP and t not in ORDINALS and t not in ROLE_WORDS]
+    return content, roles, ordinal
+
+
+def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tuple[dict, float] | None:
+    """Best AX candidate for a description, with ordinals ("second result")."""
+    content, roles, ordinal = _target_words(target)
     scored = [(score_candidate(content, roles, c), c) for c in candidates]
     scored = [(s, c) for s, c in scored if s > 0]
     best = max((s for s, _ in scored), default=0.0)
@@ -254,6 +264,53 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
     if i >= len(group):
         return None
     return group[i], best
+
+
+# A row or cell of a list. In a list that makes its rows only when they are
+# scrolled to (File Explorer's), a row the model names that is not on screen
+# has no element at all, and a row that shows with some of its words
+# ("jm-file-001.txt" for "jm-file-140.txt") is only the nearest guess.
+ITEM_ROLES = {"row", "cell", "AXRow", "AXCell"}
+
+
+def weak_row(target: str, c: dict) -> bool:
+    """Whether `c`, the best match for `target`, is a list row that lacks
+    some of the target's words: the row meant may be one the list has
+    scrolled away (looked for by name, LIST_OUT_OF_VIEW). Never for a
+    button or a field, and never with an ordinal ("the second row")."""
+    if c.get("role") not in ITEM_ROLES:
+        return False
+    content, _, ordinal = _target_words(target)
+    if ordinal is not None or not content:
+        return False
+    return score_candidate(content, None, {"role": "row", "title": element_name(c)}) < 1.0
+
+
+def _same_name(a: str, b: str) -> bool:
+    return " ".join(a.lower().split()) == " ".join(b.lower().split())
+
+
+def pick_item(target: str, names: list[str] | tuple[str, ...], threshold: float = 0.5) -> str | None:
+    """The one item name among a list's that `target` means: the same name
+    (case and spacing ignored), else the best by the resolver's own word
+    scoring (score_candidate, as match_ax counts words) when it reaches
+    `threshold` and no other name scores as well. None for an ordinal or
+    two names that fit as well: a question for the model, never a guess."""
+    same = [n for n in names if _same_name(n, target)]
+    if same:
+        return same[0]
+    content, roles, ordinal = _target_words(target)
+    if ordinal is not None or not content:
+        return None
+    scored = sorted(
+        ((score_candidate(content, roles, {"role": "row", "title": n}), n) for n in names),
+        key=lambda sn: -sn[0],
+    )
+    if not scored or scored[0][0] < threshold:
+        return None
+    if len(scored) > 1 and scored[1][0] >= scored[0][0] - 0.05:
+        return None
+    return scored[0][1]
 
 
 _SAID_CLICK = re.compile(r'\s*say\s+"\s*(click\s+\d+\s+\d+)\s*"\s*$', re.I)
@@ -337,6 +394,14 @@ AxQuery = Callable[[], Awaitable[list[dict] | None]]
 # Scroll one element of an answer's out_of_view into view: the answer read
 # after it, with `revealed` or `reveal_error` set (Session.ax_reveal).
 AxReveal = Callable[[dict], Awaitable[Any]]
+# Look for an item by exact name in the app's virtualized lists and scroll it
+# into view: the answer read after it (Session.ax_find_item).
+AxFindItem = Callable[[str], Awaitable[Any]]
+# The caller's look in those lists for a target the screen does not hold
+# (find's `virtual`): the target and the row that matched it only in part,
+# if any. A Found to use (one with `error` set: nothing to click), or None
+# to go on as without it.
+VirtualLookup = Callable[[str, "dict | None"], Awaitable["Found | None"]]
 AX_POLL_S = 0.25
 
 # ---------------------------------------------------------------- screen list
@@ -725,12 +790,16 @@ class Resolver:
         ring: FrameRing | None = None,
         ax_out_of_view: AxQuery | None = None,
         ax_reveal: AxReveal | None = None,
+        ax_find_item: AxFindItem | None = None,
     ):
         self.ax_query = ax_query
         # The same question that also asks what is out of view, and the one
         # that scrolls an element into view: used only with LIST_OUT_OF_VIEW.
         self.ax_out_of_view = ax_out_of_view
         self.ax_reveal = ax_reveal
+        # Also only with LIST_OUT_OF_VIEW: a row looked for by name in the
+        # app's lists that make their rows only when scrolled to.
+        self.ax_find_item = ax_find_item
         self.elements = elements
         self.ring = ring  # a changed frame wakes a pending AX retry
         self.grounder = grounder
@@ -766,6 +835,23 @@ class Resolver:
         if self.lists_out_of_view:
             return await self.ax_out_of_view()
         return await self.ax_query()
+
+    @property
+    def finds_items(self) -> bool:
+        """LIST_OUT_OF_VIEW is on and the session can look for a row by name
+        in the app's lists."""
+        return self.lists_out_of_view and self.ax_find_item is not None
+
+    async def find_item(self, name: str):
+        """Have the client look for an item named exactly `name` in the app's
+        virtualized lists and scroll it into view. Its answer (the elements
+        after it, with `revealed`, or `reveal_error` and, when no list has
+        the name, `item_names`), noted as the newest; None when it gave none."""
+        if not self.finds_items:
+            return None
+        answer = await self.ax_find_item(name)
+        self._note(answer)
+        return answer
 
     async def reveal(self, c: dict):
         """Have the client scroll `c`, one of hidden(), into view. Its answer
@@ -878,13 +964,23 @@ class Resolver:
                 t.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
 
-    async def find(self, target: str, *, wait_s: float = 1.5) -> Found | None:
+    async def find(self, target: str, *, wait_s: float = 1.5, virtual: VirtualLookup | None = None) -> Found | None:
         """AX first (retrying briefly: the element may be about to appear),
         then the grounder. A client that cannot give elements (None), or not
         those of the window in front (`final`: a game, an excluded app), is
-        not asked again: the grounder looks at once."""
+        not asked again: the grounder looks at once.
+
+        `virtual` (a click with LIST_OUT_OF_VIEW on): once the target is
+        certainly not on screen nor listed out of view (the AX retries are
+        over), or matched only a list row that lacks some of its words, it
+        is looked for in the app's lists by `virtual` before the choice
+        question and the grounder. A target found whole on screen never
+        waits for it."""
         t0 = time.perf_counter()
         deadline = t0 + wait_s
+        # A list row that matched only in part, with `virtual`: kept for
+        # when the lists do not have the row meant either.
+        weak: tuple[dict, float, str] | None = None
         if self.screen.sent:
             # A list was sent, so the elements on screen are known: match
             # them first, without a round trip to the client.
@@ -892,10 +988,13 @@ class Resolver:
             m = match_ax(target, known + self.hidden()) if known else None
             if m:
                 c, s = m
-                self.stats["ax_known"] += 1
-                return self._found(c, "ax", t0, s)
+                if virtual is not None and weak_row(target, c):
+                    weak = (c, s, "ax_known")
+                else:
+                    self.stats["ax_known"] += 1
+                    return self._found(c, "ax", t0, s)
         cands: list[dict] | None = None
-        while self.ax_query is not None:
+        while weak is None and self.ax_query is not None:
             # A table can arrive while the client is answering ax.query.
             previous = self.elements.latest if self.elements is not None else None
             seq = self.ring.seq if self.ring is not None else 0  # a frame during the query wakes the retry
@@ -906,6 +1005,9 @@ class Resolver:
             m = match_ax(target, cands + self.hidden())
             if m:
                 c, s = m
+                if virtual is not None and weak_row(target, c):
+                    weak = (c, s, "ax")
+                    break
                 self.stats["ax"] += 1
                 return self._found(c, "ax", t0, s)
             if getattr(cands, "final", False):
@@ -914,6 +1016,16 @@ class Resolver:
             if remaining <= 0:
                 break
             await self._wait_for_retry(target, previous, min(AX_POLL_S, remaining), seq)
+        # Here a miss is certain: the app's lists, before any model is asked.
+        readable = cands is not None and not getattr(cands, "final", False)
+        if virtual is not None and (weak is not None or readable):
+            v = await virtual(target, weak[0] if weak is not None else None)
+            if v is not None:
+                return v
+        if weak is not None:
+            c, s, via = weak
+            self.stats[via] += 1
+            return self._found(c, "ax", t0, s)
         # The choice question is over the window's elements; a final answer
         # holds none of them (only the taskbar's, already matched by name).
         if cands and self.chooser is not None and not getattr(cands, "final", False):

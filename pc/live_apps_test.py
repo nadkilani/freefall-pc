@@ -35,7 +35,12 @@ records how many entries out of view each list holds (none is reported, not
 failed: that app exposes none), the list times against the first pass
 (`list_ms_vs_off`), and whether `click #N` on an entry far below the fold
 scrolled to it and clicked it (`far_click_seen`: the page's status names the
-row, or the file shows in view). `off_pass_unchanged` is false when any list
+row, or the file shows in view). Explorer's list makes its rows only when
+they are scrolled to, so it also clicks a file far below by name
+(`named_click`, `click @"jm-file-140.txt"`) and one by a part of its name
+(`partial_name_click`, `click @"file 075"`): whether the brain found it in
+the list, how long the act took, and whether the next list shows it in view
+and selected (reported, never failed). `off_pass_unchanged` is false when any list
 of the first pass held a line out of view.
 
 It gates nothing. Every app has its own time limit and closes what it
@@ -77,7 +82,9 @@ LOG_WORDS = re.compile(r"time ?out|timed out|not read|uia|budget|stale", re.I)
 BEAT_S = 0.25  # the worker child reports the brain <-> client messages it passed this often
 BEAT_MAX = 80  # messages named per beat (the rest are counted)
 # Extra seconds for the apps that are opened twice (warm against cold).
-CASE_EXTRA_S = {"explorer": 35.0, "settings": 30.0, "extra_app": 30.0}
+# explorer_oov: two clicks by name after the far click; still within the
+# switch-on pass's OUT_OF_VIEW_S.
+CASE_EXTRA_S = {"explorer": 35.0, "settings": 30.0, "extra_app": 30.0, "explorer_oov": 25.0}
 NO_WINDOW = ldt.NO_WINDOW
 
 # ------------------------------------------------------------ act templates
@@ -1834,6 +1841,34 @@ def far_click(case, text, keep, seen):
     case.seen("far_click_seen", seen(name), r, timeout=15, show=lambda t: f"{name!r} in view; " + describe_list(t, 3))
 
 
+def named_click(case, step, target, name):
+    """`click @"target"` on a file far below the fold that File Explorer has
+    not made (its list is virtualized, so nothing of it is out of view): the
+    brain looks for it in the list by name and the client scrolls it into
+    view. Reports whether it was found, how long the act took (the lookup,
+    the scroll and the click), and whether the next lists show `name` in
+    view and selected. Reported, never failed: a measurement only."""
+    if case.left() < 15:
+        case.step(step, True, detail="skipped: no time left for this app")
+        return
+    r = case.worker.act([f'click @"{target}"'], wait_s=case.left(15.0), result_s=case.left(20))
+    how = r.get("result") if r["ok"] else r.get("reason")
+    case.step(step, True, r["ms"], f"found={'yes' if r['ok'] else 'no'}; act ms is the lookup, scroll and click; "
+              + (how or "no result"))
+    if not r["ok"]:
+        return
+    selected = lambda t: in_view(t, name) and "selected" in t.casefold()  # noqa: E731
+    got = case.worker.wait_list(selected, after=r["index"], timeout=case.left(8))
+    if got is not None:
+        base = r.get("result_t")
+        ms = int((got[1] - base) * 1000) if base else None
+        case.step(step + "_seen", True, ms, f"{name!r} in view and selected; " + describe_list(got[2], 3))
+        return
+    newest = case.worker.newest_list(case.start) or ""
+    case.step(step + "_seen", True, None, f"in_view={in_view(newest, name)} selected={'selected' in newest.casefold()}; "
+              + describe_list(newest, 3))
+
+
 def case_browser_out_of_view(case, temp, browser):
     exe = browser.exe()
     if exe is None:
@@ -1877,6 +1912,11 @@ def case_explorer_out_of_view(case, temp):
         case.save(text)
         report_out_of_view(case, text, "File Explorer")
         far_click(case, text, lambda nm: "jm-file-" in nm, lambda name: lambda t: in_view(t, name))
+        # Its list makes rows only when scrolled to: a click by name looks
+        # for the row there (the whole name, then a part of one).
+        named_click(case, "named_click", files[140], files[140])
+        # Far above where the first one scrolled to, so it is not on screen.
+        named_click(case, "partial_name_click", "file 075", files[75])
     finally:
         closed = win().close(in_title)
         gone = window_gone(in_title, 5)

@@ -120,6 +120,33 @@ pub trait Accessibility {
     ) -> Result<Reveal, String> {
         Err("this client cannot scroll an element into view".into())
     }
+    /// Look in the lists of `owner`'s windows of the last read that make
+    /// their items only when scrolled to (a virtualized list, as File
+    /// Explorer's; UI Automation's ItemContainerPattern) for an item named
+    /// exactly `name`. Found: it is made, asked once to scroll into view,
+    /// and answered read as the elements are (rectangle in pixels of the
+    /// frame that shows `region` at `frame`, maybe still out of view);
+    /// [`Accessibility::reveal`] then takes it as one of `out_of_view`.
+    /// Never a password field, never another process's. Ok(None): no list
+    /// has it, and the next [`Accessibility::item_names`] walk from the
+    /// first item. Default: this backend has no such list.
+    fn find_item(
+        &mut self,
+        _owner: TargetBinding,
+        _name: &str,
+        _region: [f64; 4],
+        _frame: [u32; 2],
+    ) -> Result<Option<AxNode>, String> {
+        Ok(None)
+    }
+    /// The names of the next `max` items at most of the lists
+    /// [`Accessibility::find_item`] looked in, in list order, after the
+    /// ones walked so far: Some(names) for each step, with the unnamed and
+    /// password items left out, None once every item was walked. Only
+    /// reads names; nothing is made or scrolled. Default: none.
+    fn item_names(&mut self, _owner: TargetBinding, _max: usize) -> Result<Option<Vec<String>>, String> {
+        Ok(None)
+    }
 }
 
 /// An element a read found scrolled out of view: read as the elements in

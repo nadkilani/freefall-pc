@@ -102,6 +102,14 @@ pub const REVEAL_TRIES: u32 = 8;
 /// The wait after each step of a reveal, for the app to scroll and its
 /// accessibility tree to follow.
 pub const REVEAL_SETTLE: Duration = Duration::from_millis(120);
+/// An `ax.query` `find_item` that finds no item of the name walks the
+/// app's lists for their names: at most this many items, for at most this
+/// long, this many items a step, asking the user monitor before each step.
+pub const ITEM_WALK_MAX: usize = privacy::MAX_ITEM_NAMES;
+pub const ITEM_WALK_TIME: Duration = Duration::from_millis(1500);
+pub const ITEM_WALK_STEP: usize = 50;
+/// The end of every `reveal_error`: the brain never clicks after one.
+const NOTHING: &str = "nothing was clicked";
 
 /// What one `ax.query` read (`Client::read_for_query`).
 struct QueryRead {
@@ -848,17 +856,7 @@ impl<T: Transport> Client<T> {
     /// in Dry run or Guide, never while frames are held. Ok: the element
     /// with its rectangle read after the last scroll settled.
     fn reveal(&mut self, want: &AxElement, last: Option<Mapping>) -> Result<AxElement, String> {
-        const NOTHING: &str = "nothing was clicked";
-        if self.cfg.mode.posts_nothing() {
-            return Err(format!("this mode never scrolls the app: {NOTHING}"));
-        }
-        if self.stopped {
-            return Err(format!("stopped by the user: {NOTHING}"));
-        }
-        if self.hold.is_some() {
-            return Err(format!("the screen is held: {NOTHING}"));
-        }
-        let m = last.ok_or_else(|| format!("no frame yet: {NOTHING}"))?;
+        let m = self.may_scroll(last)?;
         let read = self.read_for_query(Some(m), true);
         let same = |e: &&AxElement| {
             e.role == want.role
@@ -879,6 +877,30 @@ impl<T: Transport> Client<T> {
             };
         };
         let owner = read.owner.ok_or_else(|| format!("no app to scroll: {NOTHING}"))?;
+        self.reveal_steps(owner, el, m)
+    }
+
+    /// Whether a reveal or a `find_item` may scroll the app now: never in
+    /// Dry run or Guide, never once stopped or while frames are held, and
+    /// only with a frame to place it on (its mapping).
+    fn may_scroll(&self, last: Option<Mapping>) -> Result<Mapping, String> {
+        if self.cfg.mode.posts_nothing() {
+            return Err(format!("this mode never scrolls the app: {NOTHING}"));
+        }
+        if self.stopped {
+            return Err(format!("stopped by the user: {NOTHING}"));
+        }
+        if self.hold.is_some() {
+            return Err(format!("the screen is held: {NOTHING}"));
+        }
+        last.ok_or_else(|| format!("no frame yet: {NOTHING}"))
+    }
+
+    /// At most [`REVEAL_TRIES`] steps towards showing `el`, an element of
+    /// `owner`'s, each asking the user monitor first as a paced line does,
+    /// until it holds still in view: its rectangle read after the last
+    /// scroll settled.
+    fn reveal_steps(&mut self, owner: TargetBinding, el: AxElement, m: Mapping) -> Result<AxElement, String> {
         let mut settled: Option<[i64; 4]> = None;
         for _ in 0..REVEAL_TRIES {
             if self.poll_user()? != Decision::Ignore || self.stopped {
@@ -902,6 +924,58 @@ impl<T: Transport> Client<T> {
             (self.sleeper)(REVEAL_SETTLE);
         }
         Err(format!("not in view after {REVEAL_TRIES} tries: {NOTHING}"))
+    }
+
+    /// `ax.query` `find_item`: look in the lists of the app (the window in
+    /// front on the whole desktop) that make their items only when
+    /// scrolled to for an item named exactly `name`, and scroll it into
+    /// view as a reveal does. The same rules as a reveal: never in Dry run
+    /// or Guide, and Esc twice or the person's own input stops it before
+    /// each step. When no list has it, the names of their items, walked a
+    /// step at a time up to [`ITEM_WALK_MAX`] items or [`ITEM_WALK_TIME`],
+    /// so the brain can choose one and ask for it by that name: then the
+    /// second value is Some, and the first an Err.
+    fn find_item(&mut self, name: &str, last: Option<Mapping>) -> (Result<AxElement, String>, Option<Vec<String>>) {
+        let m = match self.may_scroll(last) {
+            Ok(m) => m,
+            Err(why) => return (Err(why), None),
+        };
+        let read = self.read_for_query(Some(m), false);
+        let Some(owner) = read.owner else {
+            return (Err(format!("no app to look in: {NOTHING}")), None);
+        };
+        let stopped = |c: &mut Self| c.poll_user() != Ok(Decision::Ignore) || c.stopped;
+        let stop = || Err(format!("stopped by the user's own input: {NOTHING}"));
+        if stopped(self) {
+            return (stop(), None);
+        }
+        match self.b.ax.find_item(owner, name, m.region, m.frame) {
+            Err(why) => (Err(format!("{why}: {NOTHING}")), None),
+            Ok(Some(node)) => match privacy::found_item(&node, owner) {
+                Some(el) => (self.reveal_steps(owner, el, m), None),
+                None => (Err(format!("that item cannot be shown: {NOTHING}")), None),
+            },
+            Ok(None) => {
+                let began = Instant::now();
+                let (mut walked, mut names) = (0, Vec::new());
+                while walked < ITEM_WALK_MAX && began.elapsed() < ITEM_WALK_TIME {
+                    if stopped(self) {
+                        return (stop(), None);
+                    }
+                    match self.b.ax.item_names(owner, ITEM_WALK_STEP.min(ITEM_WALK_MAX - walked)) {
+                        Ok(Some(step)) => names.extend(step),
+                        Ok(None) => break,
+                        Err(why) => {
+                            self.log.push(format!("item names: {why}"));
+                            break;
+                        }
+                    }
+                    walked += ITEM_WALK_STEP;
+                }
+                let why = format!("no item named that in the app's lists: {NOTHING}");
+                (Err(why), Some(privacy::item_names(names)))
+            }
+        }
     }
 
     fn send_desktop_table(&mut self, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
@@ -1039,16 +1113,24 @@ impl<T: Transport> Client<T> {
                 // app's own window); otherwise nothing, and the answer says
                 // so, so the brain does not ask again.
                 let last = self.frames.back().map(|(_, m)| *m);
-                let (mut revealed, mut reveal_error) = (None, None);
-                if let Some(want) = &q.reveal {
-                    match self.reveal(want, last) {
-                        Ok(e) => revealed = Some(Box::new(e)),
-                        Err(why) => reveal_error = Some(why),
-                    }
-                }
+                let (mut revealed, mut reveal_error, mut item_names) = (None, None, None);
+                let shown = if let Some(want) = &q.reveal {
+                    Some(self.reveal(want, last))
+                } else if let Some(name) = q.find_item.as_deref().filter(|n| !n.trim().is_empty()) {
+                    let (shown, names) = self.find_item(name, last);
+                    item_names = names;
+                    Some(shown)
+                } else {
+                    None
+                };
                 // What is out of view only when asked, and read after a
                 // reveal: the answer shows the app as it is now.
-                let asked = q.out_of_view == Some(true) || q.reveal.is_some();
+                let asked = q.out_of_view == Some(true) || shown.is_some();
+                match shown {
+                    Some(Ok(e)) => revealed = Some(Box::new(e)),
+                    Some(Err(why)) => reveal_error = Some(why),
+                    None => {}
+                }
                 let read = self.read_for_query(last, asked);
                 let app = match &self.cfg.scope {
                     CaptureScope::Private { name, .. } => Some(name.clone()),
@@ -1065,6 +1147,7 @@ impl<T: Transport> Client<T> {
                         out_of_view: read.out_of_view,
                         revealed,
                         reveal_error,
+                        item_names,
                     },
                 )?;
             }

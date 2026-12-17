@@ -226,10 +226,14 @@ class AxAnswer(list):
     # Only for a query that scrolled an element into view (Session.ax_reveal).
     revealed: dict | None = None
     reveal_error: str | None = None
+    # Only for a query that looked for an item by name (Session.ax_find_item)
+    # and found none: the names of the items in the app's lists.
+    item_names: tuple[str, ...] | None = None
 
 
 SIDES = ("above", "below", "left", "right")
 MAX_OUT_OF_VIEW = 60  # the client sends at most this many
+MAX_ITEM_NAMES = 2000  # item names the client sends for find_item, at most
 
 
 def out_of_view_element(e: Any) -> dict | None:

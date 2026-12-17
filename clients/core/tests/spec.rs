@@ -211,6 +211,7 @@ fn client_payloads_fit_the_spec() {
             out_of_view: None,
             revealed: None,
             reveal_error: None,
+            item_names: None,
         },
     );
     assert_eq!(serde_json::to_value(NackScope::UserInput).unwrap(), json!("user-input"));

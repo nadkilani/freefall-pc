@@ -383,9 +383,15 @@ pub struct AxResult {
     /// rectangle read again after the scroll settled.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revealed: Option<Box<AxElement>>,
-    /// Only for `AxQuery::reveal`: why it could not be brought into view.
+    /// Only for `AxQuery::reveal` or `AxQuery::find_item`: why it could not
+    /// be brought into view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reveal_error: Option<String>,
+    /// Only for `AxQuery::find_item`, when no list has an item of exactly
+    /// that name: the names of the items walked in the app's lists, in list
+    /// order, so the brain can choose one and ask for it by that name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_names: Option<Vec<String>>,
 }
 
 // ------------------------------------------------------------------ brain -> client
@@ -484,6 +490,12 @@ pub struct AxQuery {
     /// view before reading (`AxResult::revealed` or `reveal_error`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reveal: Option<Box<AxElement>>,
+    /// Look for an item named exactly this in the app's virtualized lists
+    /// (ones that make their items only when scrolled to) and scroll it
+    /// into view as `reveal` does (`AxResult::revealed`, or
+    /// `reveal_error` and, when none has it, `item_names`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub find_item: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
