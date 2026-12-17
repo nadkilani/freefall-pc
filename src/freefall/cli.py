@@ -80,7 +80,7 @@ def _key_vendor(spec: str) -> str | None:
         "whisper",
     }:
         return None
-    if vendor == "structured":
+    if vendor in ("structured", "floored"):
         return _key_vendor(rest)
     if vendor in {"jev", "typesafe"} and rest.startswith("openrouter:"):
         return "openrouter"
