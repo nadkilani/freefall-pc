@@ -353,6 +353,33 @@ def _trailing_command(tokens: list[str]) -> bool:
     )
 
 
+def _after_quote(text: str) -> str | None:
+    """What follows the first quoted string in `text` when the line does not
+    end with that quote mark (`"hello" press enter` -> ` press enter`), else
+    None. A line that ends with its quote is one string, inner quotes and all
+    (`"say "open the door" now"`)."""
+    s = text.strip()
+    if len(s) < 2 or s[0] not in "\"'" or s[-1] == s[0]:
+        return None
+    i = 1
+    while i < len(s):
+        if s[i] == "\\":
+            i += 2
+            continue
+        if s[i] == s[0]:
+            return s[i + 1 :]
+        i += 1
+    return None
+
+
+def _extra_keys(tokens: list[str]) -> bool:
+    """True when every word after a key is itself a key (`press enter tab`):
+    a second key press that would be dropped, not prose ("press enter to
+    submit") or the word key ("press enter key")."""
+    words = [w for w in _strip_notes(" ".join(tokens)).split() if w.lower() != "key"]
+    return bool(words) and all(parse_combo(w) is not None for w in words)
+
+
 def _nums(tokens: list[str], n: int) -> list[int] | None:
     if len(tokens) < n:
         return None
@@ -511,6 +538,9 @@ def parse_line(
             rest = rest[1:].strip()
         if _unterminated_quote(rest):
             return bad("unterminated quoted string")
+        tail = _after_quote(rest)
+        if tail is not None and _trailing_command(tail.split()):
+            return bad(f"{verb} takes one quoted text and nothing after it: send one command per line")
         text = _unquote(rest)
         if verb in {"type"} and not text:
             return bad("type needs text")
@@ -604,6 +634,8 @@ def parse_line(
             return bad("press needs KEY[+KEY]")
         if _trailing_command(tokens[1:]):
             return bad("press takes one combo and nothing after it: send one command per line")
+        if "+" not in rest and _extra_keys(tokens[1:]):
+            return bad("press takes one combo; join keys pressed together with + or send one press per line")
         combo = parse_combo(rest.replace(" ", "")) if "+" in rest else parse_combo(tokens[0])
         if combo is None:
             # An element id without its "#": small models write `press 35` and

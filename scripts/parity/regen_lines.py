@@ -98,6 +98,19 @@ EXTRA_LINES: list[tuple] = [
     ("answer: it's at the top", False),
     ("Answer I don't know", False),
     ("answer 'unterminated", False),
+    # A quoted text or a key followed by another command (EricVezzoli, upstream 1764).
+    ('type "hello" press enter', False),
+    ('open "Paint" wait 1500', False),
+    ('open "Paint"wait 1500', False),
+    ('Type "hello" press enter', False),
+    ('type "say "open the door" now"', False),
+    ("type 'a' click 1 2", False),
+    ('type "x\\" click 1 2', False),
+    ("press enter tab", False),
+    ("press command shift t", True),
+    ("press enter (key) tab", False),
+    ("press enter to submit", False),
+    ("press enter a second time", False),
 ]
 
 # Streamed sessions appended when missing: the feeds (a None is a flush; a

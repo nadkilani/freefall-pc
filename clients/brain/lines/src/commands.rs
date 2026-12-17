@@ -277,6 +277,34 @@ fn unterminated_quote(text: &str) -> bool {
     true
 }
 
+/// `_after_quote`: what follows the first quoted string when the line does
+/// not end with that quote mark (`"hello" press enter`), else None.
+fn after_quote(text: &str) -> Option<String> {
+    let s: Vec<char> = strip(text).chars().collect();
+    if s.len() < 2 || !(s[0] == '"' || s[0] == '\'') || s[s.len() - 1] == s[0] {
+        return None;
+    }
+    let mut i = 1;
+    while i < s.len() {
+        if s[i] == '\\' {
+            i += 2;
+            continue;
+        }
+        if s[i] == s[0] {
+            return Some(s[i + 1..].iter().collect());
+        }
+        i += 1;
+    }
+    None
+}
+
+/// `_extra_keys`: every word after a key is itself a key (`press enter tab`).
+fn extra_keys(tokens: &[&str], windows_keys: bool) -> bool {
+    let text = strip_notes(&tokens.join(" "));
+    let words: Vec<&str> = text::split(&text).into_iter().filter(|w| lower(w) != "key").collect();
+    !words.is_empty() && words.iter().all(|w| parse_combo(w, windows_keys).is_some())
+}
+
 fn clean(line: &str) -> String {
     let s: String = line
         .chars()
@@ -626,6 +654,11 @@ pub fn parse_line(
         if unterminated_quote(&rest) {
             return bad("unterminated quoted string".into());
         }
+        if let Some(tail) = after_quote(&rest)
+            && trailing_command(&text::split(&tail))
+        {
+            return bad(format!("{verb} takes one quoted text and nothing after it: send one command per line"));
+        }
         let t = unquote(&rest);
         if verb == "type" && t.is_empty() {
             return bad("type needs text".into());
@@ -766,6 +799,11 @@ pub fn parse_line(
             }
             if trailing_command(&tokens[1..]) {
                 return bad("press takes one combo and nothing after it: send one command per line".into());
+            }
+            if !rest.contains('+') && extra_keys(&tokens[1..], windows_keys) {
+                return bad(
+                    "press takes one combo; join keys pressed together with + or send one press per line".into(),
+                );
             }
             let combo = if rest.contains('+') {
                 parse_combo(&rest.replace(' ', ""), windows_keys)

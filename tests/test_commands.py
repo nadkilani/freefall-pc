@@ -79,6 +79,30 @@ def test_prose_is_ignored():
     assert parse_line("# comment") is None
 
 
+def test_a_quoted_text_or_a_key_followed_by_another_command_is_rejected():
+    """`type "hello" press enter` typed the whole line, quotes included, and
+    `press enter tab` pressed return and dropped tab."""
+    for line in (
+        'type "hello" press enter',
+        'open "Paint" wait 1500',
+        'open "Paint"wait 1500',
+        'note "done" click 10 20',
+        "press enter tab",
+    ):
+        out = parse_line(line, width=1280, height=800)
+        assert isinstance(out, Rejected), line
+        assert "one command per line" in out.reason or "one press per line" in out.reason
+    # A capitalised line is still prose, and a string that ends with its
+    # quote is one string, inner quotes and all.
+    assert parse_line('Type "hello" press enter') is None
+    assert parse_line("Type the hello into box") is None
+    assert cmd('type "say "open the door" now"').args["text"] == 'say "open the door" now'
+    assert cmd('open "Paint"').args["text"] == "Paint"
+    # Words after a key that are not all keys are prose, as before.
+    assert cmd("press enter to submit").args == {"keys": ["return"]}
+    assert cmd("press enter a second time").args == {"keys": ["return"]}
+
+
 def test_a_second_command_on_the_same_line_is_rejected():
     """A model that drops the newline between commands writes both on one
     line. The parser used to keep the first command and silently drop the
@@ -113,7 +137,8 @@ def test_a_second_command_on_the_same_line_is_rejected():
     # Commas between numbers, spaced chords and key sequences still parse.
     assert cmd("scroll 100, 200, 0, 300").args == {"x": 100, "y": 200, "dx": 0, "dy": 300}
     assert cmd("press cmd + l").args["keys"] == ["cmd", "l"]
-    assert cmd("press command shift t").args == {"keys": ["cmd"]}
+    # Keys after the first key were dropped: "press command shift t" pressed cmd alone.
+    assert isinstance(parse_line("press command shift t"), Rejected)
     assert cmd("press enter key").args == {"keys": ["return"]}
     assert cmd("hold shift key").args["key"] == "shift"
     # Balanced bracket/parenthesis notes the brain appends are not commands.
