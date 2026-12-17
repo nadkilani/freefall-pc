@@ -149,7 +149,8 @@ class FakeLiveBackend:
             if left <= 0:
                 return None
             try:
-                await asyncio.wait_for(self._context_added.wait(), left)
+                async with asyncio.timeout(left):
+                    await self._context_added.wait()
             except TimeoutError:
                 pass
 

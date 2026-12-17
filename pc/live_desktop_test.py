@@ -573,6 +573,13 @@ def table(rows):
 
 
 def main():
+    # A screen list can hold characters the runner's console encoding lacks
+    # (the taskbar clock carries U+200E): print them escaped, never fail.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError):
+            pass
     if sys.platform != "win32":
         print("Live desktop test skipped: it drives a Win32 window (pc/tests/test_live_desktop.py runs here)")
         return

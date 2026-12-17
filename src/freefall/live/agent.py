@@ -112,6 +112,11 @@ def live_tools(checks: bool = True) -> list[ToolSpec]:
 LIVE_PROMPT = live_prompt()
 
 ACT_LINE_LIMIT = 12
+# A line the client refuses as stale_target (the screen changed since the frame
+# its place came from; seen on Windows for the click after a `type` in one act)
+# is found again on the next frame and tried again this many times.
+STALE_RETRIES = 2
+STALE_WAIT_S = 1.5
 ACT_DONE = (
     "Done: these steps ran and the app received them. Do not run them again for this request, "
     "even if the screen looks the same. When the user asks again, that is a new request: do it again."
@@ -591,6 +596,7 @@ class LiveAgent:
         self.user_inputs = 0
         self._last_act: tuple[tuple[str, ...], int, int, float] | None = None
         self.repeats_skipped = 0
+        self.stale_retries = 0
         # One user utterance counts as one input, however many transcript
         # pieces it arrives in (some arrive after the tool call it caused).
         self._utterance_open = False
@@ -1396,11 +1402,23 @@ class LiveAgent:
                         "error": "busy: another action is running (task stop to cancel it)",
                     }
                 for line in batch:
-                    resolved, err = await self._resolve_line(line.strip())
-                    if err:
-                        return {"ok": False, "done": done, "error": err}
-                    out = await self.s.live_act([resolved])
-                    status = out[-1] if out else "no result"
+                    for attempt in range(STALE_RETRIES + 1):
+                        before = self.s.ring.newest()
+                        resolved, err = await self._resolve_line(line.strip())
+                        if err:
+                            return {"ok": False, "done": done, "error": err}
+                        out = await self.s.live_act([resolved])
+                        status = out[-1] if out else "no result"
+                        if not status.rstrip().endswith("(error: stale_target)") or attempt == STALE_RETRIES:
+                            break
+                        # The client refused the line and posted nothing: the
+                        # app changed after the line before it (typing into a
+                        # field changes the form), so the place was worked out
+                        # on a screen that is gone. Wait for the next frame,
+                        # find the place again on it and try once more.
+                        self.stale_retries += 1
+                        seq = before.seq if before is not None else -1
+                        await self.s.ring.wait_for(lambda f, seq=seq: f.seq > seq, STALE_WAIT_S)
                     done.append(status)
                     self.last_act_t = self.s.clock.now()
                     if act_failed(status):
