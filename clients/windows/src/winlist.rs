@@ -322,9 +322,15 @@ pub fn exe_matches(image_path: &str, name: &str) -> bool {
 /// `notepad`). The brain knows a `--private pid:N` app by this name.
 pub fn app_name(path: &str) -> &str {
     let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
-    file.strip_suffix(".exe")
-        .or_else(|| file.strip_suffix(".EXE"))
-        .unwrap_or(file)
+    // Any case: an image may be named Foo.Exe, and the PC passes Foo.
+    match file
+        .len()
+        .checked_sub(4)
+        .and_then(|i| file.get(i..).map(|ext| (i, ext)))
+    {
+        Some((i, ext)) if ext.eq_ignore_ascii_case(".exe") => &file[..i],
+        _ => file,
+    }
 }
 
 /// The `--private` name the session uses for a bound target: a `pid:N`
@@ -643,6 +649,12 @@ mod tests {
         assert!(exe_matches(r"C:\x\freefall-fixture.exe", "freefall-fixture.exe"));
         assert!(!exe_matches(r"C:\x\notepad++.exe", "notepad"));
         assert!(!exe_matches(r"C:\x\a.exe", ""));
+        // The .exe suffix in any case, on either side.
+        assert!(exe_matches("notepad.exe", "C:/Windows/Notepad.Exe"));
+        assert!(exe_matches(r"C:\Apps\笔记.Pro.eXe", "笔记.pro"));
+        assert!(!exe_matches("editor.exe.bak", "editor"));
+        assert!(!exe_matches("editor.exe.exe", "editor"));
+        assert!(!exe_matches(".ExE", ""));
         let a = TargetBinding { pid: 1, start_time: 5 };
         let b = TargetBinding { pid: 2, start_time: 6 };
         let w = |owner, on_screen| WindowInfo {
@@ -659,6 +671,7 @@ mod tests {
             })
         };
         assert_eq!(find_target(&list, "notepad", &image).unwrap(), a);
+        assert_eq!(find_target(&list, "Notepad.ExE", &image).unwrap(), a);
         assert!(
             find_target(&list, "word", &image)
                 .unwrap_err()
