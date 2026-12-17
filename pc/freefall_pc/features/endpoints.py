@@ -66,7 +66,12 @@ def key_belongs_here(cfg, req):
     key = req.get("key", "")
     if vendor in CUSTOM | LOCAL and isinstance(key, str) and key.strip():
         if vendor in LOCAL:
-            raise ValueError("Ollama and LM Studio take no key here.")
+            # A key with Ollama or LM Studio is fine on this PC; it is never sent
+            # to another computer.
+            host = urlsplit(normal(req.get("base_url") or "http://localhost")).hostname or ""
+            if host not in ("localhost", "127.0.0.1", "::1"):
+                raise ValueError("Ollama and LM Studio take a key only on this PC.")
+            return None
         if normal(req.get("key_for") or "") != normal(req["base_url"]):
             raise ValueError("The key was saved for another address. Enter the key for this address in Settings.")
     return None
