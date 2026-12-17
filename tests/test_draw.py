@@ -481,3 +481,12 @@ def test_bad_draw_events_are_refused(bad):
                 s.draw_event(bad)
 
     asyncio.run(run())
+
+
+def test_a_plain_answer_may_hold_an_apostrophe():
+    # `answer I don't know` was refused as an unterminated quoted string.
+    for line, text in (("answer I don't know", "I don't know"), ("answer: it's at the top", "it's at the top")):
+        cmd = parse_line(line, width=100, height=100)
+        assert cmd.verb == "answer" and cmd.args["text"] == text, cmd
+    assert parse_line("Answer I don't know", width=100, height=100) is None  # prose stays prose
+    assert parse_line("answer 'unterminated", width=100, height=100).reason == "unterminated quoted string"
