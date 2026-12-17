@@ -118,7 +118,7 @@ partial class Desktop {
         try{old.RecognizeAsyncCancel();}catch{}
         old.Dispose();audioLevel=0;
     }
-    void OpenStream(System.IO.Stream audio=null){
+    void OpenStream(){
         if(!live || muted || stream!=null)return;
         if(!ScopeAlive()){Disconnect("Select the app again.");return;}
         try{
@@ -128,8 +128,8 @@ partial class Desktop {
             var engine=stream=new SpeechRecognitionEngine(info);
             engine.LoadGrammar(new DictationGrammar());
             if(testing){
-                if(audio==null)throw new Exception("Missing synthetic audio.");
-                engine.SetInputToWaveStream(audio);
+                if(testStream==null)throw new Exception("Missing synthetic audio.");
+                engine.SetInputToAudioStream(testStream,testStream.Format);
             }else engine.SetInputToDefaultAudioDevice();
             engine.AudioLevelUpdated+=(s,e)=>{if(s==stream)audioLevel=e.AudioLevel;};
             engine.SpeechDetected+=(s,e)=>win.Dispatcher.BeginInvoke(new Action(delegate{
