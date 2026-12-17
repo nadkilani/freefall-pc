@@ -189,6 +189,46 @@ def test_recipe_named_fields_rehearse_without_carrying_values_into_exports(tmp_p
     ""","EditorHints.cs","RecipeFormat.cs")
 
 
+def test_recipe_fields_can_match_existing_lines_without_appearing_in_the_output(tmp_path):
+    run_checks(tmp_path, r"""
+        const string from="Owner {{input:previous}}";
+        const string to="Owner {{input:next}}";
+        var lesson=new Notebook.Lesson{Name="Change owner"};
+        lesson.Steps.Add(Notebook.Step.Learn(from,to));
+        using(var store=new Notebook(folder)){store.RememberLesson(lesson);}
+        using(var store=new Notebook(folder)){lesson=store.Recipes().Single();}
+        var copy=RecipeFormat.Parse(RecipeFormat.Export(lesson));
+        Expect(copy.Fields().SequenceEqual(new[]{"{{input:previous}}","{{input:next}}"}));
+        var values=copy.Fields().ToDictionary(key=>key,key=>key);
+        Expect(copy.RehearseFields(from,values)==to);
+        values["{{input:previous}}"]="Maya";
+        values["{{input:next}}"]="Ali";
+        Expect(copy.RehearseFields("Plan\r\nOwner Maya",values)=="Plan\r\nOwner Ali");
+        foreach(var text in new[]{"Owner Chen","Owner Maya\nOwner Maya",from+"\nOwner Maya"}){
+            var failed=copy.ReviewSteps(text,values).Single();
+            Expect(failed.Before==text && failed.Error!=null && failed.After==null);
+        }
+        var limit=new string('x',500);
+        values["{{input:previous}}"]=limit;
+        Expect(copy.RehearseFields("Owner "+limit,values)=="Owner Ali");
+        values["{{input:previous}}"]=limit+"!";
+        try{copy.RehearseFields("Owner "+limit,values);Expect(false);}
+        catch(ArgumentException ex){Expect(ex.Message.Contains("500"));}
+        values.Remove("{{input:previous}}");
+        try{copy.RehearseFields(from,values);Expect(false);}catch(ArgumentException){}
+        Expect(!RecipeFormat.Export(copy).Contains("Maya"));
+        var clear=new Notebook.Lesson();
+        clear.Steps.Add(Notebook.Step.Learn("Owner {{input}}","Unassigned"));
+        Expect(clear.Rehearse("Owner Maya","Maya")=="Unassigned");
+        foreach(var invalid in new[]{"{{input:bad name}}",
+            String.Join(" ",Enumerable.Range(1,8).Select(i=>"{{input:x"+i+"}}"))}){
+            var bad=new Notebook.Lesson();
+            bad.Steps.Add(Notebook.Step.Learn(invalid,to));
+            try{bad.Fields();Expect(false);}catch(ArgumentException){}
+        }
+    ""","RecipeFormat.cs")
+
+
 def test_coach_reasons_and_exact_replacement_spans(tmp_path):
     run_checks(tmp_path, r"""
         string body="Draft\r\nDraft\r\n  1.20 + 3 = 5\r\n2026-12-17 Friday\r\n{{input}}";

@@ -14,7 +14,7 @@ partial class Desktop {
             var view=Sheet("Teach an edit");
             var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
             DockTop(pane,Ui.Text("Teach an edit",Theme.SayLarge,Token.Ink));
-            DockTop(pane,Ui.FactLine("Edit a copy, then capture each change. Use {{input}} or named fields like {{input:client}} and {{input:date}}."));
+            DockTop(pane,Ui.FactLine("Edit a copy, then capture each change. Use {{input}} or a field like {{input:owner}} in the original line or its replacement."));
             var name=Ui.TextField("Recipe name",60);DockTop(pane,Ui.Field("Recipe name",name));
             var sample=Ui.TextArea("Example text",32000);sample.Height=Double.NaN;
             string initial=editor.Text,previous=initial;sample.Text=initial;
@@ -114,8 +114,14 @@ partial class Desktop {
                 info.Text="Preview all changes before applying them to this draft.";
                 try{
                     foreach(string key in recipe.Fields()){
-                        string label="Value for "+key;
-                        var box=Ui.TextField(label,500);
+                        bool find=recipe.Steps.Any(step=>step.Before!=null && step.Before.Contains(key));
+                        bool write=recipe.Steps.Any(step=>step.After.Contains(key));
+                        string label=(find && !write?"Find ":"Value for ")+key;
+                        // A clipped paste could match a different original line.
+                        // Validate the full field at rehearsal, before any edit.
+                        var box=Ui.TextField(label,0);
+                        box.AcceptsReturn=true;box.MaxHeight=Theme.AreaHeight;
+                        box.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
                         inputs.Add(key,box);
                         fields.Children.Add(Ui.Field(label,box));
                     }
