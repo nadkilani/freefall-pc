@@ -22,7 +22,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, HC_ACTION,
     KBDLLHOOKSTRUCT, MSG, MSLLHOOKSTRUCT, PostThreadMessageW, SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx,
-    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_QUIT,
+    WH_KEYBOARD_LL, WH_MOUSE_LL, WM_QUIT, WindowFromPoint,
 };
 
 use crate::hooks::{self, Pumped};
@@ -41,12 +41,27 @@ fn now() -> f64 {
 /// typed characters to stop a long line at once (`keys::TypingWatch`); the
 /// events still go to the session, which decides Esc twice or a takeover.
 static BACKGROUND_PID: AtomicU64 = AtomicU64::new(0);
+/// The Jump Master app's process (`--ui-pid`), 0 for none: input on its
+/// windows is never a takeover.
+static UI_PID: AtomicU64 = AtomicU64::new(0);
+
+fn pid_of(hwnd: windows::Win32::Foundation::HWND) -> u64 {
+    let mut pid = 0;
+    // SAFETY: a plain query; a stale or null handle leaves pid at 0.
+    unsafe {
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    }
+    u64::from(pid)
+}
 
 fn in_scope(hwnd: windows::Win32::Foundation::HWND) -> bool {
     let expected = BACKGROUND_PID.load(Ordering::Relaxed);
-    let mut pid = 0;
-    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid)); }
-    expected == 0 || expected == u64::from(pid)
+    expected == 0 || expected == pid_of(hwnd)
+}
+
+fn on_ui(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    let ui = UI_PID.load(Ordering::Relaxed);
+    ui != 0 && !hwnd.0.is_null() && pid_of(hwnd) == ui
 }
 
 static USER_INPUT: AtomicU64 = AtomicU64::new(0);
@@ -78,8 +93,16 @@ unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) ->
     if code == HC_ACTION as i32 {
         // SAFETY: for HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
         let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-        let scoped = in_scope(unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() });
-        forward(hooks::scoped_keyboard(wparam.0 as u32, k.vkCode, k.dwExtraInfo, now(), scoped));
+        // SAFETY: a plain query.
+        let front = unsafe { GetForegroundWindow() };
+        forward(hooks::keyboard_for(
+            wparam.0 as u32,
+            k.vkCode,
+            k.dwExtraInfo,
+            now(),
+            in_scope(front),
+            on_ui(front),
+        ));
     }
     // SAFETY: always pass the event on; the monitor never swallows input.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
@@ -89,9 +112,16 @@ unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
     if code == HC_ACTION as i32 {
         // SAFETY: for HC_ACTION, lparam points to an MSLLHOOKSTRUCT.
         let m = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-        // Passing over a background window isn't interacting with it.
-        if BACKGROUND_PID.load(Ordering::Relaxed) == 0 ||
-            (wparam.0 as u32 != hooks::WM_MOUSEMOVE && in_scope(unsafe { windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(m.pt) })) {
+        let scoped = BACKGROUND_PID.load(Ordering::Relaxed) != 0;
+        // Only look up the window under the pointer when it matters.
+        let under = if scoped || UI_PID.load(Ordering::Relaxed) != 0 {
+            // SAFETY: a plain query at the event's point.
+            Some(unsafe { WindowFromPoint(m.pt) })
+        } else {
+            None
+        };
+        let (inside, ui) = under.map_or((true, false), |h| (in_scope(h), on_ui(h)));
+        if hooks::mouse_counts(wparam.0 as u32, scoped, inside, ui) {
             forward(hooks::mouse(wparam.0 as u32, m.dwExtraInfo, now()));
         }
     }
@@ -162,7 +192,14 @@ impl Monitor {
     }
 
     pub fn scoped(pid: u32) -> Result<Monitor, String> {
-        BACKGROUND_PID.store(u64::from(pid), Ordering::Relaxed);
+        Self::with_ui(pid, 0)
+    }
+
+    /// `scope`: Background's bound process (0: everything). `ui`: the Jump
+    /// Master app's process (0: none), whose windows never take over.
+    pub fn with_ui(scope: u32, ui: u32) -> Result<Monitor, String> {
+        BACKGROUND_PID.store(u64::from(scope), Ordering::Relaxed);
+        UI_PID.store(u64::from(ui), Ordering::Relaxed);
         let (tx, rx) = channel();
         let sink = SINK.get_or_init(|| Mutex::new(None));
         *sink.lock().map_err(|_| "monitor: poisoned")? = Some(tx);

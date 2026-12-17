@@ -12,12 +12,16 @@
 //! - input: UIA patterns (Invoke, Toggle, Select, Value, SetFocus) for
 //!   element lines and posted window messages for raw lines in background
 //!   mode, never moving the pointer ([`background`]); SendInput tagged with
-//!   EVENT_TAG only in drive mode, refused while a modifier is held ([`keys`]).
+//!   EVENT_TAG in drive mode, with the real pointer anywhere on the screen
+//!   (or on the bound app's windows in Private mode), refused while the
+//!   person holds a modifier ([`keys`]).
 //! - open: an app from the Start menu's list, a local folder or an https
 //!   link the person approved, through the shell; never a script, a shell
 //!   or arguments ([`open`], `win::open`).
 //! - user monitor: low-level keyboard and mouse hooks; Esc twice stops
-//!   everything, user input takes over ([`hooks`], `win::monitor`).
+//!   everything, the person's input in Drive stops the running command
+//!   (never input on the app's own windows, `--ui-pid`) ([`hooks`],
+//!   `win::monitor`).
 //!
 //! Everything that decides something is OS-neutral and tested on any OS.
 //! The `win` module only calls the Windows APIs and is compiled on Windows
@@ -53,6 +57,7 @@ pub fn disclosure(a: &Args) -> String {
     let display = a.display.unwrap_or(1);
     let what = match &a.private {
         Some(name) => format!("only the windows of {name} (Private mode)"),
+        None if a.desktop => "your whole desktop (the display with the window in front)".to_string(),
         None if !a.exclude_apps.is_empty() => format!(
             "your full screen (display {display}), with the windows of {} blacked out",
             a.exclude_apps.join(", ")
@@ -72,7 +77,10 @@ pub fn disclosure(a: &Args) -> String {
 /// Windows backends (Windows only).
 pub fn main() -> i32 {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
-    if let Ok(task) = std::env::var("FREEFALL_PC_TASK") {
+    // An empty task goes with a Live session, which needs none.
+    if let Ok(task) = std::env::var("FREEFALL_PC_TASK")
+        && !task.trim().is_empty()
+    {
         args.extend(["--text".to_string(), task]);
     }
     let a = match runner::parse_args(&args) {
@@ -82,23 +90,6 @@ pub fn main() -> i32 {
             return 2;
         }
     };
-    #[cfg(not(feature = "fixture-gestures"))]
-    if std::env::var_os("FREEFALL_PC_GESTURE_HWND").is_some() {
-        return 2;
-    }
-    // An experimental build can take one authenticated fixture window.
-    // --mode drive is still rejected in the shared CLI, in every build.
-    #[cfg(feature = "fixture-gestures")]
-    let a = if std::env::var_os("FREEFALL_PC_GESTURE_HWND").is_some() {
-        if a.fake || a.mode != freefall_client_core::protocol::Mode::Background
-            || a.private.as_deref() != Some("freefall-fixture")
-            || std::env::var_os("FREEFALL_PC_TARGET").is_none()
-            || std::env::var_os("FREEFALL_PC_PROOFS").is_none()
-        {
-            return 2;
-        }
-        Args { mode: freefall_client_core::protocol::Mode::Drive, ..a }
-    } else { a };
     let print = |line: String| println!("{line}");
     let result = if a.fake {
         // --fake never starts a brain: it is the Start menu entry's check
@@ -160,10 +151,11 @@ fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         }
         _ => a,
     };
-    // An app on the exclusion list is never shared, by name or by pid.
+    // An app on the exclusion list is never shared, by name or by pid. Only
+    // a known match refuses: an app whose path cannot be read is shared.
     if let Some(t) = target
         && !a.exclude_apps.is_empty()
-        && win::probe::image_path(t.pid).is_none_or(|path| mask::is_excluded(&path, &a.exclude_apps))
+        && win::probe::image_path(t.pid).is_some_and(|path| mask::is_excluded(&path, &a.exclude_apps))
     {
         return Err("This app is on your list of apps Freefall never shares.".into());
     }
@@ -179,11 +171,12 @@ fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         &a.exclude_apps,
         a.display.is_some(),
     )?;
-    let monitor = if a.mode == freefall_client_core::protocol::Mode::Background {
-        win::monitor::Monitor::scoped(target.ok_or("no_target_app")?.pid)?
+    let scope = if a.mode == freefall_client_core::protocol::Mode::Background {
+        target.ok_or("no_target_app")?.pid
     } else {
-        win::monitor::Monitor::start()?
+        0
     };
+    let monitor = win::monitor::Monitor::with_ui(scope, a.ui_pid.unwrap_or(0))?;
     let hooks = RunHooks {
         // Unused without --private (full screen binds nothing).
         target: target.unwrap_or(FAKE_TARGET),

@@ -390,35 +390,37 @@ fn layout_fn(layout: HKL) -> impl Fn(char) -> Option<i16> {
 }
 
 impl WinInput {
+    /// Drive mode, as in the original: the modifier guard, then (one app
+    /// bound) every point and key on that app's windows, then the events
+    /// with the real pointer and keyboard. Full screen posts anywhere.
+    /// Holds across lines, right and double clicks, drags and waits all go
+    /// out; a drag moves in steps (`keys::stepped_drag`).
     fn drive(&mut self, events: &[PlannedEvent], target: Option<TargetBinding>) -> Result<&'static str, String> {
-        let bound = std::env::var("FREEFALL_PC_GESTURE_HWND").ok()
-            .and_then(|v| v.parse::<isize>().ok()).filter(|v| *v != 0).ok_or("missing window consent")?;
-        let window = probe::hwnd(bound);
-        let target = target.ok_or("no_target_app")?;
-        if unsafe { GetForegroundWindow() } != window || !owned_by(window, target)
-            || [1, 2, 4].iter().any(|vk| unsafe { GetAsyncKeyState(*vk) } < 0) {
-            return Err("foreground window changed or mouse already held".into());
-        }
-        let target = Some(target);
         // SAFETY: GetAsyncKeyState only reads key state.
         keys::modifier_guard(
             &|vk| unsafe { GetAsyncKeyState(vk as i32) } < 0,
             &keys::held_vks(&self.held),
         )?;
+        let mut cursor = POINT::default();
+        // SAFETY: plain reads; results are checked before use.
+        let (cursor, front) = unsafe {
+            let _ = GetCursorPos(&mut cursor);
+            (cursor, GetForegroundWindow())
+        };
         if let Some(target) = target {
             // Private mode: the pointer and the keys stay on the bound app,
             // as in background mode. Checked before anything is sent.
-            let mut cursor = POINT::default();
-            // SAFETY: plain reads; results are checked before use.
-            let (cursor, front) = unsafe {
-                let _ = GetCursorPos(&mut cursor);
-                (cursor, GetForegroundWindow())
-            };
             let on_target = |x: f64, y: f64| {
                 // SAFETY: a plain query; the window is checked against the target.
-                use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOT};
-                let hit = unsafe { WindowFromPoint(POINT { x: x.floor() as i32, y: y.floor() as i32 }) };
-                owned_by(hit, target) && unsafe { GetAncestor(hit, GA_ROOT) } == window
+                owned_by(
+                    unsafe {
+                        WindowFromPoint(POINT {
+                            x: x.floor() as i32,
+                            y: y.floor() as i32,
+                        })
+                    },
+                    target,
+                )
             };
             keys::require_on_target(
                 events,
@@ -427,6 +429,8 @@ impl WinInput {
                 owned_by(front, target),
             )?;
         }
+        let button_down = self.held.names().iter().any(|n| n.starts_with("mouse_"));
+        let events = keys::stepped_drag(events, (cursor.x as f64, cursor.y as f64), button_down);
         let (screen, front_layout) = screen_and_layout();
         let layout = self.held_layout.for_batch(front_layout);
         // Checked again before each typed character after the first (#939
@@ -439,13 +443,9 @@ impl WinInput {
         // SAFETY: a plain read.
         let front = || unsafe { GetForegroundWindow() }.0 as isize;
         let on_target = |w: isize| target.is_none_or(|t| owned_by(HWND(w as *mut _), t));
-        if unsafe { GetForegroundWindow() } != window || !self.held.is_empty()
-            || events.iter().any(|e| matches!(e, PlannedEvent::Sleep {..})) {
-            return Err("refusing non-atomic gesture or lost focus".into());
-        }
         let mut watch = keys::TypingWatch::new(&user_input, &modifiers, &front, &on_target);
         let driven = keys::drive(
-            events,
+            &events,
             screen,
             &layout_fn(layout),
             &mut self.held,
@@ -512,8 +512,8 @@ impl Input for WinInput {
     fn let_go(&mut self) -> Result<Vec<String>, String> {
         self.release_both(keys::let_go_records)
     }
-    fn open(&mut self, target: &freefall_client_core::open::OpenTarget) -> Result<&'static str, String> {
-        super::open::open(target)
+    fn open(&mut self, target: &freefall_client_core::open::OpenTarget, front: bool) -> Result<&'static str, String> {
+        super::open::open(target, front)
     }
 }
 

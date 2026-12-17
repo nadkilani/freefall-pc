@@ -6,9 +6,10 @@
 //!
 //! Everything runs on its own thread with its own COM apartment and a time
 //! limit, so neither a stuck shell extension nor a slow app holds up the
-//! session (and with it Esc twice). Nothing here waits for the opened app
-//! or brings it forward: the session stays bound to the app the person
-//! shared, whatever opens.
+//! session (and with it Esc twice). Nothing here waits for the opened app.
+//! In Drive (`front`) the opened app may take the foreground, as the
+//! original's Mac app activates it; in Background it is only started. The
+//! session stays bound to the app the person shared, whatever opens.
 
 use std::time::Duration;
 
@@ -24,7 +25,7 @@ use windows::Win32::UI::Shell::{
     SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHGetKnownFolderItem, SHGetKnownFolderPath, SIGDN,
     SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellExecuteExW,
 };
-use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow, SW_SHOWNORMAL};
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
 
 use crate::open::{self, Entry};
@@ -33,8 +34,17 @@ use crate::open::{self, Entry};
 const LIMIT: Duration = Duration::from_secs(5);
 
 /// Open what the rules allowed. Returns `observed.via`.
-pub fn open(target: &OpenTarget) -> Result<&'static str, String> {
+pub fn open(target: &OpenTarget, front: bool) -> Result<&'static str, String> {
     let target = target.clone();
+    if front {
+        // Let the app that opens come to the front. Windows grants it only
+        // when this process may set the foreground itself; otherwise the
+        // app flashes in the taskbar and the brain sees it is not in front.
+        // SAFETY: no pointers; failure only means Windows said no.
+        unsafe {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+        }
+    }
     on_shell_thread(move |wanted| open_target(&target, wanted))?
 }
 
@@ -46,7 +56,7 @@ fn open_target(target: &OpenTarget, wanted: &dyn Fn() -> bool) -> Result<&'stati
         }
         OpenTarget::Known { folder } => folder_open(&known_folder(*folder).ok_or(NOT_FOUND)?, wanted),
         OpenTarget::Folder { path } => folder_open(path, wanted),
-        OpenTarget::Link { url } => shell_open(url, wanted),
+        OpenTarget::Link { url } | OpenTarget::Mail { url } => shell_open(url, wanted),
     }
 }
 
