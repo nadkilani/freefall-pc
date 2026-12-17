@@ -173,7 +173,7 @@ partial class Desktop {
     }
     void Expand(bool open){
         expanded=open;chevron.Content=open?"\uE70E":"\uE70D";panel.Visibility=Show(open);UpdateFloat();
-        if(open){draft.Focus();draft.CaretIndex=draft.Text.Length;}
+        if(open && !barAside){draft.Focus();draft.CaretIndex=draft.Text.Length;}   // never while Live or Drive acts
     }
     void Caption(string text){
         if(caption==null)return;

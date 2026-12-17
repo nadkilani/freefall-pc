@@ -63,6 +63,7 @@ static class Driver {
                 case "screen": r=DisplayLayout.DockScreen(p[1]==""?new string[0]:p[1].Split(';'),p[2],Int32.Parse(p[3]),Int32.Parse(p[4])).ToString(); break;
                 case "third": r=DisplayLayout.Third(A(p[1]),D(p[2])).ToString(); break;
                 case "dock": var d=DisplayLayout.Dock(A(p[1]),D(p[2]),D(p[3]),Int32.Parse(p[4])); r=d==null?"null":d.ToString(); break;
+                case "corner": var k=DisplayLayout.Corner(A(p[1]),D(p[2]),D(p[3])); r=k==null?"null":k.ToString(); break;
                 case "dip": var x=DisplayLayout.ToDip(A(p[1]),D(p[2])); r=x==null?"null":x.ToString(); break;
                 case "title": r=Out(DisplayLayout.Title(Hex(p[1]))); break;
                 case "tag": r=Out(DisplayLayout.Tag(Hex(p[1]),Int32.Parse(p[2]),Int32.Parse(p[3]))); break;
@@ -143,6 +144,10 @@ def test_the_companion_docks_on_any_display_and_falls_back(layout):
                   ("dock", "null", 420, 60, 1)) == [
         "-2560 -194 420 60", "-1490 -194 420 60", "-420 -194 420 60",
         "1500 6 420 60", "0 6 300 60", "null"]
+    # While Live or Drive acts: the bottom-right corner above the taskbar, never the top centre.
+    assert layout(("corner", work, 420, 60), ("corner", PRIMARY, 420, 200), ("corner", "0 0 300 100", 420, 160),
+                  ("corner", "null", 420, 60), ("corner", work, 0, 60)) == [
+        "-426 1134 420 60", "1494 874 420 200", "0 0 300 100", "null", "null"]
     # Where it was dropped picks the third; a drop off the display is clamped.
     assert layout(("third", work, -2400), ("third", work, -1280), ("third", work, -10), ("third", work, 99999),
                   ("third", work, "NaN")) == ["0", "1", "2", "2", "1"]

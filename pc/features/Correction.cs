@@ -50,6 +50,7 @@ partial class Desktop {
     // Send text as a change of the running task. False when this task cannot take one:
     // the caller then does what it did before (Stop and run the text as a new task).
     bool CorrectTask(string text){
+        if(liveOn)return LiveTyped(text);   // Live has no task to change: typed text is a request to Live
         text=(text??"").Trim();
         if(!Busy || cancelled || reviewing || text.Length==0 || !CorrectionOffered())return false;
         if(questionId!=null)return AnswerQuestion(text);

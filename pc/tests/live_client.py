@@ -6,6 +6,9 @@ It sends session.create with the owner proof, a frame every 0.3 s, answers
 every command as done, and ends when the brain turns Live off (as `--live`
 does). Everything it sees goes to the JSON lines file STANDIN_LOG.
 STANDIN_ESC=1: press Esc twice after the first command.
+STANDIN_FAIL=1: after the first command, print the exit lines of a failed
+client (a failed command, a capture note) and exit 1 the way `--live` does
+when the connection is lost.
 """
 import io
 import json
@@ -68,6 +71,12 @@ with connect(flag("--brain"), max_size=8 << 20, proxy=None) as ws:
         if kind == "computer.commands":
             send(ws, "computer.command.results",
                  results=[{"cmd_id": c["cmd_id"], "ok": True} for c in data["cmds"]])
+            if os.environ.get("STANDIN_FAIL") == "1":
+                print("press enter ok=false element_not_found", flush=True)
+                print("capture: the window in front is on display 2", flush=True)
+                print("error: Live mode ended: connection closed (1006)", file=sys.stderr, flush=True)
+                note(failed=True)
+                sys.exit(1)
             if os.environ.get("STANDIN_ESC") == "1" and not escaped:
                 escaped = True
                 send(ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])

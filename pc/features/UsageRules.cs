@@ -32,7 +32,7 @@ class UsageMeter {
     // A new session: nothing counted, the configured limit, not paused.
     public void Reset(int requestLimit,int minuteLimit){
         Requests=Reported=Unreported=Images=0;InputTokens=OutputTokens=0;ChecksUncounted=false;
-        ActiveSeconds=ListeningSeconds=0;Paused=null;started.Clear();ended.Clear();
+        ActiveSeconds=ListeningSeconds=0;Paused=null;started.Clear();ended.Clear();live.Clear();
         RequestLimit=Math.Max(0,requestLimit);MinuteLimit=Math.Max(0,minuteLimit);
         RequestAllowance=RequestLimit;SecondAllowance=MinuteLimit*60.0;
     }
@@ -54,6 +54,34 @@ class UsageMeter {
             Reported++;InputTokens+=input.Value;OutputTokens+=output.Value;
         }else Unreported++;
         return true;
+    }
+
+    // A Live session's running totals (`usage` phase "live", sent again every
+    // few seconds with the same id): one request, and its tokens and frames
+    // are the newest totals, not added again. Tokens the service stopped
+    // reporting keep their last known count. False when nothing changed.
+    readonly Dictionary<string,long[]> live=new Dictionary<string,long[]>(StringComparer.Ordinal);
+    public bool Live(string call,long? input,long? output,int frames){
+        if(String.IsNullOrEmpty(call))return false;
+        long[] was;
+        bool known=input.HasValue && output.HasValue && input.Value>=0 && output.Value>=0;
+        if(!live.TryGetValue(call,out was)){
+            was=new long[]{-1,-1,0};   // input, output (-1: not known), frames
+            live[call]=was;
+            if(started.Add(call))Requests++;
+            ended.Add(call);
+            Unreported++;
+        }
+        bool changed=false;
+        frames=Math.Max(0,frames);
+        if(frames>was[2]){Images+=(int)(frames-was[2]);was[2]=frames;changed=true;}
+        if(known && (input.Value!=was[0] || output.Value!=was[1])){
+            if(was[0]<0){Unreported--;Reported++;}
+            else{InputTokens-=was[0];OutputTokens-=was[1];}
+            InputTokens+=input.Value;OutputTokens+=output.Value;
+            was[0]=input.Value;was[1]=output.Value;changed=true;
+        }
+        return changed;
     }
 
     // ---- the limit

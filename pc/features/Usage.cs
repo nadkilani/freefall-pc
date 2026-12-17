@@ -81,6 +81,7 @@ partial class Desktop {
             object call;e.Data.TryGetValue("call",out call);
             string id=call as string;
             if((string)e.Data["phase"]=="start")usage.Start(id,(int)Math.Min(1000,UsageInt(e.Data,"images")??0));
+            else if((string)e.Data["phase"]=="live")usage.Live(id,UsageInt(e.Data,"input_tokens"),UsageInt(e.Data,"output_tokens"),(int)Math.Min(1000000,UsageInt(e.Data,"frames")??0));
             else usage.End(id,UsageInt(e.Data,"input_tokens"),UsageInt(e.Data,"output_tokens"));
             if(e.Data.ContainsKey("checks_uncounted"))usage.ChecksUncounted=true;
             UsageShow();
