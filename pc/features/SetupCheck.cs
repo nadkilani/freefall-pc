@@ -364,7 +364,9 @@ partial class Desktop {
         if(demo.State!="ready")throw new Exception("The offline model check failed: "+demo.Text);
         // A Background task in an elevated app is refused; a plain one is not judged.
         if(ElevatedTarget(new RunPlan{Mode=0,Identity="1-2",App="x"})!=null)throw new Exception("Dry run was refused for elevation");
-        if(ElevatedTarget(new RunPlan{Mode=2,Identity="999999-1",App="gone"})==null)throw new Exception("A gone app was not refused");
+        // Freefall itself running as administrator (this self-test on the runner) judges no app.
+        if(!SelfElevated && ElevatedTarget(new RunPlan{Mode=2,Identity="999999-1",App="gone"})==null)throw new Exception("A gone app was not refused");
+        if(SelfElevated && ElevatedTarget(new RunPlan{Mode=2,Identity="999999-1",App="gone"})!=null)throw new Exception("An elevated Freefall judged an app");
         Back();
     }
 }

@@ -19,7 +19,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use freefall_client_core::backend::{Accessibility, AxAction, Capture, Frame};
+use freefall_client_core::backend::{Accessibility, AxAction, Capture, Focus, Frame};
 use freefall_client_core::privacy::{self, AxNode, CapturePlan, CaptureScope, TargetBinding, WindowInfo};
 use freefall_client_core::protocol::{AxElement, BrainEvent, DisplayInfo, Mode};
 use freefall_client_core::safety::{Decision, InputArbiter};
@@ -143,6 +143,14 @@ impl Accessibility for RecordingAx {
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
         self.inner.act(target, element, action)
     }
+    // The trait's defaults report no focus and no password field: a wrapper
+    // that left them out hid the real backend's answers from the session.
+    fn focus(&mut self, target: TargetBinding) -> Option<Focus> {
+        self.inner.focus(target)
+    }
+    fn secure_fields(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
+        self.inner.secure_fields(target)
+    }
 }
 
 /// Owner, width and height of one captured frame.
@@ -155,6 +163,9 @@ struct RecordingCapture {
 }
 
 impl Capture for RecordingCapture {
+    fn refresh(&mut self) {
+        self.inner.refresh()
+    }
     fn displays(&self) -> Vec<DisplayInfo> {
         self.inner.displays()
     }
@@ -754,62 +765,49 @@ fn the_hooks_see_the_users_escape_twice_and_ignore_the_agents() {
     assert!(decisions.contains(&Decision::KillAll), "{decisions:?}");
 }
 
-/// Drive mode is not reachable from the binary yet (runner.rs refuses it);
-/// this drives the real input backend directly on the runner's desktop.
+/// Foreground input (drive mode) needs the window the person consented to:
+/// the worker names it in FREEFALL_PC_GESTURE_HWND, and only the fixture
+/// gesture build does (PLAN.md). Without it the real input backend posts
+/// nothing, on the full screen or bound to an app.
 #[test]
-fn drive_holds_are_tracked_released_and_kept_on_the_target() {
+fn drive_posts_nothing_without_the_persons_window_consent() {
     if !enabled() {
         return;
     }
     use freefall_client_core::plan::PlannedEvent;
     use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    assert!(
+        std::env::var_os("FREEFALL_PC_GESTURE_HWND").is_none(),
+        "this test runs without a consented window"
+    );
     win::init().unwrap();
     let fx = fixture();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let target = loop {
-        match win::find_target("freefall-fixture") {
-            Ok(t) => break t,
-            Err(e) if Instant::now() > deadline => panic!("{e}"),
-            Err(_) => std::thread::sleep(Duration::from_millis(100)),
-        }
-    };
-    assert_eq!(target.pid, fx.pid);
+    let target = target_of(&fx);
     let mut b = win::backends(Some(target), false).unwrap();
     // SAFETY: reads key state only.
     let lshift_down = || unsafe { GetAsyncKeyState(0xA0) } < 0;
 
-    // Full screen drive: hold shift, then a second post is not blocked by
-    // the agent's own shift (the modifier guard leaves it out).
     let hold = [PlannedEvent::KeyDown { key: "shift".into() }];
-    assert_eq!(b.input.post(&hold, Mode::Drive, None).unwrap(), "hid-events");
-    assert!(lshift_down());
-    assert_eq!(b.input.held(), ["shift"]);
-    assert!(
-        b.input
-            .post(&[PlannedEvent::Sleep { ms: 1 }], Mode::Drive, None)
-            .is_ok(),
-        "own hold is not the user's"
+    assert_eq!(
+        b.input.post(&hold, Mode::Drive, None).unwrap_err(),
+        "missing window consent"
     );
-    // Esc twice, takeover and exit all go through release_all.
-    assert_eq!(b.input.release_all().unwrap(), ["shift"]);
-    assert!(!lshift_down(), "shift is up again");
+    assert!(!lshift_down(), "shift never went down");
     assert!(b.input.held().is_empty());
 
-    // Private mode drive: a point far outside the fixture's window is refused
-    // before anything is sent (the fixture sits at 120,120, 440x340).
-    let away = [
+    // Bound to the app, a click is refused the same way before anything is sent.
+    let click = [
         PlannedEvent::MouseMove { x: 5.0, y: 5.0 },
         PlannedEvent::MouseDown {
             button: freefall_client_core::lines::Button::Left,
         },
     ];
-    assert!(
-        b.input
-            .post(&away, Mode::Drive, Some(target))
-            .unwrap_err()
-            .contains("off_target_window")
+    assert_eq!(
+        b.input.post(&click, Mode::Drive, Some(target)).unwrap_err(),
+        "missing window consent"
     );
     assert!(b.input.held().is_empty(), "nothing went down");
+    assert!(b.input.release_all().unwrap().is_empty());
 }
 
 /// The bound instance of fixture `fx` (its pid), once its window is up.
@@ -881,11 +879,12 @@ fn scroll_events(at: (f64, f64), dy: i64) -> Vec<freefall_client_core::plan::Pla
 
 /// Scroll distances are screenshot pixels with DY > 0 down (the brain's
 /// grammar): 120 px is one wheel notch, so the list moves down by one
-/// notch of rows, in Background (posted WM_MOUSEWHEEL) and in drive mode
-/// (SendInput). Before the fix this scrolled up, 120 notches, and anything
-/// over 273 px was refused.
+/// notch of rows in Background (posted WM_MOUSEWHEEL). Before the fix this
+/// scrolled up, 120 notches, and anything over 273 px was refused. Drive
+/// mode uses the same units (keys.rs has the unit tests); here it is
+/// refused, since no window was consented to.
 #[test]
-fn scroll_moves_the_fixture_list_by_the_pixels_asked_in_both_paths() {
+fn scroll_moves_the_fixture_list_by_the_pixels_asked() {
     if !enabled() {
         return;
     }
@@ -921,14 +920,15 @@ fn scroll_moves_the_fixture_list_by_the_pixels_asked_in_both_paths() {
     post(&mut b, -600, Mode::Background);
     assert_eq!(settle(0), 0);
 
-    // Drive mode (SendInput, the pointer moves): the same units and direction.
+    // Drive mode without a consented window scrolls nothing.
     assert_eq!(
-        b.input.post(&scroll_events(center, 120), Mode::Drive, None).unwrap(),
-        "hid-events"
+        b.input
+            .post(&scroll_events(center, 120), Mode::Drive, Some(target))
+            .unwrap_err(),
+        "missing window consent"
     );
-    assert_eq!(settle(notch), notch, "drive: 120 px down is one notch down");
-    b.input.post(&scroll_events(center, -120), Mode::Drive, None).unwrap();
-    assert_eq!(settle(0), 0);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(top_row(list), 0, "the list did not move");
 }
 
 /// PostMessage never makes a double click by itself: a Background `double`

@@ -245,7 +245,9 @@ signal. Rendered beside it for Nad to compare, on the real app with token overri
   signal. Cost: recedes the most and has the least identity; the signal changes meaning
   with the person's accent choice.
 
-Picked: not yet. Built on A until Nad says otherwise; switching is a token change.
+Picked: A. Nad wrote "let's do board 1" the same day. That is read here as the first of the
+three, the recommended one; the reading is ours and he has not confirmed it. B and C stay
+in `pc/Theme.cs` as looks, so switching is still a token change.
 
 **17 December 2026. Mode names.** Recommended: "Try it", "Show me", "Do it" for Dry run,
 Guide and Background, and "Practice screen" for the simulated screen, because the

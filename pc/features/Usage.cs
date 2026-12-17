@@ -162,7 +162,9 @@ partial class Desktop {
     }
     void UsageShow(){
         if(usage==null)return;
-        bool shown=usage.Shown, paused=usage.Paused!=null;
+        // The offline demo uses no model and sends nothing, so with no limit set there is
+        // nothing to report: a line counting "screenshots to the model" would say otherwise.
+        bool paused=usage.Paused!=null, shown=usage.Shown && !(Demo && !usage.Limited && !paused);
         string warning=usage.Warning();
         foreach(var v in usageViews){
             v.Card.Visibility=Show(shown);
@@ -218,6 +220,13 @@ partial class Desktop {
     async Task Check_Usage(){
         Restore();Back();
         foreach(var v in usageViews)if(v.Card.Visibility==Visibility.Visible)throw new Exception("Usage shown before any usage");
+        // The offline demo with no limit set reports nothing.
+        Dispatch(new Dictionary<string,object>{{"kind","usage"},{"call","d-1"},{"phase","start"},{"images",1}});
+        if(Demo && usageViews.Any(v=>v.Card.Visibility==Visibility.Visible))throw new Exception("The offline demo showed usage with no limit set");
+        Back();
+        int usageSaved=cfg.UsageRequests;
+        cfg.UsageRequests=50;UsageReset();   // with a limit the line shows for every model service
+        try{
         // Events as the worker sends them: complete, missing, repeated and late.
         Dispatch(new Dictionary<string,object>{{"kind","usage"},{"call","x-1"},{"phase","start"},{"images",1}});
         Dispatch(new Dictionary<string,object>{{"kind","usage"},{"call","x-1"},{"phase","start"},{"images",1}});
@@ -232,6 +241,7 @@ partial class Desktop {
         // Back clears it.
         Back();
         if(usageViews.Any(v=>v.Card.Visibility==Visibility.Visible) || usage.Requests!=0)throw new Exception("Usage outlived the cleared activity");
+        }finally{cfg.UsageRequests=usageSaved;UsageReset();}
         // A limit of 1 request: the demo's request uses it up, the next task is refused and keeps its draft.
         int saved=cfg.UsageRequests;
         try{
