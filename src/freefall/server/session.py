@@ -293,6 +293,9 @@ class Session:
         self.warming = None  # the chosen provider getting ready (warm_provider)
         self.display = 0
         self.live = None
+        # Live start attempts so far: a late stop of an older Live reports its
+        # end only when no newer attempt came since (live_stop, public #1374).
+        self.live_starts = 0
         # Set from session.create: the app the client aims input at, if any.
         self.target_app = None
         # What the client's frames show: "screen" (the whole display, the
@@ -1384,10 +1387,11 @@ class Session:
         return self.owner or getattr(self.cfg, "drive_allowed", False) is True
 
     async def live_start(self, provider=None, speak=False):
-        from ..live import LiveAgent, ProviderGrounder, Resolver, make_backend
+        from ..live import LiveAgent, ProviderGrounder, Resolver, fallbacks, make_backend
 
         if self.live is not None or self.guard_tripped():
             return
+        self.live_starts += 1  # before any await or refusal: this attempt reports for itself
         cfg = self.cfg
         if provider is not None and not isinstance(provider, str):
             raise ValueError("invalid live provider")
@@ -1411,32 +1415,50 @@ class Session:
                 error=f"Voice stays on {this_computer()} is on: Live mode would stream your voice to its model",
             )
             raise ValueError(f"live mode is off while voice stays on {this_computer()}")
-        backend = None
-        try:
-            backend = make_backend(spec, cfg, silence_ms=cfg.live_silence_ms)
-            grounder = None
-            if cfg.grounder:
+        # The chosen model first, then the same company's fallbacks (a model
+        # out of quota or not served yet). A client other than the app gets a
+        # fallback only when the brain's config allows it too.
+        candidates = [spec]
+        for alt in fallbacks(spec):
+            if not self.owner:
                 try:
-                    grounder = ProviderGrounder(cfg.grounder, cfg)
-                except Exception:
-                    grounder = None
-            ax = self.ax_query if "ax.query" in self.capabilities else None
-            decider = get_decider(cfg.decider, cfg)
-            elements = self.elements if self.target_app and not self.local else None
-            resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements)
-            agent = LiveAgent(self, backend, resolver, decider, speak=speak)
-            await agent.start()
-        except Exception as exc:
-            # Say why (no key, a dead proxy) instead of a bare "cannot start".
-            # redact() scrubs URL credentials and the proxy passwords in use.
-            reason = " ".join(redact(f"{type(exc).__name__}: {exc}").split())[:300]
-            print(f"Live startup failed: {reason}", file=sys.stderr, flush=True)
-            if backend is not None:
-                with suppress(Exception):  # keep the original startup error
-                    await backend.close()
-            name = backend.name if backend is not None else spec
-            await self.emit("live.state", on=False, provider=redact(name), error=reason)
-            raise LiveStartError(reason) from None
+                    egress.check("live provider", alt, cfg)
+                except ValueError:
+                    continue
+            candidates.append(alt)
+        first_reason = ""
+        for n, candidate in enumerate(candidates):
+            backend = None
+            try:
+                backend = make_backend(candidate, cfg, silence_ms=cfg.live_silence_ms)
+                grounder = None
+                if cfg.grounder:
+                    try:
+                        grounder = ProviderGrounder(cfg.grounder, cfg)
+                    except Exception:
+                        grounder = None
+                ax = self.ax_query if "ax.query" in self.capabilities else None
+                decider = get_decider(cfg.decider, cfg)
+                elements = self.elements if self.target_app and not self.local else None
+                resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
+                agent = LiveAgent(self, backend, resolver, decider, speak=speak)
+                await agent.start()
+                break
+            except Exception as exc:
+                # Say why (no key, a dead proxy) instead of a bare "cannot start".
+                # redact() scrubs URL credentials and the proxy passwords in use.
+                reason = " ".join(redact(f"{type(exc).__name__}: {exc}").split())[:300]
+                first_reason = first_reason or reason
+                print(f"Live startup failed ({redact(candidate)}): {reason}", file=sys.stderr, flush=True)
+                if backend is not None:
+                    with suppress(Exception):  # keep the original startup error
+                        await backend.close()
+                if n + 1 < len(candidates):
+                    continue
+                await self.emit("live.state", on=False, provider=redact(spec), error=first_reason)
+                raise LiveStartError(first_reason) from None
+        if n:
+            log(f"Live: {redact(spec)} did not connect; using {backend.name} (same company)")
         self.live = agent
         self.drop_audio()
         self.audio_overflow = False
@@ -1449,11 +1471,14 @@ class Session:
         agent, self.live = self.live, None
         if agent is None:
             return
+        starts = self.live_starts
         try:
             await agent.close()
         finally:
-            # A replacement may have started while the old backend was closing.
-            if notify and self.live is None:
+            # A replacement may have started while the old backend was closing,
+            # and may even have stopped or been refused already (public #1374):
+            # then `self.live` is None again, but this old end is not news.
+            if notify and self.live is None and self.live_starts == starts:
                 detail = {"error": "live session closed"} if disconnected else {}
                 await self.emit("live.state", on=False, provider=agent.backend.name, **detail)
 
