@@ -296,11 +296,14 @@ AX_POLL_S = 0.25
 # context that starts no turn (LiveBackend.send_context), so it can write
 # `click #12` and the agent clicks without a lookup or a model call.
 LIST_HEADER = "[Screen list] What is on screen now:"
+DIFF_HEADER = "[Screen changes] Controls changed since the last list (unchanged numbers still apply):"
 LIST_EMPTY = "(nothing listed)"
 LIST_MAX_LINES = 150
 LIST_MAX_CHARS = 6000
 LIST_NAME_CHARS = PROMPT_VALUE_CHARS  # 60
 LIST_KEEP = 5  # lists sent that a number is still looked up in
+DIFF_MIN_ENTRIES = 12  # small lists are already cheap; real apps (12+ controls) stream diffs
+DIFF_MAX_STREAK = 8    # resend a full list periodically so context compression never drifts
 # Worth acting on or reading. A document is the text area of an editor
 # (Notepad, Word) or a web page as a whole: one line, so the model knows a
 # place to type exists and can click into it. On the Windows runner Notepad's
@@ -395,6 +398,18 @@ class ScreenList:
     next_n: int = 1
     sent: deque = field(default_factory=lambda: deque(maxlen=LIST_KEEP))
     last_text: str = ""
+    _last_lines: dict[int, str] = field(default_factory=dict)
+    _diffs_since_full: int = 0
+
+    @staticmethod
+    def _parse_lines(text: str) -> dict[int, str]:
+        out: dict[int, str] = {}
+        for line in text.splitlines()[1:]:
+            if line.startswith("#"):
+                head = line.split(" ", 1)[0][1:]
+                if head.isdigit():
+                    out[int(head)] = line
+        return out
 
     def build(self, elements: list[dict]) -> tuple[str, dict[int, ListEntry]]:
         """The list text for these elements, and its entries by number.
@@ -424,9 +439,38 @@ class ScreenList:
             self.numbers = {k: v for k, v in self.numbers.items() if k in keep}
         return "\n".join([LIST_HEADER, *(lines or [LIST_EMPTY])]), entries
 
-    def record(self, text: str, entries: dict[int, ListEntry], t: float) -> None:
+    def format_update(self, full_text: str, entries: dict[int, ListEntry]) -> str:
+        """Return a compact `[Screen changes]` diff when the previous list was
+        substantial and few controls changed; otherwise return `full_text`."""
+        if (
+            not self.sent
+            or not self._last_lines
+            or len(entries) < DIFF_MIN_ENTRIES
+            or len(self._last_lines) < DIFF_MIN_ENTRIES
+            or self._diffs_since_full >= DIFF_MAX_STREAK
+        ):
+            return full_text
+        now_lines = self._parse_lines(full_text)
+        changes: list[str] = []
+        for n, line in now_lines.items():
+            prev = self._last_lines.get(n)
+            if prev is None:
+                changes.append("+ " + line)
+            elif prev != line:
+                changes.append("~ " + line)
+        for n in self._last_lines:
+            if n not in now_lines:
+                changes.append(f"- #{n}")
+        if not changes:
+            return full_text
+        diff_text = "\n".join([DIFF_HEADER, *changes])
+        return diff_text if len(diff_text) < len(full_text) * 0.6 else full_text
+
+    def record(self, text: str, entries: dict[int, ListEntry], t: float, *, is_diff: bool = False) -> None:
         self.sent.append(SentList(t, text, entries))
         self.last_text = text
+        self._last_lines = self._parse_lines(text)
+        self._diffs_since_full = self._diffs_since_full + 1 if is_diff else 0
 
     def entry(self, n: int) -> ListEntry | None:
         """Number n in the newest list sent that has it."""

@@ -884,8 +884,9 @@ class LiveAgent:
             text, entries = r.screen.build(elements)
             if text == r.screen.last_text or (not entries and not r.screen.sent):
                 return False
+            wire = r.screen.format_update(text, entries)
             try:
-                ok = await self.backend.send_context(text)
+                ok = await self.backend.send_context(wire)
             except Exception as exc:
                 self.metrics.errors.append(f"screen list: {exc}"[:200])
                 return False
@@ -893,11 +894,11 @@ class LiveAgent:
                 self.lists_ok = False  # this backend takes no context
                 return False
             now = self.s.clock.now()
-            r.screen.record(text, entries, now)
+            r.screen.record(text, entries, now, is_diff=(wire != text))
             self._list_t = now
             self.metrics.lists_sent += 1
-            self.metrics.list_chars += len(text)
-            self.trace.append({"t": round(now, 3), "screen_list": len(entries), "chars": len(text)})
+            self.metrics.list_chars += len(wire)
+            self.trace.append({"t": round(now, 3), "screen_list": len(entries), "chars": len(wire), "diff": wire != text})
             return True
 
     def _crop(self, f: Frame, img: Image.Image, box) -> tuple[Frame, str]:
