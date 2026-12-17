@@ -25,14 +25,17 @@ CLOCKS = ("observation", "transport", "inference", "dispatch", "app_response", "
 
 
 class SessionClock:
-    """Seconds since session start on the monotonic clock."""
+    """Seconds since session start on time.perf_counter, which is monotonic
+    and fine-grained everywhere (time.monotonic moves in 15.6 ms steps on
+    Windows, so the six clocks would read 0 or 15.6). `from_mono` takes
+    perf_counter readings too (providers.base.StreamTiming)."""
 
     def __init__(self) -> None:
-        self.t0_mono = time.monotonic()
+        self.t0_mono = time.perf_counter()
         self.t0_wall = time.time()
 
     def now(self) -> float:
-        return time.monotonic() - self.t0_mono
+        return time.perf_counter() - self.t0_mono
 
     def from_mono(self, mono: float) -> float:
         return mono - self.t0_mono

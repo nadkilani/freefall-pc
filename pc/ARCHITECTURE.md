@@ -46,6 +46,8 @@ Add a row when you add an op or a kind.
 | worker to UI | `paused` | | The user took over the selected app; the client ended. The UI offers Resume | pause (issue 2) |
 | worker to UI | `completed` | `text` | A step the client acknowledged; Resume passes these to the next task | pause (issue 2) |
 | worker to UI | `preview` | `text` | A pointer gesture about to run (fixture-only development builds) | gesture (issue 10) |
+| worker to UI | `setup_ping` | `text`, `ok` | The answer of Test model connection (request field `setup_ping`); the worker then stops before the client starts | setup_check |
+| worker to UI | `task_report` | `report`, `detailed`, `steps`, `screen_ms`, `model_ms`, `app_ms` | Once per finished or failed task, before `done`: the report text in two renderings and timing medians (null when not measured) | task_report |
 
 Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
 
@@ -141,6 +143,8 @@ All in `pc/Extensions.cs` unless noted. Call the `Add*` methods from your `Init_
 | Companion | `AddCompanionCard(int order, Func<FrameworkElement> build)` | Under the reply in the expanded companion; built when it first opens. Wrap in `Ui.Card` |
 | Caption | `SetState(source, text, priority)`, `ClearState(source)` | The companion caption shows the highest state. Core: `StateIdle` 0, `StateAttention` 100, `StateBusy` 200, `StateListening` 300 |
 | Tray | `AddTrayItem(string text, Action click)` | Above Exit. No tray in `--check` |
+| Setup check | `AddSetupCheck(name, order, Func<SetupResult>)` (pc/features/SetupCheck.cs) | A line in Settings, Check setup. Runs on a background thread; return `SetupResult.Ready/Problem/NotChecked(text)` or null when it does not apply. A throw shows as not checked |
+| App list | `AddAppTag(Func<Process,string>)` (pc/features/SetupCheck.cs) | A word after an app in the app list ("notepad · 4312 · administrator"), or null |
 | Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing` | C# events: `TaskEnded += r => ...` |
 | Dictation | `voiceBegin` (`Func<bool,bool>`), `voiceEnd` (`Func<bool>`), `voiceDrop` (`Action`) | Take over push to talk from Windows speech (Native.cs asks these first). Used by offline speech (`pc/features/OfflineSpeech.cs`) |
 

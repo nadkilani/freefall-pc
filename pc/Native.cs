@@ -65,10 +65,7 @@ partial class Desktop {
         // The shortcut is shown once, next to the microphone it works.
         string talk=ok?"Ctrl + Alt + "+(hot==32?"Space":((char)hot).ToString()):"";
         UnregisterHotKey(handle,103);
-        string open="";
-        foreach(var combo in new[]{Tuple.Create(2,"Ctrl + Space"),Tuple.Create(6,"Ctrl + Shift + Space"),Tuple.Create(5,"Alt + Shift + Space")}){
-            if(testing || RegisterHotKey(handle,103,(uint)(0x4000+combo.Item1),32)){open=combo.Item2;break;}
-        }
+        string open=RegisterOpen();   // pc/features/Shortcuts.cs
         Hotkey.Text=talk;
         OpenBar.ToolTip=open==""?"Open the companion":"Open the companion ("+open+")";
         summon=open;
