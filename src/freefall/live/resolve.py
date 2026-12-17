@@ -301,7 +301,11 @@ LIST_MAX_LINES = 150
 LIST_MAX_CHARS = 6000
 LIST_NAME_CHARS = PROMPT_VALUE_CHARS  # 60
 LIST_KEEP = 5  # lists sent that a number is still looked up in
-LIST_ROLES = ACTIONABLE | INTERACTIVE  # worth acting on or reading
+# Worth acting on or reading. A document is the text area of an editor
+# (Notepad, Word) or a web page as a whole: one line, so the model knows a
+# place to type exists and can click into it. On the Windows runner Notepad's
+# list held its menus and status bar and nothing for the text area.
+LIST_ROLES = ACTIONABLE | INTERACTIVE | {"document"}
 KNOWN_FRESH_S = 1.5  # elements read by ax.query count as the screen now for this long
 
 
