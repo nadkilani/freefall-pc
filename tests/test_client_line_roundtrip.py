@@ -1,6 +1,7 @@
 """Every line the brain accepts and sends to a Rust client parses there to the same action.
 
-The brain sends a command's `raw` line (computer.commands); the Windows and
+The brain sends a command's `raw` line (computer.commands; a Backspace or
+Delete key line spelled out, dispatch.client_line); the Windows and
 Linux clients parse it again with clients/core/src/lines.rs. A line the
 brain checked and the client refuses, or reads as other coordinates, text
 or keys, would act differently from what the gate saw. This test renders
@@ -19,6 +20,7 @@ from pathlib import Path
 
 from freefall import instant
 from freefall.commands import Command, parse_line
+from freefall.server.dispatch import client_line
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "clients/core/tests/fixtures/brain_lines.json"
@@ -95,7 +97,7 @@ SPOKEN = [
 
 def expected(cmd: Command) -> dict:
     a = cmd.args
-    out: dict = {"line": cmd.raw, "verb": cmd.verb}
+    out: dict = {"line": client_line(cmd, "windows"), "verb": cmd.verb}
     if cmd.verb in {"move", "double", "click", "scroll"}:
         out["xy"] = [a["x"], a["y"]]
     if cmd.verb == "drag":

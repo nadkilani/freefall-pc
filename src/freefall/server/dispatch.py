@@ -248,6 +248,33 @@ def scripted(spec: str | None) -> bool:
     return (spec or "").partition(":")[0].strip().lower() in SCRIPTED_VENDORS
 
 
+# The brain's internal "delete" is Backspace (the macOS name), and a brain on
+# Windows reads a written "delete" as forward Delete. The Rust clients read
+# "delete" as Backspace whatever the brain's OS, so a key line is sent to
+# them with the two spelled out: what the gate checked is the key the client
+# presses (Shift+Delete deletes without the Recycle Bin on Windows). The
+# macOS app reads "delete" as the brain does and gets the line as written.
+_CLIENT_KEY_NAMES = {"delete": "backspace", "forwarddelete": "forwarddelete"}
+
+
+def client_line(cmd, platform: str) -> str:
+    """The line a client on `platform` gets: `cmd.raw`, except, for a client
+    that is not macOS, a press, hold or release of Backspace or forward
+    Delete, written with the key names the brain read
+    (`press shift+forwarddelete`, `hold backspace`)."""
+    if platform == "macos":
+        return cmd.raw
+    if cmd.verb == "press":
+        keys = cmd.args.get("keys") or []
+    elif cmd.verb in ("hold", "release"):
+        keys = [cmd.args.get("key")]
+    else:
+        return cmd.raw
+    if not any(k in _CLIENT_KEY_NAMES for k in keys):
+        return cmd.raw
+    return f"{cmd.verb} " + "+".join(_CLIENT_KEY_NAMES.get(k, k) for k in keys)
+
+
 class WireSink(Executor):
     def __init__(self, session, scripted=False):
         super().__init__(DryRunBackend(), session.clock)
@@ -284,7 +311,7 @@ class WireSink(Executor):
             await s.emit("ink.draw", shape="rect", params=cmd.args, color="#4285ff", ttl_ms=1200)
         item = dict(
             cmd_id=s.cmd_id,
-            line=cmd.raw,
+            line=client_line(cmd, resolve_platform(s.platform)),
             seq=frame.seq,
             frame_seq=frame.seq,
             mode=s.mode,
