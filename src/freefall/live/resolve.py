@@ -13,6 +13,7 @@ target and this module finds it.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import time
 from collections import deque
@@ -150,14 +151,37 @@ def describe(c: dict) -> str:
     return f"{c.get('role', '')} '{name}'".strip()
 
 
+_SYNONYM_GROUPS = (
+    {"close", "dismiss", "exit"},
+    {"setting", "preference", "option", "gear"},
+    {"search", "find", "filter"},
+    {"next", "continue", "proceed"},
+    {"back", "previou"},  # words("previous") -> "previou" (or "previous")
+    {"back", "previous"},
+    {"delete", "remove", "trash"},
+    {"edit", "rename", "modify"},
+    {"refresh", "reload"},
+    {"maximize", "fullscreen"},
+    {"minimize", "hide"},
+)
+_SYNONYMS: dict[str, set[str]] = {}
+for _group in _SYNONYM_GROUPS:
+    _stems = {w for raw in _group for w in words(raw)}
+    for _stem in _stems:
+        _SYNONYMS.setdefault(_stem, set()).update(_stems - {_stem})
+
+
 def score_candidate(target_words: list[str], roles: set[str] | None, c: dict) -> float:
     cw = set(words(candidate_text(c)))
     if not target_words:
         s = 0.6 if roles else 0.0
     else:
-        hit = sum(
-            1 for w in target_words if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if len(x) > 2)
-        )
+        hit = 0.0
+        for w in target_words:
+            if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if len(x) > 2):
+                hit += 1.0
+            elif _SYNONYMS.get(w, set()) & cw:
+                hit += 0.85
         s = hit / len(target_words)
     role = c.get("role", "")
     if roles:
@@ -509,11 +533,13 @@ class Resolver:
         self.frame = frame
         self.chooser = chooser  # a Decider; None disables the choice tier
         self.max_choices = max_choices
-        self.stats = {"ax": 0, "ax_known": 0, "ax_choice": 0, "grounder": 0, "miss": 0, "list": 0}
+        self.stats = {"ax": 0, "ax_known": 0, "ax_choice": 0, "grounder": 0, "grounder_cache": 0, "miss": 0, "list": 0}
         self.screen = ScreenList()
         # The newest elements an ax.query returned, and when (time.monotonic).
         self._seen: list[dict] | None = None
         self._seen_t = -1e9
+        # Frame-scoped grounding cache: (sha256(frame.jpeg), {normalized_target: (x, y)}).
+        self._ground_cache: tuple[bytes, dict[str, tuple[int, int]]] | None = None
 
     def _note(self, cands: list[dict] | None) -> None:
         if cands is not None:
@@ -663,12 +689,32 @@ class Resolver:
                 return self._found(c, "ax+choice", t0, 0.8)
         frame = self.frame()
         if self.grounder is not None and frame is not None:
+            digest = hashlib.sha256(frame.jpeg).digest()
+            key = " ".join(target.lower().split())
+            if self._ground_cache is not None and self._ground_cache[0] == digest:
+                cached = self._ground_cache[1].get(key)
+                if cached is not None:
+                    self.stats["grounder_cache"] += 1
+                    return Found(
+                        cached[0],
+                        cached[1],
+                        target,
+                        f"grounder-cache:{self.grounder.name}",
+                        (time.perf_counter() - t0) * 1000,
+                        0.7,
+                    )
+            else:
+                self._ground_cache = (digest, {})
             try:
                 async with asyncio.timeout(15):
                     pt = await self.grounder.locate(target, frame)
             except Exception:
                 pt = None
             if pt:
+                entries = self._ground_cache[1]
+                if len(entries) >= 64:
+                    entries.pop(next(iter(entries)))
+                entries[key] = pt
                 self.stats["grounder"] += 1
                 return Found(
                     pt[0], pt[1], target, f"grounder:{self.grounder.name}", (time.perf_counter() - t0) * 1000, 0.7
