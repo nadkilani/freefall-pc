@@ -123,6 +123,18 @@ static class Spoken {
         return running && Classify(words,confidence,false,true,out ignored)==Address.Stop;
     }
 
+    // Only complete, explicit pointing requests can refer to a numbered result.
+    // Never interpret a bare number, a click, or an approval as a choice.
+    public static int ControlNumber(string task){
+        if(String.IsNullOrEmpty(task) || task.Length>80)return 0;
+        string text=task.Trim().TrimEnd('.','!','?').ToLowerInvariant();
+        var m=Regex.Match(text,@"^(?:show me|point to|highlight)\s+(?:(?:number\s+|#\s*)(one|two|three|four|five|[1-5])|(?:the\s+)?(first|second|third|fourth|fifth)\s+(?:one|result|control))$");
+        if(!m.Success)return 0;
+        var numbers=new[]{"one","two","three","four","five","first","second","third","fourth","fifth"};
+        string number=m.Groups[1].Value+m.Groups[2].Value;
+        return number.Length==1?number[0]-'0':1+Array.IndexOf(numbers,number)%5;
+    }
+
     // The control name a partial asks for ("Jump Master find the Export button" gives
     // "Export button"), for a local, read-only lookup. Null when it asks for none.
     public static string PreviewName(string words){

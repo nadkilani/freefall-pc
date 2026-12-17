@@ -90,6 +90,11 @@ static class Program {
     };
 
     static void Main(){
+        Expect(Spoken.ControlNumber("Show me number two.")==2,"spoken number");
+        Expect(Spoken.ControlNumber("point to #4")==4,"typed number");
+        Expect(Spoken.ControlNumber("highlight the fifth one")==5,"ordinal");
+        foreach(var task in new[]{"2","click number two","approve the first one","show me number 6","show me number one then click it"})
+            Expect(Spoken.ControlNumber(task)==0,"ignore "+task);
         ClassifyTable();
         DecideTable();
         NothingApproves();

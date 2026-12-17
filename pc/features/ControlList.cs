@@ -18,6 +18,7 @@ partial class Desktop {
 
     void Init_ControlList(){
         Prompt.PreviewKeyDown+=PointByNumber;
+        AddRunCheck(PointSpokenChoice);
         AddDashboardCard(535,BuildControlList);
         AddCompanionCard(535,BuildControlList);
         TaskStarting+=plan=>{
@@ -81,7 +82,7 @@ partial class Desktop {
             bool visible=!listingControls && listedControls.Count>0;
             ((FrameworkElement)panel.Tag).Visibility=Show(visible);
             if(!visible)continue;
-            panel.Children.Add(Ui.FactLine("Choose a name to draft, or Ctrl + number to point"));
+            panel.Children.Add(Ui.FactLine("Say “show me number one” or use Ctrl + number"));
             int index=0;
             foreach(var item in listedControls){
                 string name=item.Key;
@@ -96,6 +97,18 @@ partial class Desktop {
                 panel.Children.Add(row);
             }
         }
+    }
+
+    string PointSpokenChoice(RunPlan plan){
+        if(plan.Live || plan.Vendor!=7)return null;
+        int n=Spoken.ControlNumber(plan.Task);
+        if(n==0)return null;
+        if(listingControls || !listExpiry.IsEnabled || listIdentity==null || listIdentity!=plan.Identity ||
+            n>listedControls.Count)return "That number isn’t in the current list. Try list controls again.";
+        plan.Task="Show me "+listedControls[n-1].Key;
+        plan.Mode=1;
+        SetMode(1);
+        return null;
     }
 
     async void PointByNumber(object sender,KeyEventArgs e){
@@ -133,7 +146,15 @@ partial class Desktop {
         if(controlLists[0].Children.Count!=2 || !(controlLists[0].Children[1] is DockPanel) ||
             ((DockPanel)controlLists[0].Children[1]).Children.Count!=2)
             throw new Exception("Missing control choice");
+        listIdentity="test";listExpiry.Start();
+        var plan=new RunPlan{Vendor=7,Mode=3,Identity="test",Task="show me number one"};
+        var priorMode=mode;
+        if(PointSpokenChoice(plan)!=null || plan.Mode!=1 || plan.Task!="Show me Save_as")
+            throw new Exception("Spoken choice did not point in Guide");
+        SetMode(priorMode);
         ClearControlList();
+        plan.Task="show me number one";
+        if(PointSpokenChoice(plan)==null)throw new Exception("A stale number was accepted");
         if(controlLists[0].Children.Count!=0)throw new Exception("Control choices remained");
         return Task.FromResult(true);
     }
