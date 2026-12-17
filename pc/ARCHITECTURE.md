@@ -58,8 +58,12 @@ Add a row when you add an op or a kind.
 | worker to UI | `mark` | `text` (label), `op` add/erase/clear, `shape` circle/box/step, `x`, `y`, `w`, `h`, `n`, `id`, `keep`, `seq` | A Guide mark in frame pixels | marks |
 | UI to worker | `marks` | `event` cleared/dismissed, `ids` | The person removed marks; told to the brain as a `draw.event` | marks |
 | worker to UI | `frames_held` | `text` | The client holds frames (a password field it cannot place, the shared app split across displays): a plain sentence; `text` empty once frames flow again | frame_mask (issue 17) |
+| worker to UI | `usage` | `call` (unique per request), `phase` start/end, `images`; at end `input_tokens`, `output_tokens` (null when the service did not report them), `complete`; `checks_uncounted` | One model request of the task, counts only. The UI counts each `call` once | usage (issue 15) |
+| worker to UI | `usage_limit` | `text`, `limit` requests/time | The usage limit was reached: the next model request was refused, queued steps are dropped, the task stops (`stopped` follows) | usage (issue 15) |
+| worker to UI | `video_start` | `start` | A video search read the player: where the video was before it moved it | video_search (issue 16) |
+| worker to UI | `video_moment` | `text`, `found`, `at` (seconds or null), `start`, `reason` | The search result: the video is paused at `at`, or back at `start` | video_search (issue 16) |
 
-Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Features add `decider decider_key model_speed pointer_url` (decisions.py), `base_url key_for` (endpoints.py), `setup_ping`, `app_notes`, `marks` and `time_limit` (seconds: 120, 300, 600, 900 or 1800; time_limit.py). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
+Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Features add `decider decider_key model_speed pointer_url` (decisions.py), `base_url key_for` (endpoints.py), `setup_ping`, `app_notes`, `marks`, `time_limit` (seconds: 120, 300, 600, 900 or 1800; time_limit.py), `exclude_apps` (frame_mask.py), `pace` (pace.py), `open_allowed` (review_open.py), `usage_budget` (usage.py: what is left of the usage limit, `{"requests": n|null, "seconds": s|null}`) and `video_search` (video_search.py: `{"what", "from", "to"}` or `{"seek"}`, Background only). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
 
 ## Where the 0.4.0 features live
 
@@ -88,6 +92,10 @@ One feature is one Python file and one C# file, both new:
 - `pc/freefall_pc/features/<name>.py`: imported at worker startup in sorted name order.
 - `pc/features/<Name>.cs`: a `partial class Desktop` part (plus your own classes). `Init_<Name>()` runs at startup; `Check_<Name>()` runs in the `--check` self-test.
 - `pc/tests/test_<name>.py`: its tests.
+
+### The task's model requests: `freefall_pc.model_calls`
+
+`model_calls.install(ctx)` (from `on_start`) wraps the model the brain builds for this task (it replaces `freefall.server.session.get_provider` in the worker process; a worker runs one task). It returns the task's `Calls`: `guards` (`fn(calls)` returns a reason to refuse the next request before it is sent; a guard that raises refuses), `observers` (`fn(record)`: counts only, at the start and end of each request) and `planner` (an async generator that writes the task's lines instead of the model; its lines still go through the parser, the gate and the client, and it asks the model through `Metered.request`, so guards and counts apply). Used by usage.py (#15) and video_search.py (#16). A separate decision model (decisions.py) is not wrapped.
 
 ### Python: `freefall_pc.hooks`
 
