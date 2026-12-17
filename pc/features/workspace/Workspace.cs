@@ -7,12 +7,14 @@ using System.Windows.Controls;
 
 partial class Desktop {
     void Init_Workspace(){
-        string lastReply=null;
+        string lastReply=null,replyIdentity=null;
         On("reply",e=>lastReply=e.Text);
-        TaskStarting+=delegate{lastReply=null;};
+        TaskStarting+=plan=>{lastReply=null;replyIdentity=plan.Identity;};
         HomeReset+=delegate{lastReply=null;};
         ConversationCleared+=delegate{lastReply=null;};
-        ScopeChanged+=delegate{lastReply=null;};
+        ScopeChanged+=delegate{
+            if(!listing && cfg.ScopeIdentity!=replyIdentity)lastReply=null;
+        };
         win.Closing+=(s,e)=>{
             if(!workspaceOpen)return;
             e.Cancel=true;
@@ -24,7 +26,9 @@ partial class Desktop {
             try{
                 workspaceOpen=true;
                 using(var book=new Notebook(Folder)){
-                    var room=new Workspace(this,book,lastReply);
+                    var index=Scope.SelectedIndex;
+                    var room=new Workspace(this,book,index>=0 && index<identities.Count &&
+                        identities[index]==replyIdentity?lastReply:null);
                     room.ShowDialog();
                 }
             }catch(Exception){Add("Issue","Could not open the workspace. Close other copies and check the data folder.");}

@@ -14,20 +14,27 @@ sealed partial class Notebook {
         public List<FileEdit> Files=new List<FileEdit>();
     }
     public sealed class FileEdit {
-        public string Path,When;
+        public string Path,When,Identity;
         public byte[] Before,After;
     }
     public FileEdit[] FileHistory(){return current.Files.ToArray();}
     public void ClearFiles(){Change(d=>d.Files.Clear(),true);}
-    public FileEdit WriteChecked(string path,byte[] expected,byte[] content){
+    public FileEdit WriteChecked(string path,string identity,byte[] expected,byte[] content){
         if(expected.SequenceEqual(content))throw new InvalidOperationException("The file already has this text.");
-        if(current.Files.Count>=20)throw new InvalidOperationException("Review and clear file history before another write.");
+        bool full=current.Files.Count>=20;
+        int inverse=full?current.Files.FindIndex(e=>e.Path==path && e.Identity==identity &&
+            e.After.SequenceEqual(expected) && e.Before.SequenceEqual(content)):-1;
+        if(full && inverse<0)throw new InvalidOperationException("File history is full.");
         LocalText.Decode(content);
         using(var file=LocalText.Open(path,true)){
+            if(LocalText.Identity(file,path)!=identity)throw new InvalidOperationException("The selected file was replaced.");
             var original=LocalText.Bytes(file);
             if(!original.SequenceEqual(expected))throw new InvalidOperationException("The file changed. Read it again before writing.");
-            var edit=new FileEdit{Path=path,When=DateTime.UtcNow.ToString("o"),Before=original,After=content};
-            Change(d=>d.Files.Insert(0,edit),true);
+            var edit=new FileEdit{Path=path,Identity=identity,When=DateTime.UtcNow.ToString("o"),Before=original,After=content};
+            Change(d=>{
+                if(inverse>=0)d.Files.RemoveAt(inverse);
+                d.Files.Insert(0,edit);
+            },true);
             try{Put(file,content);}
             catch(IOException){
                 Put(file,original);
@@ -54,6 +61,19 @@ static class LocalText {
     }
     [DllImport("kernel32.dll",SetLastError=true)]
     static extern bool GetFileInformationByHandle(SafeFileHandle file,out Info info);
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern uint GetFinalPathNameByHandle(SafeFileHandle file,StringBuilder name,uint length,uint flags);
+    public static string Identity(FileStream stream,string path){
+        var name=new StringBuilder(1024);
+        uint length=GetFinalPathNameByHandle(stream.SafeFileHandle,name,(uint)name.Capacity,0);
+        Info info;
+        if(length==0 || length>=name.Capacity ||
+            !String.Equals(name.ToString(),@"\\?\"+path,StringComparison.OrdinalIgnoreCase) ||
+            !GetFileInformationByHandle(stream.SafeFileHandle,out info) || info.Links!=1)
+            throw new IOException();
+        return String.Format("{0:X8}-{1:X8}-{2:X8}-{3:X8}-{4:X8}",info.Volume,info.IndexHigh,info.IndexLow,
+            info.CreatedHigh,info.CreatedLow);
+    }
     public static FileStream Open(string path,bool write){
         if(String.IsNullOrEmpty(path) || path.Length<4 || path[1]!=':' || path[2]!='\\' ||
             path.IndexOf(':',2)>=0 || !String.Equals(Path.GetFullPath(path),path,StringComparison.Ordinal) ||
@@ -64,9 +84,8 @@ static class LocalText {
         var stream=new FileStream(path,FileMode.Open,write?FileAccess.ReadWrite:FileAccess.Read,
             write?FileShare.None:FileShare.Read);
         try{
-            Info info;
-            if(!GetFileInformationByHandle(stream.SafeFileHandle,out info) || info.Links!=1 ||
-               stream.Length>MaxBytes || !stream.CanSeek)throw new IOException();
+            Identity(stream,path);
+            if(stream.Length>MaxBytes || !stream.CanSeek)throw new IOException();
             return stream;
         }catch{stream.Dispose();throw;}
     }
@@ -83,7 +102,10 @@ static class LocalText {
         return data;
     }
     public static byte[] Read(string path){
-        using(var f=Open(path,false)){var b=Bytes(f);Decode(b);return b;}
+        string id;return Read(path,out id);
+    }
+    public static byte[] Read(string path,out string id){
+        using(var f=Open(path,false)){id=Identity(f,path);var b=Bytes(f);Decode(b);return b;}
     }
     public static string Decode(byte[] data){
         if(data.Length>MaxBytes)throw new IOException();

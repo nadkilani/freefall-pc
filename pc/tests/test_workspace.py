@@ -140,32 +140,34 @@ def test_blank_lines_and_later_edits_of_substituted_text(tmp_path):
         steps.Steps.Add(Notebook.Step.Learn("A\r\n\r\nB","A\r\nHello {{input}}\r\nB"));
         steps.Steps.Add(Notebook.Step.Learn("Hello {{input}}","Dear {{input}}"));
         Expect(steps.Rehearse("A\r\n\r\nB","Ana")=="A\r\nDear Ana\r\nB");
+        Expect(steps.Steps.Last().Apply("Hello Ana\r\nOther Hello {{input}}","Ana")==
+            "Dear Ana\r\nOther Hello {{input}}");
     """)
 
 def test_file_checkpoint_conflicts_locks_and_restore(tmp_path):
     run_checks(tmp_path, r"""
         var name=Path.Combine(folder,"report.md");
         File.WriteAllText(name,"Résumé\nA\n",new System.Text.UTF8Encoding(true));
-        var start=LocalText.Read(name);
+        string id;var start=LocalText.Read(name,out id);
         var updated=LocalText.Encode("New\r\nline",start);
         Expect(updated[0]==239 && LocalText.Decode(updated)=="New\nline");
         using(var b=new Notebook(folder)){
             File.WriteAllText(name,"newer");
             bool refused=false;
-            try{b.WriteChecked(name,start,updated);}catch(InvalidOperationException){refused=true;}
+            try{b.WriteChecked(name,id,start,updated);}catch(InvalidOperationException){refused=true;}
             Expect(refused && File.ReadAllText(name)=="newer" && !b.FileHistory().Any());
             File.WriteAllBytes(name,start);
             using(var held=File.OpenRead(name)){
                 bool busy=false;
-                try{b.WriteChecked(name,start,updated);}catch(IOException){busy=true;}
+                try{b.WriteChecked(name,id,start,updated);}catch(IOException){busy=true;}
                 Expect(busy);
             }
-            b.WriteChecked(name,start,updated);
+            b.WriteChecked(name,id,start,updated);
             Expect(File.ReadAllBytes(name).SequenceEqual(updated));
         }
         using(var b=new Notebook(folder)){
             var old=b.FileHistory().Single();
-            b.WriteChecked(old.Path,old.After,old.Before);
+            b.WriteChecked(old.Path,old.Identity,old.After,old.Before);
             Expect(File.ReadAllBytes(name).SequenceEqual(start));
             Expect(b.FileHistory().Length==2);
             b.ClearFiles();
@@ -192,23 +194,23 @@ def test_disk_failure_blocks_the_write_and_interruption_preserves_recovery_text(
     run_checks(tmp_path, """
         var name=Path.Combine(folder,"report.txt");
         File.WriteAllText(name,"original");
-        var before=LocalText.Read(name);
+        string id;var before=LocalText.Read(name,out id);
         var after=LocalText.Encode("new report",before);
         using(var b=new Notebook(folder)){
             b.Save(null,"seed","seed");
             using(var held=File.OpenRead(Path.Combine(folder,"workspace.dat"))){
                 bool locked=false;
-                try{b.WriteChecked(name,before,after);}catch(IOException){locked=true;}
+                try{b.WriteChecked(name,id,before,after);}catch(IOException){locked=true;}
                 Expect(locked && File.ReadAllText(name)=="original" && !b.FileHistory().Any());
             }
-            b.WriteChecked(name,before,after);
+            b.WriteChecked(name,id,before,after);
         }
         File.WriteAllText(name,"new");
         using(var b=new Notebook(folder)){
             var item=b.FileHistory().Single();
             Expect(LocalText.Decode(item.Before)=="original");
             bool conflict=false;
-            try{b.WriteChecked(name,item.After,item.Before);}catch(InvalidOperationException){conflict=true;}
+            try{b.WriteChecked(name,item.Identity,item.After,item.Before);}catch(InvalidOperationException){conflict=true;}
             Expect(conflict && File.ReadAllText(name)=="new");
         }
     """)
@@ -237,5 +239,28 @@ def test_recall_is_explicit_refreshable_and_forgettable(tmp_path):
             var hits=SourceLine.Search(new[]{b,b+"missing"},"maya",false,out missed);
             Expect(hits.Length==1 && missed==1);
             Expect(File.ReadAllText(a).Contains("New version"));
+        }
+    """)
+
+def test_replaced_file_and_full_checkpoint_undo(tmp_path):
+    run_checks(tmp_path, """
+        string name=Path.Combine(folder,"draft.md"),id;
+        File.WriteAllText(name,"old");
+        var bytes=LocalText.Read(name,out id);
+        File.Move(name,name+".aside");
+        File.WriteAllBytes(name,bytes);
+        using(var b=new Notebook(folder)){
+            bool rejected=false;
+            try{b.WriteChecked(name,id,bytes,LocalText.Encode("unexpected",bytes));}
+            catch(InvalidOperationException){rejected=true;}
+            Expect(rejected && File.ReadAllText(name)=="old" && !b.FileHistory().Any());
+            bytes=LocalText.Read(name,out id);
+            for(int i=0;i<20;i++){
+                var after=LocalText.Encode("text "+i,bytes);
+                b.WriteChecked(name,id,bytes,after);bytes=after;
+            }
+            var last=b.FileHistory().First();
+            b.WriteChecked(name,id,last.After,last.Before);
+            Expect(File.ReadAllText(name)=="text 18" && b.FileHistory().Length==20);
         }
     """)

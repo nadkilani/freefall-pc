@@ -37,7 +37,16 @@ sealed partial class Notebook {
             if(Before==null)return replacement+text;
             if(!WholeLine && Before=="")return text+replacement;
             string target=Before.Replace("{{input}}",value);
-            if(target!=Before && text.Contains(Before))target=Before;
+            int match=Locate(text,target);
+            if(target!=Before){
+                int literal=Locate(text,Before);
+                if(literal>=0 && match>=0)throw new ArgumentException("Both example and filled lines are present.");
+                if(literal>=0){match=literal;target=Before;}
+            }
+            if(match<0)throw new ArgumentException("The original line is missing.");
+            return text.Substring(0,match)+replacement+text.Substring(match+target.Length);
+        }
+        static int Locate(string text,string target){
             int found=-1;
             for(int pos=0;pos<=text.Length;){
                 int i=text.IndexOf(target,pos,StringComparison.Ordinal);
@@ -49,8 +58,7 @@ sealed partial class Notebook {
                 }
                 pos=i+1;
             }
-            if(found<0)throw new ArgumentException("The original line is missing.");
-            return text.Substring(0,found)+replacement+text.Substring(found+target.Length);
+            return found;
         }
         public override string ToString(){
             if(Before==null)return "Add at the start\n"+After;

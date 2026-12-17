@@ -39,10 +39,12 @@ partial class Desktop {
             };
             reload();
             string imported=null,filename=null;
-            Action<string,byte[],byte[]> review=(file,before,after)=>{
+            Action<string,string,byte[],byte[]> review=(file,identity,before,after)=>{
                 if(before.SequenceEqual(after)){info.Text="The file already has this text.";return;}
+                if(String.IsNullOrWhiteSpace(LocalText.Decode(after)) &&
+                   !Confirm(view,"This would clear the visible contents of "+file+". Continue to the preview?"))return;
                 if(!Compare("Review file change",file,LocalText.Decode(before),file,LocalText.Decode(after),"Write file",view))return;
-                book.WriteChecked(file,before,after);
+                book.WriteChecked(file,identity,before,after);
                 reload();info.Text="File written and checked. The earlier text is in file history.";
             };
             Action<Action> attempt=action=>{
@@ -54,21 +56,22 @@ partial class Desktop {
                 var dialog=new OpenFileDialog{Filter="Documents|*.txt;*.md",CheckFileExists=true,
                     Title=write?"Choose the file to update":"Choose the file to read",DereferenceLinks=false};
                 if(dialog.ShowDialog(view)!=true)return;
-                var bytes=LocalText.Read(dialog.FileName);
-                if(write)review(dialog.FileName,bytes,LocalText.Encode(editor.Text,bytes));
+                string identity;
+                var bytes=LocalText.Read(dialog.FileName,out identity);
+                if(write)review(dialog.FileName,identity,bytes,LocalText.Encode(editor.Text,bytes));
                 else{filename=Path.GetFileName(dialog.FileName);imported=LocalText.Decode(bytes);view.Close();}
             });
             actionsRow.Children.Add(Ui.Secondary("Read into draft","Read into draft",delegate{choose(false);}));
             var writeButton=Ui.Secondary("Update from draft","Update from draft",delegate{choose(true);});
-            writeButton.IsEnabled=!String.IsNullOrWhiteSpace(editor.Text);
             actionsRow.Children.Add(writeButton);
             restore.Click+=delegate{attempt(delegate{
                 var item=saved[list.SelectedIndex];
-                var actual=LocalText.Read(item.Path);
-                if(!actual.SequenceEqual(item.After)){
+                string identity;
+                var actual=LocalText.Read(item.Path,out identity);
+                if(identity!=item.Identity || !actual.SequenceEqual(item.After)){
                     info.Text="The file no longer matches this version. Open the original as a draft to recover the earlier text.";return;
                 }
-                review(item.Path,actual,item.Before);
+                review(item.Path,identity,actual,item.Before);
             });};
             draft.Click+=delegate{
                 var item=saved[list.SelectedIndex];
