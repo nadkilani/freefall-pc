@@ -1046,3 +1046,33 @@ fn background_typing_goes_to_the_apps_text_control_when_nothing_has_focus() {
     assert_eq!(text_of(w.rich), "Hello");
     assert_eq!(text_of(w.read_only), "fixed");
 }
+
+/// The taskbar and the desktop belong to explorer.exe, as File Explorer's
+/// folder windows do: choosing File Explorer must share neither. They are
+/// never in the window list that Private capture, the element table, the
+/// target lookup and Background hit-testing read.
+#[test]
+fn the_taskbar_and_desktop_are_never_an_apps_windows() {
+    if !enabled() {
+        return;
+    }
+    use freefall_windows::winlist::is_shell_window;
+    win::init().unwrap();
+    let shell_here = win::probe::raw_windows()
+        .iter()
+        .any(|w| w.visible && is_shell_window(&w.class));
+    eprintln!("shell windows on this desktop: {shell_here}");
+    for (h, _) in win::probe::windows() {
+        let class = win::probe::class_name(win::probe::hwnd(h));
+        assert!(!is_shell_window(&class), "{class} is in the window list");
+    }
+    // With no folder window open, explorer binds nothing rather than the taskbar.
+    if let Ok(t) = win::find_target("explorer") {
+        let windows: Vec<String> = win::probe::windows()
+            .into_iter()
+            .filter(|(_, w)| w.owner == t)
+            .map(|(h, _)| win::probe::class_name(win::probe::hwnd(h)))
+            .collect();
+        assert!(windows.iter().all(|c| !is_shell_window(c)), "{windows:?}");
+    }
+}
