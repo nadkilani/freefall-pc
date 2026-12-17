@@ -5,6 +5,8 @@ import asyncio
 import pytest
 
 from freefall.config import Config
+from freefall.decide.fake import FakeDecider
+from freefall.decide.local import LocalDecider
 from freefall.providers.fake import FakeProvider
 from freefall.server.session import Session
 from freefall.types import Frame
@@ -30,6 +32,24 @@ def test_a_failed_verifier_check_does_not_reset_repeated_actions():
     assert result.status == "stuck" and result.turns == 3 and len(provider.calls) == 3
     feedback = provider.calls[2]["messages"][1].content
     assert "Verifier thinks" in feedback and "exactly the same actions" in feedback
+
+
+@pytest.mark.parametrize("verify_done", [True, False])
+@pytest.mark.parametrize(
+    "decider",
+    # 0.7 passes the final check but not the early one; the local decider's
+    # step_done is always 0.5, which passes the 0.5 done threshold.
+    [FakeDecider({"risk": 0, "step_done": 0.7}), LocalDecider()],
+    ids=["fake", "local"],
+)
+def test_done_cannot_claim_a_skipped_third_keypress(verify_done, decider):
+    press = "press right\n"
+    brain, _, backend, _ = _live(
+        [press, press, press + 'done "Pressed Right three times"\n'], decider=decider, verify_done=verify_done
+    )
+    result = asyncio.run(brain.run("Press Right exactly three times"))
+    assert [e.key for e in backend.posted if e.kind == "key_down"] == ["right", "right"]
+    assert result.status == "stuck" and "press right" in result.error
 
 
 def test_shorter_third_attempt_reports_only_the_skipped_prefix():

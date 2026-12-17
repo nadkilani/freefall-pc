@@ -2168,16 +2168,16 @@ class Brain:
         result.status, result.summary = "stopped", self.killswitch.reason or "stopped"
         return True
 
-    def _after_repeat(self, changes0: int | None, result: RunResult) -> bool:
-        """After a turn: update the repeat streak, warn on the first repeat.
-        True when the turn only tried to repeat itself again (every action
-        was skipped): the run is stuck. A repeat counts only when the screen
-        did not change during the turn: the same click on a wizard's Next, or
-        the same scroll down a page, that keeps changing the screen is making
+    def _track_repeats(self, changes0: int | None) -> None:
+        """After a turn: update the repeat streak, warn on the first repeat
+        (a turn whose actions were all skipped is stuck: `_run` checks that
+        before done). A repeat counts only when the screen did not change
+        during the turn: the same click on a wizard's Next, or the same
+        scroll down a page, that keeps changing the screen is making
         progress, not stuck."""
         acts = self._turn_actions
         if not acts:
-            return False  # a turn without actions (say, wait) neither repeats nor resets
+            return  # a turn without actions (say, wait) neither repeats nor resets
         # Counted, not timed: a changed frame pushed during the turn can carry
         # the same clock reading as the turn's start where the clock is coarse.
         moved = changes0 is not None and getattr(self.ring, "changes", changes0) > changes0
@@ -2187,17 +2187,12 @@ class Brain:
         else:
             self._repeat_streak = 0
         self._prev_actions = list(acts)
-        if len(self._repeat_blocked) == len(acts):
-            result.status = "stuck"
-            result.error = ("skipped a third attempt at the same actions: " + "; ".join(self._repeat_blocked))[:300]
-            return True
         if self._repeat_streak == 1:
             self.feedback.append(
                 "You wrote exactly the same actions as last turn: " + "; ".join(acts) + ". They did not finish "
                 "the task. Do something different, or say what is blocking you. The same actions again will be "
                 "skipped."
             )
-        return False
 
     async def _replan_watch(self, request_t: float) -> None:
         """Mid-stream stale-plan detection: an unexpected screen change (not
@@ -2631,6 +2626,12 @@ class Brain:
                 result.status, result.summary = "asked", self.said[-1]
                 self._log("asked", turn=turn, said=self.said[-1])
                 break
+            if self._turn_actions and len(self._repeat_blocked) == len(self._turn_actions):
+                # Every action of this turn was a skipped third copy: stuck,
+                # also when the turn wrote done (it claims what never ran).
+                result.status = "stuck"
+                result.error = ("skipped a third attempt at the same actions: " + "; ".join(self._repeat_blocked))[:300]
+                break
             if self._done_summary is not None:
                 summary = self._done_summary
                 if self._answered_only():
@@ -2652,9 +2653,8 @@ class Brain:
                         "effect. If the task was already complete before it, reply with done alone; "
                         "otherwise try another way."
                     )
-                    if self._after_repeat(changes0, result):
-                        break
                     if turn < self.cfg.max_turns:
+                        self._track_repeats(changes0)
                         self._done_summary = None
                         continue
                     result.status, result.summary = "unverified", summary
@@ -2681,11 +2681,9 @@ class Brain:
                     )
                     break
                 if p is not None and p < self.cfg.done_threshold:
-                    # Verification already waited for the screen. Count this
-                    # attempt before a retry, including a skipped last turn.
-                    if not self.cfg.dry_run and self._after_repeat(changes0, result):
-                        break
                     if not self.cfg.dry_run and turn < self.cfg.max_turns:
+                        # Verification already waited for the screen. Count this attempt.
+                        self._track_repeats(changes0)
                         self.print(f"not done yet: step_done p={p:.2f} < {self.cfg.done_threshold}, continuing")
                         self.feedback.append(
                             f"Verifier thinks the task is not done yet (p={p:.2f}). Check the screen and continue."
@@ -2706,8 +2704,7 @@ class Brain:
             await self._settle()
             if self._stop_wins(result):  # Esc twice during that wait, also after the last turn
                 break
-            if self._after_repeat(changes0, result):
-                break
+            self._track_repeats(changes0)
         result.turns = turn
         # Clocks still waiting for a screen change are not worth waiting for.
         for w in self._watchers:
