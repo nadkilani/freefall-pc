@@ -72,6 +72,23 @@ pub fn main() -> i32 {
             return 2;
         }
     };
+    #[cfg(not(feature = "fixture-gestures"))]
+    if std::env::var_os("FREEFALL_PC_GESTURE_HWND").is_some() {
+        return 2;
+    }
+    // An experimental build can take one authenticated fixture window.
+    // --mode drive is still rejected in the shared CLI, in every build.
+    #[cfg(feature = "fixture-gestures")]
+    let a = if std::env::var_os("FREEFALL_PC_GESTURE_HWND").is_some() {
+        if a.fake || a.mode != freefall_client_core::protocol::Mode::Background
+            || a.private.as_deref() != Some("freefall-fixture")
+            || std::env::var_os("FREEFALL_PC_TARGET").is_none()
+            || std::env::var_os("FREEFALL_PC_PROOFS").is_none()
+        {
+            return 2;
+        }
+        Args { mode: freefall_client_core::protocol::Mode::Drive, ..a }
+    } else { a };
     let print = |line: String| println!("{line}");
     let result = if a.fake {
         // --fake never starts a brain: it is the Start menu entry's check
@@ -140,7 +157,11 @@ fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         }
     }
     let backends = win::backends(target, a.mode == freefall_client_core::protocol::Mode::Background)?;
-    let monitor = win::monitor::Monitor::start()?;
+    let monitor = if a.mode == freefall_client_core::protocol::Mode::Background {
+        win::monitor::Monitor::scoped(target.ok_or("no_target_app")?.pid)?
+    } else {
+        win::monitor::Monitor::start()?
+    };
     let hooks = RunHooks {
         // Unused without --private (full screen binds nothing).
         target: target.unwrap_or(FAKE_TARGET),

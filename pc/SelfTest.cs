@@ -69,7 +69,7 @@ partial class Desktop {
         Button accept;
         var review=Approval("Find where this document is saved",Ui.Facts("Background","notepad · 4312","OpenAI gpt-4.1-mini"),
             "OpenAI will receive your task and the visible windows and controls of this app.\n\n"+
-            "Freefall will click and type in this app for this task only. Steps that need a separate approval are blocked.\n\n"+
+            "Freefall will click and type in this app for this task only. Sensitive steps require separate approval.\n\n"+
             "To stop, press Esc twice or use Stop. Esc may not work over an administrator window.","Share and act in notepad",out accept);
         review.Show();
         await Settle();
@@ -78,7 +78,26 @@ partial class Desktop {
             throw new Exception("The safe choice in the approval dialog is not the default bordered button");
         review.Close();
 
+        // The single-use review of one action (Session.cs): one filled button, and declining closes it.
+        var region=json.Deserialize<Dictionary<string,object>>("{\"region\":[110.0,120.0,440.0,200.0]}");
+        ReviewAction("Fixture","Send draft\n\nVisible fields\nrecipient@example.test","test",(System.Collections.IList)region["region"]);
+        await Settle();
+        string reviewName=Theme.Look+"-"+Theme.Current.Name+"-review";
+        Snapshot(reviewName,actionReview);
+        int reviewFilled=FindAll<Button>(actionReview).Count(b=>b.IsVisible && Ui.Filled(b));
+        if(reviewFilled!=1)throw new Exception(reviewName+": "+reviewFilled+" filled buttons in view, want 1");
+        Decide(false);
+        if(reviewing || challenge!=null || actionReview!=null)throw new Exception("Review did not close.");
+
         if(full){Mark(120,120,"Name");ClearMark();}
+
+        if(full){
+            // Pause stops the worker and keeps the task; Stop then discards it (Session.cs).
+            var running=Run();PauseOrResume();await running;
+            if(!paused || Busy)throw new Exception("Pause did not stop worker.");
+            Stop();
+            if(paused)throw new Exception("Paused stop failed.");
+        }
 
         if(full){
             await Run();

@@ -1,17 +1,18 @@
 """Generate stable per-user MSI components for the staged portable tree."""
+import sys
 from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid5
 from xml.etree.ElementTree import Element, SubElement as add, ElementTree
 
 root = Path(__file__).resolve().parent.parent
-stage = root / "dist/FreefallPC"
+stage = (Path(sys.argv[1]) if len(sys.argv)>1 else root / "dist") / "FreefallPC"
 upgrade = UUID("c2145f4b-62b7-4632-a697-0ede65f0ece5")
 def identifier(path, prefix):
     return prefix + sha256(str(path.relative_to(stage)).lower().encode()).hexdigest()[:28]
 
 wix = Element("Wix", xmlns="http://schemas.microsoft.com/wix/2006/wi")
-product = add(wix,"Product",Id="*",Name="Freefall PC",Language="1033",Version="0.3.0",
+product = add(wix,"Product",Id="*",Name="Freefall PC",Language="1033",Version="0.4.0",
               Manufacturer="Freefall PC local build",UpgradeCode=str(upgrade))
 add(product,"Package", InstallerVersion="500", Compressed="yes", InstallScope="perUser", InstallPrivileges="limited",Platform="x64")
 add(product,"MajorUpgrade",DowngradeErrorMessage="A newer Freefall PC is installed.")

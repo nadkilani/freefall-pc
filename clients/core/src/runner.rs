@@ -190,6 +190,12 @@ pub fn run_with_output(
     }
     let mut cfg = ClientConfig::new(client_name);
     cfg.mode = a.mode;
+    if a.mode == Mode::Drive {
+        if a.private.as_deref() != Some("freefall-fixture") || std::env::var_os("FREEFALL_PC_PROOFS").is_none() {
+            return Err("foreground unavailable".into());
+        }
+        cfg.drive_consent = true;
+    }
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
         let display = if cfg.platform.as_deref() == Some("windows") {
@@ -210,6 +216,9 @@ pub fn run_with_output(
     }
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
     let mut c = Client::new(cfg, t, backends);
+    if matches!(a.mode, Mode::Background | Mode::Drive) && client_name.starts_with("freefall-windows/") && !a.fake {
+        c.scoped_takeover();
+    }
     c.set_user_monitor(hooks.user_events);
     let created = c.start(Duration::from_secs(5))?;
     output(format!("session {} with {}", created.session, created.brain));
@@ -405,6 +414,8 @@ fn wait_for_task<T: Transport>(
 ) -> Result<(), String> {
     let mut end = RunEnd::new(text);
     let mut last_frame = Duration::ZERO;
+    let mut idle = 0;
+    let mut interval = c.refresh_interval(&mut idle);
     loop {
         let remaining = budget.saturating_sub(elapsed());
         if remaining.is_zero() {
@@ -429,8 +440,14 @@ fn wait_for_task<T: Transport>(
         if now >= budget {
             break;
         }
-        if now.saturating_sub(last_frame) >= Duration::from_secs(1) {
-            c.capture_once()?;
+        let due = if c.refresh_due { interval.min(Duration::from_millis(250)) } else { interval };
+        if now.saturating_sub(last_frame) >= due {
+            c.refresh_due = false;
+            interval = if c.capture_once()? {
+                c.refresh_interval(&mut idle)
+            } else {
+                Duration::from_secs(1)
+            };
             last_frame = elapsed();
         }
     }

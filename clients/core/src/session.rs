@@ -102,6 +102,8 @@ pub struct Client<T: Transport> {
     frames: VecDeque<(u32, Mapping)>,
     /// Captures in a row the OS failed; a frame sent resets it.
     capture_failures: u32,
+    pub(crate) refresh_due: bool,
+    observations: VecDeque<(u32, Vec<u8>, u32)>,
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
     last_table: Option<(Vec<AxElement>, [u32; 2])>,
@@ -113,6 +115,7 @@ pub struct Client<T: Transport> {
     wake: Option<Instant>,
     /// Results not sent yet.
     finished: Vec<CommandResult>,
+    scoped_takeover: bool,
     stopped: bool,
     /// The OS user-input monitor (low-level hooks on Windows), polled between
     /// brain messages and before every command, so takeover and Esc twice
@@ -142,6 +145,8 @@ impl<T: Transport> Client<T> {
             seq: 0,
             frames: VecDeque::new(),
             capture_failures: 0,
+            refresh_due: false,
+            observations: VecDeque::new(),
             guard,
             tables: VecDeque::new(),
             last_table: None,
@@ -150,6 +155,7 @@ impl<T: Transport> Client<T> {
             queue: VecDeque::new(),
             wake: None,
             finished: Vec::new(),
+            scoped_takeover: false,
             stopped: false,
             monitor: None,
             log: Vec::new(),
@@ -314,6 +320,10 @@ impl<T: Transport> Client<T> {
         }
         if let Some(target) = self.binding() {
             self.send_table(target, seq, plan.region, size)?;
+            self.observations.push_back((seq, frame.jpeg, self.table_serial));
+            while self.observations.len() > KEEP_FRAMES {
+                self.observations.pop_front();
+            }
         }
         Ok(true)
     }
@@ -327,6 +337,16 @@ impl<T: Transport> Client<T> {
         }
         self.log.push(format!("no frame: {why}"));
         Ok(false)
+    }
+
+    pub(crate) fn refresh_interval(&self, idle: &mut u32) -> Duration {
+        let mut recent = self.observations.iter().rev();
+        let Some((_, image, table)) = recent.next() else { return Duration::from_secs(1); };
+        let same = recent.next().is_some_and(|(_, before, prior)| image == before && prior == table);
+        *idle = if same { (*idle + 1).min(4) } else { 0 };
+        // No capture queue. At most four scheduled grabs/s and roughly 2 MiB/s.
+        let ms = [250, 350, 550, 900, 1500][*idle as usize];
+        Duration::from_millis(ms.max(image.len() as u64 / 2048))
     }
 
     fn send_table(&mut self, target: TargetBinding, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
@@ -480,6 +500,9 @@ impl<T: Transport> Client<T> {
                 self.wake = None;
             }
             let result = self.execute(&c);
+            if self.queue.is_empty() {
+                break; // A takeover during preflight already NACKed this command.
+            }
             self.finished.push(result);
             self.queue.pop_front();
         }
@@ -516,6 +539,32 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    // Re-read only the private surface. A missing observation, different layout,
+    // changed form value or replaced process invalidates a reviewed action.
+    fn recheck(&mut self, seq: u32) -> Result<(), String> {
+        let target = self.binding().ok_or("no_target_app")?;
+        self.b.capture.refresh();
+        let display = self.cfg.scope.display();
+        let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
+        let plan = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows())
+            .map_err(|_| "stale_target")?;
+        let (_, mapping) = self.frames.iter().find(|(n, _)| *n == seq).ok_or("stale_target")?;
+        let (_, jpeg, serial) = self.observations.iter().find(|(n, ..)| *n == seq).ok_or("stale_target")?;
+        if mapping.region != plan.region || *serial != self.table_serial {
+            return Err("stale_target".into());
+        }
+        let fresh = self.b.capture.grab(display, &plan)?;
+        if !self.guard.allow(fresh.owner, self.b.probe.as_ref()) || fresh.jpeg != *jpeg {
+            return Err("stale_target".into());
+        }
+        let tree = self.b.ax.tree(target, plan.region, mapping.frame)?;
+        let table = privacy::element_table(&tree, target, mapping.frame).0;
+        if self.last_table.as_ref() != Some(&(table, mapping.frame)) {
+            return Err("stale_target".into());
+        }
+        Ok(())
+    }
+
     fn run(&mut self, c: &WireCommand) -> Result<Value, String> {
         if self.stopped {
             return Err("bad_command: stopped by the user".into());
@@ -529,6 +578,13 @@ impl<T: Transport> Client<T> {
         }
         let target = self.binding();
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
+        if self.scoped_takeover && self.cfg.mode == Mode::Drive &&
+            !matches!(&line, Line::Click { button: lines::Button::Left, count: 1, .. } | Line::Drag { .. } | Line::Move { .. }) {
+            return Err("only a single left click, move or drag is enabled in the fixture".into());
+        }
+        if let Some(seq) = c.reviewed_seq {
+            self.recheck(seq)?;
+        }
         if line.is_element() {
             return self.run_element(c, &line);
         }
@@ -555,6 +611,10 @@ impl<T: Transport> Client<T> {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
             return Ok(json!({ "via": "dry-run", "planned": planned }));
         }
+        if target.is_some() && c.reviewed_seq.is_none() {
+            self.recheck(seq)?;
+        }
+        self.before_post()?;
         match self.b.input.post(&events, self.cfg.mode, target) {
             Ok(via) => Ok(json!({ "via": via })),
             Err(e) => {
@@ -644,6 +704,14 @@ impl<T: Transport> Client<T> {
         Err("bad_command: this client cannot open apps or folders yet".into())
     }
 
+    fn before_post(&mut self) -> Result<(), String> {
+        if self.scoped_takeover && self.poll_user()? != Decision::Ignore {
+            return Err("interrupted by user".into());
+        }
+        self.refresh_due = true;
+        Ok(())
+    }
+
     fn run_element(&mut self, c: &WireCommand, line: &Line) -> Result<Value, String> {
         let target = self.binding().ok_or("no_target_app")?;
         let r = c.element.as_ref().ok_or("bad_command: element line without a table")?;
@@ -658,6 +726,16 @@ impl<T: Transport> Client<T> {
         let el = table.iter().find(|e| e.n == Some(n)).cloned().ok_or("stale_target")?;
         // Re-read: the element must still be there with the same role, name and frame.
         let m = self.frames.back().map(|(_, m)| *m).ok_or("no_frame_mapping")?;
+        if self.scoped_takeover {
+            self.b.capture.refresh();
+            let display = self.cfg.scope.display();
+            let bounds = self.b.capture.display_bounds(display).ok_or("unknown display")?;
+            let plan = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows()).map_err(|_| "stale_target")?;
+            let planned = self.frames.iter().find(|(seq, _)| Some(*seq) == c.frame_seq).ok_or("stale_target")?;
+            if planned.1.region != plan.region || m.region != plan.region {
+                return Err("stale_target".into());
+            }
+        }
         let tree = self.b.ax.tree(target, m.region, m.frame)?;
         let (now, _) = privacy::element_table(&tree, target, m.frame);
         let same = |e: &AxElement| {
@@ -718,8 +796,14 @@ impl<T: Transport> Client<T> {
             };
             return Ok(json!({ "via": "dry-run", "planned": [format!("ax {verb} #{n}")], "element": read_back }));
         }
+        self.before_post()?;
         let via = self.b.ax.act(target, &current, &action)?;
         Ok(json!({ "via": via, "element": read_back }))
+    }
+
+    /// Enable only when the monitor filters user input to the bound process.
+    pub fn scoped_takeover(&mut self) {
+        self.scoped_takeover = true;
     }
 
     /// Feed one user input event from the OS monitor. Esc twice stops the
@@ -731,11 +815,17 @@ impl<T: Transport> Client<T> {
     /// in every mode. Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
         let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
-        let busy = interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty());
+        let busy = self.scoped_takeover || (interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty()));
         let d = self.arbiter.observe(e, busy);
         let scope = match d {
             Decision::Ignore => return Ok(d),
-            Decision::Interrupt => NackScope::UserInput,
+            Decision::Interrupt => {
+                // End this worker. A resume creates a fresh authenticated session.
+                if self.scoped_takeover {
+                    self.stopped = true;
+                }
+                NackScope::UserInput
+            },
             Decision::KillAll => {
                 self.stopped = true;
                 NackScope::Escape
@@ -795,6 +885,26 @@ impl<T: Transport> Drop for Client<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scoped_takeover_ends_worker_and_discards_queued_input() {
+        let (transport, _peer) = crate::transport::mem_pair();
+        let target = crate::runner::FAKE_TARGET;
+        let (b, h) = crate::fakes::backends(Some(target));
+        let mut cfg = ClientConfig::new("windows");
+        cfg.mode = Mode::Background;
+        cfg.scope = CaptureScope::Private { display: 1, binding: target, name: "Test".into() };
+        let mut client = Client::new(cfg, transport, b);
+        client.scoped_takeover();
+        let mut key = UserEvent { kind: safety::UserEventKind::KeyDown { escape: false }, tag: safety::EVENT_TAG, t: 1. };
+        assert_eq!(client.on_user_event(key).unwrap(), Decision::Ignore);
+        let cmd: WireCommand = serde_json::from_value(json!({"cmd_id":"next", "line":"press a"})).unwrap();
+        client.queue.push_back(cmd.clone());
+        key.tag = 0;
+        assert_eq!(client.on_user_event(key).unwrap(), Decision::Interrupt);
+        assert!(client.stopped() && client.queue.is_empty());
+        assert!(client.run(&cmd).is_err() && h.posted.borrow().is_empty());
+    }
 
     #[test]
     fn a_refusal_hint_needs_one_unambiguous_input_family() {

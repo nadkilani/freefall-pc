@@ -26,6 +26,7 @@ class TaskContext:
         self.stopping = False
         self.outcome = None
         self.activity = None  # the Activity of the client's connection, once it connected
+        self.hub = None       # the brain (freefall.server.Hub) of this task, once it started
         self._stop_handlers = []
         self._pending = []    # messages for the brain sent before the client connected
 

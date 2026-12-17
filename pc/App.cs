@@ -28,6 +28,9 @@ partial class Desktop {
     static readonly string[] Modes = {"dry-run","guide","background"};
     static readonly string LoginLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),"Freefall PC.lnk");
     bool closing;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+    CheckBox gestures;
+    Window consentWindow;
     static EventWaitHandle wake;
     static Mutex unique;
     Profile cfg = new Profile();
@@ -45,7 +48,7 @@ partial class Desktop {
     string Current { get {return Names[cfg.Vendor];} }
 
     [STAThread] static int Main(string[] args) {
-        bool test = args.Contains("--check") || args.Contains("--check-voice");
+        bool test = args.Contains("--check-live") || args.Contains("--check") || args.Contains("--check-voice");
         try {
             if(!test) {
                 bool first;
@@ -61,6 +64,9 @@ partial class Desktop {
             if (test) {
                 d.win.Dispatcher.BeginInvoke(new Action(async delegate {
                     try {
+                        if(args.Contains("--check-live")){
+                            await d.CheckLive();app.Shutdown(0);return;
+                        }
                         if(args.Contains("--check-voice")){
                             await d.CheckVoice();
                             app.Shutdown(0);return;
@@ -122,7 +128,7 @@ partial class Desktop {
         Save.Click += delegate { Store(); };
         Cancel.Click += delegate { Back(); };
         Prompt.TextChanged += delegate { Hint.Visibility=Show(Prompt.Text.Length==0);SyncDraft(); };
-        Go.Click += async delegate { if(Busy) Stop(); else await Run(); };
+        Go.Click += async delegate { if(Busy || paused) Stop(); else await Run(); };
         win.PreviewKeyDown += async (s,e)=>{
             if(e.Key==System.Windows.Input.Key.Enter && System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control && !Busy && Home.IsVisible){
                 e.Handled=true; await Run();
@@ -172,14 +178,15 @@ partial class Desktop {
         Go.ToolTip="Ctrl + Enter";
     }
     // Live: the status line, its dot and the Stop button take the signal colour. Nothing else does.
-    bool live, activity;
+    // (`live` is the hands-free session, HandsFree.cs.)
+    bool taskLive, activity;
     // "Clear activity" is there only when there is activity and no task is running.
-    void ShowClear(){Clear.Visibility=Show(activity && !live);}
+    void ShowClear(){Clear.Visibility=Show(activity && !taskLive);}
     void SetLive(bool on){
-        live=on;ShowClear();
-        Ui.Role(Go,live?Ui.RoleLive:Ui.RolePrimary);
-        Ui.Paint(Dot,Shape.FillProperty,live?Token.Signal:Token.InkFaint);
-        Ui.Paint(Status,TextBlock.ForegroundProperty,live?Token.Signal:Token.InkSoft);
+        taskLive=on;ShowClear();
+        Ui.Role(Go,taskLive?Ui.RoleLive:Ui.RolePrimary);
+        Ui.Paint(Dot,Shape.FillProperty,taskLive?Token.Signal:Token.InkFaint);
+        Ui.Paint(Status,TextBlock.ForegroundProperty,taskLive?Token.Signal:Token.InkSoft);
     }
     void Back(){
         Secret.Clear(); Prefs.Visibility=Visibility.Collapsed; Home.Visibility=Visibility.Visible;
@@ -265,7 +272,7 @@ partial class Desktop {
         ClearMark();
     }
     void NewChat(){
-        if(Busy)return;
+        if(Busy || paused)return;
         Forget(); Prompt.Clear(); Feed.Children.Clear();activity=false;ShowClear();Silence();UpdateFloat();
     }
     // The approval dialog: what will be done and to which app as a fact line, the
@@ -284,6 +291,13 @@ partial class Desktop {
         stack.Children.Add(new ScrollViewer{MaxHeight=Theme.TaskMax,Content=request,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=Theme.NoteGap});
         var text=Ui.Text(disclosure,Theme.Body,Token.Ink);text.TextWrapping=TextWrapping.Wrap;text.TextTrimming=TextTrimming.None;text.Margin=Theme.Above;
         stack.Children.Add(text);
+        gestures=null;
+#if GESTURE_TEST
+        if(mode==2 && (cfg.Vendor==5 || cfg.Vendor==6) && Scope.SelectedIndex>0 && Scope.SelectedItem.ToString().StartsWith("freefall-fixture ")){
+            gestures=Ui.Toggle("Allow real pointer clicks and drags in this test window once");gestures.Margin=Theme.Above;
+            stack.Children.Add(gestures);
+        }
+#endif
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=Theme.ActionsRow};
         var cancel=Ui.Secondary("Don't start","Don't start this task",delegate{review.DialogResult=false;});
         cancel.IsCancel=true;cancel.IsDefault=true;cancel.Margin=Theme.After;
@@ -294,14 +308,24 @@ partial class Desktop {
     }
     bool ApproveTask(string task,string facts,string disclosure,string allow){
         Button accept;
-        return Approval(task,facts,disclosure,allow,out accept).ShowDialog()==true;
+        var review=Approval(task,facts,disclosure,allow,out accept);
+        // Ending hands-free closes a pending approval (HandsFree.cs, Disconnect).
+        consentWindow=review;
+        try{return review.ShowDialog()==true;}finally{consentWindow=null;}
+    }
+    // Stop: ends hands-free listening, discards a paused task, or stops the running one.
+    void Stop(){
+        if(live){Disconnect("");return;}
+        paused=false;
+        if(!Busy){cancelled=true;Status.Text="Stopped";response="";PauseState();return;}
+        StopWorker();
     }
     // Ask the worker to stop (control op "stop"); kill it if it is still running
     // 1.5 s later. Closing the app kills at once. Killing stays the fallback in every path.
-    void Stop(){
+    void StopWorker(){
         var w=worker;
         if(w==null)return;
-        cancelled=true;
+        cancelled=true;DismissReview();
         if(closing || !Send("stop")){Kill(w);return;}
         var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(1500)};
         timer.Tick+=delegate{timer.Stop();if(worker==w)Kill(w);};
@@ -316,11 +340,15 @@ partial class Desktop {
         On("summary",e=>Add(mode==0?"Preview":"Result",Friendly(e.Text)));
         On("reply",e=>{Add("Freefall",e.Text);if(cfg.Speak)ReadAloud(e.Text);});
         On("point",e=>{if(!Demo && cfg.Marks)Mark((int)e.Data["x"],(int)e.Data["y"],e.Text);});
-        On("error",e=>{failed=true;Add("Issue",e.Text);});
+        On("error",e=>{failed=true;Add("Issue",e.Text.Contains("stale_target")?"The screen or control changed. Check the app and try again.":e.Text);});
         On("stopped",e=>{cancelled=true;});
         On("done",e=>{finished=true;});
     }
-    async Task Run(){
+    async Task Run(bool resume=false){
+        if(paused && !resume)return;
+        bool inSession=live;
+        if(live && !ScopeAlive()){Disconnect("Select the app again.");return;}
+        disconnected=false;
         if(Busy || speech!=null || reviewing || replacing)return;
         var task=Prompt.Text.Trim();
         if(Demo && task=="")task="Show a simulated example";
@@ -340,12 +368,17 @@ partial class Desktop {
         if(task==""){Prompt.Focus();return;}
         string keyScope=cfg.Vendor+"|"+cfg.Models[cfg.Vendor]+"|"+identities[index];
         string prior=cfg.Vendor!=7 && keyScope==identityKey && (DateTime.UtcNow-previousAt).TotalMinutes<10?previous:"";
-        if(!Demo){
+        if(resume){
+            prior=("Interrupted. Inspect the current screen. Preserve manual edits. Do not repeat acknowledged actions. If uncertain, ask. Completed steps: "+completed+"\n"+prior);
+            prior=prior.Substring(0,Math.Min(1250,prior.Length));
+        }
+        // A hands-free request in Guide or Dry run was approved when the session started.
+        if(!Demo && (!live || mode==2 || resume)){
             if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
             string shown=scope.Replace("   ·   "," · ");
             // The fact line names the mode, the app (with its process number) and the model; the sentences do not repeat them.
             string message=Current+" will receive your task and "+(index==0?"screenshots of your whole primary screen.":"the visible windows and controls of this app.")+
-             "\n\n"+(mode==2?"Freefall will click and type in this app for this task only. Steps that need a separate approval are blocked.":"Freefall will not click or type.")+
+             "\n\n"+(mode==2?"Freefall will click and type in this app for this task only. Sensitive steps require separate approval.":"Freefall will not click or type.")+
              "\n\nTo stop, press Esc twice or use Stop. Esc may not work over an administrator window.";
             if(cfg.Vendor==7)message="Freefall will read the visible windows and controls of this app on this PC. No model or network is used.\n\n"+
                 (mode==2?"This command will act in this app.":"No input will be sent.");
@@ -363,6 +396,21 @@ partial class Desktop {
                 if(!ApproveTask(task,facts,message,allow))return;
             }finally{reviewing=false;}
         }
+        if(inSession && (!live || !ScopeAlive()))return;
+        long gesture=0;
+        if(!inSession && !Demo && gestures!=null && gestures.IsChecked==true){
+            try{
+                using(var p=Process.GetProcessById(Int32.Parse(identities[index].Split('-')[0]))){
+                    var hwnd=p.MainWindowHandle;
+                    if(p.Id+"-"+p.StartTime.ToFileTimeUtc()!=identities[index] || hwnd==IntPtr.Zero || !SetForegroundWindow(hwnd))
+                        throw new Exception("Unable to focus the test window.");
+                    gesture=hwnd.ToInt64();
+                }
+            }catch(Exception ex){Add("Issue",ex.Message);return;}
+        }
+        paused=false;
+        if(!resume)completed="";
+        runScope=scope;
         int runEpoch=epoch;
         currentTask=task;lastError=response=answer="";Prompt.Clear();
         if(prior==""){Feed.Children.Clear();activity=false;}
@@ -379,11 +427,12 @@ partial class Desktop {
         try{
             var fields=new Dictionary<string,object>{{"vendor",Vendors[cfg.Vendor]},{"model",cfg.Models[cfg.Vendor]},{"key",cfg.Keys[cfg.Vendor]},
                 {"task",task},{"context",prior},{"instructions",cfg.Instructions},{"desktop",true},{"mode",Modes[mode]},{"app",name},
-                {"identity",identities[index]},{"approved",true}};
+                {"identity",identities[index]},{"approved",true},{"gesture",gesture}};
             foreach(var fill in requestHooks)fill(plan,fields);
             var request=json.Serialize(fields);
+            if(live){CancelPreview();dispatchAt=speechClock.ElapsedMilliseconds;}
             using(worker=Process.Start(start)){
-                if(Floating)Expand(false);else UpdateFloat();
+                PauseState();if(Floating)Expand(false);else UpdateFloat();
                 var errors=worker.StandardError.ReadToEndAsync();
                 var bytes=Encoding.UTF8.GetBytes(request+"\n");
                 worker.StandardInput.BaseStream.Write(bytes,0,bytes.Length); worker.StandardInput.BaseStream.Flush();
@@ -397,7 +446,7 @@ partial class Desktop {
             }
         }catch(Exception e){if(!cancelled && epoch==runEpoch){failed=true;Add("Issue",e.Message);}}
         finally{
-            worker=null;
+            DismissReview();worker=null;
             if(!Demo && !failed && epoch==runEpoch && (finished || replacing)){
                 string turn="User request ("+Modes[mode]+"): "+task.Substring(0,Math.Min(task.Length,250))+
                     "\nPrevious result: "+(cancelled?"Interrupted. Check current screen.":answer.Substring(0,Math.Min(answer.Length,300)));
@@ -408,10 +457,18 @@ partial class Desktop {
             if(failed && Prompt.Text=="")Prompt.Text=task;
             if(Floating && !replacing)Expand(true);
             Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=true;
-            SetLive(false);SetMode(mode);
+            SetLive(false);if(!paused)SetMode(mode);
             Status.Text=Ui.Facts(cancelled?"Stopped":failed?"Problem, see above":"Finished","Nothing shared");
-            UpdateFloat();
-            Raise(TaskEnded,new TaskResult{Task=task,Mode=mode,Answer=answer,Outcome=cancelled?"stopped":failed?"failed":finished?"done":"failed"});
+            if(live && (failed || cancelled || paused)){
+                bool keepPause=paused;
+                if(keepPause)paused=false;
+                Disconnect(failed?"Voice ended. Check the activity.":"");
+                paused=keepPause;
+            }
+            // Before PauseState, which clears the outcome flags of a paused task.
+            var ended=new TaskResult{Task=task,Mode=mode,Answer=answer,Outcome=cancelled?"stopped":failed?"failed":finished?"done":"failed"};
+            PauseState();
+            Raise(TaskEnded,ended);
         }
     }
 }

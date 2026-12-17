@@ -40,8 +40,26 @@ Add a row when you add an op or a kind.
 | worker to UI | `error` | `text` | Something failed; shown as an Issue | core |
 | worker to UI | `stopped` | `text` | The task was stopped (Stop, Esc twice) | core |
 | worker to UI | `done` | `text` | The task finished | core |
+| UI to worker | `review` | `id`, `approve` | The answer to one open review challenge. Unknown, repeated and late answers are ignored | review (issue 1) |
+| worker to UI | `review` | `text`, `id`, `region` | Ask to allow one sensitive step once: the step and visible field values, the app's screen region | review (issue 1) |
+| worker to UI | `dismiss` | `id` | Close that review window (answered or expired after 45 s) | review (issue 1) |
+| worker to UI | `paused` | | The user took over the selected app; the client ended. The UI offers Resume | pause (issue 2) |
+| worker to UI | `completed` | `text` | A step the client acknowledged; Resume passes these to the next task | pause (issue 2) |
+| worker to UI | `preview` | `text` | A pointer gesture about to run (fixture-only development builds) | gesture (issue 10) |
 
-Request fields today: `vendor model key task context instructions desktop mode app identity approved`. Any other field is refused unless a Python feature declares it with `hooks.request_field`.
+Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
+
+## Where the 0.4.0 features live
+
+| Issue | UI (pc/) | Worker (pc/freefall_pc/) | Native client (clients/) |
+|---|---|---|---|
+| 1 single-use review | `Session.cs` (`ReviewAction`, `Decide`) | `features/review.py` | `core/src/session.rs` `Client::recheck` (`reviewed_seq`); `protocol` `WireCommand.reviewed_seq` |
+| 2 pause on takeover | `Session.cs` (`PauseOrResume`, `PauseState`), `App.cs` `Run(resume)`, `Native.cs` Esc twice while paused | `features/pause.py` | `session.rs` `scoped_takeover`, `windows/src/win/monitor.rs` `Monitor::scoped` |
+| 3 hands-free | `HandsFree.cs` | (a normal task per request) | |
+| 4 directed speech, playback guard | `HandsFree.cs` (`Classify`, `CheckPlayback`), `Playback.cs` | | |
+| 5 early preparation | `Preparation.cs` | | |
+| 6 adaptive refresh, stale recheck | `App.cs` (`stale_target` message) | `activity.py` (`stale`: no summary) | `runner.rs` `wait_for_task`, `session.rs` `refresh_interval`, `before_post`, `recheck` |
+| 10 fixture-only gestures | `App.cs` (`#if GESTURE_TEST`, `ui.ps1 -GestureTest`) | `request.py`, `worker.py`, `features/gesture.py` | `windows` feature `fixture-gestures`, `runner.rs`, `win/input.rs` `drive` |
 
 ## Adding a feature
 

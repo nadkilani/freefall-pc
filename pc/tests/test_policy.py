@@ -10,7 +10,8 @@ import unittest
 from unittest import mock
 
 _pc = Path(__file__).resolve().parents[1]
-_runtime = _pc.parent / "dist/FreefallPC/runtime"
+# verify.ps1 -Channel sets PC_STAGE to the staged build's folder (an absolute path).
+_runtime = _pc.parent / "dist" / os.getenv("PC_STAGE", "FreefallPC") / "runtime"
 if __name__ == "__main__" and (_runtime / "freefall_pc").is_dir():
     sys.path.insert(0, str(_runtime))  # the packaged copy
 else:
@@ -47,6 +48,8 @@ class DesktopPolicy(Isolated):
 
     def test_actions(self):
         self.reject(mode="drive")
+        self.reject(mode="background", gesture=42, desktop=True, app="notepad", identity="123-456")
+        self.reject(mode="background", gesture=42, app="freefall-fixture", identity="123-456")
         self.reject(mode="background")
         self.reject(mode="background",app="notepad")
         cfg=configure(self.req | dict(mode="background",app="notepad",identity="123-456"))
@@ -55,6 +58,17 @@ class DesktopPolicy(Isolated):
         self.assertFalse(cfg.dry_run)
         for mode in ("dry-run", "guide"):
             self.assertTrue(configure(self.req | dict(mode=mode)).dry_run)
+
+    def test_gestures_only_for_the_fixture_with_a_local_model(self):
+        fixture = dict(mode="background", desktop=True, app="freefall-fixture", identity="123-456")
+        configure(self.req | fixture | dict(gesture=42))  # a local model, the fixture, the desktop
+        configure(self.req | dict(gesture=0))             # every desktop request sends 0
+        self.reject(**fixture, gesture=42, vendor="openai", key="k")
+        self.reject(**fixture | dict(mode="guide"), gesture=42)
+        self.reject(**fixture | dict(desktop="yes"), gesture=42)
+        self.reject(**fixture, gesture=True)
+        self.reject(**fixture, gesture="42")
+        self.reject(**fixture, gesture=-1)
 
     def test_demo(self):
         self.reject(vendor="fake",app="notepad")

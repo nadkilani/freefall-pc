@@ -1,4 +1,4 @@
-# Freefall PC • 0.3.0 • Windows 11 x64
+# Freefall PC • 0.4.0 • Windows 11 x64
 
 This is a local Windows build based on Freefall 4ddb9ab. It is unsigned. Use the build you trust and keep Windows protections enabled.
 
@@ -9,7 +9,7 @@ This is a local Windows build based on Freefall 4ddb9ab. It is unsigned. Use the
 3. Click **Offline demo** or the gear. For simple offline tasks, choose **Local commands**. For flexible language and visual reasoning, choose OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama or LM Studio. Replace the suggested ID with a vision-capable model that your account or server actually serves. Hosted models need their own API key and may incur charges. A ChatGPT subscription alone is insufficient. Local servers use localhost on port 11434 for Ollama or 1234 for LM Studio.
 4. Open a nonsensitive app, click refresh, and select its process. The number is the process ID. Private sharing can include all visible windows belonging to that process. If another instance is in front, bring the selected instance forward and refresh. Windows Terminal is excluded. Primary screen shares the entire main display including other applications.
 5. Start with **Dry run** and a request like “Find the Name field and show me the steps to fill it.” Review the sharing dialog. Real sessions can send screen images, accessible text and your prompt to your chosen provider even during preview. Avoid sensitive windows. Password values are filtered from accessibility data, but visible secrets can still appear in pixels.
-6. **Guide** explains without input. Suggested points on the primary display can show temporary arrows. **Background** can type and activate controls without moving your mouse. It requires one selected app and explicit permission for each task. The safety gate declines steps needing further confirmation. Test in disposable documents. The gate cannot guarantee every model action is safe.
+6. **Guide** explains without input. Suggested points on the primary display can show temporary arrows. **Background** can type and activate controls without moving your mouse. It requires one selected app and explicit permission for each task. When the safety gate requests confirmation, check the action and visible fields against the app. Choose Allow once, Decline or Stop task. A changed screen or an expired review requires a fresh request. Test in disposable documents. The gate cannot guarantee every model action is safe.
 
 ## The floating companion
 
@@ -25,6 +25,16 @@ Click **Open companion** or press **Ctrl + Space** to bring up the orb. Hover ov
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Freefall’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.
 
+## Hands-free requests
+
+Open the companion, select one app, choose Guide or Dry run and click **Hands-free**. Review the provider and sharing details. Say “Freefall, show me Name” and wait for the reply before the next request. Background requires an extra review for each task. The session expires after ten minutes. **Mute** closes speech input and leaves typing available. **End** stops the task and microphone. Hiding the companion, leaving it for the dashboard, losing the target, locking the PC or a failed session ends listening. Starting again requires a new opt-in.
+
+Windows English speech recognition runs locally. The provider gets accepted requests and the selected app’s screen and controls. Hosting charges can apply. No microphone audio goes to the provider. While speaking, a stable named-control request can show a local accessibility preview. Only a final request can start a worker. Playback on the default output suppresses new spoken requests. “Freefall stop” and “Freefall mute” remain available. Anyone within earshot can use the wake phrase. Use push-to-talk around other voices or audio playing on another device.
+
+## Pause and resume
+
+Click **Pause** during Background, or click, scroll or type directly in the target app. The worker exits, dropping queued input and stopping screen sharing. **Resume** requests fresh approval and starts again with the same process identity, current screen and recent acknowledged steps. Review any changes that happened before the pause. A model can still repeat a step. **Stop** discards the paused request. Already completed changes stay in place.
+
 ## Controls
 
 - Ctrl + Enter runs your request. Press Stop, use the tray menu, or press Esc twice during a real task. The Esc shortcut can fail while an elevated window has focus. Use Stop in that case.
@@ -34,7 +44,7 @@ Choose Local commands, save, and pick one running app. This mode requires no mod
 
 ## Limits
 
-This edition keeps unrestricted Drive disabled. It supports brief pointer highlights on display 1. Full drawing tools, persistent conversations and continuous Live audio are outside this build. App compatibility depends on Windows capture, permissions, UI Automation and monitor layout. Never run as administrator just to control another window. Hosted models, physical microphone input and mixed-DPI layouts require separate verification.
+This edition keeps unrestricted Drive disabled. It supports brief pointer highlights on display 1. Full drawing tools, persistent conversations and provider streaming audio are outside this build. App compatibility depends on Windows capture, permissions, UI Automation and monitor layout. Never run as administrator just to control another window. Hosted models, physical microphone input and mixed-DPI layouts require separate verification.
 
 ## Developer rebuild
 
@@ -45,4 +55,6 @@ Use PowerShell 7 in the checkout root, Git, Python 3.11+ with pip, a recent Rust
     ./pc/package.ps1
     ./pc/verify.ps1 -Fixture
 
-The output is under dist. The installer is per user. For another local build with the same MSI version, uninstall the old one first. Check SHA256SUMS.txt against Get-FileHash for file integrity. Omit -Fixture to skip the temporary window test. On a PC with English Windows speech installed, run FreefallPC.exe --check-voice from a writable test folder to transcribe synthetic speech into voice-check.txt without activating a microphone. See PLAN.md for the release gates.
+The output is under dist. The installer is per user. For another local build with the same MSI version, uninstall the old one first. Check SHA256SUMS.txt against Get-FileHash for file integrity. Omit -Fixture to skip the temporary window test. On a PC with English Windows speech installed, run FreefallPC.exe --check-voice from a writable test folder to transcribe synthetic speech into voice-check.txt without activating a microphone. Run FreefallPC.exe --check-live to test addressed speech, playback suppression, muted typing and late partial results with synthetic input. This test requires a default Windows audio output. The screen benchmark accepts two native executable paths, for example, runtime/python.exe -I -B pc/bench_screen.py OLD.exe NEW.exe from an appropriately staged checkout.
+
+Foreground input remains unavailable in normal packages. Only development builds with the Rust feature fixture-gestures and the UI switch -GestureTest can request a move, left click or drag in freefall-fixture. Keep this test confined to a disposable isolated desktop. Verify loss of focus, cancellation, emergency stop, interruption, secure UI rejection and worker termination before considering broader access.

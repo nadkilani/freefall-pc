@@ -1,9 +1,11 @@
 # Add -Fixture to test private capture and background actions in a disposable Win32 window.
 # -Look B or -Look C only runs the portable app's --check self-test in that look
 # (FREEFALL_PC_LOOK, pc/DESIGN.md section 9), for its snapshots; the default run renders look A.
-param([switch]$Fixture,[string]$Look='')
+# -Channel NAME checks the build packaged with package.ps1 -Channel NAME (under dist\NAME).
+param([switch]$Fixture,[string]$Look='',[ValidatePattern("^[a-zA-Z0-9_-]+$")][string]$Channel="main")
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot "..")
+$outDir=if($Channel -eq "main"){"$PWD\dist"}else{"$PWD\dist\$Channel"}
 # Runs FreefallPC.exe --check with $dir as the working folder: snapshots and check.log land there.
 function Test-App($dir,$what){
     $exe=@(Get-ChildItem $dir -Recurse -Filter FreefallPC.exe)
@@ -18,7 +20,7 @@ if($Look){
     $test="$PWD\.tools\verify-$([guid]::NewGuid().ToString('N').Substring(0,6))"
     New-Item -Path $test -ItemType Directory | Out-Null
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\FreefallPC-Portable-x64.zip","$test\$Look")
+    [IO.Compression.ZipFile]::ExtractToDirectory("$outDir\FreefallPC-Portable-x64.zip","$test\$Look")
     $env:FREEFALL_PC_LOOK=$Look
     try { Test-App "$test\$Look" "look $Look" } finally { Remove-Item Env:FREEFALL_PC_LOOK -ErrorAction SilentlyContinue }
     return
@@ -29,7 +31,8 @@ if(Test-Path .tools/cargo/bin/cargo.exe) {
 }
 cargo test --locked --manifest-path clients/Cargo.toml -p freefall-windows -p freefall-client-core --lib
 if ($LASTEXITCODE) {throw 'Rust tests failed'}
-$runtime="$PWD\dist\FreefallPC\runtime\python.exe"
+$env:PC_STAGE="$outDir\FreefallPC"
+$runtime="$outDir\FreefallPC\runtime\python.exe"
 & $runtime -I -B pc/tests/test_policy.py
 if ($LASTEXITCODE) {throw 'Policy tests failed'}
 if ($Fixture) {
@@ -37,16 +40,18 @@ if ($Fixture) {
     if($LASTEXITCODE){throw 'Fixture build failed'}
     & $runtime -I -B -u pc/fixture_test.py
     if($LASTEXITCODE){throw 'Win32 test failed'}
+    & $runtime -I -B -u pc/review_test.py
+    if($LASTEXITCODE){throw 'Action review test failed'}
 }
 $test="$PWD\.tools\verify-$([guid]::NewGuid().ToString('N').Substring(0,6))"
 New-Item -Path $test -ItemType Directory | Out-Null
-foreach ($line in (Get-Content dist/SHA256SUMS.txt)) {
+foreach ($line in (Get-Content "$outDir\SHA256SUMS.txt")) {
     $digest,$name=$line -split "  "
-    if ((Get-FileHash -LiteralPath "dist\$name").Hash -ne $digest){throw "Wrong checksum for $name"}
+    if ((Get-FileHash -LiteralPath "$outDir\$name").Hash -ne $digest){throw "Wrong checksum for $name"}
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::ExtractToDirectory("$PWD\dist\FreefallPC-Portable-x64.zip","$test\portable")
-$msi="$PWD\dist\FreefallPC-Setup-x64.msi"
+[IO.Compression.ZipFile]::ExtractToDirectory("$outDir\FreefallPC-Portable-x64.zip","$test\portable")
+$msi="$outDir\FreefallPC-Setup-x64.msi"
 $pkg=New-Object -ComObject WindowsInstaller.Installer
 $db=$pkg.OpenDatabase($msi,0)
 $query=$db.OpenView('SELECT `Target` FROM `Shortcut` WHERE `Directory_`=''ProgramMenuFolder''')

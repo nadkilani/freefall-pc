@@ -1,3 +1,4 @@
+import os
 """Opt-in native test. Capture and act only in our disposable Win32 fixture."""
 import asyncio
 import ctypes
@@ -10,7 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 
 root = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(root / "dist/FreefallPC/runtime"))
+sys.path.insert(0, str(root / "dist"/os.getenv("PC_STAGE","FreefallPC")/"runtime"))
 import bridge
 from freefall_pc import hooks  # noqa: E402
 

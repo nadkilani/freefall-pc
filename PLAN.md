@@ -1,16 +1,24 @@
 # Freefall PC • Windows 11 x64
 
-Based on walidboulanouar/freefall 4ddb9ab, MIT. Independent Windows edition. The development repository is private.
+Based on walidboulanouar/freefall 4ddb9ab, MIT. Independent Windows edition. The development repository is public.
 
 ## Local preview delivered
 
-The [Windows guide](pc/README.md) covers first launch, model setup, privacy, controls and rebuilds. Open `dist/FreefallPC/FreefallPC.exe` or use the MSI or ZIP under `dist`. The installer is scoped to the current Windows user. Its version 0.3.0 identifies this local build only.
+The [Windows guide](pc/README.md) covers first launch, model setup, privacy, controls and rebuilds. Open `dist/FreefallPC/FreefallPC.exe` or use the MSI or ZIP under `dist`. The installer is scoped to the current Windows user. The current preview is 0.4.0.
+
+### 0.4.0 scope and remaining checks
+
+- #1 uses a one-use review over the desktop pipe. The Send fixture checks decline, changed fields, a valid grant, a repeated reply, an unknown ID and a disconnected parent. A conservative screen comparison can also reject harmless animation.
+- #2 discards the worker on takeover. Resume is a new approved task with an updated screen and recent results. The queue test injects input events into the core. Test the physical keyboard and mouse with more apps before claiming universal support.
+- #6 adds adaptive capture and a pre-dispatch check. Run the embedded Python with `pc/bench_screen.py OLD.exe NEW.exe` after building the disposable fixture. Each client sees twelve changes to a field and a button replacement. Times cover the fixture and native protocol, excluding model latency.
+- #10 is restricted to a fixture-only developer build. It has not passed the isolated desktop interruption and termination matrix. Normal builds refuse foreground gestures.
+- #3 to #5 use on-device English recognition and per-request workers. The synthetic test checks directed and unrelated speech, a simulated playback flag, mute, a typed turn, cancellation and a delayed preview. Test physical audio, alternate playback devices and actual lock events separately.
 
 ### Verification on Windows 11 Pro x64
 
 | Check | Result |
 | --- | --- |
-| Rust client and core | 66 Windows tests and 23 core tests passed |
+| Rust client and core | 66 Windows tests and 24 core tests passed |
 | Desktop policies | Five tests passed covering consent, action scope, demo isolation and provider validation |
 | Guide and Dry run | Local simulated model received a real private fixture image and accessibility controls. No change to the Name field or button press in either mode |
 | Background | The disposable test app received the expected text and one press from each of two independent commands, one from the simulated model and one from Local commands. The test password value was absent from the model request |

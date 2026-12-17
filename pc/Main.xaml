@@ -193,6 +193,7 @@
       <Button Name="Mic" Content="&#xE720;"/>
       <TextBlock Name="Hotkey" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}" FontSize="{DynamicResource SizeSmall}"/>
       <Button DockPanel.Dock="Right" Name="Go" MinWidth="{DynamicResource RowLabelWidth}"/>
+      <Button DockPanel.Dock="Right" Name="PauseTask" Content="Pause" Visibility="Collapsed" Margin="{DynamicResource After}"/>
      </DockPanel>
     </Grid>
    </Border>
