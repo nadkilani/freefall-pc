@@ -11,6 +11,7 @@ so each works as a decorator:
     @hooks.on_brain_media                               # fn(ctx, data) -> None or DROP
     @hooks.memory_lines                                 # fn(ctx) -> str, list of str or None
     @hooks.on_start                                     # fn(ctx), before the client starts
+    @hooks.on_client_started                            # fn(ctx), while the client connects
     @hooks.on_end                                       # fn(ctx, outcome)
     @hooks.client_args                                  # fn(ctx) -> flags for the native client
     @hooks.client_options                               # fn(ctx) -> list of client flags
@@ -65,6 +66,7 @@ class Registry:
         self.brain_media = []     # fn(ctx, data) for binary frames from the brain
         self.memory = []          # fn(ctx)
         self.start = []           # fn(ctx)
+        self.client_started = []  # fn(ctx)
         self.end = []             # fn(ctx, outcome)
         self.client_args = []     # fn(ctx) -> list of CLIENT_FLAGS
         self.core = []            # fn(cfg, req): owns a guarded setting (on_core_config)
@@ -185,6 +187,13 @@ def option_args(ctx):
                 raise ValueError("A feature asked for a client setting that is not allowed.")
         args.extend(out)
     return args
+
+
+def on_client_started(fn):
+    """`fn(ctx)` runs right after the native client process started, while it
+    connects: work done here overlaps the client's own start. Sync and short."""
+    _registry.client_started.append(fn)
+    return fn
 
 
 def on_end(fn):

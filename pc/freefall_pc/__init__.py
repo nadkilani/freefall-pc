@@ -15,3 +15,8 @@
 Nothing here imports a Windows-only module at import time, so the package
 and its tests run on any OS. See pc/ARCHITECTURE.md.
 """
+import time as _time
+
+# When this process began loading the worker (bridge.py imports this package
+# first): the Live start timings count the worker's own start from here.
+STARTED = _time.perf_counter()

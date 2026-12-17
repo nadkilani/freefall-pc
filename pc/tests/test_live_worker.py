@@ -120,9 +120,9 @@ def test_esc_twice_ends_live_and_the_worker_exits_normally(bridge, tmp_path):
 
 
 @posix
-def test_audio_before_live_is_on_and_bad_audio_go_nowhere(bridge, tmp_path):
+def test_audio_before_live_is_on_is_heard_and_bad_audio_goes_nowhere(bridge, tmp_path):
     client, log = standin(tmp_path)
-    loud = base64.b64encode(b"\x10\x20" * 2400).decode()
+    loud = base64.b64encode(b"\x10\x20" * 2400).decode()  # 100 ms
     early = [dict(op="audio", pcm=loud, seq=0)]  # read before the brain even started
     w = bridge.start(client=client, live_scripts={"worker": SCRIPT}, env=dict(STANDIN_LOG=str(log)),
                      control=early, **live_request())
@@ -133,8 +133,100 @@ def test_audio_before_live_is_on_and_bad_audio_go_nowhere(bridge, tmp_path):
     time.sleep(0.5)
     w.send("live_stop")
     assert w.finish(timeout=30) == 0
-    assert "voice" not in w.kinds()  # nothing was heard, so the model never answered
+    assert "voice" not in w.kinds()  # no quiet after it, so the model never answered
     assert "error" not in w.kinds()
+    # The early 100 ms reached the model; none of the bad lines did.
+    used = [e for e in w.events if e["kind"] == "usage" and e.get("phase") == "live"]
+    assert used and abs(used[-1]["audio_seconds"] - 0.1) < 0.001, used
+
+
+def lines(pcm, chunk_ms=40, seq=0):
+    """`pcm` as the app's `audio` control lines (40 ms each, as the microphone gives them)."""
+    step = 24000 * 2 * chunk_ms // 1000
+    return [dict(op="audio", pcm=base64.b64encode(pcm[i:i + step]).decode(), seq=seq + n)
+            for n, i in enumerate(range(0, len(pcm), step))]
+
+
+def stages(w):
+    return [e["stage"] for e in w.events if e["kind"] == "live_timing"]
+
+
+@posix
+def test_what_is_said_while_live_connects_reaches_the_model_in_order(bridge, tmp_path):
+    """The whole request is spoken before the session is up (the lines come with
+    the request, before the brain even started). The model hears all of it, in
+    order, and acts: nothing more is sent after Live is on."""
+    client, log = standin(tmp_path)
+    w = bridge.start(client=client, live_scripts={"worker": SCRIPT}, env=dict(STANDIN_LOG=str(log)),
+                     control=lines(speech()), **live_request())
+    w.wait_for(lambda e: e["kind"] == "live_state" and e["on"], timeout=30)
+    # Speech then quiet, in that order, is one utterance: the scripted reply follows.
+    w.wait_for(lambda e: e["kind"] == "step" and e["text"] == "press enter", timeout=30)
+    w.wait_kind("voice", timeout=30)
+    w.send("live_stop")
+    assert w.finish(timeout=30) == 0, (w.events, w.stderr)
+    used = [e for e in w.events if e["kind"] == "usage" and e.get("phase") == "live"]
+    assert abs(used[-1]["audio_seconds"] - len(speech()) / 48000) < 0.05, used
+    # The start, step by step, in ms from the request.
+    timing = {e["stage"]: e for e in w.events if e["kind"] == "live_timing"}
+    assert stages(w)[:3] == ["worker_ready", "client_connected", "live_on"], stages(w)
+    assert {"first_audio", "first_frame"} <= set(timing)
+    assert timing["first_audio"]["early_ms"] > 0 and timing["worker_ready"]["warm"] is False
+    assert timing["worker_ready"]["startup_ms"] > 0
+    ms = [timing[k]["ms"] for k in ("worker_ready", "client_connected", "live_on", "first_audio")]
+    assert ms == sorted(ms), ms
+    assert "live start (ms from the request)" in w.stderr
+
+
+def test_early_audio_is_kept_in_order_and_bounded():
+    from freefall_pc.features.live import EARLY_SECONDS, MAX_AUDIO_BYTES, EarlyAudio
+    early = EarlyAudio()
+    parts = [bytes([n % 251]) * (1920 if n % 3 else 960) for n in range(40)]
+    for part in parts:
+        early.add(part)
+    out = early.drain()
+    assert b"".join(out) == b"".join(parts)  # in order, nothing lost or added
+    assert all(len(c) <= MAX_AUDIO_BYTES for c in out) and len(out) < len(parts)
+    assert early.drain() == [] and early.size == 0
+    # 20 s heard while connecting: the newest 15 s are kept, the oldest let go.
+    second = 24000 * 2
+    for n in range(500):
+        early.add(bytes([n % 251]) * (second // 25))  # 40 ms each
+    assert early.size == EARLY_SECONDS * second and early.dropped == 5 * second
+    kept = b"".join(early.drain())
+    assert kept[:1] == bytes([125 % 251]) and kept[-1:] == bytes([499 % 251])
+    # A chunk longer than one line is split.
+    early.add(b"\1\0" * MAX_AUDIO_BYTES)
+    assert [len(c) for c in early.drain()] == [MAX_AUDIO_BYTES, MAX_AUDIO_BYTES]
+
+
+@posix
+def test_a_warm_worker_starts_live_and_one_never_used_exits_quietly(bridge, tmp_path):
+    # Started ahead of the request, as the app does when a Live key is saved.
+    client, log = standin(tmp_path)
+    w = bridge.start(client=client, live_scripts={"worker": SCRIPT}, env=dict(STANDIN_LOG=str(log)),
+                     args=["--warm"], send=False, **live_request())
+    time.sleep(1.0)
+    assert w.proc.poll() is None and not seen(log)  # waiting: no client, nothing connected
+    from harness import request as base_request
+    w.send_raw(json.dumps(base_request(**live_request())))
+    ready = w.wait_for(lambda e: e["kind"] == "live_timing" and e["stage"] == "worker_ready", timeout=30)
+    assert ready["warm"] is True
+    w.wait_for(lambda e: e["kind"] == "live_state" and e["on"], timeout=30)
+    w.send("live_stop")
+    assert w.finish(timeout=30) == 0, (w.events, w.stderr)
+
+    # One the app never used: it closes stdin (the app exits); the worker ends at
+    # once, says nothing and started no client.
+    (tmp_path / "unused").mkdir()
+    client, log = standin(tmp_path / "unused")
+    spare = bridge.start(client=client, env=dict(STANDIN_LOG=str(log)), args=["--warm"], send=False)
+    time.sleep(1.0)
+    started = time.monotonic()
+    spare.close_stdin()
+    assert spare.finish(timeout=10) == 0
+    assert time.monotonic() - started < 5
+    assert spare.events == [] and not seen(log)
 
 
 @posix

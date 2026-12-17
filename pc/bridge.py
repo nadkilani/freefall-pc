@@ -25,5 +25,7 @@ if __name__ == "__main__":
     elif sys.argv[1:2] == ["--mcp"]:  # local MCP (#27): the stdio server an MCP host starts
         from freefall_pc.features.mcp import stdio_main  # noqa: E402
         stdio_main(sys.argv[2:])
+    elif sys.argv[1:2] == ["--warm"]:  # started ahead of the request: load first, then wait
+        main(warm=True)
     else:
         main()

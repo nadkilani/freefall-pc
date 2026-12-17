@@ -189,7 +189,7 @@ class Bridge:
         self.workers = []
 
     def start(self, scripts=None, client=None, env=None, features=None, control=(), raw_request=None,
-              live_scripts=None, **fields):
+              live_scripts=None, args=(), send=True, **fields):
         """Start bridge.py with a request (see `request()` for defaults; keyword
         fields override). `scripts`: fake provider replies by model ("demo" for
         the offline demo), a string or a list (one per turn, the last repeats).
@@ -198,7 +198,9 @@ class Bridge:
         `control`: control messages (dicts) written right after the request, so the
         worker reads them before the task starts. `raw_request`: send this first
         line instead of a request. `live_scripts`: scripts for the fake Live
-        backend by name (Live spec fake:<name>)."""
+        backend by name (Live spec fake:<name>). `args`: bridge.py arguments
+        (`["--warm"]` starts the worker ahead of the request, as the app does).
+        `send=False`: write nothing yet (use Worker.send_raw for the request)."""
         trace = self.tmp / f"trace-{len(self.workers)}.jsonl"
         settings = dict(client=str(client or self.client), scripts=scripts or {}, trace=str(trace),
                         live_scripts=live_scripts or {},
@@ -209,13 +211,14 @@ class Bridge:
             # test's own, so another test run on this machine cannot hold it.
             child_env["HOME"] = str(self.tmp / "home")
         child_env.update(env or {})
-        proc = subprocess.Popen([sys.executable, "-I", "-B", str(LAUNCH), json.dumps(settings)],
+        proc = subprocess.Popen([sys.executable, "-I", "-B", str(LAUNCH), json.dumps(settings), *args],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 cwd=str(self.tmp), env=child_env)
         lines = [raw_request if raw_request is not None else json.dumps(request(**fields))]
         lines += [json.dumps(c) for c in control]
-        proc.stdin.write("".join(x + "\n" for x in lines).encode())
-        proc.stdin.flush()
+        if send:
+            proc.stdin.write("".join(x + "\n" for x in lines).encode())
+            proc.stdin.flush()
         w = Worker(proc, trace)
         self.workers.append(w)
         return w

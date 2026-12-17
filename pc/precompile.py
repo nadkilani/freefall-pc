@@ -11,9 +11,11 @@ def main():
         raise SystemExit("Run this with the staged runtime's python.exe -I -B")
 
     import bridge  # noqa: F401  Collect the startup imports without running a task.
-    from freefall_pc import hooks
+    from freefall_pc.worker import warm_up
 
-    hooks.load_features()  # every task imports all features first (worker.run)
+    # Every task imports all features first (worker.run); a Live session also
+    # imports the brain's Live modules, which a warm worker loads ahead (--warm).
+    warm_up()
 
     sources = set()
     for name, module in list(sys.modules.items()):
