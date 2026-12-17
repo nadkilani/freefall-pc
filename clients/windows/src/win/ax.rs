@@ -38,7 +38,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_IsDialogPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GW_OWNER, GWL_STYLE, GetForegroundWindow, GetWindow, GetWindowLongW, IsHungAppWindow, SMTO_ABORTIFHUNG,
+    GW_OWNER, GWL_STYLE, GetForegroundWindow, GetWindow, GetWindowLongW, IsHungAppWindow, IsWindow, SMTO_ABORTIFHUNG,
     SendMessageTimeoutW, WM_GETTEXTLENGTH,
 };
 use windows::core::{BSTR, Interface};
@@ -173,16 +173,21 @@ impl WinAx {
     /// (window, UI Automation root), with one budget: each root's cached
     /// subtree, rects mapped to the frame that shows `region` at `frame`.
     /// A window that closed meanwhile adds nothing; a window Windows calls
-    /// not responding ends the read.
+    /// not responding ends the read. Also says why a window that is still
+    /// open could not be read (a busy app runs out the transaction time
+    /// limit), with how long the read took, so the log tells it from an
+    /// app that shows nothing yet.
     fn read_windows(
         &mut self,
         pid: u32,
         windows: &[(isize, isize)],
         region: [f64; 4],
         frame: [u32; 2],
-    ) -> Result<Vec<UiaElement>, String> {
+    ) -> Result<(Vec<UiaElement>, Option<String>), String> {
+        let began = Instant::now();
         let mut budget = uia::Budget::default();
         let mut out = Vec::new();
+        let mut missed = None;
         for (hwnd, root) in windows {
             if probe::pid_of(probe::hwnd(*root)) != pid {
                 continue; // changed owner between the list and the read
@@ -195,7 +200,17 @@ impl WinAx {
             // SAFETY: a window of `pid`, checked just above.
             let element = match unsafe { self.uia.ElementFromHandleBuildCache(probe::hwnd(*root), &self.cache) } {
                 Ok(r) => r,
-                Err(_) => continue, // closed between the list and the read
+                Err(e) => {
+                    // Closed between the list and the read: nothing to say.
+                    // SAFETY: a plain query on a window handle.
+                    if missed.is_none() && unsafe { IsWindow(Some(probe::hwnd(*root))) }.as_bool() {
+                        missed = Some(format!(
+                            "uia: no answer from a window after {} ms: {e}",
+                            began.elapsed().as_millis()
+                        ));
+                    }
+                    continue;
+                }
             };
             let mut read = |e: &CachedElement, under_password| self.read(e, under_password);
             if let Some(mut e) = uia::read_subtree(&CachedElement(element), false, 0, None, &mut budget, &mut read) {
@@ -210,7 +225,7 @@ impl WinAx {
         }
         // An owned dialog can also be listed under its owner: read it once.
         uia::drop_nested_windows(&mut out);
-        Ok(out)
+        Ok((out, missed))
     }
 
     /// One cached element to the pure struct; its value read only when allowed.
@@ -459,7 +474,8 @@ impl Accessibility for WinAx {
         // empty table for this frame.
         self.last = self
             .read_windows(target.pid, &windows, region, frame)
-            .map_err(|_| "uia: the target app is not responding".to_string())?;
+            .map_err(|_| "uia: the target app is not responding".to_string())?
+            .0;
         let start = probe::memo_start_time();
         Ok(self.last.iter().map(|e| uia::to_ax(e, &start)).collect())
     }
@@ -498,23 +514,26 @@ impl Accessibility for WinAx {
             hidden: plan.hidden.iter().map(|r| uia::frame_rect(*r, region, frame)).collect(),
             ..Default::default()
         };
-        let mut part = |ax: &mut WinAx, pid: u32, windows: &[(isize, isize)], front: bool| -> Result<(), String> {
-            let start_time = start(pid).ok_or("the app exited")?;
-            let read = ax.read_windows(pid, windows, region, frame)?;
-            let mut nodes: Vec<AxNode> = read.iter().map(|e| uia::to_ax(e, &start)).collect();
-            if !front {
-                desktop::drop_excluded_names(&mut nodes, &ax.excluded);
-            }
-            let owner = TargetBinding { pid, start_time };
-            out.roots.push(DesktopRoot { owner, nodes, front });
-            Ok(())
-        };
-        match &plan.front {
-            Ok((pid, windows)) => {
-                if let Err(why) = part(self, *pid, windows, true) {
-                    out.front_refused = Some(why);
+        // Ok: why a window of the part that is still open gave nothing.
+        let mut part =
+            |ax: &mut WinAx, pid: u32, windows: &[(isize, isize)], front: bool| -> Result<Option<String>, String> {
+                let start_time = start(pid).ok_or("the app exited")?;
+                let (read, missed) = ax.read_windows(pid, windows, region, frame)?;
+                let mut nodes: Vec<AxNode> = read.iter().map(|e| uia::to_ax(e, &start)).collect();
+                if !front {
+                    desktop::drop_excluded_names(&mut nodes, &ax.excluded);
                 }
-            }
+                let owner = TargetBinding { pid, start_time };
+                out.roots.push(DesktopRoot { owner, nodes, front });
+                Ok(missed)
+            };
+        match &plan.front {
+            Ok((pid, windows)) => match part(self, *pid, windows, true) {
+                // Logged by the session: a window in front that is slow to
+                // answer UI Automation, not one with nothing in it.
+                Ok(missed) => out.front_refused = missed,
+                Err(why) => out.front_refused = Some(why),
+            },
             Err(why) => out.front_refused = Some((*why).to_string()),
         }
         for (pid, hwnd) in &plan.taskbars {
