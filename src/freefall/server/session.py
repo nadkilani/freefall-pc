@@ -765,8 +765,11 @@ class Session:
                         self.mode = "dry-run"
             case "computer.command.results":
                 for r in d["results"]:
-                    if r["cmd_id"] == getattr(self, "cmd_id", None):
-                        self.resolve(r["cmd_id"], r)
+                    # A result without a command id answers nothing this
+                    # session sent: skip it, keep the others.
+                    current = getattr(self, "cmd_id", None)
+                    if current is not None and isinstance(r, dict) and r.get("cmd_id") == current:
+                        self.resolve(current, r)
             case "confirm.reply":
                 if d["confirm_id"] != getattr(self, "cmd_id", None):
                     self.resolve(d["confirm_id"], d["approved"] is True)
