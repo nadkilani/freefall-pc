@@ -81,10 +81,13 @@ sealed partial class Notebook {
         internal static readonly Regex FieldPattern=new Regex(@"\{\{input(?::[A-Za-z][A-Za-z0-9_]{0,23})?\}\}",RegexOptions.CultureInvariant);
         public string[] Fields(){
             var fields=new List<string>();
-            foreach(var step in Steps){
-                if(step.After.Contains("{{input:") && FieldPattern.Replace(step.After,"").Contains("{{input:"))
+            // A field can identify the line to replace without surviving in
+            // the result. Ask once in reading order across the whole recipe.
+            foreach(string template in Steps.SelectMany(step=>new[]{step.Before,step.After})){
+                if(String.IsNullOrEmpty(template))continue;
+                if(template.Contains("{{input:") && FieldPattern.Replace(template,"").Contains("{{input:"))
                     throw new ArgumentException("Use a short field name such as {{input:client}}.");
-                foreach(Match token in FieldPattern.Matches(step.After)){
+                foreach(Match token in FieldPattern.Matches(template)){
                     if(!fields.Contains(token.Value))fields.Add(token.Value);
                     if(fields.Count>8)throw new ArgumentException("Use at most eight different fields.");
                 }
@@ -110,8 +113,9 @@ sealed partial class Notebook {
             var inputs=new Dictionary<string,string>();
             foreach(string key in Fields()){
                 string v;
-                if(!values.TryGetValue(key,out v) || String.IsNullOrWhiteSpace(v) || v.Length>500)
+                if(!values.TryGetValue(key,out v) || String.IsNullOrWhiteSpace(v))
                     throw new ArgumentException("Enter a value for "+key+".");
+                if(v.Length>500)throw new ArgumentException("Shorten "+key+" to 500 characters or fewer.");
                 inputs.Add(key,v);
             }
             // Match the template once. A supplied value is always literal text,
