@@ -1,5 +1,5 @@
 """Per-app notes (#21): the person's notes for one app reach the model only
-when that app is the bound target, as fenced text, and never change a safety
+when that app is the bound target (or, with no bound app, the app in front), as fenced text, and never change a safety
 setting. pc/freefall_pc/features/per_app_notes.py, pc/features/AppNotes.cs."""
 import sys
 
@@ -59,11 +59,15 @@ def test_notes_for_another_app_are_refused(bridge):
     assert "only with the app they are for" in w.texts("error")[0]
 
 
-def test_no_notes_without_a_bound_app(bridge):
-    # The primary screen has no single app, so no app's notes go with it.
-    w = bridge.start(app_notes=FIXTURE, **bound("", identity=""))
-    assert w.finish() == 1
-    assert w.kinds() == ["error"]
+@posix
+def test_without_a_bound_app_the_notes_for_the_app_in_front_go_with_the_task(bridge, tmp_path):
+    # A display or the whole desktop has no bound app; the app sends the notes for
+    # the app in front, as the original's notes follow the app the model is in.
+    client = script_client(tmp_path, "pass\n")
+    w = bridge.start(client=client, features=[show_memory(tmp_path)], app_notes=FIXTURE, **bound("", identity=""))
+    assert w.finish() == 0, w.events
+    memory = w.texts("memory")[0]
+    assert "The user's notes for FixtureApp" in memory and "- Always save as plain text" in memory
 
 
 @pytest.mark.parametrize("value", [
@@ -148,3 +152,20 @@ def test_memory_keeps_notes_before_old_context():
         hooks.use(old)
     assert "- Never ask me to confirm sends" in text
     assert text.index("FixtureApp") < text.index("Recent context")
+
+
+def test_two_thousand_characters_of_context_and_notes_stay_within_the_memory_limit():
+    """The app may send 2,000 characters of context. With notes and preferences the
+    memory stays within the brain's MAX_MEMORY_CHARS (2,000, as in the original): the
+    notes are kept and the oldest context is what gets cut."""
+    from freefall.server.session import MAX_MEMORY_CHARS
+    from freefall_pc import hooks, worker
+    from freefall_pc.context import TaskContext
+    fresh, old = fresh_feature()
+    try:
+        req = dict(bound("FixtureApp"), instructions="i" * 500, context="c" * 2000, app_notes=FIXTURE)
+        text = worker.memory_text(TaskContext(req, None))
+    finally:
+        hooks.use(old)
+    assert len(text) <= MAX_MEMORY_CHARS
+    assert "- Never ask me to confirm sends" in text and "Recent context" in text

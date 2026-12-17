@@ -15,8 +15,14 @@ from freefall.types import Frame
 
 from test_live import jpeg, silence, tone
 
-SPOKEN = [[("audio_out", {"seconds": 0.2}), ("transcript_out", {"text": "On it."}), ("interrupted", {}),
-           ("say", {"text": "Done."})]]
+SPOKEN = [
+    [
+        ("audio_out", {"seconds": 0.2}),
+        ("transcript_out", {"text": "On it."}),
+        ("interrupted", {}),
+        ("say", {"text": "Done."}),
+    ]
+]
 
 
 class WS:

@@ -4,7 +4,6 @@ End to end: the task's model and the decision model are a mock server on
 127.0.0.1 (mock_model.py) reached as Ollama at a custom loopback address, and
 the native client runs its fake backends."""
 import json
-import os
 import sys
 
 import pytest

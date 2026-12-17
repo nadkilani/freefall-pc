@@ -165,6 +165,14 @@ def test_takeover_pauses_and_escape_stops(emitted):
     assert [(e["kind"], e["text"]) for e in emitted] == [("completed", 'type #1 "hello"'), ("paused", ""), ("stopped", "")]
 
 
+def test_in_drive_the_persons_input_takes_over_and_the_task_goes_on(emitted):
+    ctx = make_ctx(dict(DESKTOP, mode="drive"))
+    pause.taken_over(ctx, {"type": "computer.input.nack", "data": {"scope": "user-input", "cmd_ids": ["a"]}})
+    assert emitted == [], "the app stops the worker on paused; in Drive the session goes on"
+    pause.taken_over(ctx, {"type": "computer.input.nack", "data": {"scope": "escape", "cmd_ids": []}})
+    assert [e["kind"] for e in emitted] == ["stopped"]
+
+
 def test_no_summary_after_a_stale_step(emitted):
     class Ws:
         request = None

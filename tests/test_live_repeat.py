@@ -1,0 +1,141 @@
+"""A Live model that calls the same act again right after it succeeded (seen with
+real Live models: click @"Send", the result, then click @"Send button" half a
+second later) does not run it twice. The same act runs again once the model has
+been sent a new frame or the user has said or typed something since."""
+
+import asyncio
+from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from freefall.capture.ring import FrameRing
+from freefall.clock import SessionClock
+from freefall.live.agent import ACT_DONE, ACT_REPEATED, LiveAgent, act_key, live_prompt
+from freefall.live.base import LiveEvent
+from freefall.live.fake import FakeLiveBackend
+from freefall.types import Frame
+
+
+def agent():
+    act = AsyncMock(side_effect=lambda lines: [f"{lines[0]} (ok)"])
+
+    @contextmanager
+    def live_turn():
+        yield True
+
+    ring = FrameRing()
+    clock = SessionClock()
+    ring.push(Frame(b"jpeg", 100, 100, clock.now()))
+    session = SimpleNamespace(ring=ring, clock=clock, live_act=act, live_turn=live_turn, emit=AsyncMock())
+    a = LiveAgent(session, FakeLiveBackend(), None, None)
+    a._resolve_line = AsyncMock(side_effect=lambda line: (line, None))
+    return a, act
+
+
+def test_a_successful_act_says_it_is_done_and_must_not_be_repeated():
+    a, _ = agent()
+    result = asyncio.run(a.tool_act(['click @"Send"']))
+    assert result["ok"] is True and result["note"] == ACT_DONE
+    assert "Do not run them again" in ACT_DONE
+
+
+def test_the_same_act_right_after_it_succeeded_is_not_run_and_a_frame_is_sent():
+    a, act = agent()
+
+    async def run():
+        first = await a.tool_act(['click @"Send"'])
+        second = await a.tool_act(['click @"Send button"'])
+        return first, second
+
+    first, second = asyncio.run(run())
+    assert first["ok"] is True
+    assert second == {"ok": True, "done": [], "repeated": True, "note": ACT_REPEATED}
+    assert act.await_count == 1, "Send was clicked once"
+    assert a.backend.frames_sent == 1, "the model gets the screen as it is now"
+    assert a.repeats_skipped == 1
+
+
+def test_a_repeat_after_new_user_input_runs():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(['click @"Send"'])
+        await a._on_event(LiveEvent("transcript_in", text="click it again", final=True))
+        return await a.tool_act(['click @"Send"'])
+
+    assert asyncio.run(run())["note"] == ACT_DONE
+    assert act.await_count == 2
+
+
+def test_a_repeat_after_the_user_starts_talking_runs():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(['click @"Send"'])
+        await a._on_event(LiveEvent("activity", active=True))
+        return await a.tool_act(['click @"Send"'])
+
+    assert asyncio.run(run())["note"] == ACT_DONE
+    assert act.await_count == 2
+
+
+def test_a_repeat_after_a_new_frame_runs():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(['click @"Send"'])
+        a.frames_out += 1  # what _frames does when a changed frame goes out
+        return await a.tool_act(['click @"Send"'])
+
+    assert asyncio.run(run())["note"] == ACT_DONE
+    assert act.await_count == 2
+
+
+def test_a_different_line_runs():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(['click @"Send"'])
+        return await a.tool_act(['click @"Reply"'])
+
+    assert asyncio.run(run())["note"] == ACT_DONE
+    assert act.await_count == 2
+
+
+def test_a_repeat_of_a_failed_act_runs():
+    a, act = agent()
+    act.side_effect = [["click 1 2 (error: the app did not answer)"], ["click 1 2 (ok)"]]
+
+    async def run():
+        first = await a.tool_act(['click @"Send"'])
+        second = await a.tool_act(['click @"Send"'])
+        return first, second
+
+    first, second = asyncio.run(run())
+    assert act.await_count == 2 and second["ok"] is True, (first, second)
+
+
+def test_the_comparison_ignores_case_quotes_and_a_trailing_target_word():
+    assert act_key(['click @"Send"']) == act_key(["Click  @'send button'"])
+    assert act_key(['type "hello button"']) != act_key(['type "hello"'])
+    assert act_key(['click @"Send"']) != act_key(['click @"Send"', "press enter"])
+
+
+def test_the_prompt_uses_windows_keys_for_a_windows_client():
+    win, mac = live_prompt("windows"), live_prompt("macos")
+    assert "press win" in win and "ctrl+n" in win and "alt+tab" in win and "alt+f4" in win
+    assert "taskbar" in win and "File Explorer" in win
+    assert "press cmd" not in win and "cmd+" not in win
+    assert "Mac" in mac and "press cmd+a" in mac and "Windows" not in mac
+
+
+def test_the_live_session_gets_the_clients_platform():
+    a, _ = agent()
+    a.s.platform = "windows"
+
+    async def run():
+        await a.start()
+        await a.close()
+
+    asyncio.run(run())
+    assert "press win" in a.backend.system

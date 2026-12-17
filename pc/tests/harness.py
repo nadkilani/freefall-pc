@@ -204,6 +204,10 @@ class Bridge:
                         live_scripts=live_scripts or {},
                         features=[str(Path(f).resolve()) for f in features or []])
         child_env = dict(os.environ)
+        if os.name == "posix":
+            # The acting lock is per user (~/.freefall/acting.lock): a home folder of the
+            # test's own, so another test run on this machine cannot hold it.
+            child_env["HOME"] = str(self.tmp / "home")
         child_env.update(env or {})
         proc = subprocess.Popen([sys.executable, "-I", "-B", str(LAUNCH), json.dumps(settings)],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,

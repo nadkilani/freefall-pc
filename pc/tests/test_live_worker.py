@@ -201,3 +201,26 @@ def test_a_live_request_that_cannot_run_is_refused(fields, words):
 def test_the_tasks_own_key_serves_live_on_the_same_service():
     cfg = configure(vendor="gemini", model="gemini-3.1-flash-lite", key="g-task", live_key=None)
     assert cfg.live_provider.startswith("gemini-live:")
+
+
+def test_live_rules_program_runs():
+    """The app's Live, Drive and Whole desktop rules (pc/check/live, built for .NET 8
+    like pc/check/voice in test_hands_free), with a recorded request as the microphone."""
+    import os
+    import subprocess
+
+    from test_hands_free import dotnet
+
+    project = REPO / "pc" / "check" / "live" / "live.csproj"
+    exe = dotnet()
+    if not exe or not project.exists():
+        pytest.skip("no dotnet or no pc/check/live")
+    env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
+    out = REPO / ".tools" / "live"
+    build = subprocess.run([exe, "build", str(project), "-v", "q", "--artifacts-path", str(out)],
+                           capture_output=True, text=True, env=env, timeout=300)
+    assert build.returncode == 0, build.stdout + build.stderr
+    wav = REPO / "tests" / "fixtures" / "voice" / "en_open_type.wav"
+    run = subprocess.run([exe, str(out / "bin" / "live" / "debug" / "LiveRules.dll"), str(wav)],
+                         capture_output=True, text=True, env=env, timeout=60)
+    assert run.returncode == 0 and "checks passed" in run.stdout, run.stdout + run.stderr
