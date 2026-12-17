@@ -9,7 +9,7 @@ Jump Master (formerly Freefall PC) is an open-source alternative to OpenAI Skydi
 > [!WARNING]
 > **Version 0.5.1 is a pre-release and it is not signed.** Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first. Use it on work you can afford to redo.
 
-![Jump Master companion in Offline demo, showing its task field, microphone and simulated screen](pc/screenshots/companion.png)
+![Jump Master during a Live session: it shows what you said, what it answered and the two steps it took, with End and Mute buttons](pc/screenshots/home-live.png)
 
 [Set up in five minutes](#set-up-in-five-minutes) · [What you can ask](#what-you-can-ask) · [How fast it is](#how-fast-it-is) · [Compared with OpenAI Skydive](#how-it-compares-with-openai-skydive) · [Full guide](pc/README.md) · [Build from source](pc/README.md#developer-rebuild) · [MIT license](LICENSE)
 
@@ -88,13 +88,21 @@ We also ran Live's acting path against real apps on GitHub's Windows test machin
 
 | App | What it did | Time |
 |---|---|---|
-| Microsoft Edge, a local web page | Clicked a button on the page after the model asked | 23 milliseconds |
-| Microsoft Edge | The screen list showed the result of that click | 0.16 seconds later |
-| Notepad | Opened it by name | 0.45 seconds |
-| File Explorer | Clicked a file in a folder | 34 milliseconds |
+| Google Chrome, a local web page | Clicked a button on the page after the model asked | 21 milliseconds |
+| Google Chrome | The screen list showed the result of that click | 0.14 seconds later |
+| Microsoft Edge, the same page | Clicked the button | 19 milliseconds |
+| Firefox, the same page | Clicked the button | 21 milliseconds |
+| Firefox | The screen list showed the result of that click | 4.6 seconds later |
+| Notepad | Opened it by name | 0.50 seconds |
+| File Explorer | Clicked a file in a folder | 28 milliseconds |
+| Paint | Clicked a toolbar button | 31 milliseconds |
 | Run dialog | Typed a path into the box | 0.22 seconds |
 
-The web page's button, text box, tick box and link all appeared in the screen list, so the model can press them by number. Each row is one run.
+In all three browsers the page's button, text box and tick box appeared in the screen list, so the model can press them by number. Each row is one run.
+
+A window that has just opened takes longer to show up in the list. File Explorer's files were listed 12 seconds after the folder opened, Paint's buttons after 6 seconds and the Settings menu after 5 seconds. Until then the model has only the picture to go on. Firefox was also slow to report changes. We are working on both.
+
+We then gave those real screen lists to the real Gemini Live model with spoken requests such as "click Submit" and "tick the box". It chose the right control in 50 of 55 tries, and its first action came 0.70 to 0.99 seconds after the speech ended. The five misses were one request, "open the link" on a browser page, where it went to the browser's own buttons every time.
 
 Nobody has timed the whole chain, from a voice to a click, on a real Windows PC yet. The driver and the raw results for the Gemini test are on the [`bench/live`](https://github.com/nadkilani/jump-master/tree/bench/live) branch.
 
