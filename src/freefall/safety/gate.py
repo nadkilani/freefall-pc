@@ -431,7 +431,21 @@ def windows_deny(text: str) -> bool:
             return True
         if "^" in t and WINDOWS_DENY_TEXT.search(_CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", t))):
             return True
+        if any(ch in t for ch in "^`'\"") and WINDOWS_DENY_TEXT.search(_windows_unescaped(t)):
+            return True
     return False
+
+
+def _windows_unescaped(text: str) -> str:
+    """`text` as cmd.exe and PowerShell read it past their escapes: a ^ or `
+    before a line break continues the line, quotes inside or around a bare
+    word vanish (d""el), cmd drops a ^ (_CARET) and PowerShell a backtick
+    before a letter, digit, _ . or - (Re`move-Item, i`ex). One more reading
+    for windows_deny, next to the raw and caret ones."""
+    out = re.sub(r"[\^`]\r?\n", " ", text)
+    out = re.sub(r"""(['"])([\w./-]*)\1""", r"\2", out)
+    out = _CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", out))
+    return re.sub(r"`(?=[A-Za-z0-9_.-])", "", out)
 
 
 # Characters that type as Return: line feed and carriage return, Enter
