@@ -1,5 +1,7 @@
 using System;
 using System.Globalization;
+using System.Collections.Generic;
+using System.Linq;
 
 // Where a screen mark or a pinned answer goes. Pure arithmetic: no WPF and no
 // Win32 here, so pc/tests/test_mark_geometry.py compiles this file on Linux and
@@ -94,6 +96,23 @@ static class MarkGeometry {
             Box windowAtCapture,double scaleAtCapture,Box windowNow,double scaleNow){
         var at=Anchor(frameW,frameH,region,mark,windowAtCapture);
         return ToDip(Follow(at,windowAtCapture,scaleAtCapture,windowNow,scaleNow),scaleNow);
+    }
+
+    // Find a free run in the column. Clamping a second card to the bottom
+    // can cover an earlier answer. Try space above the anchor before eviction.
+    public static Box StackBeside(Box window,Box work,double w,double h,double gap,IEnumerable<Box> occupied){
+        var first=Beside(window,work,w,h,work.Y,gap);
+        if(first==null || h>work.H || w>work.W)return null;
+        var rows=occupied.Where(r=>r.X<first.Right && first.X<r.Right).OrderBy(r=>r.Y).ToArray();
+        foreach(var start in new[]{first.Y,work.Y}){
+            double y=start;
+            foreach(var row in rows){
+                if(y+h+gap<=row.Y)break;
+                y=Math.Max(y,row.Bottom+gap);
+            }
+            if(y+h<=work.Bottom)return new Box(first.X,y,w,h);
+        }
+        return null;
     }
 
     // A pinned answer of w x h beside a window (all device independent
