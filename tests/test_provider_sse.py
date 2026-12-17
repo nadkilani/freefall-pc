@@ -1,4 +1,6 @@
 import asyncio
+import json
+from contextlib import aclosing
 
 import httpx
 import pytest
@@ -27,6 +29,36 @@ def test_comments_alone_are_not_stream_data(monkeypatch):
 def test_stream_can_finish_without_text(monkeypatch):
     assert collect(monkeypatch, "data: [DONE]\n\n") == []
     assert collect(monkeypatch, ': keepalive\n\ndata: {"usage": {"prompt_tokens": 7}}\n\n') == []
+
+
+def test_literal_and_escaped_unicode_separators_preserve_the_same_delta(monkeypatch):
+    text = "A\u0085B\u2028C\u2029D"
+    event = {"choices": [{"delta": {"content": text}}]}
+    body = f"data: {json.dumps(event, ensure_ascii=False)}\n\ndata: {json.dumps(event)}\n\n"
+    assert collect(monkeypatch, body) == [text, text]
+
+
+def test_split_utf8_and_crlf_deliver_lines_without_read_ahead():
+    seen = []
+
+    async def chunks():
+        yield b"data: caf\xc3"
+        yield b"\xa9\r"
+        assert seen == ["café"]
+        yield b"\ndata: 2\rdata: 3\n"
+        assert seen == ["café", "2", "3"]
+        yield b"data: [DONE]\r"
+        raise AssertionError("read past [DONE]")
+
+    async def stream():
+        # A local server: nothing after [DONE] is read to keep the connection.
+        request = httpx.Request("POST", "http://127.0.0.1:11434/v1/chat/completions")
+        async with aclosing(httpx.Response(200, content=chunks(), request=request)) as response:
+            async for data in _http._sse_data(response):
+                seen.append(data)
+
+    asyncio.run(stream())
+    assert seen == ["café", "2", "3", None]
 
 
 def test_multiline_event_keeps_nested_data_and_ignores_comments(monkeypatch):

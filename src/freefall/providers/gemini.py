@@ -8,6 +8,7 @@ from typing import AsyncIterator, Sequence
 from ..redact import redact_provider_text
 from ._http import sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .cutoff import ReplyCutOff
 
 
 def default_thinking(model: str) -> dict | None:
@@ -98,6 +99,7 @@ class GeminiProvider:
         retried = False
         while True:
             yielded = False
+            cut_off = wrote = False
             try:
                 async for ev in sse_json(
                     url, headers=headers, payload=payload, timing=self.timing, base_url=self.base_url
@@ -107,7 +109,13 @@ class GeminiProvider:
                         status = err.get("status", "unknown")
                         detail = redact_provider_text(str(err.get("message") or ""))[:200]
                         raise ProviderError(f"Gemini error: {status}" + (f": {detail}" if detail else ""))
+                    block = (ev.get("promptFeedback") or {}).get("blockReason")
+                    if block and block != "BLOCK_REASON_UNSPECIFIED":
+                        # Otherwise the brain only says "the planner returned no text".
+                        raise ProviderError(f"Gemini blocked the prompt ({str(block)[:40]})")
                     for cand in ev.get("candidates", []):
+                        # The cut can come with the last fragment: yield it, then say so.
+                        cut_off = cut_off or cand.get("finishReason") == "MAX_TOKENS"
                         for part in cand.get("content", {}).get("parts", []):
                             text = part.get("text")
                             if text and not part.get("thought"):
@@ -116,6 +124,7 @@ class GeminiProvider:
                                 # Only a nonblank reply confirms the fallback.
                                 if not yielded:
                                     yielded = not retried or not text.isspace()
+                                wrote = wrote or not text.isspace()
                                 yield text
                     usage = ev.get("usageMetadata")
                     if usage:
@@ -130,6 +139,8 @@ class GeminiProvider:
             if retried and yielded:
                 self.thinking = None
             self.timing.mark_done()
+            if cut_off and wrote:  # an empty reply stays "no text"
+                raise ReplyCutOff("Gemini reply cut off at the token limit (MAX_TOKENS)")
             return
 
 

@@ -19,6 +19,7 @@ from ..act.keys import normalize_key
 from ..commands import MAX_TYPE_CHARS, MAX_WAIT_MS
 from ._http import sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .cutoff import ReplyCutOff
 from .gemini import _drop_thinking_for_retry, default_thinking
 
 DEFAULT_MODEL = "gemini-4-neon"
@@ -476,6 +477,7 @@ class GeminiComputerUseProvider:
         while True:
             text_buffer: list[str] = []
             yielded = False
+            cut_off = False
 
             # This attempt's buffer, bound here: each retry gets a new one.
             def flush_text_buffer(buf: list[str] = text_buffer) -> str | None:
@@ -503,6 +505,7 @@ class GeminiComputerUseProvider:
                             self.timing.output_tokens = usage.get("candidatesTokenCount")
 
                     for cand in event.get("candidates", ()):
+                        cut_off = cut_off or cand.get("finishReason") == "MAX_TOKENS"
                         parts = cand.get("content", {}).get("parts", ())
                         for part in parts:
                             if part.get("thought"):
@@ -550,6 +553,8 @@ class GeminiComputerUseProvider:
             if retried and yielded:
                 self.thinking_level = None
             self.timing.mark_done()
+            if cut_off and yielded:  # an empty reply stays "no text"
+                raise ReplyCutOff("Gemini Computer Use reply cut off at the token limit (MAX_TOKENS)")
             return
 
 

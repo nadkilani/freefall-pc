@@ -7,8 +7,9 @@ from dataclasses import asdict
 
 import httpx
 
-from ._http import _safe_error_text
+from ._http import _safe_error_text, _sse_lines, client, read_to_end
 from .base import Frame, Message, ProviderError, StreamTiming
+from .cutoff import ReplyCutOff
 
 
 def image_part(frame: Frame):
@@ -51,62 +52,83 @@ class OpenAIResponses:
         key = self.api_key or os.environ.get("OPENAI_API_KEY")
         if not key:
             raise ProviderError("no OpenAI API key (set OPENAI_API_KEY)")
-        async with httpx.AsyncClient(timeout=60) as client:
-            async with client.stream(
-                "POST",
-                f"{self.base_url}/responses",
-                headers={"Authorization": f"Bearer {key}"},
-                json=body,
-            ) as response:
-                self.timing.mark_headers()
-                host = httpx.URL(self.base_url).host
-                if not response.is_success:
-                    # The body says why (invalid_api_key, model_not_found,
-                    # rate_limit_exceeded); keys are scrubbed from it.
-                    reason = _safe_error_text(await response.aread(), limit=200)
-                    raise ProviderError(f"HTTP {response.status_code} from {host}" + (f": {reason}" if reason else ""))
-                saw_event = False
-                async for line in response.aiter_lines():
-                    if not line.startswith("data:"):
-                        continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        self.timing.mark_done()
-                        return
-                    try:
-                        event = json.loads(data)
-                    except json.JSONDecodeError:
-                        raise ProviderError(f"{host} sent a reply that is not valid JSON") from None
-                    saw_event = True
-                    kind = event.get("type") if isinstance(event, dict) else None
-                    if kind == "response.output_text.delta":
-                        self.timing.mark_token()
-                        yield event["delta"]
-                    elif kind == "response.completed":
-                        self.timing.mark_done()
-                        usage = event["response"].get("usage") or {}
-                        self.timing.input_tokens = usage.get("input_tokens")
-                        self.timing.output_tokens = usage.get("output_tokens")
-                        return
-                    elif kind in (
-                        "error",
-                        "response.failed",
-                        "response.incomplete",
-                        "response.refusal.done",
-                    ):
-                        raise ProviderError(f"OpenAI Responses: {kind}" + _event_reason(event))
-                if not saw_event:
-                    kind = response.headers.get("content-type", "").split(";")[0] or "no content type"
-                    raise ProviderError(f"{host} sent no stream events (reply type {kind})")
-                raise ProviderError("Responses stream ended prematurely")
+        # The pooled client (one per base URL), so the next turn reuses this
+        # connection and its TLS session instead of a new handshake.
+        async with client(self.base_url).stream(
+            "POST",
+            f"{self.base_url}/responses",
+            headers={"Authorization": f"Bearer {key}"},
+            json=body,
+        ) as response:
+            self.timing.mark_headers()
+            host = httpx.URL(self.base_url).host
+            if not response.is_success:
+                # The body says why (invalid_api_key, model_not_found,
+                # rate_limit_exceeded); keys are scrubbed from it.
+                reason = _safe_error_text(await response.aread(), limit=200)
+                raise ProviderError(f"HTTP {response.status_code} from {host}" + (f": {reason}" if reason else ""))
+            saw_event = wrote = False
+            lines = _sse_lines(response)
+            async for line in lines:
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    self.timing.mark_done()
+                    return
+                try:
+                    event = json.loads(data)
+                except json.JSONDecodeError:
+                    raise ProviderError(f"{host} sent a reply that is not valid JSON") from None
+                saw_event = True
+                kind = event.get("type") if isinstance(event, dict) else None
+                if kind == "response.output_text.delta":
+                    self.timing.mark_token()
+                    wrote = wrote or not str(event["delta"]).isspace()
+                    yield event["delta"]
+                elif kind == "response.completed":
+                    self.timing.mark_done()
+                    usage = event["response"].get("usage") or {}
+                    self.timing.input_tokens = usage.get("input_tokens")
+                    self.timing.output_tokens = usage.get("output_tokens")
+                    await read_to_end(lines, self.base_url)
+                    return
+                elif kind == "response.incomplete" and wrote and _incomplete_reason(event) == "max_output_tokens":
+                    # Every delta of the reply has been yielded; its last line may be unfinished.
+                    raise ReplyCutOff("OpenAI reply cut off at the token limit (max_output_tokens)")
+                elif kind in (
+                    "error",
+                    "response.failed",
+                    "response.incomplete",
+                    "response.refusal.done",
+                ):
+                    raise ProviderError(f"OpenAI Responses: {kind}" + _event_reason(event))
+            if not saw_event:
+                kind = response.headers.get("content-type", "").split(";")[0] or "no content type"
+                raise ProviderError(f"{host} sent no stream events (reply type {kind})")
+            raise ProviderError("Responses stream ended prematurely")
+
+
+def _incomplete_reason(event: dict) -> str | None:
+    response = event.get("response")
+    details = response.get("incomplete_details") if isinstance(response, dict) else None
+    return details.get("reason") if isinstance(details, dict) else None
 
 
 def _event_reason(event: dict) -> str:
-    """ ": <code>: <message>" of an error event, scrubbed, or ""."""
+    """Return a scrubbed reason for a failed stream, or an empty string."""
     err = event.get("error")
     if not isinstance(err, dict):
         response = event.get("response")
         err = response.get("error") or response.get("incomplete_details") if isinstance(response, dict) else None
+    if not isinstance(err, dict) and event.get("type") == "error":
+        # Responses puts these fields on the event itself. Never echo the whole event.
+        message = event.get("message")
+        code = event.get("code")
+        if isinstance(message, str) and message.strip():
+            err = {"message": message, "code": code}
+        elif isinstance(code, str) and code.strip():
+            err = {"message": code}
     if not isinstance(err, dict):
         return ""
     text = _safe_error_text(json.dumps({"error": err}).encode(), limit=200)

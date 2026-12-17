@@ -21,7 +21,8 @@ from ..commands import quote
 from ..redact import redact_provider_text
 from ._http import sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
-from .openai_compatible import OpenAICompatibleProvider
+from .cutoff import ReplyCutOff
+from .openai_compatible import CUT_OFF_REASONS, OpenAICompatibleProvider
 
 BASE_URL = "https://ai-gateway.vercel.sh/v1"
 KEY_ENV = "AI_GATEWAY_API_KEY"
@@ -98,6 +99,7 @@ class VercelProvider(OpenAICompatibleProvider):
             raise ProviderError("no base URL for vercel")
         self.timing = StreamTiming()
         calls: dict[int, dict[str, str]] = {}  # index -> {"name", "arguments"}
+        cut_off = wrote = False
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
             headers=self.headers(),
@@ -110,10 +112,12 @@ class VercelProvider(OpenAICompatibleProvider):
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"vercel error: {redact_provider_text(msg)[:200]}")
             for choice in ev.get("choices") or []:
+                cut_off = cut_off or choice.get("finish_reason") in CUT_OFF_REASONS
                 delta = choice.get("delta") or {}
                 text = delta.get("content")
                 if text:
                     self.timing.mark_token()
+                    wrote = wrote or not text.isspace()
                     yield text
                 for tc in delta.get("tool_calls") or []:
                     slot = calls.setdefault(int(tc.get("index", len(calls))), {"name": "", "arguments": ""})
@@ -124,11 +128,19 @@ class VercelProvider(OpenAICompatibleProvider):
             if usage:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
-        for _, call in sorted(calls.items()):
+        finished = sorted(calls.items())
+        if cut_off:
+            # The limit stopped the last call while its arguments were being
+            # written: as a command line it would look whole, so it is dropped.
+            finished = finished[:-1]
+        for _, call in finished:
             if call["name"]:
                 self.timing.mark_token()
+                wrote = True
                 yield "\n" + tool_call_line(call["name"], call["arguments"], tools) + "\n"
         self.timing.mark_done()
+        if cut_off and wrote:  # an empty reply stays "no text"
+            raise ReplyCutOff("vercel reply cut off at the token limit (finish_reason length)")
 
 
 def create(model: str, config) -> VercelProvider:

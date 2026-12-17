@@ -115,6 +115,53 @@ def test_openrouter_and_compatible(mock, monkeypatch):
     assert "authorization" not in seen[1].headers
 
 
+def test_openrouter_retries_with_low_reasoning_when_model_requires_it(mock, monkeypatch):
+    def respond(r):
+        if json.loads(r.content)["reasoning"] == {"enabled": False}:
+            return httpx.Response(
+                400, json={"error": {"message": "Reasoning is mandatory for this endpoint and cannot be disabled."}}
+            )
+        return sse([{"choices": [{"delta": {"content": "wait 1\n"}}]}])
+
+    seen = mock(respond)
+    p = get_provider("openrouter:google/gemini-4-neon", cfg_with(monkeypatch, OPENROUTER_API_KEY="o"))
+    assert "".join(collect(p)) == "wait 1\n"
+    assert "".join(collect(p)) == "wait 1\n"
+    reasoning = [json.loads(r.content)["reasoning"] for r in seen]
+    assert reasoning == [{"enabled": False}, {"effort": "low", "exclude": True}, {"effort": "low", "exclude": True}]
+
+
+def test_openrouter_never_retries_once_text_has_arrived(mock, monkeypatch):
+    # A retry would send the lines already yielded (and maybe run) a second time.
+    seen = mock(
+        lambda r: sse(
+            [
+                {"choices": [{"delta": {"content": "click 1 1\n"}}]},
+                {"error": {"message": "Reasoning is mandatory for this endpoint and cannot be disabled."}},
+            ]
+        )
+    )
+    p = get_provider("openrouter:google/gemini-4-neon", cfg_with(monkeypatch, OPENROUTER_API_KEY="o"))
+    got = []
+
+    async def go():
+        async for c in p.stream(MSGS, images=(FRAME,), max_tokens=50):
+            got.append(c)
+
+    with pytest.raises(ProviderError, match="(?i)reasoning is mandatory"):
+        asyncio.run(go())
+    assert got == ["click 1 1\n"]
+    assert len(seen) == 1 and not p.reasoning_required
+
+
+def test_openrouter_does_not_retry_other_errors(mock, monkeypatch):
+    seen = mock(lambda r: httpx.Response(400, json={"error": {"message": "Unknown model"}}))
+    p = get_provider("openrouter:google/gemini-4-neon", cfg_with(monkeypatch, OPENROUTER_API_KEY="o"))
+    with pytest.raises(ProviderError, match="Unknown model"):
+        collect(p)
+    assert len(seen) == 1
+
+
 def test_deepseek_stream(mock, monkeypatch):
     seen = mock(
         lambda r: sse(
@@ -438,3 +485,15 @@ def test_anthropic_reports_invalid_text_delta_as_a_provider_error(mock, monkeypa
     with pytest.raises(ProviderError, match="invalid content block delta"):
         collect(provider, images=())
     assert provider.timing.done_at is None
+
+
+def test_openai_compatible_temperature_follows_the_model_family():
+    # Kimi accepts only temperature 1; newer Claude models reject the field.
+    from freefall.providers.openai_compatible import build_payload
+
+    for model in ("kimi-k2.5", "moonshotai/kimi-k2.7-code-highspeed", "Moonshotai/Kimi-K2"):
+        assert build_payload(model, MSGS, (FRAME,), 256)["temperature"] == 1
+    for model in ("claude-haiku-5-5", "anthropic/claude-haiku-5.5", "Claude-Opus-5-5"):
+        assert "temperature" not in build_payload(model, MSGS, (FRAME,), 256)
+    for model in ("qwen/qwen3.5-9b", "google/gemini-3.1-flash-lite", "moonshotai/not-kimi"):
+        assert build_payload(model, MSGS, (FRAME,), 256)["temperature"] == 0.2

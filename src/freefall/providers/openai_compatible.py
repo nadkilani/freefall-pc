@@ -11,6 +11,7 @@ from ..config import _is_loopback
 from ..redact import redact_provider_text
 from ._http import sse_json
 from .base import Frame, Message, ProviderError, StreamTiming, ToolSpec
+from .cutoff import ReplyCutOff
 
 OLLAMA_PORT = 11434
 # Thinking off on Ollama. /v1/chat/completions reads `reasoning_effort`
@@ -18,6 +19,21 @@ OLLAMA_PORT = 11434
 # reads `think`. Ollama ignores fields it does not know, so both are sent and
 # whichever this Ollama version reads takes effect.
 OLLAMA_THINK_OFF = {"reasoning_effort": "none", "think": False}
+# finish_reason of a reply that stopped at max_tokens (OpenAI, OpenRouter,
+# Ollama and LM Studio say "length"; a few servers say "max_tokens").
+CUT_OFF_REASONS = ("length", "max_tokens")
+
+
+def temperature_for(model: str) -> float | None:
+    """0.2 for steady commands, except where the model family refuses it:
+    Kimi accepts only 1, and newer Claude models reject `temperature` (None:
+    not sent), also behind a gateway (OpenRouter's anthropic/claude-*)."""
+    leaf = model.rsplit("/", 1)[-1].lower()
+    if leaf.startswith("kimi-"):
+        return 1
+    if leaf.startswith("claude"):
+        return None
+    return 0.2
 
 
 def build_payload(model: str, messages: list[Message], images: Sequence[Frame], max_tokens: int) -> dict:
@@ -30,14 +46,17 @@ def build_payload(model: str, messages: list[Message], images: Sequence[Frame], 
         if text:
             parts.append({"type": "text", "text": text})
         out[-1]["content"] = parts
-    return {
+    payload = {
         "model": model,
         "messages": out,
         "stream": True,
         "max_tokens": max_tokens,
-        "temperature": 0.2,
         "stream_options": {"include_usage": True},
     }
+    temperature = temperature_for(model)
+    if temperature is not None:
+        payload["temperature"] = temperature
+    return payload
 
 
 class OpenAICompatibleProvider:
@@ -94,6 +113,7 @@ class OpenAICompatibleProvider:
         if not self.base_url:
             raise ProviderError(f"no base URL for {self.vendor}")
         self.timing = StreamTiming()
+        cut_off = wrote = False
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
             headers=self.headers(),
@@ -106,15 +126,19 @@ class OpenAICompatibleProvider:
                 msg = err.get("message", "") if isinstance(err, dict) else str(err)
                 raise ProviderError(f"{self.vendor} error: {redact_provider_text(msg)[:200]}")
             for choice in ev.get("choices") or []:
+                cut_off = cut_off or choice.get("finish_reason") in CUT_OFF_REASONS
                 text = (choice.get("delta") or {}).get("content")
                 if text:
                     self.timing.mark_token()
+                    wrote = wrote or not text.isspace()
                     yield text
             usage = ev.get("usage")
             if usage:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
         self.timing.mark_done()
+        if cut_off and wrote:  # an empty reply stays "no text"
+            raise ReplyCutOff(f"{self.vendor} reply cut off at the token limit (finish_reason length)")
 
 
 def is_ollama(vendor: str, base_url: str) -> bool:

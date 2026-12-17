@@ -25,10 +25,11 @@ QUESTIONS = [
 @contextmanager
 def mock_http(handler):
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    # Decisions uses the pooled client from providers._http; Jev opens its own.
+    # Decisions and Responses use the pooled client from providers._http; Jev opens its own.
     with (
         patch("httpx.AsyncClient", return_value=client),
         patch("freefall.decide.openai_decisions.client", return_value=client),
+        patch("freefall.providers.openai_responses.client", return_value=client),
         patch("freefall.decide.nemotron.client", return_value=client),
     ):
         yield client
@@ -208,7 +209,7 @@ class AdapterTests(IsolatedAsyncioTestCase):
     async def test_responses_incremental(self):
         class Stream(httpx.AsyncByteStream):
             async def __aiter__(self):
-                yield b'data: {"type":"response.output_text.delta","delta":"one"}\n\n'
+                yield 'data: {"type":"response.output_text.delta","delta":"one\u2028two"}\n\n'.encode("utf-8")
                 yield b'data: {"type":"response.failed"}\n\n'
 
         def handle(request):
@@ -223,7 +224,7 @@ class AdapterTests(IsolatedAsyncioTestCase):
                 images=[FRAME],
                 tools=[ToolSpec("test", "Test")],
             )
-            self.assertEqual(await anext(stream), "one")
+            self.assertEqual(await anext(stream), "one\u2028two")
             with self.assertRaises(RuntimeError):
                 await anext(stream)
 
