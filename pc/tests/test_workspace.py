@@ -338,6 +338,10 @@ def test_result_review_uses_original_lines_and_flags_unseen_figures(tmp_path):
         Expect(results.Contains("Line 3\r\nBudget 12.50") && !results.Contains("Line 4"));
         Expect(results.Contains("Check wording\r\nSpend 12.50"));
         Expect(results.Contains("New figure 50%") && results.Contains("New figure -12.50"));
+        foreach(var amount in new[]{".5%","-.5%","\u2212.5%","+.5%"}){
+            Expect(source.Review("Cut by "+amount).Contains("New figure "+amount));
+            Expect(!new BriefEvidence("Cut by "+amount).Review("Raise by "+amount).Contains("New figure"));
+        }
         Expect(!results.Contains("New figure 12.50"));
         Expect(source.Review("  \r\n")=="");
     ""","BriefEvidence.cs")

@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 sealed class BriefEvidence {
     readonly Dictionary<string,int> lines=new Dictionary<string,int>(StringComparer.Ordinal);
     readonly HashSet<string> figures=new HashSet<string>(StringComparer.Ordinal);
-    static readonly Regex Number=new Regex(@"[+\-\u2212]?\d+(?:[.,:/-]\d+)*%?");
+    static readonly Regex Number=new Regex(@"[+\-\u2212]?(?:\d+|\.\d+)(?:[.,:/-]\d+)*%?");
     static string[] Rows(string text){return text.Replace("\r\n","\n").Replace('\r','\n').Split('\n');}
     public readonly string Numbered;
     public BriefEvidence(string source){
