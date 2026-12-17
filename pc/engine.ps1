@@ -46,3 +46,7 @@ Copy-Item pc/freefall_pc "$runtime\freefall_pc" -Recurse -Force
 Get-ChildItem "$runtime\freefall_pc" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 & "$runtime\python.exe" -I -B -c "import sys; sys.path.append(r'$runtime'); import freefall.server, win32job, mcp.os.win32.utilities, bridge; print('Engine imports passed')"
 if ($LASTEXITCODE) {throw 'Embedded runtime failed'}
+# Offline speech (#22): ONNX Runtime needs the Microsoft C++ runtime (MSVCP140.dll), which
+# the embeddable Python does not include; a PC without it gets the reason in Settings.
+& "$runtime\python.exe" -I -B -c "import onnxruntime, onnx_asr, numpy, freefall_pc.features.offline_speech; print('Offline speech imports passed')"
+if ($LASTEXITCODE) {throw 'Offline speech runtime failed'}

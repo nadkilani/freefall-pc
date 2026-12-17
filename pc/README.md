@@ -32,6 +32,10 @@ Choose Local commands, save, and pick one running app. This mode requires no mod
 - Minimize hides the window in the tray. Double-click the tray icon to reopen. Close the main window or choose Exit to quit.
 - Settings and keys are encrypted with Windows user data protection in %LOCALAPPDATA%\FreefallPC\settings.dat. To forget a provider key, clear it and save. To reset all settings, turn off sign-in launch, exit, and remove that file. The installer leaves preferences in place. Each task starts a new session and the activity feed is held in memory.
 
+## Offline speech
+
+Windows speech is the default and needs no download. For dictation that does not depend on an installed Windows speech language, open Settings, Speech to text, choose Parakeet v3, and press the download button. The button shows the size (639 MB) and the host (huggingface.co). Freefall downloads 4 files of the English Parakeet v3 model, pinned to one revision, into %LOCALAPPDATA%\FreefallPC\models. Each file is checked against a SHA-256 digest written in Freefall's source, when it is saved and again before every load. A file that does not match is deleted, and Settings says so. Transcription runs on this PC with no network connection; your recording is held in memory only. Delete model removes the files. Offline speech needs the Microsoft Visual C++ Redistributable (x64); if it is missing, Settings says so before anything is downloaded.
+
 ## Limits
 
 This edition keeps unrestricted Drive disabled. It supports brief pointer highlights on display 1. Full drawing tools, persistent conversations and continuous Live audio are outside this build. App compatibility depends on Windows capture, permissions, UI Automation and monitor layout. Never run as administrator just to control another window. Hosted models, physical microphone input and mixed-DPI layouts require separate verification.
