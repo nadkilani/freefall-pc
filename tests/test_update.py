@@ -1,14 +1,13 @@
 """Built-in updates against a fake GitHub on 127.0.0.1 (tests/fake_github.py).
 
-The client's host check is pointed at the fake through Feed.loopback, the
-same test-only path the end-to-end script uses."""
+The client's host check is pointed at the fake through Feed.loopback, which
+only code can do: no setting or environment variable reaches it."""
 
 from __future__ import annotations
 
 import hashlib
 import io
 import json
-import os
 import sys
 from pathlib import Path
 from unittest.mock import Mock
@@ -336,12 +335,32 @@ def test_test_feed_only_on_loopback(base):
         Feed.loopback(base)
 
 
-def test_default_feed_is_github_and_test_env_needs_loopback():
-    assert update.default_feed({}) == Feed()
-    with pytest.raises(UpdateError):
-        update.default_feed({update.TEST_FEED_ENV: "http://example.com:80"})
-    f = update.default_feed({update.TEST_FEED_ENV: "http://127.0.0.1:4000"})
-    assert f.keys_file is None  # the test feed still uses the shipped keys unless a test key file is named
+def test_default_feed_is_this_repository_and_ignores_the_environment(monkeypatch):
+    for name in ("FREEFALL_UPDATE_TEST_FEED", "FREEFALL_UPDATE_TEST_KEYS", "FREEFALL_UPDATE_FEED"):
+        monkeypatch.setenv(name, "http://127.0.0.1:4000")
+    f = update.default_feed()
+    assert f == Feed() and f.keys_file is None
+    assert update.FEED_REPO == "nadkilani/freefall-pc"
+    assert f.releases_api == "https://api.github.com/repos/nadkilani/freefall-pc/releases?per_page=20"
+    assert not hasattr(update, "TEST_FEED_ENV") and not hasattr(update, "TEST_KEYS_ENV")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com:bad/x",  # a port that is not a number
+        "https://github.com:99999/x",  # a port out of range
+        "https://[::1/x",  # an unclosed IPv6 literal
+    ],
+)
+def test_malformed_url_is_refused_as_update_error(url):
+    with pytest.raises(UpdateError, match="Refused"):
+        Feed().check_url(url)
+
+
+def test_malformed_test_feed_is_refused_as_update_error():
+    with pytest.raises(UpdateError, match="127.0.0.1"):
+        Feed.loopback("http://127.0.0.1:bad")
 
 
 def test_versions():
@@ -392,8 +411,7 @@ def test_update_failure_keeps_its_exit_code_on_a_windows_pipe(monkeypatch):
 def test_cli_check_and_download_json(gh, feed_dir, key, tmp_path, monkeypatch, capsys):
     priv, keys = key
     release(feed_dir, "0.3.0", priv)
-    monkeypatch.setenv(update.TEST_FEED_ENV, gh.base)
-    monkeypatch.setenv(update.TEST_KEYS_ENV, str(keys))
+    monkeypatch.setattr(update, "default_feed", lambda: feed(gh, keys))
     assert main(["update", "check", "--json", "--current", "0.2.0", "--platform", "macos-arm64"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["status"] == "available" and out["version"] == "0.3.0"
@@ -424,11 +442,23 @@ def test_cli_check_and_download_json(gh, feed_dir, key, tmp_path, monkeypatch, c
 def test_cli_error_is_json_with_exit_1(gh, feed_dir, key, monkeypatch, capsys):
     priv, keys = key
     release(feed_dir, "0.3.0", priv, signature=sign(keygen()[0], b"other"))
-    monkeypatch.setenv(update.TEST_FEED_ENV, gh.base)
-    monkeypatch.setenv(update.TEST_KEYS_ENV, str(keys))
+    monkeypatch.setattr(update, "default_feed", lambda: feed(gh, keys))
     assert main(["update", "check", "--json", "--current", "0.2.0", "--platform", "macos-arm64"]) == 1
     out = json.loads(capsys.readouterr().out)
     assert out["status"] == "error" and "not signed" in out["error"]
+
+
+def test_cli_download_reports_destination_errors_as_json(gh, feed_dir, key, tmp_path, monkeypatch, capsys):
+    priv, keys = key
+    release(feed_dir, "0.3.0", priv)
+    monkeypatch.setattr(update, "default_feed", lambda: feed(gh, keys))
+    destination = tmp_path / "existing.txt"
+    destination.write_text("keep this file", encoding="utf-8")
+    args = ["update", "download", "--json", "--current", "0.2.0", "--platform", "macos-arm64", "--to", str(destination)]
+    assert main(args) == 1
+    output = json.loads(capsys.readouterr().out)
+    assert output["status"] == "error" and "save the update" in output["error"]
+    assert destination.read_text(encoding="utf-8") == "keep this file"
 
 
 def test_cli_parser_has_update():
@@ -443,4 +473,51 @@ def test_check_makes_no_request_without_being_called(monkeypatch):
     monkeypatch.setattr(update.http.client.HTTPConnection, "connect", lambda self: calls.append(1))
     build_parser().parse_args(["doctor"])
     assert calls == []
-    assert os.environ.get(update.TEST_FEED_ENV) is None
+
+
+def test_release_response_must_be_a_list(gh, key, monkeypatch):
+    _, keys = key
+    monkeypatch.setattr(update, "fetch", lambda *args, **kwargs: b'{"message": "Temporarily unavailable"}')
+    with pytest.raises(UpdateError, match="answer was not readable"):
+        update.check("0.2.0", "macos-arm64", feed(gh, keys))
+
+
+@pytest.mark.parametrize("bad_assets", [42, [{"name": ["manifest"]}]])
+def test_malformed_release_asset_listing_does_not_hide_valid_release(gh, feed_dir, key, bad_assets):
+    priv, keys = key
+    release(feed_dir, "0.3.0", priv)
+    path = feed_dir / "releases.json"
+    rows = json.loads(path.read_text())
+    rows.insert(0, {"tag_name": "v0.4.0", "draft": False, "prerelease": False, "assets": bad_assets})
+    path.write_text(json.dumps(rows))
+    assert update.check("0.2.0", "macos-arm64", feed(gh, keys))["version"] == "0.3.0"
+
+
+def test_manifest_with_a_field_given_twice_is_refused(gh, feed_dir, key):
+    """A dict keeps the last duplicate silently; a signed manifest must say one thing."""
+    priv, keys = key
+    good = json.dumps(manifest_for("0.3.0", {"macos-arm64": DMG}))
+    twice = good[:-1] + ', "version": "0.3.0"}'
+    release(feed_dir, "0.3.0", priv, manifest=twice.encode())
+    with pytest.raises(UpdateError, match="given twice"):
+        update.check("0.2.0", "macos-arm64", feed(gh, keys))
+
+
+def test_key_file_with_a_key_twice_is_refused(tmp_path):
+    _, pub = keygen()
+    f = tmp_path / "k.json"
+    f.write_text(keys_json(pub, pub))
+    with pytest.raises(UpdateError, match="twice"):
+        update.load_keys(f)
+    f.write_text('{"schema": 1, "keys": [], "keys": []}')
+    with pytest.raises(UpdateError, match="damaged"):
+        update.load_keys(f)
+
+
+def test_installer_over_the_callers_bound_is_refused_before_download(gh, feed_dir, key, tmp_path):
+    priv, keys = key
+    release(feed_dir, "0.3.0", priv)
+    with pytest.raises(UpdateError, match="larger than allowed"):
+        update.download("0.2.0", tmp_path / "dl", "macos-arm64", feed(gh, keys), max_bytes=len(DMG) - 1)
+    assert len(gh.requests) == 3  # releases, manifest, signature: never the installer
+    assert not (tmp_path / "dl").exists()

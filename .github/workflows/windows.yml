@@ -76,6 +76,9 @@ jobs:
               throw
             }
           }
+      - name: Install, upgrade and uninstall the MSI for this account
+        run: |
+          try { ./pc/msi_check.ps1 } catch { Write-Host "::error title=msi::$($_.Exception.Message)"; throw }
       - name: Collect screenshots of the app from the self-test
         if: always()
         run: |

@@ -1,7 +1,7 @@
 """Built-in updates: find, fetch and prove a newer Freefall release.
 
 Nothing here runs on its own. The app (or `freefall update ...`) calls it only
-after the user asked: "Check for Updates..." or the opt-in daily check.
+after the user asked: "Check for updates" or the opt-in daily check.
 
 What a check sends: one GET to the GitHub releases API with two headers,
 `Accept` and `User-Agent: Freefall-update-check`. No cookies, no auth, no
@@ -18,6 +18,11 @@ What makes an update trusted:
 3. The installer's size is a hard cap while streaming, and its SHA-256 must
    match the manifest before the file is kept.
 4. Every request and every redirect goes over HTTPS to a GitHub host only.
+
+The feed (FEED_REPO, the GitHub hosts) and the trusted keys (update_keys.json
+beside this file) are fixed in the source. No setting, environment variable
+or server answer can change them. Tests point a `Feed` at a fake GitHub on
+loopback in code (`Feed.loopback`); the shipped code paths never do.
 
 Shared by the Mac app and later the Windows and Linux clients.
 """
@@ -40,9 +45,9 @@ from pathlib import Path
 from typing import Callable
 from urllib.parse import urljoin, urlsplit
 
-# The public repo the releases come from. scripts/export_public.py rewrites
-# it to the repo named by --repo-url.
-FEED_REPO = "walidboulanouar/freefall"
+# The public repo the releases come from: Freefall PC's own releases. A constant,
+# never a setting (issue 35).
+FEED_REPO = "nadkilani/freefall-pc"
 USER_AGENT = "Freefall-update-check"
 TIMEOUT = 10.0  # seconds per connect and per read
 MANIFEST_NAME = "freefall-update.json"
@@ -57,12 +62,6 @@ GITHUB_HOSTS = frozenset(
 )
 PLATFORMS = ("macos-arm64", "windows-x64", "linux-x86_64")
 KEYS_FILE = Path(__file__).with_name("update_keys.json")
-
-# End to end tests only (app/scripts/e2e_update.sh): a fake GitHub on this
-# machine. Honoured only for a loopback address, and only then is a test key
-# file read; the real feed always uses the keys shipped in this build.
-TEST_FEED_ENV = "FREEFALL_UPDATE_TEST_FEED"
-TEST_KEYS_ENV = "FREEFALL_UPDATE_TEST_KEYS"
 
 SEMVER = re.compile(r"(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})")
 TAG = re.compile(r"v" + SEMVER.pattern)
@@ -104,9 +103,13 @@ class Feed:
         return f"{self.download_base}/{self.repo}/releases/download/{tag}/{name}"
 
     def check_url(self, url: str) -> None:
-        parts = urlsplit(url)
+        try:
+            parts = urlsplit(url)
+            port = parts.port  # a malformed port is a refusal, not a crash
+        except ValueError:
+            raise UpdateError("Refused a download: updates come only from GitHub over HTTPS.") from None
         host = (parts.hostname or "").lower()
-        netloc = host if parts.port is None else f"{host}:{parts.port}"
+        netloc = host if port is None else f"{host}:{port}"
         if parts.scheme != self.scheme or netloc not in self.allowed or parts.username or parts.password:
             raise UpdateError(
                 f"Refused a download from {parts.scheme}://{netloc or '?'}: updates come only from GitHub over HTTPS."
@@ -114,16 +117,22 @@ class Feed:
 
     @classmethod
     def loopback(cls, base: str, keys_file: Path | None = None, repo: str = FEED_REPO) -> "Feed":
-        """A fake GitHub on this machine (tests). Refuses any other address."""
-        parts = urlsplit(base.rstrip("/"))
+        """A fake GitHub on this machine, for tests only: reachable from code, never
+        from a setting or the environment. Refuses any other address."""
+        bad = f"A test feed must be http://127.0.0.1:PORT, got {base!r}"
+        try:
+            parts = urlsplit(base.rstrip("/"))
+            port = parts.port
+        except ValueError:
+            raise UpdateError(bad) from None
         host = (parts.hostname or "").lower()
         try:
             loop = host == "localhost" or ipaddress.ip_address(host).is_loopback
         except ValueError:
             loop = False
-        if parts.scheme != "http" or not loop or parts.port is None:
-            raise UpdateError(f"{TEST_FEED_ENV} must be http://127.0.0.1:PORT, got {base!r}")
-        netloc = f"{host}:{parts.port}"
+        if parts.scheme != "http" or not loop or port is None:
+            raise UpdateError(bad)
+        netloc = f"{host}:{port}"
         root = f"http://{netloc}"
         return cls(
             repo=repo,
@@ -135,14 +144,24 @@ class Feed:
         )
 
 
-def default_feed(environ: dict | None = None) -> Feed:
-    env = os.environ if environ is None else environ
-    test = env.get(TEST_FEED_ENV)
-    if not test:
-        return Feed()
-    keys = env.get(TEST_KEYS_ENV)
-    print(f"note: update feed is the local test feed {test}", file=sys.stderr)
-    return Feed.loopback(test, keys_file=Path(keys) if keys else None)
+def default_feed() -> Feed:
+    """The real feed. Nothing outside this source can point it elsewhere."""
+    return Feed()
+
+
+def loads_strict(raw: bytes | str):
+    """json.loads that refuses an object with the same key twice: a dict would
+    keep the last one silently, so a signed file could say two things."""
+
+    def pairs(items):
+        out = {}
+        for k, v in items:
+            if k in out:
+                raise ValueError(f"duplicate key {k!r}")
+            out[k] = v
+        return out
+
+    return json.loads(raw, object_pairs_hook=pairs)
 
 
 # --------------------------------------------------------------------- HTTP
@@ -255,7 +274,7 @@ def load_keys(path: Path | None = None) -> list[bytes]:
     Format: {"schema": 1, "keys": [{"id": "2026-12", "ed25519": "<base64>"}]}"""
     path = path or KEYS_FILE
     try:
-        data = json.loads(path.read_text())
+        data = loads_strict(path.read_text())
     except FileNotFoundError:
         return []
     except (OSError, ValueError):
@@ -272,6 +291,8 @@ def load_keys(path: Path | None = None) -> list[bytes]:
             key = b""
         if len(key) != 32:
             raise UpdateError("This build's update key file has a key that is not an Ed25519 public key.")
+        if key in keys:
+            raise UpdateError("This build's update key file lists a key twice, so no update can be verified.")
         keys.append(key)
     return keys
 
@@ -321,9 +342,9 @@ def parse_manifest(raw: bytes) -> Manifest:
     """Schema 1 exactly (shared with the release workflow). Anything else is refused."""
     bad = "The update's manifest is not valid, so the update was refused"
     try:
-        data = json.loads(raw.decode("utf-8"))
+        data = loads_strict(raw.decode("utf-8"))
     except (UnicodeDecodeError, ValueError):
-        raise UpdateError(f"{bad} (not JSON).") from None
+        raise UpdateError(f"{bad} (not JSON, or a field given twice).") from None
     if not isinstance(data, dict) or set(data) != TOP_KEYS:
         raise UpdateError(f"{bad} (unexpected fields).")
     if data["schema"] != 1 or isinstance(data["schema"], bool):
@@ -398,14 +419,22 @@ def pick_release(releases: list, current: tuple[int, int, int]) -> dict | None:
         v = tag_version(r.get("tag_name") if isinstance(r.get("tag_name"), str) else "")
         if v is None or v <= best_v:
             continue
-        names = {a.get("name") for a in r.get("assets") or [] if isinstance(a, dict)}
+        assets = r.get("assets")
+        if not isinstance(assets, list):
+            continue
+        names = {a["name"] for a in assets if isinstance(a, dict) and isinstance(a.get("name"), str)}
         if MANIFEST_NAME in names and SIGNATURE_NAME in names:
             best, best_v = r, v
     return best
 
 
 def check(
-    current_version: str, platform: str | None = None, feed: Feed | None = None, timeout: float = TIMEOUT
+    current_version: str,
+    platform: str | None = None,
+    feed: Feed | None = None,
+    timeout: float = TIMEOUT,
+    max_bytes: int = MAX_ASSET_BYTES,
+    name: str | None = None,
 ) -> dict:
     """Ask GitHub once and say whether a verified newer release exists.
 
@@ -424,18 +453,28 @@ def check(
             "message": "This build has no update key, so it cannot verify updates. Download new versions "
             "from the releases page.",
         }
-    found = _find(feed, current, platform, keys, timeout)
+    found = _find(feed, current, platform, keys, timeout, max_bytes, name)
     if isinstance(found, dict):
         return {**base, **found}
     return found.as_json(current_version, feed)
 
 
-def _find(feed: Feed, current: tuple[int, int, int], platform: str, keys: list[bytes], timeout: float):
+def _find(
+    feed: Feed,
+    current: tuple[int, int, int],
+    platform: str,
+    keys: list[bytes],
+    timeout: float,
+    max_bytes: int = MAX_ASSET_BYTES,
+    name: str | None = None,
+):
     raw = fetch(feed, feed.releases_api, MAX_API_BYTES, accept="application/vnd.github+json", timeout=timeout)
     try:
-        releases = json.loads(raw)
+        releases = loads_strict(raw)
     except ValueError:
         raise UpdateError("GitHub's answer was not readable. Try again later.") from None
+    if not isinstance(releases, list):
+        raise UpdateError("GitHub's answer was not readable. Try again later.")
     rel = pick_release(releases, current)
     if rel is None:
         return {"status": "up_to_date", "message": "Freefall is up to date."}
@@ -455,6 +494,10 @@ def _find(feed: Feed, current: tuple[int, int, int], platform: str, keys: list[b
             "version": m.version,
             "message": f"Freefall {m.version} has no build for this computer ({platform}).",
         }
+    if asset.size > max_bytes:
+        raise UpdateError(f"The installer for {m.version} is larger than allowed, so the update was refused.")
+    if name is not None and asset.name != name:
+        raise UpdateError(f"The signed release names {asset.name}, not {name}, so the update was refused.")
     return Found(m, asset, feed.download_base + f"/{feed.repo}/releases/tag/{tag}")
 
 
@@ -466,6 +509,8 @@ def download(
     feed: Feed | None = None,
     timeout: float = TIMEOUT,
     progress: Callable[[int, int], None] | None = None,
+    max_bytes: int = MAX_ASSET_BYTES,
+    name: str | None = None,
 ) -> dict:
     """Check again, then stream the installer into `to_dir` with the
     manifest's size as a hard cap and keep it only when its SHA-256 matches.
@@ -476,9 +521,17 @@ def download(
     keys = load_keys(feed.keys_file)
     if not keys:
         raise UpdateError("This build has no update key, so it cannot verify updates.")
-    found = _find(feed, current, platform, keys, timeout)
+    found = _find(feed, current, platform, keys, timeout, max_bytes, name)
     if isinstance(found, dict):
         raise UpdateError(found["message"])
+    try:
+        return _save(feed, found, current_version, to_dir, timeout, progress)
+    except OSError as exc:
+        detail = exc.strerror or type(exc).__name__
+        raise UpdateError(f"Could not save the update to {to_dir}: {detail}.") from None
+
+
+def _save(feed: Feed, found: Found, current_version: str, to_dir, timeout: float, progress) -> dict:
     a = found.asset
     out_dir = Path(to_dir)
     out_dir.mkdir(mode=0o700, parents=True, exist_ok=True)

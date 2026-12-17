@@ -26,6 +26,22 @@ def sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def read_sums(text: str, label: str = "SHA256SUMS") -> tuple[dict[str, str], list[str]]:
+    """`<sha256>  <name>` lines as {name: digest}, and a problem for each name listed
+    more than once: the last line would win silently, and `shasum -c` still checks both.
+    Also used for Freefall PC's SHA256SUMS.txt (scripts/ci/pc_release.py)."""
+    listed: dict[str, str] = {}
+    out: list[str] = []
+    for line in text.splitlines():
+        digest, _, name = line.strip().partition(" ")
+        name = name.strip().lstrip("*")
+        if name in listed:
+            out.append(f"{label} lists {name} more than once")
+            continue
+        listed[name] = digest
+    return listed, out
+
+
 def problems(dist: Path) -> list[str]:
     if not dist.is_dir():
         return [f"{dist} is not a folder"]
@@ -36,15 +52,8 @@ def problems(dist: Path) -> list[str]:
         out.append("no installer in the release")
     if "SHA256SUMS" not in names:
         return out + ["SHA256SUMS is missing"]
-    listed: dict[str, str] = {}
-    for line in (dist / "SHA256SUMS").read_text().splitlines():
-        digest, _, name = line.strip().partition(" ")
-        name = name.strip().lstrip("*")
-        if name in listed:
-            # The last line would win silently, and `shasum -c` still checks both.
-            out.append(f"SHA256SUMS lists {name} more than once")
-            continue
-        listed[name] = digest
+    listed, dupes = read_sums((dist / "SHA256SUMS").read_text(), "SHA256SUMS")
+    out += dupes
     for name in sorted((names - {"SHA256SUMS"}) | set(listed)):
         if name not in listed:
             out.append(f"SHA256SUMS does not list {name}")

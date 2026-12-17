@@ -1,0 +1,81 @@
+# Releasing Freefall PC
+
+A release is three signed binaries (FreefallPC.exe, freefall-windows.exe, the MSI), the
+portable zip, SHA256SUMS.txt, and an update manifest signed with the update key. The
+ordinary build (`pc/package.ps1`, the Windows CI) stays unsigned. Only `pc/release.ps1`
+signs, and it stops with no release if anything is unsigned or does not verify.
+
+Until the two things below exist, the app's update check says "Updates are not set up
+in this build" and offers nothing. That is on purpose.
+
+## What you need to obtain, once
+
+1. **A code-signing certificate** for Authenticode, from a certificate authority
+   (an OV or EV code-signing certificate, or Azure Trusted Signing). Install it in the
+   Windows certificate store of the release PC (CurrentUser\My or LocalMachine\My) with
+   its private key, or on the hardware token the CA ships. Note its SHA-1 thumbprint
+   (`Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert | Format-List Subject,Thumbprint`).
+   SmartScreen reputation comes from this certificate; an EV certificate gets it sooner.
+2. **The Windows SDK signing tools** (signtool.exe), from the Windows SDK installer.
+3. **An update signing key** (Ed25519). Make it yourself, on a PC you trust, and keep it
+   off GitHub and out of this repository (a password manager or an offline drive):
+
+       openssl genpkey -algorithm ed25519 -out D:\keys\freefall-update.pem
+
+   Print the public half as an entry for the app:
+
+       python scripts/ci/pc_release.py public-key --key-file D:\keys\freefall-update.pem --id 2027-01
+
+   Add that line to `"keys"` in `src/freefall/update_keys.json` and commit it. Builds made
+   from that commit on trust releases signed with this key. Anyone with the private key
+   can ship an update to every user, so treat it like the code-signing key. To rotate,
+   add the new public key in one release, sign the next with the new key, then remove
+   the old entry.
+
+## Each release
+
+1. Raise the version in all four places (a test fails if they disagree):
+   `pc/installer.py` (`Version=`), `pc/features/Updates.cs` (`AppVersion`),
+   `pc/freefall_pc/features/updates.py` (`VERSION`) and the title of `pc/README.md`.
+2. On the release PC, in PowerShell 7 in the checkout root, with the developer tools in
+   pc/README.md installed:
+
+       ./pc/release.ps1 -Version 0.4.0 -UpdateKey D:\keys\freefall-update.pem -Thumbprint <thumbprint>
+
+   (`FREEFALL_SIGN_THUMBPRINT` may give the thumbprint instead.) It builds, signs the two
+   executables before they are packaged, builds the MSI and zip, signs the MSI, checks
+   with `signtool verify /pa` and `Get-AuthenticodeSignature` that every signature is
+   valid, timestamped and from this certificate, checks that the copies inside the MSI
+   and the zip are the signed ones, then signs `freefall-update.json` with the update key
+   and checks it against the keys pinned in `update_keys.json`.
+3. Create the GitHub release `v0.4.0` in nadkilani/freefall-pc (not a draft, not a
+   prerelease) and upload every file in `dist\release`, unchanged:
+   `FreefallPC-Setup-x64.msi`, `FreefallPC-Portable-x64.zip`, `SHA256SUMS.txt`,
+   `freefall-update.json`, `freefall-update.json.sig`.
+4. From another PC, run `signtool verify /pa` on the downloaded MSI and on both
+   executables in the portable zip, and check SHA256SUMS.txt.
+
+## Install, upgrade and uninstall on a clean Windows 11 machine
+
+The Windows CI installs the MSI for its own account, upgrades it with a copy that differs
+only in its version, and uninstalls it (`pc/msi_check.ps1`). That runner is not a clean
+Windows 11 machine and does not run the app, so do this by hand for each release, in a
+fresh Windows 11 virtual machine or Windows Sandbox, as a standard (not administrator) user:
+
+1. Download the previous release's MSI and install it. No SmartScreen warning for a
+   signed release once the certificate has reputation; the publisher shows as yours.
+2. Start Freefall PC from the Start menu. In Settings, enter a model and key, change a
+   setting, turn on "Start in the system tray when I sign in" and "Check for updates
+   once a day", and save.
+3. Install the new MSI over it (or use Install in Settings once the previous release
+   trusts the update key). Windows Installer shows its own window. After it finishes,
+   start Freefall: the settings and key from step 2 are still there, Settings shows the
+   new version, and Apps in Windows Settings lists Freefall PC once.
+4. Sign out and in: Freefall starts in the tray.
+5. Uninstall from Apps in Windows Settings. Check that `%LOCALAPPDATA%\Freefall PC` is
+   gone, the Start menu entry is gone, and the sign-in shortcut
+   (`shell:startup\Freefall PC.lnk`) is gone. `%LOCALAPPDATA%\FreefallPC` (settings) is
+   kept on purpose; remove it by hand to forget everything.
+6. With updates set up: on the old version, Check for updates offers the new version;
+   serve a tampered manifest or an older release (pc/tests/test_updates.py shows how)
+   and check that nothing is offered.

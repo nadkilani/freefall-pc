@@ -1,6 +1,6 @@
 # Freefall PC • 0.3.0 • Windows 11 x64
 
-This is a local Windows build based on Freefall 4ddb9ab. It is unsigned. Use the build you trust and keep Windows protections enabled.
+This is a local Windows build based on Freefall 4ddb9ab. It is unsigned; signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
 ## First run
 
@@ -31,6 +31,16 @@ Choose Local commands, save, and pick one running app. This mode requires no mod
 - Hold the shortcut shown by the mic (Ctrl + Alt + Space, with V or F as fallback keys) or hold the dashboard mic button to dictate using the installed Windows desktop speech recognizer. Release, check the text, then run it. Windows needs a supported speech language and microphone access. Change the shortcut, enable local spoken replies, or opt into sign-in launch in Settings.
 - Minimize hides the window in the tray. Double-click the tray icon to reopen. Close the main window or choose Exit to quit.
 - Settings and keys are encrypted with Windows user data protection in %LOCALAPPDATA%\FreefallPC\settings.dat. To forget a provider key, clear it and save. To reset all settings, turn off sign-in launch, exit, and remove that file. The installer leaves preferences in place. Each task starts a new session and the activity feed is held in memory.
+
+## Updates
+
+Settings, Updates shows the version you have. Freefall checks for a newer version only when you press Check for updates, or once a day if you turn on "Check for updates once a day" (off by default). It reads only this project's releases on GitHub (github.com/nadkilani/freefall-pc).
+
+This build trusts no update key yet, so a check says "Updates are not set up in this build", sends nothing and offers nothing. Get new versions from the releases page until a signed release says otherwise.
+
+What a check sends, exactly: one HTTPS GET to api.github.com for `/repos/nadkilani/freefall-pc/releases?per_page=20` with three headers, `Host`, `Accept` and `User-Agent: Freefall-update-check`. No cookies, no sign-in, no body, no identifier, no settings and not your version. If a newer release is listed, two more GETs with the same headers fetch its manifest and signature from github.com, which redirects to GitHub's download host. GitHub sees your IP address and the secure connection names the host, as with any web request. Nothing else is sent and nothing is stored except, with the daily check on, the time of the last check in %LOCALAPPDATA%\FreefallPC\update-check.txt.
+
+An update is offered only when its manifest is signed by the key built into Freefall, its version is newer than yours (never the same, never older) and its installer is no larger than 1 GiB. Nothing downloads until you press Install with the version on it. The installer is kept only when its size and SHA-256 match the signed manifest, in %LOCALAPPDATA%\FreefallPC\updates. Freefall checks it again, holds it so it cannot change, opens Windows Installer with its own window, and closes so the installer can replace it. Start Freefall again from the Start menu when the installer is done. Settings stay in place.
 
 ## Limits
 
