@@ -1,0 +1,56 @@
+"""The follow-up rules of issues 9 and 11 in C# (pc/features/GuideActRules.cs,
+HandoffRules.cs): built for .NET 8 with the scripted cases in
+pc/check/followup/Program.cs and run here. The texts the UI builds and the
+worker requires (the step's task text, the carried items) are compared with
+the worker's own rendering, so the two sides cannot drift."""
+import os
+from pathlib import Path
+import shutil
+import subprocess
+
+import pytest
+
+from freefall_pc import hooks
+
+hooks.load_features()
+
+from freefall_pc.features import guide_act, handoff  # noqa: E402
+
+PC = Path(__file__).resolve().parents[1]
+ROOT = PC.parent
+
+
+def dotnet():
+    found = os.environ.get("DOTNET") or shutil.which("dotnet")
+    if not found and Path("/opt/dotnet/dotnet").exists():
+        found = "/opt/dotnet/dotnet"
+    return found
+
+
+@pytest.fixture(scope="module")
+def rules_output():
+    exe = dotnet()
+    if not exe:
+        pytest.skip("no dotnet")
+    env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
+    out = ROOT / ".tools" / "followup"
+    build = subprocess.run([exe, "build", str(PC / "check" / "followup" / "followup.csproj"), "-v", "q",
+                            "--artifacts-path", str(out)], capture_output=True, text=True, env=env, timeout=300)
+    assert build.returncode == 0, build.stdout + build.stderr
+    run = subprocess.run([exe, str(out / "bin" / "followup" / "debug" / "FollowUpRules.dll")],
+                         capture_output=True, text=True, env=env, timeout=60)
+    assert run.returncode == 0, run.stdout + run.stderr
+    return run.stdout
+
+
+def test_rules_run(rules_output):
+    assert "follow-up rules:" in rules_output and "checks passed" in rules_output, rules_output
+
+
+def test_the_ui_and_the_worker_render_the_same_texts(rules_output):
+    texts = [line[len("text: "):].replace("\\n", "\n") for line in rules_output.splitlines() if line.startswith("text: ")]
+    step = dict(name='Say "hi" \\ now', role="checkbox", want="off")
+    items = [{"label": "Title", "value": "Team lunch"}, {"label": "Date", "value": "18 December, 12:30"}]
+    # The C# program writes a newline as \n to keep each text on one line; the step's text has none.
+    assert texts[0] == guide_act.act_text(step)
+    assert texts[1] == handoff.compose("Prepare a calendar draft", "notepad", items)
