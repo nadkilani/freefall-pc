@@ -186,6 +186,80 @@ def test_what_is_said_while_live_connects_reaches_the_model_in_order(bridge, tmp
     assert "live start (ms from the request)" in w.stderr
 
 
+def test_mute_drops_startup_audio_and_allows_only_fresh_audio_after_unmute():
+    from types import SimpleNamespace
+    from freefall_pc.features import live
+
+    sent = []
+    ctx = SimpleNamespace(request=live_request(), state={}, stopping=False,
+                          emit=lambda *a, **kw: None,
+                          send_media_to_brain=lambda kind, data, seq: sent.append(data))
+    op = hooks.registry().ops
+    state = live._state(ctx)
+
+    def audio(value):
+        op["audio"](ctx, {"pcm": base64.b64encode(value).decode()})
+
+    audio(b"aa")
+    assert state["early"].size == 2
+    op["live_mute"](ctx, {"muted": True})
+    audio(b"bb")
+    op["live_text"](ctx, {"text": "test"})
+    assert not state["early"].size and state["typed"] == ["test"]
+    state["on"] = True
+    live._replay(ctx)
+    op["live_mute"](ctx, {"muted": "false"})
+    audio(b"cc")
+    assert sent == []
+    op["live_mute"](ctx, {"muted": False})
+    audio(b"dd")
+    assert sent == [b"dd"]
+
+
+def test_end_prevents_late_audio_and_typed_requests_during_live_startup():
+    import asyncio
+    from types import SimpleNamespace
+    from freefall_pc.features import live
+
+    async def run(when):
+        sent, commands = [], []
+
+        async def receive(text):
+            sent.append(text)
+
+        session = SimpleNamespace(live=SimpleNamespace(request_text=receive))
+        ctx = SimpleNamespace(request=live_request(), state={}, stopping=False,
+                              emit=lambda *a, **kw: None, hub=SimpleNamespace(sessions=[session]),
+                              send_media_to_brain=lambda *args: sent.append("audio"),
+                              send_to_brain=lambda op, msg: commands.append(op))
+        try:
+            live.audio(ctx, {"pcm": "YWE="})
+            live.typed(ctx, {"text": "typed"})
+            if when == "connecting":
+                live.live_stop(ctx, {})
+            live.state(ctx, {"data": {"on": True}})
+            live.first_frame(ctx, {})
+            if when == "scheduled":
+                live.live_stop(ctx, {})
+            if when == "stopping":
+                ctx.stopping = True
+                live._turn_off(ctx)
+            await asyncio.sleep(0)
+            if when == "normal":
+                assert sorted(sent) == ["audio", "typed"]
+                return
+            assert "live.stop" in commands and not sent
+            assert not live._state(ctx)["typed"] and not live._state(ctx)["early"].size
+            assert live.typed(ctx, {"text": "late"}) is None
+            live.audio(ctx, {"pcm": "YWE="})
+            assert not sent
+        finally:
+            live.end(ctx, None)
+
+    for when in ("connecting", "scheduled", "stopping", "normal"):
+        asyncio.run(run(when))
+
+
 def test_early_audio_is_kept_in_order_and_bounded():
     from freefall_pc.features.live import EARLY_SECONDS, MAX_AUDIO_BYTES, EarlyAudio
     early = EarlyAudio()

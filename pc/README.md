@@ -174,6 +174,8 @@ Windows English speech recognition runs locally. The provider gets accepted requ
 
 ## Live voice
 
+**Mute** closes the microphone and clears audio still waiting in the app and worker when each receives the mute command. Audio already forwarded cannot be recalled. Screen sharing and typed requests continue. Choose **End** to stop the session.
+
 Starting **Live** uses your Live voice service even when **Local commands** is selected. It shares microphone audio and the chosen screen or app with that service, and the sharing notice names that service before the microphone starts. Local commands without Live stay offline.
 
 Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays. **Pause before acting** sets how long you can pause before the model answers: Quick (300 ms, the default), Balanced (700 ms) or Patient (1200 ms). A longer pause lets you stop mid-sentence without Live acting on half a request, and each reply starts that much later. Gemini full duplex decides turns itself and ignores it.
