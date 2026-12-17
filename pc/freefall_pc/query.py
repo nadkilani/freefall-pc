@@ -23,7 +23,7 @@ def answer(name, args):
         return {"ok": False, "error": str(exc)[:300]}
     except Exception as exc:  # noqa: BLE001 - the page shows a plain problem, never a trace
         print("freefall_pc: query " + name + " failed: " + repr(exc)[:300], file=sys.stderr, flush=True)
-        return {"ok": False, "error": "Freefall could not answer this. Try again."}
+        return {"ok": False, "error": "Jump Master could not answer this. Try again."}
     out = {"ok": True}
     out.update(result or {})
     return out

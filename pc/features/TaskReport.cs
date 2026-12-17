@@ -120,8 +120,9 @@ partial class Desktop {
         if(!reportFacts.Text.StartsWith("Screen to model ") || reportFacts.Text.Contains(" 0 ms"))throw new Exception("Bad timing line: "+reportFacts.Text);
         if(!reportFacts.Text.EndsWith("app response not known"))throw new Exception("Unknown app response not said as not known: "+reportFacts.Text);
         string plain=ReportPreview(false), full=ReportPreview(true);
-        if(plain.Contains(sentinel) || plain.Contains("hello from Freefall"))throw new Exception("The default report holds typed text");
-        if(!full.Contains(sentinel) || !full.Contains("hello from Freefall"))throw new Exception("The detailed report lacks the task or typed text");
+        // "hello from " starts the line the demo model types (src/freefall/providers/fake.py).
+        if(plain.Contains(sentinel) || plain.Contains("hello from "))throw new Exception("The default report holds typed text");
+        if(!full.Contains(sentinel) || !full.Contains("hello from "))throw new Exception("The detailed report lacks the task or typed text");
         if(!plain.Contains("screen to model ") || !plain.Contains("Model: demo"))throw new Exception("The report lacks timings or the model");
         string path=Path.Combine(Path.GetTempPath(),"jump-master-report-check.txt");
         try{

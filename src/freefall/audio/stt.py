@@ -282,7 +282,7 @@ def no_server_detail(where: str, exc: Exception, platform: str | None = None) ->
     if resolve_platform(platform) == "windows":
         return (
             f"No local Whisper server answers at {where} ({type(exc).__name__}). Start it on this PC, "
-            "listening on 127.0.0.1, or choose Windows speech or offline speech in Freefall PC's Settings."
+            "listening on 127.0.0.1, or choose Windows speech or offline speech in Jump Master's Settings."
         )
     return (
         f"No local Whisper server answers at {where} ({type(exc).__name__}). Start it as in "

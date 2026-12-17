@@ -1,10 +1,10 @@
-"""Local MCP control (#27): a coding agent on this PC asks Freefall PC for tasks
+"""Local MCP control (#27): a coding agent on this PC asks Jump Master for tasks
 in the one app the person shares, and the person approves each one in the app.
 
 Off by default (Settings, "Allow a local MCP client"). Two processes, neither
 of them a worker:
 
-    bridge.py --mcp-host   the gateway. FreefallPC.exe starts it when the person
+    bridge.py --mcp-host   the gateway. JumpMaster.exe starts it when the person
                            connects an MCP client from the companion, and ends it
                            on Disconnect, Stop, Esc twice, hiding the companion,
                            a change of app or mode, locking the PC or exiting.
@@ -65,7 +65,7 @@ TOOLS = {
     "freefall_run_task": {"text"},
     "freefall_stop": set(),
 }
-NOT_CONNECTED = "Freefall PC is not accepting MCP tasks. Connect your MCP client from the Freefall companion."
+NOT_CONNECTED = "Jump Master is not accepting MCP tasks. Connect your MCP client from the Jump Master companion."
 
 
 class Refused(Exception):
@@ -176,7 +176,7 @@ class Gateway:
         if not self.authorized(msg["token"]):
             self.wrong += 1
             if self.wrong >= MAX_WRONG:
-                self.close("A program on this PC used a wrong MCP key " + str(MAX_WRONG) + " times, so Freefall disconnected the MCP client.")
+                self.close("A program on this PC used a wrong MCP key " + str(MAX_WRONG) + " times, so Jump Master disconnected the MCP client.")
             raise Refused("unauthorized")
         tool, args = msg["tool"], msg["args"]
         if not isinstance(tool, str) or tool not in TOOLS:
@@ -193,8 +193,8 @@ class Gateway:
         return {"app": self.app, "mode": MODES[self.mode],
                 "task": "waiting or running" if self.waiting else "none",
                 "last": self.last,
-                "note": "Each task needs the person's approval in Freefall PC. Steps that need a separate "
-                        "approval are asked there too. Freefall works only in this app and mode."}
+                "note": "Each task needs the person's approval in Jump Master. Steps that need a separate "
+                        "approval are asked there too. Jump Master works only in this app and mode."}
 
     def stop(self):
         ids = list(self.waiting)
@@ -218,7 +218,7 @@ class Gateway:
                 answer = await asyncio.wait_for(asyncio.shield(fut), RUN_TIMEOUT)
             except asyncio.TimeoutError:
                 self.emit("mcp_stop", "", id=n)
-                answer = {"outcome": "stopped", "problem": "No result in 15 minutes, so Freefall stopped waiting."}
+                answer = {"outcome": "stopped", "problem": "No result in 15 minutes, so Jump Master stopped waiting."}
         finally:
             self.waiting.pop(n, None)
             if watch is not None:
@@ -246,7 +246,7 @@ class Gateway:
             fut.set_result({k: msg.get(k) for k in ("outcome", "reply", "summary", "problem")})
 
 
-# ---- bridge.py --mcp-host: the gateway, a child of FreefallPC.exe
+# ---- bridge.py --mcp-host: the gateway, a child of JumpMaster.exe
 def _emit(kind, text="", **attrs):
     from freefall_pc import events
     events.report(kind, text, **attrs)
@@ -257,7 +257,7 @@ async def host(stdin, emit=_emit):
     first = stdin.readline(LIMIT)
     setup = json.loads(first.decode("utf-8-sig")) if first.strip() else None
     if not isinstance(setup, dict) or not isinstance(setup.get("endpoint"), str) or not setup["endpoint"]:
-        raise ValueError("Connect the MCP client from Freefall PC.")
+        raise ValueError("Connect the MCP client from Jump Master.")
     done = asyncio.Event()
     gw = Gateway(setup.get("app"), setup.get("mode"), emit, on_close=done.set)
     await gw.start()
@@ -336,11 +336,11 @@ async def forward(path, tool, args, timeout):
         line = await asyncio.wait_for(reader.readline(), timeout)
         reply = json.loads(line) if line else None
     except (OSError, ValueError, asyncio.TimeoutError):
-        raise ValueError("Freefall PC did not answer.") from None
+        raise ValueError("Jump Master did not answer.") from None
     finally:
         writer.close()
     if not isinstance(reply, dict) or not isinstance(reply.get("ok"), bool):
-        raise ValueError("Freefall PC did not answer.")
+        raise ValueError("Jump Master did not answer.")
     if not reply["ok"]:
         raise ValueError(str(reply.get("error") or "refused")[:300])
     return reply.get("result")
@@ -354,14 +354,14 @@ def build(path=None):
 
     @m.tool()
     async def freefall_status() -> dict:
-        """The app and mode the person shares with this MCP client in Freefall PC, whether a task is
+        """The app and mode the person shares with this MCP client in Jump Master, whether a task is
         waiting or running, and the last result. Text only: no screenshot."""
         return await forward(path, "freefall_status", {}, 10)
 
     @m.tool()
     async def freefall_run_task(text: str) -> dict:
-        """Ask Freefall PC to do one task in the app the person shares, in the mode they chose.
-        The person approves it in Freefall PC first; steps that need a separate approval are asked
+        """Ask Jump Master to do one task in the app the person shares, in the mode they chose.
+        The person approves it in Jump Master first; steps that need a separate approval are asked
         there too. Returns when the task ends: outcome, reply, summary and problem."""
         return await forward(path, "freefall_run_task", {"text": text}, RUN_TIMEOUT + 30)
 

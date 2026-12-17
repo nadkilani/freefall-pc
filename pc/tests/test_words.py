@@ -16,7 +16,7 @@ PC = Path(__file__).resolve().parents[1]
 # Words that keep their capital inside a sentence. Keep this short and say why.
 PROPER = {
     # The product, Jump Master, and the platform
-    "Freefall", "Jump", "Master", "PC", "Windows",
+    "Jump", "Master", "PC", "Windows",
     # Model services (Names in App.cs) and the model the approval example names
     "OpenAI", "Anthropic", "Google", "Gemini", "OpenRouter", "Ollama", "LM", "Studio",
     # Model services added with #38 and #19, the Claude model family and the Dexter pointer server (#20)
@@ -163,7 +163,7 @@ def test_the_lint_catches_what_it_should():
     assert sentence_case_problems("Open Companion") == ["Companion"]
     assert sentence_case_problems("Share and act in notepad") == []
     assert sentence_case_problems("Press Esc twice or use Stop.") == []
-    assert prose("Run demo") and prose("Stop") and not prose("FreefallPC.exe") and not prose("-I -B bridge.py") and not prose("WScript.Shell")
+    assert prose("Run demo") and prose("Stop") and not prose("JumpMaster.exe") and not prose("-I -B bridge.py") and not prose("WScript.Shell")
     assert not prose(r"Software\Microsoft\Windows") and not prose("{op}")
     assert BANNED.search("A smart assistant") and not BANNED.search("smartphone")
     assert csharp_literals('x="a \\"b\\"";// "c"\nc=\'"\';y=@"d""e";') == ['a "b"', 'd"e']

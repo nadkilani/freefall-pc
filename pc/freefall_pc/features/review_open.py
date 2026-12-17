@@ -40,7 +40,7 @@ SCRIPTS = (".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf
 
 def check_allowed(value, req):
     if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
-        raise ValueError("Something Freefall may open is not a plain name, folder or link.")
+        raise ValueError("Something Jump Master may open is not a plain name, folder or link.")
 
 
 hooks.request_field("open_allowed", validate=check_allowed)

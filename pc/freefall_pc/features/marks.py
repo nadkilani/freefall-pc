@@ -33,7 +33,7 @@ def check(value, req):
     if type(value) is not bool:
         raise ValueError("Marks are on or off.")
     if value and req.get("mode") != "guide":
-        raise ValueError("Freefall draws marks only in Guide.")
+        raise ValueError("Jump Master draws marks only in Guide.")
 
 
 hooks.request_field("marks", validate=check)

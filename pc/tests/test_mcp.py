@@ -1,4 +1,4 @@
-"""Local MCP control (#27): the gateway FreefallPC.exe starts (bridge.py
+"""Local MCP control (#27): the gateway JumpMaster.exe starts (bridge.py
 --mcp-host) and the stdio server an MCP host starts (bridge.py --mcp).
 
 Each property is tested here: loopback only with a random key checked in
@@ -234,7 +234,7 @@ def test_the_gateway_refuses_a_bad_setup():
             mcp.Gateway(app, mode, lambda *a, **k: None)
 
 
-# ---- the two processes, as FreefallPC.exe and an MCP host start them
+# ---- the two processes, as JumpMaster.exe and an MCP host start them
 def _python():
     return [sys.executable, "-I", "-B", str(PC / "bridge.py")]
 

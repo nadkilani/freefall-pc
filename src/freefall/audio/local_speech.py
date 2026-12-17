@@ -48,15 +48,15 @@ NO_RUNTIME = (
 )
 
 
-# The same two problems as said on Windows, where Freefall PC's own runtime
+# The same two problems as said on Windows, where Jump Master's own runtime
 # (Python 3.13, pc/engine.ps1) runs the model and there is no make app.
 UNSUPPORTED_WINDOWS = (
-    "Offline speech needs Python 3.12 or 3.13; this Freefall PC runs "
-    f"{sys.version_info[0]}.{sys.version_info[1]}. Reinstall Freefall PC, or use Windows speech."
+    "Offline speech needs Python 3.12 or 3.13; this Jump Master runs "
+    f"{sys.version_info[0]}.{sys.version_info[1]}. Reinstall Jump Master, or use Windows speech."
 )
 NO_RUNTIME_WINDOWS = (
-    "Offline speech is not part of this Freefall PC build. Use Windows speech, or install a "
-    "Freefall PC build that includes offline speech."
+    "Offline speech is not part of this Jump Master build. Use Windows speech, or install a "
+    "Jump Master build that includes offline speech."
 )
 
 
@@ -234,7 +234,7 @@ def problem(spec: str, platform: str | None = None) -> str | None:
     """Why this model cannot run now and what to do about it, or None.
     platform: whose words (None: the brain's own OS)."""
     if resolve_platform(platform) == "windows":
-        fix = "Download it in Freefall PC's Settings, under Offline speech."
+        fix = "Download it in Jump Master's Settings, under Offline speech."
     else:
         fix = f"Download it in Settings > Voice, or run: freefall speech-model install {spec}"
     if not python_supported():
@@ -267,7 +267,7 @@ def _verified_file(path: Path, size: int, sha: str) -> bool:
 
 def verify(spec: str) -> None:
     """Check every file of a downloaded model against its pinned SHA-256, for
-    a caller that loads it next (Freefall PC hashes before every load, not
+    a caller that loads it next (Jump Master hashes before every load, not
     only when the files were written). A file that does not match is deleted
     and the error says so; nothing is loaded."""
     folder = model_dir(spec)

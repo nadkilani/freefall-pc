@@ -84,7 +84,7 @@ def _acting_lock_per_test(tmp_path_factory: pytest.TempPathFactory, monkeypatch:
 def mac_wording(monkeypatch: pytest.MonkeyPatch):
     """The brain words its messages for a Mac ("Settings > Voice", "this Mac")
     whatever OS runs the test. For tests of the Mac wording: a Windows brain
-    says "Freefall PC's Settings" and "this PC", which has its own tests."""
+    says "Jump Master's Settings" and "this PC", which has its own tests."""
     import freefall.platforms as platforms
 
     monkeypatch.setattr(platforms, "local_platform", lambda: "macos")

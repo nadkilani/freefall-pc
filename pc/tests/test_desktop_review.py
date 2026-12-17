@@ -304,7 +304,7 @@ def test_an_unreadable_app_declines_and_says_why(emitted, monkeypatch):
     ctx = make_ctx()
     assert asyncio.run(review.review(ctx, confirm())) is hooks.DROP
     assert [e["text"] for e in emitted if e["kind"] == "error"] == [
-        "Freefall could not read the app to show this step for review, so the step was declined."]
+        "Jump Master could not read the app to show this step for review, so the step was declined."]
 
 
 @pytest.mark.parametrize("change", ["no cmd_id", "too long"])

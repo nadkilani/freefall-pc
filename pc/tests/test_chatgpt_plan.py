@@ -103,7 +103,7 @@ def test_an_unexpected_tool_item_stops_the_turn_with_no_desktop_action(bridge, t
     assert w.commands() == [], w.commands()
     assert w.results() == []
     assert "done" not in w.kinds()
-    assert any("commandExecution step, which Freefall does not allow" in t for t in w.texts("error")), w.events
+    assert any("commandExecution step, which Jump Master does not allow" in t for t in w.texts("error")), w.events
     # Codex's approval request was refused, never granted.
     replies = [e for e in entries(log) if isinstance(e.get("msg"), dict) and "result" in e["msg"]]
     assert all((e["msg"].get("result") or {}).get("decision") in (None, "cancel", "abort") for e in replies)

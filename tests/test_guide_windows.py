@@ -74,10 +74,10 @@ def test_speech_errors_name_the_pc_on_windows_and_the_mac_on_the_mac():
     assert this_computer("windows") == "this PC" and this_computer("macos") == "this Mac"
     win = stt.no_server_detail("127.0.0.1:8178", OSError(), "windows")
     mac = stt.no_server_detail("127.0.0.1:8178", OSError(), "macos")
-    assert "Mac" not in win and "this PC" in win and "Freefall PC" in win
+    assert "Mac" not in win and "this PC" in win and "Jump Master" in win
     assert "Voice that stays on your Mac" in mac and "Settings > Voice" in mac
     for text in (local_speech.unsupported("windows"), local_speech.no_runtime("windows")):
-        assert "Mac" not in text and "make app" not in text and "Freefall PC" in text
+        assert "Mac" not in text and "make app" not in text and "Jump Master" in text
     assert local_speech.unsupported("macos") == local_speech.UNSUPPORTED
     assert local_speech.no_runtime("macos") == local_speech.NO_RUNTIME
 
@@ -88,7 +88,7 @@ def test_a_missing_model_says_where_to_download_it_on_each_platform(monkeypatch,
     monkeypatch.setenv("FREEFALL_MODELS_DIR", str(tmp_path))
     win = local_speech.problem("parakeet:v3", "windows")
     mac = local_speech.problem("parakeet:v3", "macos")
-    assert "Freefall PC's Settings" in win and "Mac" not in win and "Settings > Voice" not in win
+    assert "Jump Master's Settings" in win and "Mac" not in win and "Settings > Voice" not in win
     assert mac.endswith("Download it in Settings > Voice, or run: freefall speech-model install parakeet:v3")
 
 
@@ -104,7 +104,7 @@ def test_the_loopback_refusal_names_the_computer(monkeypatch):
     as_brain_host(monkeypatch, "windows")
     with pytest.raises(stt.LocalURLError, match=r"this PC only"):
         stt.loopback_url("http://10.0.0.2:8178/v1")
-    assert session._voice_settings() == "Freefall PC's Settings"
+    assert session._voice_settings() == "Jump Master's Settings"
 
 
 def test_a_guide_session_from_a_windows_client_gets_the_windows_prompt(monkeypatch):

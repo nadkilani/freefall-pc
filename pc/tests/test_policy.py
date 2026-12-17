@@ -11,7 +11,7 @@ from unittest import mock
 
 _pc = Path(__file__).resolve().parents[1]
 # verify.ps1 -Channel sets PC_STAGE to the staged build's folder (an absolute path).
-_runtime = _pc.parent / "dist" / os.getenv("PC_STAGE", "FreefallPC") / "runtime"
+_runtime = _pc.parent / "dist" / os.getenv("PC_STAGE", "JumpMaster") / "runtime"
 if __name__ == "__main__" and (_runtime / "freefall_pc").is_dir():
     sys.path.insert(0, str(_runtime))  # the packaged copy
 else:

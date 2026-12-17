@@ -4,7 +4,7 @@ The brain's `chatgpt:` provider does the work (src/freefall/providers/chatgpt.py
 it runs only a Codex CLI that is already installed and that nobody else can
 replace (Windows owners and ACLs, codex_trust_win.py), locked down to the one
 `freefall_commands` tool, and every line it returns goes through the same
-parser, safety gate and mode limits as any other model. Freefall never
+parser, safety gate and mode limits as any other model. Jump Master never
 installs, updates or downloads Codex and never reads its sign-in files.
 
 This feature adds:
