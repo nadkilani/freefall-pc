@@ -280,6 +280,8 @@ Saved notes, revisions and recipes share a Windows-account-encrypted file at `%L
 
 ### File checkpoints
 
+In a side-by-side review, **Next change** (F7) and **Previous change** (Shift + F7) jump between changed lines in both columns. The complete text stays visible. Large rewrites may appear as a single block. The same shortcuts work when reviewing a note version, recipe, suggested edit or team draft.
+
 Under Workspace, choose **Files**. **Read into draft** reads a selected local UTF-8 .txt or .md file of up to 32,000 characters. To update an existing file, choose **Update from draft**, select the destination, inspect both versions and confirm. No Save note operation writes to a source file.
 
 The app takes an exclusive handle and checks the bytes against the preview. It stores a Windows-encrypted checkpoint before writing through that same handle. This is an in-place write. A power loss can leave a partial file. Keep separate backups. If the bytes no longer match, use **Open original as draft** to inspect and recover earlier text. **Preview restore** requires an exact match and creates another checkpoint. Recovery of the original is byte for byte. History holds up to 20 changes within the shared storage limit. Each stored change includes the path and both versions. **Clear file history** clears all checkpoints without altering any external files. Removing a note does not clear file history.
