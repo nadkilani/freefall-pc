@@ -89,11 +89,14 @@ partial class Desktop {
         DockPanel.SetDock(home,Dock.Right);options.Children.Add(home);
         var clear=Ui.Glyph("\uE710","New task",delegate{if(!Busy){NewChat();Expand(true);}});
         DockPanel.SetDock(clear,Dock.Right);options.Children.Add(clear);
-        caption=Ui.Text("Ready",Theme.Small,Token.InkSoft);caption.MaxWidth=Theme.CompanionWidth/3;caption.Margin=Theme.After;
-        options.Children.Add(caption);
+        // One fact line, evenly spaced: state · mode · app. A StackPanel, so nothing stretches into a gap.
+        var facts=new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
+        options.Children.Add(facts);
+        caption=Ui.Text("Ready",Theme.Small,Token.InkSoft);caption.MaxWidth=Theme.CompanionWidth/3;
+        facts.Children.Add(caption);
         actionMode=Ui.Plain("Dry run","Choose how Freefall helps",ChooseMode);actionMode.Padding=Theme.NoBorder;
         target=Ui.Plain("Screen","Choose the app to share",ChooseTarget);target.Padding=Theme.NoBorder;target.MaxWidth=Theme.CompanionWidth/3;
-        options.Children.Add(Sep());options.Children.Add(actionMode);options.Children.Add(Sep());options.Children.Add(target);
+        facts.Children.Add(Sep());facts.Children.Add(actionMode);facts.Children.Add(Sep());facts.Children.Add(target);
         foreach(var b in new[]{actionMode,target})b.FontSize=Theme.SizeSmall;
         hideBar.ToolTip=summon==""?"Hide the companion":"Hide the companion ("+summon+" opens it again)";
         bubble.PreviewKeyDown+=async(s,e)=>{

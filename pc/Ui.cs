@@ -124,15 +124,23 @@ static class Ui {
         return String.Join(" · ",facts.Where(f=>!String.IsNullOrWhiteSpace(f)).Select(f=>f.Trim()));
     }
 
-    // Ruled rows: each child above a 1 px Line rule.
+    // Settings rows (see SettingsRow).
     class RuledRows:StackPanel{}
     public static StackPanel Rows(params UIElement[] body){
         var s=new RuledRows();
-        foreach(var e in body)if(e!=null)s.Children.Add(Ruled(e));
+        foreach(var e in body)if(e!=null)s.Children.Add(SettingsRow(e));
         return s;
     }
     static Border Ruled(UIElement e){
         var b=new Border{Child=e,BorderThickness=Theme.Rule,Padding=Theme.RowPad};
+        Paint(b,Border.BorderBrushProperty,Token.Line);
+        return b;
+    }
+    // A settings row. A row with no border of its own (a check box) gets a rule above it;
+    // a row holding a bordered field gets space only, so no rule sits under a border.
+    static Border SettingsRow(UIElement e){
+        if(!(e is CheckBox))return new Border{Child=e,Padding=Theme.FieldRowPad};
+        var b=new Border{Child=e,BorderThickness=Theme.RuleAbove,Padding=Theme.RowPad};
         Paint(b,Border.BorderBrushProperty,Token.Line);
         return b;
     }
@@ -146,7 +154,7 @@ static class Ui {
         }
         foreach(var e in body){
             if(e==null)continue;
-            if(e is RuledRows)s.Children.Add(e);else s.Children.Add(Ruled(e));
+            if(e is RuledRows)s.Children.Add(e);else s.Children.Add(SettingsRow(e));
         }
         return s;
     }

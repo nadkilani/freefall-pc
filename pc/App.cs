@@ -172,7 +172,11 @@ partial class Desktop {
         Go.ToolTip="Ctrl + Enter";
     }
     // Live: the status line, its dot and the Stop button take the signal colour. Nothing else does.
-    void SetLive(bool live){
+    bool live, activity;
+    // "Clear activity" is there only when there is activity and no task is running.
+    void ShowClear(){Clear.Visibility=Show(activity && !live);}
+    void SetLive(bool on){
+        live=on;ShowClear();
         Ui.Role(Go,live?Ui.RoleLive:Ui.RolePrimary);
         Ui.Paint(Dot,Shape.FillProperty,live?Token.Signal:Token.InkFaint);
         Ui.Paint(Status,TextBlock.ForegroundProperty,live?Token.Signal:Token.InkSoft);
@@ -183,7 +187,7 @@ partial class Desktop {
         Provider.Content=Current;
         ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo; Refresh.Visibility=Show(!Demo);
         Apps(); SetMode(0);
-        Forget(); Feed.Children.Clear(); Clear.Visibility=Visibility.Collapsed;
+        Forget(); Feed.Children.Clear(); activity=false;
         Add("Ready",Demo?"Plans one click and one line of typing. Nothing is sent.":"Describe a task above. You see what is shared before it starts.");
         SetLive(false);
         Status.Text=Demo?Ui.Facts("Nothing shared","No network"):"Nothing shared";
@@ -245,9 +249,10 @@ partial class Desktop {
             if(Busy && !expanded && (label=="Action" || label=="Plan"))Caption(Captioned(currentTask,StateBusy));
         }
         if(Floating && expanded)UpdateFloat();
-        // Planned steps look planned. Every line of a demo task is marked as simulated.
-        Feed.Children.Add(Ui.Row(Shown(label),message,Demo && label!="Ready" && label!="Issue" && label!="Voice"?"Simulated":null,label=="Plan",label=="Freefall"?Theme.Say:null));
-        if(label!="Ready")Clear.Visibility=Visibility.Visible;
+        // Planned steps look planned. A demo task is marked as simulated once, on its own row.
+        Feed.Children.Add(Ui.Row(Shown(label),message,Demo && label=="Request"?"Simulated":null,label=="Plan",label=="Freefall"?Theme.Say:null));
+        if(label!="Ready")activity=true;
+        ShowClear();
         Scroll.ScrollToEnd();
     }
     string previous="", answer="", identityKey="";
@@ -261,7 +266,7 @@ partial class Desktop {
     }
     void NewChat(){
         if(Busy)return;
-        Forget(); Prompt.Clear(); Feed.Children.Clear();Clear.Visibility=Visibility.Collapsed;Silence();UpdateFloat();
+        Forget(); Prompt.Clear(); Feed.Children.Clear();activity=false;ShowClear();Silence();UpdateFloat();
     }
     // The approval dialog: what will be done and to which app as a fact line, the
     // task, what is shared, and two buttons that say what they do. The safe one is
@@ -338,11 +343,12 @@ partial class Desktop {
         if(!Demo){
             if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
             string shown=scope.Replace("   ·   "," · ");
-            string message=Current+" ("+cfg.Models[cfg.Vendor]+") will receive your task and "+(index==0?"screenshots of your whole primary screen.":"the visible windows and controls of "+shown+".")+
-             "\n\n"+(mode==2?"Freefall will click and type in this app for this task only. Steps that need a separate approval are blocked.":"Freefall will not click or type in this task.")+
-             "\n\nTo stop, press Esc twice or use Stop. Esc may not work while an administrator window is in front.";
-            if(cfg.Vendor==7)message="Freefall will read the visible windows and controls of "+shown+
-                " on this PC. No model or network is used.\n\n"+(mode==2?"This command will act in the selected app.":"No input will be sent.");
+            // The fact line names the mode, the app (with its process number) and the model; the sentences do not repeat them.
+            string message=Current+" will receive your task and "+(index==0?"screenshots of your whole primary screen.":"the visible windows and controls of this app.")+
+             "\n\n"+(mode==2?"Freefall will click and type in this app for this task only. Steps that need a separate approval are blocked.":"Freefall will not click or type.")+
+             "\n\nTo stop, press Esc twice or use Stop. Esc may not work over an administrator window.";
+            if(cfg.Vendor==7)message="Freefall will read the visible windows and controls of this app on this PC. No model or network is used.\n\n"+
+                (mode==2?"This command will act in this app.":"No input will be sent.");
             if(cfg.Vendor!=7 && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
                 message+="\n\nAlso sent: "+(prior.Length>0?"your recent tasks and replies":"")+(prior.Length>0 && !String.IsNullOrEmpty(cfg.Instructions)?" and ":"")+(!String.IsNullOrEmpty(cfg.Instructions)?"your custom instructions":"")+".";
             string allow=cfg.Vendor==7?(mode==2?"Act in "+name:"Read "+name):index==0?"Share screen":mode==2?"Share and act in "+name:"Share "+name;
@@ -359,7 +365,7 @@ partial class Desktop {
         }
         int runEpoch=epoch;
         currentTask=task;lastError=response=answer="";Prompt.Clear();
-        if(prior=="")Feed.Children.Clear();
+        if(prior==""){Feed.Children.Clear();activity=false;}
         ClearMark(); Silence();
         finished=failed=cancelled=false;
         Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=false;

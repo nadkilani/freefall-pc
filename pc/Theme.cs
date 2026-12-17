@@ -212,7 +212,7 @@ static class Theme {
         ButtonPad=new Thickness(S4,S1,S4,S1), GlyphPad=new Thickness(S2,S1,S2,S1),
         FieldPad=new Thickness(S2,S1,S2,S1), MenuPad=new Thickness(S1), MenuItemPad=new Thickness(S3,S2,S3,S2),
         SurfacePad=new Thickness(S3,S2,S3,S2), TipPad=new Thickness(S2,S1,S2,S1),
-        RowPad=new Thickness(0,S3/2,0,S3/2), RowLabelNudge=new Thickness(0,S1/2,0,0), FigureGap=new Thickness(S3,S1/2,0,0),
+        RowPad=new Thickness(0,S3/2,0,S3/2), FieldRowPad=new Thickness(0,0,0,S4), RuleAbove=new Thickness(0,1,0,0), RowLabelNudge=new Thickness(0,S1/2,0,0), FigureGap=new Thickness(S3,S1/2,0,0),
         LabelGap=new Thickness(0,0,0,S2), NoteGap=new Thickness(0,S2,0,0),
         After=new Thickness(0,0,S2,0), Before=new Thickness(S2,0,0,0), Between=new Thickness(S2,0,S2,0), CaretNudge=new Thickness(S1/2,0,0,0),
         Above=new Thickness(0,S4,0,0), Below=new Thickness(0,0,0,S4), BelowLarge=new Thickness(0,0,0,S6),
