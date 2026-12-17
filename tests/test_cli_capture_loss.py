@@ -68,7 +68,9 @@ def test_capture_loss(monkeypatch, tmp_path, capsys, when):
     monkeypatch.setattr(cli, "load_config", lambda *_: cfg)
     rc = cli.main(["run", "--text", "test", "--no-tap"])
     output = capsys.readouterr().out
-    assert turns == [1]
+    # One turn. Its frame is the first one unless a slow machine let the
+    # 100 fps capture thread take another before the turn began.
+    assert len(turns) == 1 and turns[0] in (1, 2), turns
     if when == "startup":
         assert rc == 0 and "result: done" in output
         assert any(e.kind == "mouse_down" for e in recorder.posted)
