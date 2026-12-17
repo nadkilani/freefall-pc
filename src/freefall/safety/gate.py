@@ -371,12 +371,67 @@ _CARET = re.compile(r"(?<![\"'/])\^")
 _CMD_QUOTE_CARET = re.compile(r"(/[cCkK]\s*+\")\^")
 
 
+# cmd.exe variables: `set x=del` then `%x% file`, or with delayed expansion
+# (`cmd /v:on`) `!x! file`, runs del on file. Simple `set` assignments in
+# the same text are expanded before the deny check (twice, for a value that
+# names another variable). An expansion that would grow past
+# _CMD_EXPANDED_MAX characters is refused rather than built.
+_CMD_SET = re.compile(r'(?i)\bset\s++(?:"([^"\r\n]++)"|([^&\r\n|<>]++))')
+_CMD_VAR = re.compile(r"%([^%&\r\n|<>]++)%|!([^!&\r\n|<>]++)!")
+_CMD_NAME = re.compile(r"[\w.$-]+")
+_CMD_EXPANDED_MAX = 16_384
+
+
+def _cmd_variable_text(text: str) -> str | None:
+    """`text` with the cmd.exe variables it sets expanded where it uses
+    them; None when the expansion would be too long to check."""
+    if "set" not in text.lower():
+        return text
+    values: dict[str, str] = {}
+    for m in _CMD_SET.finditer(text):
+        body = m.group(1) if m.group(1) is not None else m.group(2)
+        if "=" not in body:
+            continue
+        name, value = body.split("=", 1)
+        name = name.strip()
+        if name and _CMD_NAME.fullmatch(name):
+            values[name.casefold()] = value.strip()
+    if not values:
+        return text
+    out = text
+    for _ in range(2):
+        size = len(out)
+
+        def repl(m: re.Match) -> str:
+            nonlocal size
+            value = values.get((m.group(1) or m.group(2) or "").strip().casefold())
+            if value is None or size > _CMD_EXPANDED_MAX:
+                return m.group(0)  # past the limit: stop growing, refused below
+            size += len(value) - len(m.group(0))
+            return value
+
+        new = _CMD_VAR.sub(repl, out)
+        if size > _CMD_EXPANDED_MAX:
+            return None
+        if new == out:
+            break
+        out = new
+    return out
+
+
 def windows_deny(text: str) -> bool:
     """WINDOWS_DENY_TEXT on the raw text, and again without cmd.exe's ^
-    escapes, as the Unix check drops a backslash before a letter."""
-    if WINDOWS_DENY_TEXT.search(text):
-        return True
-    return "^" in text and bool(WINDOWS_DENY_TEXT.search(_CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", text))))
+    escapes, as the Unix check drops a backslash before a letter; then the
+    same on the text with its cmd.exe variables expanded."""
+    expanded = _cmd_variable_text(text)
+    if expanded is None:
+        return True  # too long to expand: fail closed
+    for t in dict.fromkeys((text, expanded)):
+        if WINDOWS_DENY_TEXT.search(t):
+            return True
+        if "^" in t and WINDOWS_DENY_TEXT.search(_CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", t))):
+            return True
+    return False
 
 
 # Characters that type as Return: line feed and carriage return, Enter
