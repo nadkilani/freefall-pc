@@ -57,6 +57,7 @@ from ..safety.gate import (
     Verdict,
     _unside,
     leaves_field_at,
+    presses_focus,
     secure_field,
     typed_key,
 )
@@ -974,6 +975,47 @@ class Brain:
         (client.state `ax_focus`), as an element dict; None here."""
         return None
 
+    def focus_wait_s(self) -> float:
+        """How long a line whose focus is unknown waits for the client's next
+        focus report before it asks (`_with_fresh_focus`). 0 here: the CLI's
+        clients report no focus."""
+        return 0.0
+
+    async def fresh_front_bundle(self) -> str | None:
+        """The app keys go to now, read right before a line goes out; None
+        here (the CLI reads it once per turn, `front_bundle`)."""
+        return None
+
+    def focus_reported(self) -> bool:
+        """Whether the client has reported since the last line that moved
+        focus (then a missing focus will not come by waiting). True here."""
+        return True
+
+    async def _with_fresh_focus(self, cmd: Command, frame: Frame, v: Verdict, plan: dict | None) -> Verdict:
+        """A Space, Return or spaced text that asks only because the focused
+        element is unknown (a line before it moved focus: `press win`, a
+        click, typing) waits up to `focus_wait_s()` for the client to report
+        the focus as it is after those lines ran, then is checked again with
+        it and the app in front. Return in the Start menu's search box or in
+        a Notepad document then runs; one in a chat composer, a form or a
+        password field still asks. No report in time: it asks as before."""
+        wait = self.focus_wait_s()
+        if v.action != "confirm" or v.reason != "the focused element is unknown" or wait <= 0:
+            return v
+        if not presses_focus(cmd) or self._stopping():
+            return v
+        deadline = time.monotonic() + wait
+        while (focus := self.client_focus()) is None:
+            if time.monotonic() >= deadline or self._stopping() or self.focus_reported():
+                return v
+            await asyncio.sleep(0.05)
+        held = plan["held"] if plan else frozenset(self.gate.held)
+        context = f"Task: {self.task}\nRecent: {'; '.join(self.confirmed[-4:])}"
+        app = await self.fresh_front_bundle()
+        again = await self.gate.assess(cmd, frame, context, targets=[focus], held=held, app=app)
+        self._log("focus_reread", line=cmd.verb, focus=str(focus.get("role")), result=again.action)
+        return again
+
     def _note_focus_moved(self) -> None:
         """A line that may have moved keyboard focus just ran: older focus
         reports from the client no longer count."""
@@ -1546,7 +1588,8 @@ class Brain:
                 f"{cmd.as_written} refused: move the pointer to the start point first (move X Y), then hold mouse."
             )
         else:
-            verdict = await self._finalize(cmd, await assessment)
+            assessed = await self._with_fresh_focus(cmd, frame, await assessment, plan)
+            verdict = await self._finalize(cmd, assessed)
         timing.extra["verdict"] = verdict.action
         if verdict.fast:
             timing.extra["risk_backend"] = verdict.backend

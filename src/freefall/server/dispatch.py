@@ -450,6 +450,9 @@ RECOVERY_HINTS = {
 }
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
 FOCUS_REPORT_LAG_S = 1.2  # a client.state this long after a focus move reflects it
+# How long a Space, Return or spaced text whose focus is unknown waits for the
+# client's next focus report before it asks (Brain._with_fresh_focus).
+FOCUS_WAIT_S = 3.0
 
 
 def _cmd_serial(cmd_id) -> int:
@@ -609,7 +612,48 @@ class SessionBrain(Brain):
             el["title"] = title
         if context:
             el["dialog"] = context
+        # Optional, from a client that reads them (the Windows client's UI
+        # Automation): the automation id and placeholder say a field is a
+        # search box (gate.windows_search_field), and `multiline` that a
+        # field is a text area. Untrusted app text like the rest.
+        for k in ("id", "placeholder"):
+            if v := _clean_text(f.get(k)):
+                el[k] = v[:200]
+        if isinstance(f.get("multiline"), bool):
+            el["multiline"] = f["multiline"]
         return el
+
+    def focus_wait_s(self):
+        """Wait for a focus report only from a client whose last report
+        carried one (client.state `ax_focus`): one that never reports focus
+        (a local session's CLI, a client on the whole desktop that reads no
+        focus) would only delay the question."""
+        s = self.executor.s
+        return FOCUS_WAIT_S if not s.local and isinstance(s.state.get("ax_focus"), dict) else 0.0
+
+    def focus_reported(self):
+        """A client.state arrived after the last line that moved focus: if it
+        named no focus the gate may use, waiting longer brings no other. A
+        late report of focus read before that line ran (`after_cmd` older)
+        does not count: the one for that line may still come."""
+        s = self.executor.s
+        if getattr(s, "state_t", 0.0) < getattr(s, "focus_moved_t", 0.0) + FOCUS_REPORT_LAG_S:
+            return False
+        f = s.state.get("ax_focus")
+        return not isinstance(f, dict) or _cmd_serial(f.get("after_cmd")) >= getattr(s, "focus_moved_serial", 0)
+
+    async def fresh_front_bundle(self):
+        """front_bundle for a line about to go out: the app named by a report
+        whose focus was read after the last command the client was sent ran
+        (`sent_cmd_id`; the line being checked already has its own id)."""
+        s = self.executor.s
+        bundle = s.state.get("frontmost_bundle")
+        if not isinstance(bundle, str) or len(bundle) > 255 or self.client_focus() is None:
+            return None
+        focus = s.state.get("ax_focus")
+        if not isinstance(focus, dict) or _cmd_serial(focus.get("after_cmd")) != _cmd_serial(s.sent_cmd_id):
+            return None
+        return bundle
 
     async def _dispatch(self, cmd, timing, frame, assessment=None, plan=None):
         if cmd.verb == "point" or self.refuses(cmd):
@@ -808,6 +852,9 @@ class SessionBrain(Brain):
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")
         self.task = "Direct commands"
+        # The app keys go to, as a planner turn reads it at its start (the
+        # gate's editor exemption): a Live act is one direct command at a time.
+        self._plan_app = await self.fresh_front_bundle()
         # The gate reads the element under a pixel click from self.table
         # (_plan), and a direct command has no task words for the offline
         # decider to score: without the table here, a click on Send scored

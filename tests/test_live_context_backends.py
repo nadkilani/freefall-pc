@@ -7,6 +7,8 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from freefall.config import Config
 from freefall.live.gemini import GeminiLiveBackend
 from freefall.live.interactions import GeminiInteractionsBackend
@@ -90,3 +92,25 @@ def test_the_open_refused_hint_names_what_does_open():
     hint = RECOVERY_HINTS["open_refused"]
     assert "http or https link" in hint and "mailto:" in hint
     assert "an app by the name Start shows" in hint and "network path" in hint
+
+
+def test_the_frame_resolution_comes_from_config(monkeypatch):
+    """Gemini Live reads frames at the configured mediaResolution, medium by
+    default (low blurred small text on a whole desktop)."""
+    from freefall.config import ConfigError, load_config
+    from freefall.live.gemini import create
+    from freefall.providers.gemini_live import build_setup_message
+
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-not-used")
+    assert Config().live_media_resolution == "medium"
+    assert create("m", Config()).config.media_resolution == "MEDIA_RESOLUTION_MEDIUM"
+    for value, sent in (("low", "MEDIA_RESOLUTION_LOW"), ("HIGH", "MEDIA_RESOLUTION_HIGH")):
+        monkeypatch.setenv("FREEFALL_LIVE_MEDIA_RESOLUTION", value)
+        cfg = load_config(overrides={})
+        backend = create("m", cfg)
+        assert backend.config.media_resolution == sent
+        setup = build_setup_message("m", backend.config)
+        assert json.dumps(setup).count(sent) == 1  # sent once, in the session setup
+    monkeypatch.setenv("FREEFALL_LIVE_MEDIA_RESOLUTION", "ultra")
+    with pytest.raises(ConfigError, match="live_media_resolution"):
+        load_config(overrides={})

@@ -39,6 +39,15 @@ def test_return_in_a_browser_address_bar_runs_without_asking(monkeypatch):
     assert asked == [] and "press return" in ran
 
 
+@pytest.mark.parametrize("title", ["Search", "Search box", "Type here to search"])
+def test_return_in_a_windows_search_box_runs_without_asking(monkeypatch, title):
+    # Windows has no search role: a single-line field named as a search box
+    # (Start, File Explorer, Settings, an app's own) searches on Return
+    # (gate.windows_search_field, tests/test_gate_windows.py).
+    ran, asked = replay(monkeypatch, "press return", dict(role="field", title=title))
+    assert asked == [] and "press return" in ran
+
+
 # ------------------------------------------------------------ still asks
 @pytest.mark.parametrize("name", ["Send", "Delete", "Pay now", "Submit", "Buy", "Sign in"])
 @pytest.mark.parametrize("key", ["space", "return"])
@@ -58,7 +67,7 @@ def test_return_on_ok_in_a_delete_dialog_asks(monkeypatch):
     [
         dict(role="field", title="Message"),  # a chat composer: Windows reports every Edit as field
         dict(role="document", title="Message"),  # a rich text area, Windows Terminal
-        dict(role="field", title="Search"),  # only named like a search field
+        dict(role="field", title="Email address"),  # a form field named with an address
     ],
 )
 def test_return_in_a_focused_text_field_still_asks(monkeypatch, focus):

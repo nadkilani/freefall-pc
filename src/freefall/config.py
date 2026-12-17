@@ -269,6 +269,10 @@ class Config:
     live_provider: str = "gemini-live:gemini-live-1"
     grounder: str = "gemini-computer-use:gemini-3.5-flash-lite"  # "" = AX only
     live_silence_ms: int = 300  # end-of-speech silence before the live model answers
+    # How finely Gemini Live reads each screen frame: "low", "medium" or
+    # "high" (the API's mediaResolution, set once per session). Medium reads
+    # small text on a whole desktop that low blurs, at more tokens per frame.
+    live_media_resolution: str = "medium"
 
     # ChatGPT plan (provider "chatgpt:"): runs the user's own Codex CLI. Off
     # unless that provider is picked. "" = find a trusted `codex` in the usual
@@ -577,6 +581,13 @@ def load_config(path: str | Path | None = None, overrides: dict[str, Any] | None
             f"stt_early must be auto, on or off, not {cfg.stt_early!r} (check FREEFALL_STT_EARLY or the config file)"
         )
     cfg.stt_early = early
+    resolution = str(cfg.live_media_resolution or "medium").strip().lower()
+    if resolution not in ("low", "medium", "high"):
+        raise ConfigError(
+            f"live_media_resolution must be low, medium or high, not {cfg.live_media_resolution!r} "
+            "(check FREEFALL_LIVE_MEDIA_RESOLUTION or the config file)"
+        )
+    cfg.live_media_resolution = resolution
     # public #1220: a planner on this computer keeps the safety check and
     # speech-to-text on it too, unless the user named a hosted one.
     from .safety.egress import keep_local
