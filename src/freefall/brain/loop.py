@@ -2137,7 +2137,10 @@ class Brain:
                 elif not guard.text.strip() and not self._stopping():
                     # A stream of role or usage events can end normally. Sending
                     # the screen again with command feedback would waste a turn.
-                    raise ProviderError("the planner returned no text")
+                    why = getattr(getattr(self.provider, "timing", None), "empty_reason", "")
+                    raise ProviderError(
+                        "the planner returned no text" + (f": {why}" if isinstance(why, str) and why else "")
+                    )
                 else:
                     handle(parser.flush(), self.clock.now(), line_start)
             queue.put_nowait(None)

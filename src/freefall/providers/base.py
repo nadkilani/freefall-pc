@@ -92,6 +92,7 @@ class StreamTiming:
     input_tokens: int | None = None
     output_tokens: int | None = None
     truncated: bool = False  # the reply hit the output limit (the provider also raises ReplyCutOff)
+    empty_reason: str = ""  # why a reply with no text has none, when the server said (thinking, the limit)
 
     def mark_headers(self) -> None:
         if self.headers_at is None:
