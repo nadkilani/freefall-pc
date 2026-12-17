@@ -98,6 +98,14 @@ sealed partial class Notebook {
             return RehearseFields(text,new Dictionary<string,string>{{"{{input}}",value}});
         }
         public string RehearseFields(string text,IDictionary<string,string> values){
+            var last=ReviewSteps(text,values).Last();
+            if(last.Error!=null)throw new ArgumentException(last.Error);
+            return last.After;
+        }
+        public sealed class StepResult {
+            public string Before,After,Error;
+        }
+        public List<StepResult> ReviewSteps(string text,IDictionary<string,string> values){
             if(Steps.Count<1 || Steps.Count>12)throw new ArgumentException("Record one to twelve steps.");
             var inputs=new Dictionary<string,string>();
             foreach(string key in Fields()){
@@ -109,11 +117,20 @@ sealed partial class Notebook {
             // Match the template once. A supplied value is always literal text,
             // even if it resembles another field or a regex substitution.
             Func<string,string> fill=s=>FieldPattern.Replace(s,m=>inputs.ContainsKey(m.Value)?inputs[m.Value]:m.Value);
+            var results=new List<StepResult>();
             foreach(var step in Steps){
-                text=step.ApplyWith(text,fill);
-                if(text.Length>32000)throw new ArgumentException("The result is too long for a note.");
+                var result=new StepResult{Before=text};
+                results.Add(result);
+                try{
+                    text=step.ApplyWith(text,fill);
+                    if(text.Length>32000)throw new ArgumentException("The result is too long for a note.");
+                    result.After=text;
+                }catch(ArgumentException ex){
+                    result.Error="Step "+results.Count+" stopped. "+ex.Message;
+                    break;
+                }
             }
-            return text;
+            return results;
         }
     }
     public Lesson[] Recipes(){return current.Lessons.ToArray();}
