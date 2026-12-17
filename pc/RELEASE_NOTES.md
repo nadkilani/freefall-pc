@@ -1,11 +1,18 @@
-Jump Master 0.5.0 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
+Jump Master 0.5.1 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
 
 Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. On that Windows machine a script in place of the model clicked, typed and scrolled in Edge, Notepad, File Explorer, the Run dialog and Settings through Live's own path. Nobody has tried Live voice or Drive by hand on a real PC yet. Use it on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+
+### New since 0.5.0
+
+- Saying "stop" halts a running action on every Live model, and so does starting to talk over it. In our test with Gemini Live on 0.5.0, an action kept going for about four seconds after "stop".
+- When something you ask for is not on screen, Jump Master now pages down to look before it says it is not there.
+- The screen list reads the Start menu's search box and names the text area of an editor such as Notepad.
+- Settings, the approval and review cards and the Workspace line up with the new home screen.
 
 ### Try it
 
 1. Exit an older running copy from its tray menu. Install `JumpMaster-Setup-x64.msi`, which upgrades Freefall PC and keeps your settings and keys, or extract the whole portable ZIP and open `JumpMaster.exe`.
-2. Click **Run demo** to see a practice task on a pretend screen.
+2. Click **Run the demo first** to see a practice task on a pretend screen.
 3. Open Settings, **Live voice**, and paste a Gemini API key from Google AI Studio or an OpenAI API key.
 4. Click **Start Live** and say "open Notepad and write a shopping list for pancakes". Jump Master tells you once what it shares and with which service.
 5. Press **Esc** twice to stop everything. Your own mouse or keyboard stops the step that is running.
@@ -34,4 +41,4 @@ Its automated tests pass on Linux and on a Windows test machine in GitHub's clou
 - The installer is not signed, so Windows shows a warning. The update check stays off until releases are signed.
 - Speech and built-in commands are English only.
 
-See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.0/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
+See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.1/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
