@@ -200,7 +200,7 @@ pub fn ensure(url: &str, exe: &Path, wait: Duration) -> Result<Option<StartedBra
 /// The hint added to "cannot reach the brain" when this client did not
 /// start one (no bundled brain next to it, or a brain that stopped).
 pub const START_HINT: &str = "Start the brain first: run freefall-brain.cmd in another terminal and leave it open, \
-     or start Freefall from the Start menu. If you pass --brain with another port, give the brain the same port \
+     or start Jump Master from the Start menu. If you pass --brain with another port, give the brain the same port \
      (freefall-brain.cmd --port N).";
 
 #[cfg(test)]

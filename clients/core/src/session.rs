@@ -34,7 +34,7 @@ pub struct ClientConfig {
     /// ctrl shortcuts on Windows and Linux. From the client name by default.
     pub platform: Option<String>,
     /// Advertise `draw.marks` and accept the marks lines (lines::parse_with):
-    /// the Freefall PC app draws them. Guide only (runner::parse_args).
+    /// the Jump Master app draws them. Guide only (runner::parse_args).
     pub draw_marks: bool,
     /// How fast this client's own input goes out (#14). Never the checks.
     pub pace: Pace,

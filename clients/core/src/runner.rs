@@ -33,7 +33,7 @@ pub struct Args {
     pub private: Option<String>,
     pub fake: bool,
     pub seconds: u64,
-    /// `--marks`: advertise `draw.marks` (the Freefall PC app draws Guide marks).
+    /// `--marks`: advertise `draw.marks` (the Jump Master app draws Guide marks).
     pub marks: bool,
     /// `--exclude-app NAME`, repeatable: programs whose windows are blacked
     /// out of full-screen frames and that Private mode never binds (Windows).
@@ -41,9 +41,9 @@ pub struct Args {
     /// `--pace-slow`: a pause before each step and typing you can follow (#14).
     pub pace: Pace,
     /// `--open`: `open` lines may start an app or show a folder or link the
-    /// person approved (#18; the Freefall PC worker reviews each one first).
+    /// person approved (#18; the Jump Master worker reviews each one first).
     pub open: bool,
-    /// `--routines`: advertise `routines` (the Freefall PC app saves and runs
+    /// `--routines`: advertise `routines` (the Jump Master app saves and runs
     /// routines of the bound app, issue 41). Needs `--private`.
     pub routines: bool,
     /// `--display N`: share this whole display instead of display 1 (#23).

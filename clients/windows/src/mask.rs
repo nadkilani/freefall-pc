@@ -26,7 +26,7 @@ pub const SECURE_SCAN_TTL_MS: u64 = 500;
 pub const HOLD_UNKNOWN: &str = "frame held: the focused element may be a password field and could not be checked";
 pub const HOLD_NO_BOUNDS: &str = "frame held: the focused password field has no bounds";
 pub const HOLD_SCAN_FAILED: &str = "frame held: a window could not be checked for password fields";
-pub const HOLD_TOO_MANY: &str = "frame held: more password fields are showing than Freefall can hide";
+pub const HOLD_TOO_MANY: &str = "frame held: more password fields are showing than Jump Master can hide";
 
 /// The size `frame::fit` gives an image of `w` x `h`: what is encoded.
 pub fn fitted_size(w: u32, h: u32, max_edge: u32) -> (u32, u32) {

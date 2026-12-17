@@ -1,5 +1,5 @@
 """A step whose effect is unknown after the person changed a running task
-(issue 7, Freefall PC): Session.expect_recheck and WireGate. Repeating such a
+(issue 7, Jump Master): Session.expect_recheck and WireGate. Repeating such a
 step exactly asks first, whatever the risk and even with confirmations off;
 anything else is checked as before. The list only ever adds questions."""
 import asyncio

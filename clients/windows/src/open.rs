@@ -64,7 +64,7 @@ impl Entry {
             .as_deref()
             .filter(|t| !t.contains("://") && t.to_ascii_lowercase().ends_with(".exe"))
     }
-    /// A program Freefall may start: not a web link, document, uninstaller,
+    /// A program Jump Master may start: not a web link, document, uninstaller,
     /// shell or script host, and not from a temporary or download folder.
     fn may_open(&self) -> bool {
         if self.id.is_empty() || self.id.chars().any(|c| c.is_control() || c == '"') {
