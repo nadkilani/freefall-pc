@@ -1,0 +1,115 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+
+// Pause on takeover (issue 2) and the single-use review of one sensitive action (issue 1).
+partial class Desktop {
+    // The worker's events for pause and review (see the control protocol in pc/ARCHITECTURE.md).
+    void Init_Session(){
+        Ui.Role(PauseTask,Ui.RoleSecondary);
+        On("completed",e=>{completed=(e.Text+"\n"+completed);completed=completed.Substring(0,Math.Min(750,completed.Length));});
+        On("paused",e=>{paused=true;StopWorker();});
+        On("review",e=>ReviewAction(runScope,e.Text,(string)e.Data["id"],(System.Collections.IList)e.Data["region"]));
+        On("dismiss",e=>{if(challenge==(string)e.Data["id"])DismissReview();});
+        On("preview",e=>{Status.Text=Ui.Facts("Pointer preview",e.Text);Caption(e.Text);});
+        PauseTask.Click+=delegate{PauseOrResume();};
+    }
+    // The shared app of the running task, for the review window.
+    string runScope="";
+    bool paused;
+    string completed="";
+    Button barPause;
+    void PauseOrResume(){
+        if(paused){
+            if(Busy)return;
+            if(cfg.Vendor==7 && completed.Length>0){
+                Stop();Add("Result","The local command already completed.");return;
+            }
+            Prompt.Text=currentTask;
+            ResumeTask();
+        }else if(Busy && !cancelled){
+            paused=true;StopWorker();
+        }
+    }
+    async void ResumeTask(){
+        try{await Run(true);}catch(Exception ex){Add("Issue",ex.Message);}
+    }
+    void PauseState(){
+        string label=paused?"Resume":"Pause";
+        PauseTask.Content=label;
+        PauseTask.Visibility=Show((paused || Busy) && mode==2);
+        PauseTask.IsEnabled=!paused || !Busy;
+        if(barPause!=null){
+            barPause.Content=label;
+            barPause.Visibility=PauseTask.Visibility;
+            barPause.IsEnabled=PauseTask.IsEnabled;
+        }
+        if(paused && !Busy){
+            pausedKeys.Start();
+            cancelled=failed=finished=false;
+            Status.Text=Ui.Facts("Paused","Screen sharing stopped");
+            response="Resume to review the task again from the current screen.";
+            Add("Paused",response);
+        }
+        if(!Busy){
+            Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=!paused;
+            // Paused: Go stays Stop (it discards the paused task) in the signal colour.
+            Ui.Role(Go,paused?Ui.RoleLive:Ui.RolePrimary);
+            if(!paused)SetMode(mode);
+        }
+        UpdateFloat();
+    }
+    Window actionReview;
+    string challenge;
+    void DismissReview(){
+        var w=actionReview;
+        actionReview=null;challenge=null;reviewing=false;
+        if(w!=null)w.Close();
+    }
+    void Decide(bool allow){
+        string id=challenge;
+        DismissReview();
+        if(id==null || !Busy || cancelled)return;
+        // One control line on the worker's own stdin pipe: {"op":"review","id":...,"approve":...}.
+        if(!Send("review",new Dictionary<string,object>{{"id",id},{"approve",allow}}))Stop();
+    }
+    void ReviewAction(string scope,string description,string id,System.Collections.IList region){
+        if(actionReview!=null){Stop();return;}
+        Silence();ClearMark();reviewing=true;challenge=id;
+        var w=actionReview=new Window{Title="Review one action",Width=Theme.ReviewWidth,SizeToContent=SizeToContent.Height,
+            Topmost=true,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterScreen,UseLayoutRounding=true};
+        Ui.Paint(w,Window.BackgroundProperty,Token.Ground);Ui.Paint(w,Window.ForegroundProperty,Token.Ink);
+        w.SetResourceReference(Window.FontFamilyProperty,"FontSans");w.FontSize=Theme.SizeBody;
+        w.SourceInitialized+=delegate{Chrome(w);};
+        var stack=new StackPanel{Margin=Theme.WindowPad};
+        stack.Children.Add(Ui.Text("Review one action",Theme.SayLarge,Token.Ink));
+        var where=Ui.Text(scope,Theme.Body,Token.Ink);where.TextWrapping=TextWrapping.Wrap;where.TextTrimming=TextTrimming.None;where.Margin=Theme.NoteGap;
+        stack.Children.Add(where);
+        var what=Ui.Text(description,Theme.Body,Token.Ink);what.TextWrapping=TextWrapping.Wrap;what.TextTrimming=TextTrimming.None;
+        stack.Children.Add(new ScrollViewer{MaxHeight=Theme.ReviewMax,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=what,Margin=Theme.Above});
+        var note=Ui.Text("Check the destination and contents in the app. This request expires in 45 seconds.",Theme.Body,Token.InkSoft);
+        note.TextWrapping=TextWrapping.Wrap;note.TextTrimming=TextTrimming.None;note.Margin=Theme.Above;
+        stack.Children.Add(note);
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=Theme.ActionsRow};
+        var stop=Ui.Secondary("Stop task","Stop task",Stop);Ui.Paint(stop,Control.ForegroundProperty,Token.Signal);stop.Margin=Theme.After;
+        var no=Ui.Secondary("Decline","Decline",delegate{Decide(false);});no.Margin=Theme.After;
+        var yes=Ui.Primary("Allow once","Allow once",delegate{Decide(true);});
+        buttons.Children.Add(stop);buttons.Children.Add(no);buttons.Children.Add(yes);
+        stack.Children.Add(buttons);w.Content=stack;
+        w.Loaded+=delegate{
+            no.Focus();
+            var area=SystemParameters.WorkArea;
+            var transform=PresentationSource.FromVisual(w).CompositionTarget.TransformFromDevice;
+            Point left=transform.Transform(new Point(Convert.ToDouble(region[0]),Convert.ToDouble(region[1])));
+            Point right=transform.Transform(new Point(Convert.ToDouble(region[0])+Convert.ToDouble(region[2]),0));
+            if(left.X>=area.Left && right.X<=area.Right){
+                w.Left=right.X+10+w.Width<area.Right?right.X+10:Math.Max(area.Left,left.X-w.Width-10);
+                w.Top=Math.Max(area.Top,Math.Min(left.Y,area.Bottom-w.ActualHeight));
+            }
+        };
+        w.PreviewKeyDown+=(s,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;Decide(false);}};
+        w.Closed+=delegate{if(actionReview==w){actionReview=null;Decide(false);}};
+        w.Show();
+    }
+}

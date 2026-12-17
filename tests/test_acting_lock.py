@@ -227,7 +227,8 @@ def test_a_run_right_after_a_killed_holder_takes_the_lock_on_windows():
             text=True,
             env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "src")},
         )
-        assert holder.stdout.readline().strip() == "held"
+        # The holder prints "held" and its pid.
+        assert holder.stdout.readline().split()[:1] == ["held"]
         holder.kill()
         holder.wait(10)
         with acting.acting():

@@ -25,6 +25,10 @@ PROPER = {
     # and the three mode names (kept until Nad picks new ones, DESIGN.md section 9)
     "Stop", "Settings", "Guide", "Background",
     "I",
+    # A language: hands-free needs Windows English speech recognition (HandsFree.cs)
+    "English",
+    # The fixture control name in the hands-free self-test's synthetic phrases (Preparation.cs)
+    "Export",
 }
 BANNED = re.compile(r"\b(?:ai-powered|smart|magic|seamless(?:ly)?|insights?|supercharge|unlock)\b", re.I)
 # One word per thing (DESIGN.md section 4): the words on the left of its table, not these.

@@ -86,59 +86,59 @@ def empty(tmp_path, name="dl"):
 # ------------------------------------------------------ only the valid one
 def test_valid_release_is_offered_and_downloaded(gh, feed_dir, key, tmp_path):
     priv, keys = key
-    publish(feed_dir, "0.4.0", priv)
+    publish(feed_dir, "9.9.0", priv)
     out = updates.check(feed(gh, keys))
     assert out == {
         "status": "available",
         "current": updates.VERSION,
-        "version": "0.4.0",
-        "notes_url": "https://github.com/nadkilani/freefall-pc/releases/tag/v0.4.0",
+        "version": "9.9.0",
+        "notes_url": "https://github.com/nadkilani/freefall-pc/releases/tag/v9.9.0",
         "size": len(MSI),
     }
     dl = empty(tmp_path)
     got = updates.download(dl, feed(gh, keys))
-    assert got["status"] == "downloaded" and got["version"] == "0.4.0"
+    assert got["status"] == "downloaded" and got["version"] == "9.9.0"
     assert Path(got["path"]) == dl / NAME and Path(got["path"]).read_bytes() == MSI
     assert got["sha256"] == hashlib.sha256(MSI).hexdigest() and got["size"] == len(MSI)
     assert sorted(p.name for p in dl.iterdir()) == [NAME]
 
 
 def tampered(feed_dir, priv, tmp_path):
-    good = (json.dumps(manifest("0.4.0")) + "\n").encode()
-    publish(feed_dir, "0.4.0", priv, raw=good.replace(b'"size": ', b'"size":  '), signature=sign(priv, good))
+    good = (json.dumps(manifest("9.9.0")) + "\n").encode()
+    publish(feed_dir, "9.9.0", priv, raw=good.replace(b'"size": ', b'"size":  '), signature=sign(priv, good))
 
 
 def wrong_key(feed_dir, priv, tmp_path):
-    publish(feed_dir, "0.4.0", keygen()[0])
+    publish(feed_dir, "9.9.0", keygen()[0])
 
 
 def unsigned(feed_dir, priv, tmp_path):
-    d = publish(feed_dir, "0.4.0", priv)
+    d = publish(feed_dir, "9.9.0", priv)
     (d / update.SIGNATURE_NAME).write_bytes(b"\n")
 
 
 def downgrade_under_newer_tag(feed_dir, priv, tmp_path):
-    publish(feed_dir, "0.4.0", priv, raw=(json.dumps(manifest("0.2.0")) + "\n").encode())
+    publish(feed_dir, "9.9.0", priv, raw=(json.dumps(manifest("0.2.0")) + "\n").encode())
 
 
 def oversized(feed_dir, priv, tmp_path):
-    publish(feed_dir, "0.4.0", priv, m=manifest("0.4.0", size=updates.MAX_INSTALLER_BYTES + 1))
+    publish(feed_dir, "9.9.0", priv, m=manifest("9.9.0", size=updates.MAX_INSTALLER_BYTES + 1))
 
 
 def duplicate_entry(feed_dir, priv, tmp_path):
-    text = json.dumps(manifest("0.4.0"))
-    publish(feed_dir, "0.4.0", priv, raw=(text[:-1] + ', "assets": {}}\n').encode())
+    text = json.dumps(manifest("9.9.0"))
+    publish(feed_dir, "9.9.0", priv, raw=(text[:-1] + ', "assets": {}}\n').encode())
 
 
 def duplicate_asset_field(feed_dir, priv, tmp_path):
-    a = manifest("0.4.0")["assets"]["windows-x64"]
+    a = manifest("9.9.0")["assets"]["windows-x64"]
     evil = hashlib.sha256(b"other").hexdigest()
-    text = json.dumps(manifest("0.4.0")).replace(f'"sha256": "{a["sha256"]}"', f'"sha256": "{a["sha256"]}", "sha256": "{evil}"')
-    publish(feed_dir, "0.4.0", priv, raw=text.encode())
+    text = json.dumps(manifest("9.9.0")).replace(f'"sha256": "{a["sha256"]}"', f'"sha256": "{a["sha256"]}", "sha256": "{evil}"')
+    publish(feed_dir, "9.9.0", priv, raw=text.encode())
 
 
 def not_an_msi(feed_dir, priv, tmp_path):
-    publish(feed_dir, "0.4.0", priv, m=manifest("0.4.0", name="FreefallPC-Setup-x64.exe"))
+    publish(feed_dir, "9.9.0", priv, m=manifest("9.9.0", name="FreefallPC-Setup-x64.exe"))
 
 
 @pytest.mark.parametrize(
@@ -147,7 +147,7 @@ def not_an_msi(feed_dir, priv, tmp_path):
         (tampered, "not signed"),
         (wrong_key, "not signed"),
         (unsigned, "signature is not readable"),
-        (downgrade_under_newer_tag, "v0.2.0, not v0.4.0"),
+        (downgrade_under_newer_tag, "v0.2.0, not v9.9.0"),
         (oversized, "larger than allowed"),
         (duplicate_entry, "given twice"),
         (duplicate_asset_field, "given twice"),
@@ -166,7 +166,7 @@ def test_bad_release_is_refused_and_nothing_downloaded(gh, feed_dir, key, tmp_pa
     assert not any(path.endswith((NAME, ".exe")) for _, path, _, _ in gh.requests)
 
 
-@pytest.mark.parametrize("version", ["0.3.0", "0.2.9", "0.1.0"])
+@pytest.mark.parametrize("version", [updates.VERSION, "0.2.9", "0.1.0"])
 def test_equal_or_older_release_is_not_offered(gh, feed_dir, key, tmp_path, version):
     priv, keys = key
     publish(feed_dir, version, priv)
@@ -178,7 +178,7 @@ def test_equal_or_older_release_is_not_offered(gh, feed_dir, key, tmp_path, vers
 
 def test_hash_mismatch_is_refused_and_deleted(gh, feed_dir, key, tmp_path):
     priv, keys = key
-    publish(feed_dir, "0.4.0", priv, files=MSI[:-1] + b"X")  # same size, other bytes
+    publish(feed_dir, "9.9.0", priv, files=MSI[:-1] + b"X")  # same size, other bytes
     assert updates.check(feed(gh, keys))["status"] == "available"  # the check alone does not fetch the installer
     dl = empty(tmp_path)
     got = updates.download(dl, feed(gh, keys))
@@ -188,7 +188,7 @@ def test_hash_mismatch_is_refused_and_deleted(gh, feed_dir, key, tmp_path):
 
 def test_installer_larger_than_its_manifest_is_cut_off(gh, feed_dir, key, tmp_path):
     priv, keys = key
-    publish(feed_dir, "0.4.0", priv, files=MSI + b"more")
+    publish(feed_dir, "9.9.0", priv, files=MSI + b"more")
     dl = empty(tmp_path)
     got = updates.download(dl, feed(gh, keys))
     assert got["status"] == "error" and "larger than the signed manifest" in got["error"]
@@ -197,7 +197,7 @@ def test_installer_larger_than_its_manifest_is_cut_off(gh, feed_dir, key, tmp_pa
 
 def test_redirect_to_a_foreign_host_is_refused(gh, feed_dir, key, tmp_path):
     priv, keys = key
-    publish(feed_dir, "0.4.0", priv)
+    publish(feed_dir, "9.9.0", priv)
     gh.redirects[NAME] = "https://downloads.example.com/" + NAME
     dl = empty(tmp_path)
     got = updates.download(dl, feed(gh, keys))
@@ -207,7 +207,7 @@ def test_redirect_to_a_foreign_host_is_refused(gh, feed_dir, key, tmp_path):
 
 def test_redirect_of_the_manifest_to_a_foreign_host_is_refused(gh, feed_dir, key):
     priv, keys = key
-    publish(feed_dir, "0.4.0", priv)
+    publish(feed_dir, "9.9.0", priv)
     gh.redirects[update.MANIFEST_NAME] = "http://127.0.0.2:9/" + update.MANIFEST_NAME
     out = updates.check(feed(gh, keys))
     assert out["status"] == "error" and "Refused" in out["error"]
@@ -227,7 +227,7 @@ def test_real_feed_follows_redirects_only_to_github_hosts():
 # ------------------------------------------------------------ fail closed
 def test_no_pinned_key_means_not_set_up_and_no_request(gh, feed_dir, key, tmp_path):
     priv, _ = key
-    publish(feed_dir, "0.4.0", priv)
+    publish(feed_dir, "9.9.0", priv)
     none = tmp_path / "none.json"
     none.write_text('{"schema": 1, "keys": []}')
     assert updates.check(feed(gh, none)) == {"status": "not_set_up", "current": updates.VERSION}
@@ -270,7 +270,7 @@ def test_command_line_takes_no_feed_key_or_version(tmp_path):
 
 def test_download_needs_an_empty_folder_of_its_own(gh, feed_dir, key, tmp_path):
     priv, keys = key
-    publish(feed_dir, "0.4.0", priv)
+    publish(feed_dir, "9.9.0", priv)
     used = empty(tmp_path, "used")
     (used / "other").write_text("x")
     for to in (used, tmp_path / "missing", Path("relative")):
@@ -285,15 +285,15 @@ def test_download_needs_an_empty_folder_of_its_own(gh, feed_dir, key, tmp_path):
 # ------------------------------------------------------- what a check sends
 def test_a_check_sends_only_the_feed_requests(gh, feed_dir, key, tmp_path, monkeypatch):
     priv, keys = key
-    publish(feed_dir, "0.4.0", priv)
+    publish(feed_dir, "9.9.0", priv)
     monkeypatch.setenv("GITHUB_TOKEN", "ghp_never_sent")
     updates.check(feed(gh, keys))
     paths = [p for _, p, _, _ in gh.requests]
     repo = update.FEED_REPO
     assert paths == [
         f"/api/repos/{repo}/releases?per_page=20",
-        f"/{repo}/releases/download/v0.4.0/{update.MANIFEST_NAME}",
-        f"/{repo}/releases/download/v0.4.0/{update.SIGNATURE_NAME}",
+        f"/{repo}/releases/download/v9.9.0/{update.MANIFEST_NAME}",
+        f"/{repo}/releases/download/v9.9.0/{update.SIGNATURE_NAME}",
     ]
     for method, _p, headers, body in gh.requests:
         assert method == "GET" and body == 0

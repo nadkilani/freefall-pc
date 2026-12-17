@@ -31,7 +31,7 @@ DROP = object()
 # Fields the desktop app sends today. A feature declares any other field with
 # request_field(); anything else is refused (Registry.refuse_unknown).
 CORE_FIELDS = frozenset({"vendor", "model", "key", "task", "context", "instructions", "desktop",
-                         "mode", "app", "identity", "approved"})
+                         "mode", "app", "identity", "approved", "gesture"})
 
 # Control ops the worker handles itself (control.BUILTIN).
 RESERVED_OPS = frozenset({"stop"})

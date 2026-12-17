@@ -369,6 +369,9 @@ pub struct ElementRef {
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct WireCommand {
+    /// Local desktop review binds this command to one observed screen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewed_seq: Option<u32>,
     pub cmd_id: String,
     pub line: String,
     #[serde(default)]

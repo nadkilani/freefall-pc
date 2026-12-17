@@ -1,8 +1,9 @@
+param([string]$BuildName="FreefallPC",[switch]$GestureTest)
 $ErrorActionPreference="Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 $fx="C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
 $wpf="$fx\WPF"
-$stage="$PWD\dist\FreefallPC"
+$stage="$PWD\dist\$BuildName"
 # The worker: bridge.py and its package beside it (pc/ARCHITECTURE.md).
 Copy-Item pc/bridge.py "$stage\runtime" -Force
 if (Test-Path -LiteralPath "$stage\runtime\freefall_pc") { Remove-Item -Recurse -Force -LiteralPath "$stage\runtime\freefall_pc" }
@@ -24,7 +25,9 @@ foreach ($coords in @('7 11 57 11 49 23 15 23','18 28 46 28 38 40 26 40','27 45 
 $ico=[Drawing.Icon]::FromHandle($img.GetHicon())
 $file=[IO.File]::Create("$PWD\.tools\app.ico")
 $ico.Save($file);$file.Close();$ico.Dispose();$g.Dispose();$img.Dispose()
-# Every .cs under pc except the compile-check project.
+# Every .cs under pc except the compile-check project. -GestureTest builds the
+# fixture-only foreground gesture opt-in (issue 10); normal builds define STANDARD.
 $sources=@(Get-ChildItem pc -Recurse -Filter *.cs | Where-Object { $_.FullName -notlike "*\pc\check\*" } | ForEach-Object { $_.FullName })
-& "$fx\csc.exe" /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32icon:.tools\app.ico /resource:pc\Main.xaml,Main.xaml /out:dist\FreefallPC\FreefallPC.exe /r:System.Xaml.dll /r:System.Security.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" "/r:$wpf\System.Speech.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$wpf\UIAutomationProvider.dll" "/r:$wpf\UIAutomationClient.dll" @sources .tools\Bind.cs
+$flags=if($GestureTest){"/define:GESTURE_TEST"}else{"/define:STANDARD"}
+& "$fx\csc.exe" $flags /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32icon:.tools\app.ico /resource:pc\Main.xaml,Main.xaml "/out:$stage\FreefallPC.exe" /r:System.Xaml.dll /r:System.Security.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" "/r:$wpf\System.Speech.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$wpf\UIAutomationProvider.dll" "/r:$wpf\UIAutomationClient.dll" @sources .tools\Bind.cs
 if($LASTEXITCODE){throw "Desktop build failed"}

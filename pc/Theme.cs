@@ -220,7 +220,8 @@ static class Theme {
         CheckGap=new Thickness(S2,0,0,0), ScrollThumb=new Thickness(S1/2,S1/2,S1/2,S1/2);
     public const double ControlHeight=36, PromptHeight=72, AreaHeight=72, MenuMax=270, CheckSize=16, ScrollWidth=S2+S1/2,
         DotSize=8, RowLabelWidth=88, PageWidth=630, CompanionWidth=480, ReplyMax=104, DraftMax=104, TaskMax=96,
-        DialogWidth=460, MarkRing=28, MarkStroke=1.5, MarkLabelMax=220, MarkWidth=340, MarkHeight=96;
+        DialogWidth=460, MarkRing=28, MarkStroke=1.5, MarkLabelMax=220, MarkWidth=340, MarkHeight=96,
+        ReviewWidth=398, ReviewMax=210;
 
     // Every token as an application resource: brushes by token name, every
     // public double, Thickness and CornerRadius by field name, fonts as FontSans,

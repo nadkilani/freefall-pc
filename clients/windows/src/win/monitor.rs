@@ -40,6 +40,15 @@ fn now() -> f64 {
 /// tagged input), counted on the hook thread. Drive mode reads it between
 /// typed characters to stop a long line at once (`keys::TypingWatch`); the
 /// events still go to the session, which decides Esc twice or a takeover.
+static BACKGROUND_PID: AtomicU64 = AtomicU64::new(0);
+
+fn in_scope(hwnd: windows::Win32::Foundation::HWND) -> bool {
+    let expected = BACKGROUND_PID.load(Ordering::Relaxed);
+    let mut pid = 0;
+    unsafe { windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(hwnd, Some(&mut pid)); }
+    expected == 0 || expected == u64::from(pid)
+}
+
 static USER_INPUT: AtomicU64 = AtomicU64::new(0);
 
 /// The user-input count; `u64::MAX` once the hooks are lost (Esc twice can
@@ -69,7 +78,9 @@ unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) ->
     if code == HC_ACTION as i32 {
         // SAFETY: for HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
         let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-        forward(hooks::keyboard(wparam.0 as u32, k.vkCode, k.dwExtraInfo, now()));
+        if k.vkCode == hooks::VK_ESCAPE || in_scope(unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }) {
+            forward(hooks::keyboard(wparam.0 as u32, k.vkCode, k.dwExtraInfo, now()));
+        }
     }
     // SAFETY: always pass the event on; the monitor never swallows input.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
@@ -79,7 +90,11 @@ unsafe extern "system" fn mouse(code: i32, wparam: WPARAM, lparam: LPARAM) -> LR
     if code == HC_ACTION as i32 {
         // SAFETY: for HC_ACTION, lparam points to an MSLLHOOKSTRUCT.
         let m = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-        forward(hooks::mouse(wparam.0 as u32, m.dwExtraInfo, now()));
+        // Passing over a background window isn't interacting with it.
+        if BACKGROUND_PID.load(Ordering::Relaxed) == 0 ||
+            (wparam.0 as u32 != hooks::WM_MOUSEMOVE && in_scope(unsafe { windows::Win32::UI::WindowsAndMessaging::WindowFromPoint(m.pt) })) {
+            forward(hooks::mouse(wparam.0 as u32, m.dwExtraInfo, now()));
+        }
     }
     // SAFETY: as above.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
@@ -144,6 +159,11 @@ pub struct Monitor {
 impl Monitor {
     /// Install both hooks. One monitor per process.
     pub fn start() -> Result<Monitor, String> {
+        Self::scoped(0)
+    }
+
+    pub fn scoped(pid: u32) -> Result<Monitor, String> {
+        BACKGROUND_PID.store(u64::from(pid), Ordering::Relaxed);
         let (tx, rx) = channel();
         let sink = SINK.get_or_init(|| Mutex::new(None));
         *sink.lock().map_err(|_| "monitor: poisoned")? = Some(tx);

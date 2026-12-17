@@ -43,6 +43,13 @@ def control_script(text, elements, mode):
 def core_config(req):
     vendor, mode = req["vendor"], req["mode"]
     demo = vendor == "fake"
+    # Foreground gestures (issue 10): only a fixture-only development build asks,
+    # only for the disposable fixture window and a local model (worker.session
+    # checks the window itself). 0 or absent: no gestures.
+    if req.get("gesture"):
+        if (req.get("desktop") is not True or mode != "background" or req.get("app") != "freefall-fixture"
+                or vendor not in LOCAL or type(req["gesture"]) is not int or req["gesture"] <= 0):
+            raise ValueError("Gesture tests require the disposable fixture and a local provider.")
     if vendor not in CLOUD | LOCAL | {"fake","controls"} or mode not in ("dry-run", "guide", "background"):
         raise ValueError("Choose a supported model service and mode.")
     scope = req.get("app", "")

@@ -21,6 +21,8 @@ class Activity:
         self.ctx = ctx
         self.ws = ws
         self.frames = {}
+        # A step refused as stale_target: the screen changed, so no summary is shown.
+        self.stale = False
         self.request = ws.request
         self.close = ws.close
         self._queue = asyncio.Queue()
@@ -95,6 +97,9 @@ class Activity:
             # A planner may request a fresh turn to check the screen after pressing.
             # Never replay a local action on that verification turn.
             fake.SCRIPTS["controls"] = [script, 'done "Local command completed"\n']
+        if event.get("type") == "computer.command.results":
+            if any(isinstance(r, dict) and r.get("error") == "stale_target" for r in data.get("results") or []):
+                self.stale = True
         if event.get("type") == "media.frame.meta":
             self.frames[data["seq"]] = data
             if len(self.frames) > 16:
@@ -123,7 +128,7 @@ class Activity:
             self.ctx.task_id = data["task_id"]
         if kind == "say":
             events.report("reply", data["text"])
-        elif kind == "task.updated" and data.get("state") == "done" and data.get("notes"):
+        elif kind == "task.updated" and not self.stale and data.get("state") == "done" and data.get("notes"):
             events.report("summary", data["notes"][-1])
         elif kind == "error":
             if not self.ctx.stopping:  # stopping a task can race the brain's last answer

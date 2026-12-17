@@ -49,7 +49,7 @@ partial class Desktop {
             delegate(Profile p){Startup.IsChecked=!testing && File.Exists(LoginLink);},null,null);
     }
     void Edit(){
-        if(Busy)return;
+        if(Busy || paused)return;
         EndVoice(); Silence();
         Home.Visibility=Visibility.Collapsed; Prefs.Visibility=Visibility.Visible;
         LoadSettings(cfg);

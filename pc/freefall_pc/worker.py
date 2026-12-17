@@ -128,7 +128,20 @@ async def session(req, ctx, cfg, stop):
     child_env["FREEFALL_PC_PROOFS"] = json.dumps(
         [nonce, owner_proof(token, OWNER_APP_ROLE, nonce), owner_proof(token, OWNER_BRAIN_ROLE, nonce)])
     child_env["FREEFALL_PC_TASK"] = req["task"]
+    if req.get("gesture"):
+        # Fixture-only foreground gestures (issue 10): the window the UI focused
+        # must still be the fixture's, of the selected process, in front.
+        import ctypes
+        pid = ctypes.c_uint()
+        window = req["gesture"]
+        ctypes.windll.user32.GetWindowThreadProcessId(window, ctypes.byref(pid))
+        if (pid.value != int(req["identity"].split("-")[0]) or
+                ctypes.windll.user32.GetForegroundWindow() != window or
+                ctypes.windll.user32.FindWindowW("FreefallFixture", "Freefall Fixture") != window):
+            raise ValueError("The test window lost focus.")
+        child_env["FREEFALL_PC_GESTURE_HWND"] = str(window)
     hub = Hub(cfg, owner_token=token)
+    ctx.hub = hub
     memory = memory_text(ctx)
 
     async def accept(ws):

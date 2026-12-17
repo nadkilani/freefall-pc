@@ -64,7 +64,9 @@ partial class Desktop {
         submit=Ui.AsGlyph(Ui.Primary("\uE74A","Send",async delegate{await SubmitBar();}),"Send (Enter)");
         listen=Ui.Glyph("\uE720","Talk (Ctrl + D)",ToggleTalk);
         halt=Ui.Role(Ui.Primary("Stop","Stop task",delegate{Stop();}),Ui.RoleLive);
-        foreach(var b in new[]{hideBar,chevron,halt,submit,listen}){DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;bar.Children.Add(b);}
+        barPause=Ui.Plain("Pause","Pause or resume task",PauseOrResume);
+        VoiceSetup();
+        foreach(var b in new[]{hideBar,chevron,connect,mute,halt,barPause,submit,listen}){DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;bar.Children.Add(b);}
         var input=new Grid();bar.Children.Add(input);
         draft=new TextBox{Background=Brushes.Transparent,BorderThickness=Theme.NoBorder,Padding=Theme.NoBorder,
             TextWrapping=TextWrapping.Wrap,MaxHeight=Theme.DraftMax,MaxLength=3000,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
@@ -104,7 +106,7 @@ partial class Desktop {
             if(e.Key==Key.Enter && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}
             if(e.Key==Key.Escape){
                 e.Handled=true;ClearMark();Silence();
-                if(recording)EndVoice();else if(expanded)Expand(false);else if(!Busy)HideCompanion();
+                if(live)Disconnect("");else if(recording)EndVoice();else if(expanded)Expand(false);else if(!Busy)HideCompanion();
             }
         };
         bubble.Closing+=(s,e)=>{if(!closing){e.Cancel=true;HideCompanion();}};
@@ -143,6 +145,7 @@ partial class Desktop {
         menu.PlacementTarget=at;menu.IsOpen=true;
     }
     void ToggleTalk(){
+        if(live || paused)return;
         if(recording)EndVoice();else if(speech==null){Expand(true);BeginVoice(false);}
     }
     async Task SubmitBar(){
@@ -160,6 +163,7 @@ partial class Desktop {
         PositionBar();bubble.Show();SetWindowDisplayAffinity(new WindowInteropHelper(bubble).Handle,Demo?0u:0x11u);win.Hide();bubble.Activate();Expand(true);
     }
     void HideCompanion(){
+        Disconnect("");
         EndVoice();Silence();ClearMark();
         if(Busy){Expand(false);return;}
         bubble.Hide();
@@ -179,21 +183,24 @@ partial class Desktop {
     void UpdateFloat(){
         if(bubble==null || closing)return;
         SyncDraft();
-        Caption(Captioned(recording?"Listening":Busy?currentTask:lastError!=""?"Problem":cancelled?"Stopped":finished?"Done":"Ready",
-            recording?StateListening:Busy?StateBusy:lastError!=""?StateAttention:StateIdle));
+        Caption(Captioned(paused?"Paused":recording?"Listening":Busy?currentTask:lastError!=""?"Problem":cancelled?"Stopped":finished?"Done":"Ready",
+            paused?StateAttention:recording?StateListening:Busy?StateBusy:lastError!=""?StateAttention:StateIdle));
         // Live: the dot, the state and Stop take the signal colour; Stop is the one filled button.
-        halt.Visibility=Show(Busy);
-        Ui.Role(submit,Busy?Ui.RolePlain:Ui.RolePrimary);
+        halt.Visibility=Show(Busy || paused);
+        barPause.Visibility=PauseTask.Visibility;barPause.Content=PauseTask.Content;barPause.IsEnabled=PauseTask.IsEnabled;
+        draft.IsEnabled=submit.IsEnabled=listen.IsEnabled=!paused;
+        Ui.Role(submit,Busy || paused?Ui.RolePlain:Ui.RolePrimary);
         Ui.Paint(liveDot,Shape.FillProperty,Busy?Token.Signal:Token.InkFaint);
         Ui.Paint(caption,TextBlock.ForegroundProperty,Busy?Token.Signal:Token.InkSoft);
         actionMode.Content=Demo?"Offline demo":ModeNames[mode]+"  ⌄";
         string scope=(Scope.SelectedItem??"Choose app").ToString().Split('·')[0].Trim();
         target.Content=Demo?scope:(scope.Length>17?scope.Substring(0,16)+"…":scope)+"  ⌄";
         target.ToolTip=Demo?"The offline demo uses a simulated screen":"Choose the app to share";
-        actionMode.IsEnabled=target.IsEnabled=!Busy && !Demo;
+        actionMode.IsEnabled=target.IsEnabled=!Busy && !paused && !Demo;
         result.Text=lastError!=""?lastError:response;result.Visibility=Show(result.Text.Length>0);
         watermark.Text=Busy?"Change the task":finished?"Ask a follow-up":"Ask Freefall";
         if(recording)Ui.Paint(listen,Control.BackgroundProperty,Token.Line);else listen.Background=Brushes.Transparent;
+        LiveControls();
         submit.ToolTip=Busy?"Replace the current task (Enter)":"Send (Enter)";
     }
 }
