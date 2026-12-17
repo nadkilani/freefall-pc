@@ -204,7 +204,7 @@ _REMOTE_SCRIPT = (
 _DD = r"\bdd\b(?=(?:(?!\bdd\b)[^;&|\r\n])*?\s(?:if|of)=)"
 # eval of a substitution that decodes base64: the command it runs is hidden
 # (`eval "$(echo cm0gLXJm... | base64 -d)"`), the shell's -EncodedCommand.
-_EVAL_DECODED = r"\beval\s+[\"']?(?:\$\s*\(|`)[^)`]*\bbase64\b"
+_EVAL_DECODED = r"\beval\s+[\"']?(?:\$\s*\(|`)(?:(?!\beval\b)[^)`])*?\bbase64\b"
 DENY_TEXT = re.compile(
     r"(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|"
     rf"{_DD}|:\(\)\s*\{{|"
@@ -316,7 +316,7 @@ _DEFENDER_OFF = (
 WINDOWS_DENY_TEXT = re.compile(
     rf"""(?:^|[;&|({{'\r\n"]|{_WIN_SHELL}|{_WIN_START}|{_PS_ASSIGN}|{_WIN_CALL})\s*+"""
     r"""
-        @?(?:(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[a-z]:|\$env:\w++|\$\{env:\w++\})?[^\s;&|(){}<>'":]*[\\/]))?
+        @?(?:(?:"[^"\r\n]*[\\/]|'[^'\r\n]*[\\/]|(?:[a-z]:|\$env:\w++|\$\{env:\w++\})?[^\s;&|(){}<>'":=]*[\\/]))?
         (?:
             (?:del|erase|rd|rmdir|deltree|diskpart|shutdown|taskkill|bcdedit|cipher\s+/w|
                remove-item|remove-itemproperty|rp|ri|rm|clear-disk|initialize-disk|format-volume|remove-partition|
