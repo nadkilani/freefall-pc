@@ -85,6 +85,10 @@ pub const STATE_LAG: Duration = Duration::from_millis(1200);
 /// The pointer is compared this coarsely, to keep traffic low (as on macOS).
 const POINTER_STEP: f64 = 50.0;
 const KEEP_TABLES: usize = 8;
+/// After the window in front changes on the whole desktop, frames (and the
+/// element table with each) go out at the fastest rate for this long: an
+/// app that just opened fills in its window over the next moments.
+pub const FRONT_SETTLE: Duration = Duration::from_secs(2);
 /// Captures in a row the OS failed (the display went away, the grab failed)
 /// before the run ends with the reason. A failed capture sends the brain
 /// nothing and the next refresh, a second later, tries again: about half a
@@ -221,6 +225,10 @@ pub struct Client<T: Transport> {
     geometry_from: u32,
     /// The brain closed the connection (`pump` then returns an error).
     brain_closed: bool,
+    /// The whole desktop: the window in front at the last look
+    /// ([`Client::watch_front`]), and when it last changed.
+    front_seen: Option<Option<u64>>,
+    front_moved: Option<Instant>,
 }
 
 impl<T: Transport> Client<T> {
@@ -266,6 +274,8 @@ impl<T: Transport> Client<T> {
             hold_report_after: HOLD_REPORT_AFTER,
             geometry_from: 0,
             brain_closed: false,
+            front_seen: None,
+            front_moved: None,
         }
     }
 
@@ -313,8 +323,10 @@ impl<T: Transport> Client<T> {
             CaptureScope::FullScreen { .. } => None,
         };
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
-        if target_app.is_some() {
-            capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
+        // Element tables: of the bound target, or on the whole desktop of
+        // the window in front, when the backend reads it.
+        if target_app.is_some() || self.desktop_elements() {
+            capabilities.push(CAPABILITIES[1].to_string());
         }
         if self.cfg.draw_marks {
             capabilities.push(DRAW_MARKS.to_string());
@@ -452,6 +464,9 @@ impl<T: Transport> Client<T> {
         ));
         while self.frames.len() > KEEP_FRAMES {
             self.frames.pop_front();
+        }
+        if self.desktop_elements() {
+            self.send_desktop_table(seq, plan.region, size)?;
         }
         if let Some(target) = self.binding() {
             self.send_table(target, seq, plan.region, size)?;
@@ -621,6 +636,26 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    /// The whole desktop with element tables: when another window comes to
+    /// the front (alt+tab, an app that opened, Start), the next frame and
+    /// its table are due now, and frames come at the fastest rate for
+    /// [`FRONT_SETTLE`]. Called whenever the session looks for a message,
+    /// about ten times a second.
+    pub fn watch_front(&mut self) {
+        if !self.desktop_elements() {
+            return;
+        }
+        let now = self.b.probe.front_window();
+        if let Some(before) = self.front_seen
+            && before != now
+            && now.is_some()
+        {
+            self.refresh_due = true;
+            self.front_moved = Some(Instant::now());
+        }
+        self.front_seen = Some(now);
+    }
+
     /// Capture moves to `display`. Everything planned on the old display is
     /// dropped: commands that name an earlier frame or table are refused as
     /// stale_target, and the recheck before a step has no observation to
@@ -639,6 +674,11 @@ impl<T: Transport> Client<T> {
     }
 
     pub(crate) fn refresh_interval(&self, idle: &mut u32) -> Duration {
+        // The window in front just changed: its table follows promptly.
+        if self.front_moved.is_some_and(|at| at.elapsed() < FRONT_SETTLE) {
+            *idle = 0;
+            return self.fastest_refresh();
+        }
         let Some(view) = &self.stable else { return Duration::from_secs(1); };
         let same = view.still;
         *idle = if same { (*idle + 1).min(4) } else { 0 };
@@ -663,6 +703,48 @@ impl<T: Transport> Client<T> {
             Vec::new()
         });
         let (elements, truncated) = privacy::element_table(&tree, target, size);
+        self.publish_table(seq, size, elements, truncated)
+    }
+
+    /// The whole desktop has element tables: no bound app, and a backend
+    /// that reads the window in front.
+    fn desktop_elements(&self) -> bool {
+        self.binding().is_none() && self.b.ax.reads_desktop()
+    }
+
+    /// The whole desktop's table for the frame that shows `region` at
+    /// `size`: the window in front and the taskbar. Also says whether the
+    /// window in front gave any element. A failed read gives an empty
+    /// table, so the brain never keeps the last window's.
+    fn read_desktop(&mut self, region: [f64; 4], size: [u32; 2]) -> (Vec<AxElement>, bool, bool) {
+        match self.b.ax.desktop(region, size) {
+            Ok(tree) => {
+                if let Some(why) = &tree.front_refused {
+                    self.log.push(format!("window in front not read: {why}"));
+                }
+                let (elements, truncated, front_rows) = privacy::desktop_table(&tree.roots, &tree.hidden, size);
+                (elements, truncated, front_rows > 0)
+            }
+            Err(why) => {
+                self.log.push(format!("no table: {why}"));
+                (Vec::new(), false, false)
+            }
+        }
+    }
+
+    fn send_desktop_table(&mut self, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
+        let (elements, truncated, _) = self.read_desktop(region, size);
+        self.publish_table(seq, size, elements, truncated)
+    }
+
+    /// Send a table for frame `seq`: `unchanged` when it equals the last.
+    fn publish_table(
+        &mut self,
+        seq: u32,
+        size: [u32; 2],
+        elements: Vec<AxElement>,
+        truncated: bool,
+    ) -> Result<(), String> {
         if self.last_table.as_ref() == Some(&(elements.clone(), size))
             && let Some((table, _)) = self.tables.back()
         {
@@ -708,6 +790,7 @@ impl<T: Transport> Client<T> {
         let text = match self.t.recv(timeout)? {
             // Only when nothing has arrived: a stop already sent comes first.
             None => {
+                self.watch_front();
                 self.run_queue()?;
                 self.publish_state()?;
                 return Ok(None);
@@ -717,6 +800,7 @@ impl<T: Transport> Client<T> {
             // second, so a `wait` that is over and the state report still
             // get their turn, as when nothing arrived.
             Some(Incoming::Binary(_)) => {
+                self.watch_front();
                 self.run_queue()?;
                 self.publish_state()?;
                 return Ok(None);
@@ -775,17 +859,27 @@ impl<T: Transport> Client<T> {
                 )?;
             }
             BrainEvent::AxQuery(q) => {
-                // Only the bound target's elements; without one, nothing (no other app is read).
-                let (elements, frame) = match (self.binding(), self.frames.back().map(|(_, m)| *m)) {
+                // Only the bound target's elements. Without one, on the
+                // whole desktop, the window in front and the taskbar when
+                // the backend reads them (never an excluded app's or this
+                // app's own window); otherwise nothing, and the answer says
+                // so, so the brain does not ask again.
+                let last = self.frames.back().map(|(_, m)| *m);
+                let (elements, frame, unreadable) = match (self.binding(), last) {
                     (Some(target), Some(m)) => {
                         // A failed read answers with no elements, not the end of the session.
                         let tree = self.b.ax.tree(target, m.region, m.frame).unwrap_or_else(|why| {
                             self.log.push(format!("no elements: {why}"));
                             Vec::new()
                         });
-                        (privacy::element_table(&tree, target, m.frame).0, Some(m.frame))
+                        (privacy::element_table(&tree, target, m.frame).0, Some(m.frame), false)
                     }
-                    _ => (Vec::new(), None),
+                    (Some(_), None) => (Vec::new(), None, false),
+                    (None, Some(m)) if self.desktop_elements() => {
+                        let (elements, _, front) = self.read_desktop(m.region, m.frame);
+                        (elements, Some(m.frame), !front)
+                    }
+                    (None, _) => (Vec::new(), None, true),
                 };
                 let app = match &self.cfg.scope {
                     CaptureScope::Private { name, .. } => Some(name.clone()),
@@ -798,6 +892,7 @@ impl<T: Transport> Client<T> {
                         app,
                         elements,
                         frame,
+                        unreadable: unreadable.then_some(true),
                     },
                 )?;
             }
@@ -1571,6 +1666,47 @@ mod tests {
         client.stable = Some(StableView { first: 1, mapping: m, table: 1, jpeg: vec![1; 1_000], still: true });
         let mut idle = 4;
         assert_eq!(client.refresh_interval(&mut idle), Duration::from_millis(1500));
+    }
+
+    #[test]
+    fn a_new_window_in_front_brings_the_next_frame_and_table_forward() {
+        let (transport, _peer) = crate::transport::mem_pair();
+        let (b, h) = crate::fakes::backends(None);
+        *h.desktop.borrow_mut() = Some(Ok(Default::default()));
+        let mut cfg = ClientConfig::new("windows");
+        cfg.follow_front = true;
+        let mut c = Client::new(cfg, transport, b);
+        *h.front_window.borrow_mut() = Some(1);
+        // The first look only learns which window is in front.
+        c.watch_front();
+        let mut idle = 4;
+        assert!(!c.refresh_due);
+        assert_eq!(
+            c.refresh_interval(&mut idle),
+            Duration::from_secs(1),
+            "full screen, nothing changed"
+        );
+        // Notepad came to the front after `press enter`: the next frame is
+        // due now, and frames come at the fastest rate while it fills in.
+        *h.front_window.borrow_mut() = Some(2);
+        c.watch_front();
+        assert!(c.refresh_due);
+        assert_eq!(c.refresh_interval(&mut idle), MIN_REFRESH);
+        // No window in front for a moment (a locked screen) is no change.
+        c.refresh_due = false;
+        *h.front_window.borrow_mut() = None;
+        c.watch_front();
+        assert!(!c.refresh_due);
+        // Without a desktop reader nothing is watched.
+        *h.desktop.borrow_mut() = None;
+        *h.front_window.borrow_mut() = Some(3);
+        c.watch_front();
+        assert!(!c.refresh_due);
+        // The pump looks every time nothing arrived.
+        *h.desktop.borrow_mut() = Some(Ok(Default::default()));
+        *h.front_window.borrow_mut() = Some(4);
+        c.pump(Duration::ZERO).unwrap();
+        assert!(c.refresh_due);
     }
 
     #[test]

@@ -1,0 +1,281 @@
+//! The whole desktop (no bound app): the client reads the window in front
+//! and the taskbar through the backend's `desktop` reader, pushes element
+//! tables with each frame and answers `ax.query` with them, and says when it
+//! cannot give elements. Fake backends: nothing on this machine is read.
+
+use std::time::Duration;
+
+use freefall_client_core::backend::{DesktopRoot, DesktopTree};
+use freefall_client_core::fakes::{self, FakeHandles};
+use freefall_client_core::media;
+use freefall_client_core::privacy::{AxNode, TargetBinding};
+use freefall_client_core::protocol::*;
+use freefall_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
+use freefall_client_core::{Client, ClientConfig};
+use serde_json::{Value, json};
+
+const FRONT: TargetBinding = TargetBinding { pid: 50, start_time: 5 };
+const SHELL: TargetBinding = TargetBinding { pid: 60, start_time: 6 };
+const OTHER: TargetBinding = TargetBinding { pid: 70, start_time: 7 };
+const T: Duration = Duration::from_millis(200);
+
+struct Brain(MemTransport);
+
+impl Brain {
+    fn say(&mut self, kind: &str, data: Value) {
+        let env = json!({"type": kind, "id": "evt_b", "session": "s_1", "ts": 1.0, "data": data});
+        self.0.send_text(env.to_string()).unwrap();
+    }
+    fn next(&mut self) -> (String, Value) {
+        match self.0.recv(T).unwrap().expect("client sent nothing") {
+            Incoming::Text(t) => {
+                let v: Value = serde_json::from_str(&t).unwrap();
+                (v["type"].as_str().unwrap().to_string(), v["data"].clone())
+            }
+            Incoming::Binary(b) => {
+                let (_, _, seq, _) = media::decode(&b).unwrap();
+                ("media".into(), json!({ "seq": seq }))
+            }
+            Incoming::Closed => panic!("closed"),
+        }
+    }
+    fn expect(&mut self, kind: &str) -> Value {
+        let (k, d) = self.next();
+        assert_eq!(k, kind, "{d}");
+        d
+    }
+    fn idle(&mut self) -> bool {
+        self.0.recv(Duration::from_millis(20)).unwrap().is_none()
+    }
+}
+
+fn node(role: &str, title: &str, owner: TargetBinding, rect: [i64; 4]) -> AxNode {
+    AxNode {
+        role: role.into(),
+        title: Some(title.into()),
+        enabled: true,
+        owner: Some(owner),
+        rect,
+        ..Default::default()
+    }
+}
+
+/// Notepad in front (a window with a menu bar, a text area, a password
+/// field and a node of another process inside it) and the taskbar.
+fn notepad() -> DesktopTree {
+    let mut window = node("window", "Untitled - Notepad", FRONT, [100, 50, 800, 600]);
+    let mut pw = node("field", "Password", FRONT, [120, 400, 200, 24]);
+    pw.secure = true;
+    pw.children.push(node("text", "hunter2", FRONT, [120, 400, 50, 20]));
+    window.children = vec![
+        node("menuitem", "File", FRONT, [110, 60, 40, 20]),
+        node("document", "Text editor", FRONT, [110, 90, 780, 300]),
+        pw,
+        node("button", "Theirs", OTHER, [700, 60, 40, 20]),
+        node("button", "Off the frame", FRONT, [5000, 60, 40, 20]),
+    ];
+    let mut bar = node("group", "Taskbar", SHELL, [0, 752, 1280, 48]);
+    bar.children = vec![
+        node("button", "Start", SHELL, [600, 756, 40, 40]),
+        node("button", "Notepad - 1 running window", SHELL, [700, 756, 40, 40]),
+    ];
+    DesktopTree {
+        roots: vec![
+            DesktopRoot {
+                owner: FRONT,
+                nodes: vec![window],
+                front: true,
+            },
+            DesktopRoot {
+                owner: SHELL,
+                nodes: vec![bar],
+                front: false,
+            },
+        ],
+        hidden: Vec::new(),
+        front_refused: None,
+    }
+}
+
+fn desktop_session(tree: Option<DesktopTree>) -> (Client<MemTransport>, Brain, FakeHandles, Value) {
+    let (client_end, brain_end) = mem_pair();
+    let (backends, handles) = fakes::backends(None);
+    *handles.desktop.borrow_mut() = tree.map(Ok);
+    let mut cfg = ClientConfig::new("freefall-windows/0.4");
+    cfg.mode = Mode::Drive;
+    cfg.drive_consent = true;
+    cfg.follow_front = true;
+    let mut brain = Brain(brain_end);
+    brain.say("session.created", json!({"session": "s_1", "brain": "freefall/0.2"}));
+    let mut c = Client::new(cfg, client_end, backends);
+    c.start(Duration::from_secs(1)).unwrap();
+    let create = brain.expect("session.create");
+    (c, brain, handles, create)
+}
+
+fn titles(table: &Value) -> Vec<String> {
+    table["elements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["title"].as_str().unwrap_or("").to_string())
+        .collect()
+}
+
+#[test]
+fn the_whole_desktop_pushes_a_table_of_the_window_in_front_and_the_taskbar() {
+    let (mut c, mut brain, h, create) = desktop_session(Some(notepad()));
+    assert_eq!(create["capabilities"], json!(["ax.query", "ax.elements"]));
+    assert_eq!(create["target_app"], Value::Null);
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    let meta = brain.expect("media.frame.meta");
+    assert_eq!(meta["region"], json!([0.0, 0.0, 1280.0, 800.0]));
+    let table = brain.expect("ax.elements");
+    assert_eq!(
+        (table["table"].clone(), table["frame"].clone()),
+        (json!("t1"), json!([1280, 800]))
+    );
+    // Reading order within each group; the text area is a control too.
+    assert_eq!(
+        titles(&table),
+        ["File", "Text editor", "Start", "Notepad - 1 running window"],
+        "no password field or what is under it, no other process, nothing off the frame"
+    );
+    // The reader was asked for the frame the brain has.
+    assert_eq!(
+        h.desktop_reads.borrow().last(),
+        Some(&([0.0, 0.0, 1280.0, 800.0], [1280, 800]))
+    );
+    assert!(h.ax_reads.borrow().is_empty(), "no app is read as a bound target");
+    // The same screen: the table holds, said in a short note.
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    let same = brain.expect("ax.elements");
+    assert_eq!(
+        (same["table"].clone(), same["unchanged"].clone()),
+        (json!("t1"), json!(true))
+    );
+    // Another window in front: a new table at once with the next frame.
+    let mut calc = notepad();
+    calc.roots[0].nodes = vec![node("button", "Equals", FRONT, [300, 300, 60, 40])];
+    *h.desktop.borrow_mut() = Some(Ok(calc));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    let next = brain.expect("ax.elements");
+    assert_eq!(next["table"], json!("t2"));
+    assert_eq!(titles(&next)[0], "Equals");
+}
+
+#[test]
+fn ax_query_on_the_whole_desktop_answers_from_the_window_in_front() {
+    let (mut c, mut brain, h, _) = desktop_session(Some(notepad()));
+    // Before any frame there is no mapping: nothing to give.
+    brain.say("ax.query", json!({"query_id": "q0"}));
+    c.pump(T).unwrap();
+    let early = brain.expect("ax.result");
+    assert_eq!(
+        (early["elements"].clone(), early["unreadable"].clone()),
+        (json!([]), json!(true))
+    );
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    brain.say("ax.query", json!({"query_id": "q1"}));
+    c.pump(T).unwrap();
+    let res = brain.expect("ax.result");
+    assert_eq!(res["frame"], json!([1280, 800]));
+    assert_eq!(res["app"], Value::Null, "no app's name is sent");
+    assert!(res.get("unreadable").is_none(), "{res}");
+    assert_eq!(titles(&res)[..2], ["File", "Text editor"]);
+
+    // A window in front with no accessibility tree (a game), or one the
+    // reader refused (an excluded app, this app's own window): the taskbar
+    // still answers, and the answer says the window in front gives nothing.
+    let mut game = notepad();
+    game.roots[0].nodes = vec![node("window", "Game", FRONT, [0, 0, 1280, 752])];
+    *h.desktop.borrow_mut() = Some(Ok(game));
+    brain.say("ax.query", json!({"query_id": "q2"}));
+    c.pump(T).unwrap();
+    let res = brain.expect("ax.result");
+    assert_eq!(res["unreadable"], json!(true));
+    assert_eq!(titles(&res), ["Start", "Notepad - 1 running window"]);
+    let mut refused = notepad();
+    refused.roots.remove(0);
+    refused.front_refused = Some("an excluded app".into());
+    *h.desktop.borrow_mut() = Some(Ok(refused));
+    brain.say("ax.query", json!({"query_id": "q3"}));
+    c.pump(T).unwrap();
+    assert_eq!(brain.expect("ax.result")["unreadable"], json!(true));
+    assert!(
+        c.log.iter().any(|l| l == "window in front not read: an excluded app"),
+        "{:?}",
+        c.log
+    );
+
+    // A read that failed: no elements, and an empty table with the next
+    // frame, so the brain never keeps the last window's.
+    *h.desktop.borrow_mut() = Some(Err("uia: not available".into()));
+    brain.say("ax.query", json!({"query_id": "q4"}));
+    c.pump(T).unwrap();
+    let res = brain.expect("ax.result");
+    assert_eq!(
+        (res["elements"].clone(), res["unreadable"].clone()),
+        (json!([]), json!(true))
+    );
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    let table = brain.expect("ax.elements");
+    assert_eq!(table["elements"], json!([]));
+}
+
+#[test]
+fn a_client_without_a_desktop_reader_sends_no_tables_and_says_so() {
+    let (mut c, mut brain, h, create) = desktop_session(None);
+    assert_eq!(create["capabilities"], json!(["ax.query"]));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    assert!(brain.idle(), "no table without a reader");
+    brain.say("ax.query", json!({"query_id": "q1"}));
+    c.pump(T).unwrap();
+    assert_eq!(
+        brain.expect("ax.result"),
+        json!({"query_id": "q1", "app": null, "elements": [], "unreadable": true})
+    );
+    assert!(h.desktop_reads.borrow().is_empty());
+}
+
+#[test]
+fn excluded_windows_on_top_hide_what_is_under_them() {
+    // An excluded app's window (blacked out of the frame) over the window
+    // in front: what it covers is not listed.
+    let mut tree = notepad();
+    tree.hidden = vec![[100, 50, 100, 60]]; // covers File (centre 130 70)
+    let (mut c, mut brain, _h, _) = desktop_session(Some(tree));
+    assert!(c.capture_once().unwrap());
+    brain.expect("media");
+    brain.expect("media.frame.meta");
+    let table = brain.expect("ax.elements");
+    assert!(!titles(&table).contains(&"File".to_string()), "{table}");
+    assert!(titles(&table).contains(&"Text editor".to_string()));
+}
+
+#[test]
+fn element_lines_stay_refused_on_the_whole_desktop() {
+    // The brain clicks a listed element by its centre; acting on it by
+    // number needs a bound app.
+    let (mut c, mut brain, h, _) = desktop_session(Some(notepad()));
+    assert!(c.capture_once().unwrap());
+    while !brain.idle() {}
+    brain.say(
+        "computer.commands",
+        json!({"cmds": [{"cmd_id": "c1", "line": "press #1", "frame_seq": 1, "mode": "drive", "element": {"table": "t1", "n": 1}}]}),
+    );
+    c.pump(T).unwrap();
+    let r = brain.expect("computer.command.results");
+    assert_eq!(r["results"][0]["error"], json!("no_target_app"));
+    assert!(h.acted.borrow().is_empty());
+}

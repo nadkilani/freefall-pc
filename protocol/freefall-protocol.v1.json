@@ -351,13 +351,14 @@
         "app": {"type": ["string", "null"]},
         "elements": {"type": "array", "items": {"$ref": "#/$defs/AXElement"}},
         "windows": {"type": "array", "items": {"$ref": "#/$defs/Rect"}},
-        "frame": {"$ref": "#/$defs/Size"}
+        "frame": {"$ref": "#/$defs/Size"},
+        "unreadable": {"type": "boolean", "description": "The client cannot give the elements of the window in front (no app to read on the whole desktop, a window with no accessibility tree, an excluded app): asking again finds no more. elements may still hold the taskbar's."}
       },
       "examples": [{"query_id": "ax_1", "app": "FixtureApp", "elements": [{"role": "button", "title": "Search", "x": 700, "y": 130, "w": 68, "h": 28}], "frame": [1280, 800]}]
     },
     "AXElements": {
       "x-events": ["ax.elements"], "x-direction": "client-to-brain", "x-swift": "AXElements",
-      "description": "Only from a client bound to one target app (pid plus start time).",
+      "description": "From a client bound to one target app (pid plus start time): that app's elements. From a client sharing the whole desktop: the window in front and the taskbar, never an excluded app's window or the client's own.",
       "type": "object", "required": ["table", "frame_seq", "frame"], "additionalProperties": false,
       "properties": {
         "table": {"type": "string"},

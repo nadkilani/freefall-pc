@@ -228,7 +228,8 @@ fn confirmations_are_denied_and_queries_never_read_other_apps() {
     c.pump(T).unwrap();
     assert_eq!(
         brain.expect("ax.result"),
-        json!({"query_id": "q1", "app": null, "elements": []})
+        json!({"query_id": "q1", "app": null, "elements": [], "unreadable": true}),
+        "no app is read, and the answer says the client cannot give elements"
     );
     assert!(h.ax_reads.borrow().is_empty());
 }

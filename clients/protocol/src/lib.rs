@@ -350,6 +350,12 @@ pub struct AxResult {
     pub elements: Vec<AxElement>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub frame: Option<[u32; 2]>,
+    /// `Some(true)`: the client cannot give the elements of the window in
+    /// front (no app to read on the whole desktop, a window with no
+    /// accessibility tree, an excluded app). Asking again finds no more;
+    /// `elements` may still hold the taskbar's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<bool>,
 }
 
 // ------------------------------------------------------------------ brain -> client
