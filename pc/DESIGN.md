@@ -61,7 +61,7 @@ Neutrals plus one signal. Two palettes with the same token names.
 | `Line` | `#2B2D29` | `#DDDED7` | Hairlines, field borders, row rules |
 | `Ink` | `#ECEDE8` | `#171814` | Text, icons, the filled button |
 | `InkSoft` | `#A4A79F` | `#5B5E56` | Secondary text, labels |
-| `InkFaint` | `#70736B` | `#8B8E85` | Placeholder, disabled |
+| `InkFaint` | `#8A8D84` | `#6F7269` | Placeholder, disabled |
 | `Signal` | `#FF9F1A` | `#C2410C` | Live: sharing or acting. Nothing else |
 | `OnSignal` | `#111210` | `#FFFFFF` | Text on a signal fill |
 
@@ -212,6 +212,20 @@ new snapshot from the Windows runner and reading it cold.
 ## 9. Decisions
 
 Newest first. Each entry: what was recommended, what was picked, what was rejected and why.
+
+**17 December 2026. Building the system.** Where the build departs from sections 3 to 6:
+
+- `InkFaint` moved from `#70736B` / `#8B8E85` to `#8A8D84` / `#6F7269`: placeholder text
+  was 3.7 and 3.1 to 1. Every text pair now passes 4.5 to 1 in both palettes and all
+  three looks (`pc/tests/test_tokens.py`).
+- Look B uses warm neutrals (`#F6F1E6` paper, `#2A2318` ink; `#1A1712` and `#F1EADC` dark)
+  with the teal pen. Look C uses Windows 11 neutrals and the person's accent colour,
+  moved toward `Ink` until it reads at 4.5 to 1; its fallback is `#4CC2FF` / `#005FB8`.
+- The shared-window edge is not drawn by the desktop app; the status line names the app.
+- The microphone while listening shows a `Line` wash, not a colour: listening is not sharing.
+- Every row of a demo task carries "Simulated" in its figure slot; the worker reports no
+  step times, so no other row has a figure.
+- Menu items in a radius-8 menu have no radius of their own, so no radius sits inside one.
 
 **17 December 2026. Direction.** Recommended: Checklist (section 1), with an amber
 signal. Rendered beside it for Nad to compare, on the real app with token overrides only:
