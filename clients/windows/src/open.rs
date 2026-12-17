@@ -47,6 +47,16 @@ fn untrusted_place(path: &str) -> bool {
         || low.starts_with("\\\\")
 }
 
+/// A shell or terminal under a name the exact list does not hold: Windows
+/// PowerShell ISE (x86) (`powershell_ise.exe`), Git Bash and Git CMD,
+/// Windows Terminal Preview, a WSL distribution (`Ubuntu`, a Store app).
+fn shell_like(low: &str) -> bool {
+    ["powershell", "pwsh", "bash", "git-cmd", "git cmd", "command prompt", "terminal", "wsl", "ubuntu", "debian",
+     "kali-linux", "opensuse"]
+        .iter()
+        .any(|w| low.contains(w))
+}
+
 impl Entry {
     /// The program it runs, for a shortcut to one.
     fn exe(&self) -> Option<&str> {
@@ -61,7 +71,12 @@ impl Entry {
             return false;
         }
         let name = self.name.to_lowercase();
-        if NEVER_APPS.contains(&name.as_str()) || name.starts_with("uninstall") || name.starts_with("remove ") {
+        if NEVER_APPS.contains(&name.as_str())
+            || name.starts_with("uninstall")
+            || name.starts_with("remove ")
+            || shell_like(&name)
+            || shell_like(&self.id.to_lowercase())
+        {
             return false;
         }
         match (self.target.as_deref(), self.exe()) {
@@ -69,7 +84,7 @@ impl Entry {
                 let file = file_name(exe).to_ascii_lowercase();
                 let stem = file.trim_end_matches(".exe");
                 let removes = ["unins", "unwise", "msiexec."].iter().any(|p| file.starts_with(p));
-                !removes && !NEVER_APPS.contains(&stem) && !untrusted_place(exe)
+                !removes && !NEVER_APPS.contains(&stem) && !shell_like(stem) && !untrusted_place(exe)
             }
             // A target that is not a program: a document, a script, a link.
             (Some(t), None) => {
@@ -116,6 +131,28 @@ fn only(found: &[&Entry]) -> Result<String, String> {
     } else {
         Err("open_refused: more than one app has that name; use the full name Start shows".into())
     }
+}
+
+/// Run `work` on a thread of its own and wait at most `limit` for it: a
+/// stuck shell call must not hold up the session (and Esc twice). Once the
+/// session has given up, the work must not open anything after all: `work`
+/// asks its argument right before it opens, which answers false from the
+/// moment the wait ended.
+pub fn bounded<T: Send + 'static>(
+    limit: std::time::Duration,
+    work: impl FnOnce(&dyn Fn() -> bool) -> T + Send + 'static,
+) -> Result<T, String> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let given_up = Arc::new(AtomicBool::new(false));
+    let gone = Arc::clone(&given_up);
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(work(&|| !gone.load(Ordering::SeqCst)));
+    });
+    let out = rx.recv_timeout(limit);
+    given_up.store(true, Ordering::SeqCst);
+    out.map_err(|_| "open_timeout: Windows took too long to open it".to_string())
 }
 
 /// A folder may open only on a local drive: a known folder redirected to a
@@ -172,6 +209,11 @@ mod tests {
             e("Helper", "H", r"C:\Users\me\Downloads\helper.exe", false),
             e("Tmp Tool", "T", r"C:\Users\me\AppData\Local\Temp\x\tool.exe", false),
             e("Share Tool", "St", r"\\server\apps\tool.exe", false),
+            e("Windows PowerShell ISE (x86)", "Ise", r"C:\Windows\SysWOW64\WindowsPowerShell\v1.0\PowerShell_ISE.exe", false),
+            e("Git Bash", "Gb", r"C:\Program Files\Git\git-bash.exe", false),
+            e("Git CMD", "Gc", r"C:\Program Files\Git\git-cmd.exe", false),
+            e("Terminal Preview", "Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe!App", "", false),
+            e("Ubuntu", "CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc!ubuntu", "", false),
         ]
     }
 
@@ -193,10 +235,30 @@ mod tests {
             "Command Prompt", "cmd", "VS Prompt", "Windows PowerShell", "powershell", "Build Tools",
             "Website", "Manual", "Script", "Game", "Uninstall Suite", "Cleaner", "unins000", "Suite Setup",
             "msiexec", "Helper", "helper", "Tmp Tool", "Share Tool", "chrom", "",
+            "Windows PowerShell ISE (x86)", "powershell_ise", "Git Bash", "git-bash", "Git CMD", "git-cmd",
+            "Terminal Preview", "Ubuntu",
         ] {
             assert!(pick_app(name, &start()).is_err(), "{name:?} must not open");
         }
         assert!(pick_app("Updates", &start()).unwrap_err().contains("more than one"));
+    }
+
+    #[test]
+    fn an_open_the_session_gave_up_on_never_happens_later() {
+        use std::sync::{Arc, Mutex};
+        use std::time::Duration;
+        let opened = Arc::new(Mutex::new(false));
+        let o = Arc::clone(&opened);
+        let r = bounded(Duration::from_millis(20), move |wanted| {
+            std::thread::sleep(Duration::from_millis(100)); // a slow Start list
+            if wanted() {
+                *o.lock().unwrap() = true;
+            }
+        });
+        assert!(r.unwrap_err().starts_with("open_timeout:"));
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!*opened.lock().unwrap(), "opened after the session reported open_timeout");
+        assert_eq!(bounded(Duration::from_secs(5), |wanted| wanted()), Ok(true));
     }
 
     #[test]

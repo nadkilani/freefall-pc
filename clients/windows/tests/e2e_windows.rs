@@ -151,6 +151,9 @@ impl Accessibility for RecordingAx {
     fn secure_fields(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
         self.inner.secure_fields(target)
     }
+    fn secure_fields_fresh(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
+        self.inner.secure_fields_fresh(target)
+    }
 }
 
 /// Owner, width and height of one captured frame.

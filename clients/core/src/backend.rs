@@ -64,6 +64,12 @@ pub trait Accessibility {
     fn secure_fields(&mut self, _target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
         Ok(Vec::new())
     }
+    /// [`Accessibility::secure_fields`] read again right after a grab, to
+    /// compare with the read before it: never answered from a scan made
+    /// before the grab (a backend that reuses scans scans again here).
+    fn secure_fields_fresh(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
+        self.secure_fields(target)
+    }
 }
 
 /// The focused element as `client.state` reports it (`ax_focus`): its role,

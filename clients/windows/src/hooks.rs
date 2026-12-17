@@ -9,7 +9,7 @@
 //! and counts as the user's, which is the safe side. Background mode posts
 //! window messages that never pass through these hooks.
 
-use freefall_client_core::safety::{MONITOR_LOST_TAG, UserEvent, UserEventKind};
+use freefall_client_core::safety::{EVENT_TAG, MONITOR_LOST_TAG, OUTSIDE_SCOPE_TAG, UserEvent, UserEventKind};
 
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_KEYUP: u32 = 0x0101;
@@ -102,6 +102,22 @@ pub fn keyboard(wparam: u32, vk: u32, extra: usize, t: f64) -> Option<UserEvent>
     })
 }
 
+/// A scoped monitor (Background) passes on every Esc, wherever it was
+/// pressed, so Esc twice is always heard; other keys only from the bound
+/// app. An Esc in another app is marked so it never counts as a takeover of
+/// the bound app (the person keeps working elsewhere in Background). The
+/// agent's own tagged input keeps its tag.
+pub fn scoped_keyboard(wparam: u32, vk: u32, extra: usize, t: f64, in_scope: bool) -> Option<UserEvent> {
+    if !in_scope && vk != VK_ESCAPE {
+        return None;
+    }
+    let mut e = keyboard(wparam, vk, extra, t)?;
+    if !in_scope && e.tag != EVENT_TAG {
+        e.tag = OUTSIDE_SCOPE_TAG;
+    }
+    Some(e)
+}
+
 /// MSLLHOOKSTRUCT fields to an event. `extra` is dwExtraInfo.
 pub fn mouse(wparam: u32, extra: usize, t: f64) -> Option<UserEvent> {
     let kind = match wparam {
@@ -123,6 +139,22 @@ mod tests {
     use super::*;
     use crate::keys::EXTRA_INFO;
     use freefall_client_core::safety::{Decision, InputArbiter};
+
+    #[test]
+    fn in_background_an_escape_in_another_app_is_no_takeover_but_twice_stops() {
+        // busy: a scoped (Background) session is always busy for takeover.
+        let mut a = InputArbiter::new();
+        let outside = |t| scoped_keyboard(WM_KEYDOWN, VK_ESCAPE, 0, t, false).unwrap();
+        assert_eq!(a.observe(outside(0.0), true), Decision::Ignore, "one Esc in another app");
+        assert_eq!(a.observe(outside(0.4), true), Decision::KillAll, "Esc twice anywhere");
+        // In the bound app an Esc is the person taking over.
+        let mut a = InputArbiter::new();
+        let inside = scoped_keyboard(WM_KEYDOWN, VK_ESCAPE, 0, 0.0, true).unwrap();
+        assert_eq!(a.observe(inside, true), Decision::Interrupt);
+        // Other keys in another app are not seen; the agent's own Esc keeps its tag.
+        assert_eq!(scoped_keyboard(WM_KEYDOWN, 0x41, 0, 0.0, false), None);
+        assert_eq!(scoped_keyboard(WM_KEYDOWN, VK_ESCAPE, EXTRA_INFO, 0.0, false).unwrap().tag, EVENT_TAG);
+    }
 
     #[test]
     fn user_escape_twice_kills_and_agent_input_is_ignored() {

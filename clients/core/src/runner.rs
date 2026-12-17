@@ -432,10 +432,11 @@ pub fn run_with_output(
     outcome.and_then(|()| lost_monitor(&c))
 }
 
-/// The exit line for a run that Esc twice or a lost input monitor stopped.
+/// The exit line for a run that Esc twice, a lost input monitor or (in
+/// Background, scoped) the person's own input in the shared app stopped.
 fn stopped_line<T: Transport>(c: &Client<T>) -> Option<String> {
     c.stopped()
-        .then(|| format!("stopped: {}", c.stop_reason().unwrap_or("Esc pressed twice")))
+        .then(|| format!("stopped: {}", c.stop_reason().unwrap_or("you took over the shared app")))
 }
 
 /// A run that a lost input monitor stopped failed: exit 1, with the reason
@@ -1177,6 +1178,25 @@ mod tests {
             end(&[real[0], real[1], lost[0], lost[1]]),
             (Some("stopped: Esc pressed twice".into()), Ok(()))
         );
+    }
+
+    #[test]
+    fn a_takeover_in_background_is_not_reported_as_esc_twice() {
+        use crate::safety::{UserEvent, UserEventKind};
+        use crate::transport::mem_pair;
+
+        let (transport, _brain) = mem_pair();
+        let (backends, _) = fakes::backends(Some(FAKE_TARGET));
+        let mut cfg = ClientConfig::new("freefall-windows/0.4");
+        cfg.mode = Mode::Background;
+        cfg.scope = CaptureScope::Private { display: 1, binding: FAKE_TARGET, name: "notepad".into() };
+        let mut c = Client::new(cfg, transport, backends);
+        c.scoped_takeover();
+        let key = UserEvent { kind: UserEventKind::KeyDown { escape: false }, tag: 0, t: 1.0 };
+        c.on_user_event(key).unwrap();
+        assert!(c.stopped());
+        assert_eq!(stopped_line(&c).as_deref(), Some("stopped: you took over the shared app"));
+        assert_eq!(lost_monitor(&c), Ok(()));
     }
 
     #[test]

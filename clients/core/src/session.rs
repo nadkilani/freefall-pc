@@ -397,7 +397,7 @@ impl<T: Transport> Client<T> {
         // the grab. If either moved while it ran, the mask may be in the
         // wrong place: this frame is dropped, never sent, and the next
         // capture reads both again.
-        let after = self.b.ax.secure_fields(self.binding());
+        let after = self.b.ax.secure_fields_fresh(self.binding());
         let (before, now) = (self.layout(&windows), self.layout(&self.b.capture.windows()));
         if before != now || after.as_ref() != Ok(&secure) {
             // What changed, for the log: a frame that never arrives needs a reason.
@@ -909,6 +909,13 @@ impl<T: Transport> Client<T> {
             .find(|(s, _)| *s == seq)
             .map(|(_, m)| *m)
             .ok_or("no_frame_mapping")?;
+        // A reviewed step was rechecked on the screen the person reviewed:
+        // its coordinates must mean the same place there.
+        if let Some(reviewed) = c.reviewed_seq
+            && self.frames.iter().find(|(s, _)| *s == reviewed).map(|(_, m)| *m) != Some(mapping)
+        {
+            return Err("stale_target".into());
+        }
         let events = plan::plan(&line, &mapping)?;
         if self.cfg.mode == Mode::DryRun {
             let planned: Vec<String> = events.iter().map(ToString::to_string).collect();
@@ -1066,6 +1073,10 @@ impl<T: Transport> Client<T> {
         // The person may have pressed Esc twice while this waited.
         if self.poll_user()? != Decision::Ignore || self.stopped {
             return Err("bad_command: interrupted by the user".into());
+        }
+        // Frames are held: nothing acts on the desktop until they flow (#17).
+        if self.hold.is_some() {
+            return Err("stale_target".into());
         }
         let via = self.b.input.open(&target)?;
         Ok(json!({ "via": via, "open": target.kind() }))

@@ -78,9 +78,8 @@ unsafe extern "system" fn keyboard(code: i32, wparam: WPARAM, lparam: LPARAM) ->
     if code == HC_ACTION as i32 {
         // SAFETY: for HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
         let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-        if k.vkCode == hooks::VK_ESCAPE || in_scope(unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }) {
-            forward(hooks::keyboard(wparam.0 as u32, k.vkCode, k.dwExtraInfo, now()));
-        }
+        let scoped = in_scope(unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() });
+        forward(hooks::scoped_keyboard(wparam.0 as u32, k.vkCode, k.dwExtraInfo, now(), scoped));
     }
     // SAFETY: always pass the event on; the monitor never swallows input.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }

@@ -11,6 +11,10 @@ pub const EVENT_TAG: i64 = 0x05C7_D1FE;
 /// a dead monitor thread): the arbiter stops everything with `MONITOR_LOST`.
 pub const MONITOR_LOST_TAG: i64 = 0x05C7_D1FF;
 pub const MONITOR_LOST: &str = "the input monitor stopped, so Esc twice could no longer be heard";
+/// Tag on an Esc a scoped monitor (Background, `Monitor::scoped`) saw in
+/// another app than the bound one: it counts toward Esc twice and is never
+/// a takeover of the bound app.
+pub const OUTSIDE_SCOPE_TAG: i64 = 0x05C7_D200;
 
 #[derive(Debug, Clone, Default)]
 pub struct KillSwitch {
@@ -109,7 +113,7 @@ impl InputArbiter {
             if self.kill.on_escape(e.t) {
                 return Decision::KillAll;
             }
-            return if agent_busy {
+            return if agent_busy && e.tag != OUTSIDE_SCOPE_TAG {
                 Decision::Interrupt
             } else {
                 Decision::Ignore
