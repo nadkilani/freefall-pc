@@ -194,7 +194,7 @@ static class Theme {
     public static readonly FontFamily Display=new FontFamily("Segoe UI Variable Display, Segoe UI");
     public static readonly FontFamily Glyphs=new FontFamily("Segoe MDL2 Assets");
     public const double SizeHeading=34, SizeSayLarge=22, SizeLarge=17, SizeSay=16, SizeField=15, SizeBody=14, SizeFoot=13, SizeSmall=12,
-        SizeGlyph=14, SizeGoGlyph=18, SizeTick=10;
+        SizeGlyph=14, SizeWorkGlyph=16, SizeGoGlyph=18, SizeTick=10;
     public static readonly TextStyle Heading=new TextStyle(Display,SizeHeading,FontWeights.SemiBold);
     public static readonly TextStyle SayLarge=new TextStyle(Display,SizeSayLarge,FontWeights.SemiBold);
     public static readonly TextStyle Say=new TextStyle(Sans,SizeSay,FontWeights.Normal);
@@ -251,13 +251,13 @@ static class Theme {
         // 16, or with a check box row's 6 and CheckTail's 10, so every gap is 32.
         SectionTail=new Thickness(0,0,0,S4-S3/2);
     public const double ControlHeight=36, PromptHeight=72, AreaHeight=72, MenuMax=270, CheckSize=16, ScrollWidth=S2+S1/2,
-        DotSize=8, RowLabelWidth=88, PageWidth=630, CompanionWidth=480, ReplyMax=104, DraftMax=104, TaskMax=96,
+        DotSize=8, RowLabelWidth=88, FeedMinHeight=148, PageWidth=630, CompanionWidth=480, ReplyMax=104, DraftMax=104, TaskMax=96,
         DialogWidth=460, MarkRing=28, MarkStroke=1.5, MarkLabelMax=220, MarkWidth=340, MarkHeight=96,
         ReviewWidth=398, ReviewMax=210,
         StepBadge=20, MarkEdge=1, MarkPad=32, CardWidth=320, CardMaxHeight=280, PracticeWidth=560, PracticeHeight=320,
         // The home screen and the Live meter (the 17 December mock-up).
         HeadingLine=39, LargeHeight=54, FieldHeight=46, SendSize=30, SaidLabel=88, FootHeight=28,
-        MeterHeight=34, BarMeterHeight=26, MeterBar=5, MeterMin=6, CompanionBarHeight=58, WorkLineMax=190, WorkWhatMin=150,
+        MeterHeight=34, BarMeterHeight=26, MeterBar=5, MeterMin=6, CompanionBarHeight=58, WorkWhatMin=150,
         ShadowBlur=10, ShadowDepth=2, ShadowOpacity=.18;
 
     // Every token as an application resource: brushes by token name, every

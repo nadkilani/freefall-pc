@@ -16,50 +16,74 @@ using System.Windows.Controls;
 // steps in full. Screenshots are never in it. Nothing is uploaded.
 partial class Desktop {
     string reportText, reportDetailed;
-    TextBlock reportFacts;
-    FrameworkElement reportCard;
+    TextBlock reportFacts, resultLine;
+    FrameworkElement reportCard;   // the Save report link
 
     void Init_TaskReport(){
+        // The result of the last task, as one sentence directly under the field.
+        resultLine=Ui.Text("",Theme.Body,Token.Ink);
+        resultLine.TextWrapping=TextWrapping.Wrap;resultLine.TextTrimming=TextTrimming.None;resultLine.Visibility=Visibility.Collapsed;
+        AddDashboardCard(100,delegate{return resultLine;});
+        // The timings and Save report: quiet links in the row under the activity (Main.xaml DoneLinks).
         reportFacts=Ui.FactLine();
-        var row=new DockPanel();
-        var save=Ui.Plain("Save report","Save a report of this task",delegate{SaveReport();});save.Padding=Theme.LinkPad;
-        DockPanel.SetDock(save,Dock.Right);row.Children.Add(save);row.Children.Add(reportFacts);
-        reportCard=Ui.Card(row);reportCard.Visibility=Visibility.Collapsed;
-        AddDashboardCard(450,delegate{return reportCard;});
+        reportFacts.TextWrapping=TextWrapping.NoWrap;reportFacts.TextTrimming=TextTrimming.CharacterEllipsis;
+        reportFacts.VerticalAlignment=VerticalAlignment.Center;
+        var save=Ui.Plain("Save report","Save a report of this task",delegate{SaveReport();});save.Padding=Theme.LinkPad;save.Margin=Theme.Between;
+        DockPanel.SetDock(save,Dock.Right);
+        DoneLinks.Children.Insert(1,save);DoneLinks.Children.Add(reportFacts);
+        reportCard=save;
 
         On("task_report",e=>{
             object uncheckedFlag;
             reportUnchecked=e.Data.TryGetValue("result_unchecked",out uncheckedFlag) && true.Equals(uncheckedFlag);
             reportText=Text(e.Data,"report");reportDetailed=Text(e.Data,"detailed");
-            reportFacts.Text=Ui.Facts("Screen to model "+Millis(e.Data,"screen_ms"),"model to first step "+Millis(e.Data,"model_ms"),
-                "app response "+Millis(e.Data,"app_ms"));
+            // Only when all three were measured: a timing that is not known is left out, not shown.
+            string screen=Millis(e.Data,"screen_ms"), model=Millis(e.Data,"model_ms"), app=Millis(e.Data,"app_ms");
+            reportFacts.Text=screen==null || model==null || app==null?"":
+                Ui.Facts("Screen to model "+screen,"model to first step "+model,"app response "+app);
         });
-        TaskStarting+=delegate{reportText=reportDetailed=null;ShowReportCard(false);};
-        TaskEnded+=r=>ShowReportCard(r.Outcome!="stopped" && reportText!=null);
+        TaskStarting+=delegate{reportText=reportDetailed=null;ShowResult(null);ShowReportCard(false);};
+        TaskEnded+=r=>{ShowResult(ResultSentence(r));ShowReportCard(r.Outcome!="stopped" && reportText!=null);};
         SettingsSaved+=delegate{ShowReportCard(false);};
         // The report belongs to the activity above it: when that is cleared, so is the offer.
-        ConversationCleared+=delegate{reportText=reportDetailed=null;ShowReportCard(false);};
-        HomeReset+=delegate{reportText=reportDetailed=null;ShowReportCard(false);};
+        ConversationCleared+=delegate{reportText=reportDetailed=null;ShowResult(null);ShowReportCard(false);};
+        HomeReset+=delegate{reportText=reportDetailed=null;ShowResult(null);ShowReportCard(false);};
         ShowReportCard(false);
+    }
+    // "Dry run finished, nothing was sent to your apps." from the task's answer or problem.
+    string ResultSentence(TaskResult r){
+        string said=r.Outcome=="stopped"?"You stopped the task":r.Outcome=="done"?r.Answer:lastError;
+        if(String.IsNullOrWhiteSpace(said))said=r.Outcome=="done"?"Done":"The task did not finish";
+        said=said.Replace('\n',' ').Trim();
+        said=Char.ToUpperInvariant(said[0])+said.Substring(1);
+        return ".?".IndexOf(said[said.Length-1])>=0?said:said+".";
+    }
+    void ShowResult(string sentence){
+        resultLine.Text=sentence??"";
+        resultLine.Visibility=Show(sentence!=null);
+        Dashboard.Visibility=Show(Dashboard.Children.OfType<UIElement>().Any(c=>c.Visibility==Visibility.Visible));
     }
     void ShowReportCard(bool on){
         reportCard.Visibility=Show(on);
+        reportFacts.Visibility=Show(on && reportFacts.Text.Length>0);
         Fill(Dashboard,dashboardSlots);
         // No empty gap on the home screen while no block is showing.
         Dashboard.Visibility=Show(Dashboard.Children.OfType<UIElement>().Any(c=>c.Visibility==Visibility.Visible));
+        ShowLinks();
+        FitFeed(Scroll.Visibility==Visibility.Visible && !liveOn);
     }
     static string Text(Dictionary<string,object> data,string key){
         object v;return data.TryGetValue(key,out v)?v as string:null;
     }
-    // "16 ms", or "not known" when the worker measured nothing. Never 0 for unknown.
+    // "16 ms", or null when the worker measured nothing. Never 0 for unknown.
     static string Millis(Dictionary<string,object> data,string key){
         object v;
-        if(!data.TryGetValue(key,out v) || v==null || v is bool)return "not known";
+        if(!data.TryGetValue(key,out v) || v==null || v is bool)return null;
         try{
             double ms=Convert.ToDouble(v,System.Globalization.CultureInfo.InvariantCulture);
             return ms<1?"under 1 ms":Math.Round(ms).ToString("0")+" ms";
         }
-        catch(Exception){return "not known";}
+        catch(Exception){return null;}
     }
 
     // What the file will hold: the worker's report and this PC's versions.
@@ -119,8 +143,9 @@ partial class Desktop {
         await Run();
         if(!finished || failed)throw new Exception("Demo failed before the report check");
         if(reportText==null || reportCard.Visibility!=Visibility.Visible)throw new Exception("No report after a finished task");
-        if(!reportFacts.Text.StartsWith("Screen to model ") || reportFacts.Text.Contains(" 0 ms"))throw new Exception("Bad timing line: "+reportFacts.Text);
-        if(!reportFacts.Text.EndsWith("app response not known"))throw new Exception("Unknown app response not said as not known: "+reportFacts.Text);
+        // The demo measures no app response, so the timings are left out rather than shown as not known.
+        if(reportFacts.Text.Length>0 || reportFacts.Visibility==Visibility.Visible)throw new Exception("Timings shown with one not known: "+reportFacts.Text);
+        if(resultLine.Visibility!=Visibility.Visible || resultLine.Text.Length==0)throw new Exception("No result sentence after a finished task");
         string plain=ReportPreview(false), full=ReportPreview(true);
         // "hello from " starts the line the demo model types (src/freefall/providers/fake.py).
         if(plain.Contains(sentinel) || plain.Contains("hello from "))throw new Exception("The default report holds typed text");

@@ -206,7 +206,7 @@ partial class Desktop {
         // The footer's choices: plain words, a little heavier than the line they sit on.
         foreach(var b in new[]{Provider,ModeMenu,AppMenu}){b.FontWeight=FontWeights.Medium;b.MinHeight=Theme.FootHeight;}
         foreach(var b in new[]{TryFirst,TrySecond}){b.FontSize=Theme.SizeField;b.Padding=Theme.TryPad;b.MinHeight=0;}
-        // Clear activity ends on the task field's right edge.
+        // Clear activity ends the row of links under the activity, on the field's right edge.
         Clear.Padding=Theme.LinkPad;
         Ui.AsGlyph(Ui.Role(Settings,Ui.RolePlain),"Settings");
         Ui.AsGlyph(Ui.Role(Mic,Ui.RolePlain),"Hold to talk");
@@ -238,7 +238,25 @@ partial class Desktop {
     // colour. Nothing else does. (`live` is the hands-free session, HandsFree.cs.)
     bool taskLive, activity;
     // "Clear activity" is there only when there is activity and nothing runs.
-    void ShowClear(){Clear.Visibility=Show(activity && !taskLive && !liveOn && !livePending);}
+    void ShowClear(){Clear.Visibility=Show(activity && !taskLive && !liveOn && !livePending);ShowLinks();}
+    // The row of links under the activity: there when one of its links is, never during Live.
+    void ShowLinks(){
+        DoneLinks.Visibility=Show(!liveOn && DoneLinks.Children.OfType<UIElement>().Any(c=>c.Visibility==Visibility.Visible));
+    }
+    // After a task the activity has room for Theme.FeedMinHeight (four rows) without a
+    // scroll bar: the window grows to fit it, and goes back when the home screen starts again.
+    double feedGrown;
+    void FitFeed(bool activityShown){
+        win.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(delegate{
+            if(!win.IsVisible || win.WindowState!=WindowState.Normal)return;
+            if(!activityShown || Scroll.Visibility!=Visibility.Visible){
+                if(feedGrown>0)win.Height=Math.Max(win.MinHeight,win.Height-feedGrown);
+                feedGrown=0;return;
+            }
+            double need=Theme.FeedMinHeight-Scroll.ActualHeight;
+            if(need>0.5){win.Height=win.ActualHeight+need;feedGrown+=need;}
+        }));
+    }
     void SetLive(bool on){
         taskLive=on;ShowHome();
     }
@@ -257,6 +275,7 @@ partial class Desktop {
         bool fresh=!activity && !task && !liveNow;
         TryBlock.Visibility=Show(fresh);
         Scroll.Visibility=Show(!fresh);
+        FitFeed(!fresh && !liveNow);
         // Before you start the buttons sit under the heading; during Live, under the activity.
         Grid.SetRow(StartRow,liveNow?6:2);
         StartRow.Margin=liveNow?Theme.LiveStartGap:Theme.StartGap;
