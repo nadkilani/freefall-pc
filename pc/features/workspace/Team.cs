@@ -150,15 +150,25 @@ partial class Desktop {
                    !Compare("Collect results",title.Text,editor.Text,title.Text,combined,"Replace draft",view))return;
                 carry=combined;taken=true;view.Close();
             });
-            take.IsEnabled=stop.IsEnabled=false;
+            stop.IsEnabled=false;
             BriefEvidence evidence=null;
             string evidenceSource=null;
             var review=Ui.Secondary("Check sources","Check results against the original brief",delegate{
                 if(evidence!=null)CheckBrief(view,evidence,lanes);
             });
-            review.IsEnabled=false;
+            var save=Ui.Secondary("Save a result","Save one result as a new note",delegate{
+                SaveTeamResult(view,lanes,feedback);
+            });
+            Action refresh=delegate{
+                foreach(var lane in lanes)lane.Use.IsEnabled=!running && !String.IsNullOrWhiteSpace(lane.Output.Text);
+                bool any=lanes.Any(l=>l.Use.IsEnabled);
+                save.IsEnabled=take.IsEnabled=any;
+                review.IsEnabled=any && evidence!=null;
+            };
+            foreach(var lane in lanes)lane.Output.TextChanged+=delegate{refresh();};
+            refresh();
             var start=Ui.Primary("Run team","Run team",null);
-            foreach(var b in new[]{start,stop,review,take}){b.Margin=Theme.After;toolbar.Children.Add(b);}
+            foreach(var b in new[]{start,stop,review,save,take}){b.Margin=Theme.After;toolbar.Children.Add(b);}
             Func<Lane,Task> run=async single=>{
                 if(running)return;
                 if(String.IsNullOrWhiteSpace(source.Text)){feedback.Text="Add a brief first.";return;}
@@ -188,13 +198,13 @@ partial class Desktop {
                     meter.Paused=null;host.ClearState("usage");host.UsageShow();
                 }
                 var original=source.Text;
-                evidenceSource=original;evidence=new BriefEvidence(original);review.IsEnabled=false;
-                running=true;
+                evidenceSource=original;evidence=new BriefEvidence(original);
+                running=true;refresh();
                 foreach(var l in lanes){
-                    l.Run.IsEnabled=l.Use.IsEnabled=false;
+                    l.Run.IsEnabled=false;
                     if(changed)l.Output.Clear();
                 }
-                start.IsEnabled=take.IsEnabled=choice.IsEnabled=source.IsEnabled=false;
+                start.IsEnabled=choice.IsEnabled=source.IsEnabled=false;
                 stop.IsEnabled=true;
                 feedback.Text=single==null?"Working on three tasks. Stop any one to keep the others running.":
                     "Running "+single.Role+" only. Your other results stay here.";
@@ -205,15 +215,15 @@ partial class Desktop {
                 running=false;
                 stop.IsEnabled=false;
                 choice.IsEnabled=source.IsEnabled=start.IsEnabled=true;
-                review.IsEnabled=take.IsEnabled=lanes.Any(l=>l.Output.Text.Length>0);
-                foreach(var l in lanes){l.Run.IsEnabled=true;l.Use.IsEnabled=l.Output.Text.Length>0;}
+                refresh();
+                foreach(var l in lanes)l.Run.IsEnabled=true;
                 feedback.Text="Edit any result, run one task again, or collect the results into a draft.";
             };
             start.Click+=async delegate{await run(null);};
             foreach(var l in lanes)l.Run.Click+=async delegate{await run(l);};
             view.Closing+=(sender,e)=>{
                 if(!taken && (running || lanes.Any(l=>l.Output.Text.Length>0) || source.Text!=editor.Text)
-                    && !Confirm(view,"Stop all tasks and discard the team drafts?")){e.Cancel=true;return;}
+                    && !Confirm(view,"Stop all tasks and discard the team drafts? Saved notes will stay in your workspace.")){e.Cancel=true;return;}
                 closing=true;
                 foreach(var l in lanes)if(l.Worker!=null)l.Worker.Stop();
             };

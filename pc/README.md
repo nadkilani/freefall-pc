@@ -310,6 +310,8 @@ To use your own server, first choose Ollama or LM Studio in Settings and enter t
 
 In **Team**, choose **Check sources** and select **New figures** to see lines containing numbers absent from the original brief. **Changed wording** shows all lines without an exact match, including lines with new figures. **Exact matches** shows the first source line for each match. Filter by task to review one result at a time. These filters leave the draft and results unchanged.
 
+To keep one edited result, choose **Save a result** after the workers finish. Select the task, check the text, give the note a title and choose **Save note**. This creates a separate encrypted note in Project memory. Your open draft and the other results stay in place.
+
 The three text workers run as your Windows account. They have no desktop-control tools. Their outputs are editable text. Stop closes the selected client process. A server that already received a request might still finish it. There are no guest operating systems or unattended jobs in this preview.
 
 ### Data controls
