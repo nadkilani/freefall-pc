@@ -14,7 +14,7 @@ from freefall_pc.features import review  # noqa: E402
 
 
 async def check():
-    guard = bridge.job_guard()
+    bridge.job_guard().Detach()
     with subprocess.Popen([root / "clients/target/debug/freefall-fixture.exe"], stdout=subprocess.PIPE,
                           env=dict(os.environ, FIXTURE_SEND="1"), creationflags=subprocess.CREATE_NO_WINDOW) as fixture:
         try:
