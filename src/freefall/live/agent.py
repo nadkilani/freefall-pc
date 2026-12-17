@@ -58,6 +58,8 @@ Tools:
   @"target" becomes the target's centre. Drawings fade after a few seconds; Esc clears them.
 - task(op, text): op "delegate" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), "add" notes a task for later, "status" lists tasks, "stop" stops the delegated job.
 
+If what the user asks for is not in the list and not visible, it may be further down or up: press pagedown (or pageup) and read the next list, up to three times, before you say it is not there.
+
 If a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters ("J E V") mean that exact word.{keys}"""
 
 # Windows wording for a Windows client: the key names are ones the line parser
@@ -532,6 +534,7 @@ class LiveAgent:
     # A new utterance on a backend that reports none: a user transcript after
     # this long without one, or after a final transcript or the model's turn.
     UTTERANCE_GAP_S = 1.5
+    STOP_SETTLE_S = 0.35  # a lone "stop" waits this long for more words of the same sentence
     # Audio or frame sends that keep failing this long (every send failed, none
     # went through) end Live with an error; a shorter failure (the provider's
     # socket being replaced) only drops what could not be sent.
@@ -619,6 +622,7 @@ class LiveAgent:
         self.duplex = getattr(backend, "full_duplex", False) is True
         self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
         self._barged: set[str] = set()  # call ids cancelled by a barge-in
+        self._stop_check: asyncio.Task | None = None  # see _stop_if_still
         # Set by a spoken "stop" until the user speaks again: the agent's
         # voice is dropped and its tool calls (duplex ones come late) refused.
         self.heard_stop = False
@@ -976,11 +980,22 @@ class LiveAgent:
                     self.user_inputs += 1
                 self._utterance_open = not ev.final
                 self._last_heard_t = now
-            self.user_text = (self.user_text + ev.text) if not ev.final else ev.text
+            heard = self.user_text + ev.text
+            self.user_text = heard if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
             await s.emit("live.transcript", role="user", text=self.user_text[-400:], final=ev.final)
             if ev.final and self.duplex and is_stop(ev.text):
                 await self._spoken_stop()
+            elif not self.duplex and not self.heard_stop:
+                # Every Live model: "stop" said over a running act stops it.
+                # (With real Gemini Live an act ran on for four seconds and
+                # pressed Save after the user said stop.) The words arrive in
+                # pieces, so "stop" alone waits a moment for "stop the
+                # music" to finish arriving.
+                if ev.final and (is_stop(ev.text) or is_stop(heard)):
+                    await self._spoken_stop()
+                elif not ev.final and is_stop(heard) and (self._stop_check is None or self._stop_check.done()):
+                    self._stop_check = asyncio.create_task(self._stop_if_still(self.user_inputs))
         elif ev.kind == "transcript_out":
             if self.heard_stop:
                 return
@@ -999,9 +1014,13 @@ class LiveAgent:
                 self._utterance_open = True
                 self._last_heard_t = s.clock.now()
                 self.user_text = ""
-                if self.duplex:
-                    self.heard_stop = False
-                    await self._barge_in()
+                # The user started talking: a new request may follow, so a
+                # spoken stop is over, and tool calls still running stop
+                # before their next line on every model. The server ends its
+                # own voice on the models that are not full duplex, never a
+                # tool call already handed to us.
+                self.heard_stop = False
+                await self._barge_in()
             await s.emit("live.activity", who="user", active=ev.active)
         elif ev.kind == "interrupted":
             # Discard the partial reply before either turn_complete or the next reply arrives.
@@ -1021,22 +1040,30 @@ class LiveAgent:
             self.metrics.errors.append(ev.text[:200])
 
     async def _barge_in(self) -> None:
-        """The user started talking on a full-duplex backend, which sends no
-        `interrupted` and cancels nothing itself: tool calls still running
-        stop before their next line and answer that the user talked over
-        them, and while the agent's voice is still playing the client is
-        told to drop it (`interrupted`), as the server does on other models."""
+        """The user started talking: tool calls still running stop before
+        their next line and answer that the user talked over them, on every
+        model (no Live service cancels a call it already handed over). A
+        full-duplex backend also sends no `interrupted`, so while the
+        agent's voice is still playing the client is told to drop it, as
+        the server does on other models."""
         s = self.s
         for cid, task in list(self._tool_tasks.items()):
             if not task.done():
                 self._barged.add(cid)
                 task.cancel()
-        if s.clock.now() < self.playing_until + PLAYBACK_SLACK_S:
+        if self.duplex and s.clock.now() < self.playing_until + PLAYBACK_SLACK_S:
             self.playing_until = NOT_PLAYING
             self.agent_text = ""
             self.metrics.interrupts += 1
             self.trace.append({"t": round(s.clock.now(), 3), "barge_in": True})
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
+
+    async def _stop_if_still(self, utterance: int) -> None:
+        """A stop word arrived as a piece of what the user is saying: stop if
+        nothing more of that utterance followed within STOP_SETTLE_S."""
+        await asyncio.sleep(self.STOP_SETTLE_S)
+        if not self.closed and not self.heard_stop and self.user_inputs == utterance and is_stop(self.user_text):
+            await self._spoken_stop()
 
     async def _spoken_stop(self) -> None:
         """The user's whole utterance was a stop word ("stop", "arrête"...):

@@ -28,9 +28,9 @@ using System.Windows.Shapes;
 // typed in the companion goes to the Live model as a typed request
 // (`live_text` op), not down the task-change path.
 //
-// Start: the Live control on the home screen or in the companion (shown in
-// every state; with no Live key it opens Settings at the Live key and says
-// why), the talk shortcut when a Live key is set (also from the tray), or the
+// Start: Start Live on the home screen (the one filled button; with no Live
+// key it opens Settings at the Live key and says why) or the Live control in
+// the companion, the talk shortcut when a Live key is set (also from the tray), or the
 // wake word in a hands-free session. The microphone opens on the press and the
 // companion says "Listening" at once; what is said while the worker and the
 // Live session start is kept in order (EarlyAudio: the newest 15 s here until
@@ -97,7 +97,15 @@ partial class Desktop {
     PasswordBox liveKeyBox;
     CheckBox liveSpeakBox, liveHeadphonesBox;
     TextBlock liveKeyWhy;
-    Button liveHome, liveBar, liveMuteBar;
+    Button liveHome, liveBar, liveMuteBar;   // liveHome is Go, the home screen's Start Live and End
+
+    // What the home screen and the companion bar show during Live: the state word, the
+    // last thing heard, and a level meter from the microphone (the same chunks BargeIn hears).
+    string liveWord="Listening", liveHeard="";
+    double livePeak;                          // the loudest chunk since the meter last drew
+    readonly double[] liveLevels=new double[5];
+    DateTime liveStepAt=DateTime.MinValue;    // the last step or pointer move: "Working"
+    readonly System.Windows.Threading.DispatcherTimer liveMeter=new System.Windows.Threading.DispatcherTimer{Interval=Theme.MeterTick};
 
     string LiveName{get{return LiveRules.ProviderNames[LiveRules.ProviderIndex(cfg.LiveProvider)];}}
     string LiveKeyNow{get{return LiveRules.KeyFor(cfg.LiveProvider,cfg.LiveKey,cfg.Keys);}}
@@ -152,13 +160,15 @@ partial class Desktop {
         On("live_timing",e=>LiveTiming(e.Data));
         // A step the gate, the person or the app did not let run, at the moment it happens.
         On("declined",e=>{if(e.Text.Trim()!="")Add("Not done",e.Text.Trim());});
-        On("cursor",e=>CursorMark(e.Data));
+        On("cursor",e=>{liveStepAt=DateTime.UtcNow;CursorMark(e.Data);});
+        On("step",e=>{liveStepAt=DateTime.UtcNow;CursorLabelForStep(e.Text);});
 
-        // The Live control on the home screen, beside the microphone.
-        liveHome=Ui.Plain("Live","Start or end live voice",delegate{StartOrEndLive();});
-        liveHome.Margin=Theme.Before;
-        var row=Mic.Parent as DockPanel;
-        if(row!=null)row.Children.Insert(row.Children.IndexOf(Hotkey)+1,liveHome);
+        // Start Live on the home screen is Go (App.cs ShowHome); Mute beside it during Live.
+        liveHome=Go;
+        Go.ToolTip="Start or end live voice";
+        MuteLive.Click+=delegate{ToggleLiveMute();};
+        LiveMeterBars(LiveMeter,liveLevels.Length,Theme.MeterHeight);
+        liveMeter.Tick+=delegate{LiveMeterTick();};
         SettingsSaved+=LiveShow;HomeReset+=LiveShow;ScopeChanged+=LiveShow;
         TaskStarting+=delegate{LiveShow();};TaskEnded+=delegate{LiveShow();};
         liveEsc.Tick+=delegate{LiveEscTick();};
@@ -251,7 +261,10 @@ partial class Desktop {
             catch(Exception e){speaker=new NullSpeaker();Add("Voice","Replies are not spoken: "+e.Message);}
             liveVoice=new LiveVoice(speaker,()=>liveClock.Elapsed.TotalMilliseconds);
             liveEscDown=GetAsyncKeyState(27)<0;liveLastEsc=DateTime.MinValue;
-            if(!testing)liveEsc.Start();
+            // A new session: nothing heard or said yet, a flat meter.
+            liveHeard="";SaidYou.Text=SaidReply.Text="";liveWord="Listening";livePeak=0;liveStepAt=DateTime.MinValue;
+            Array.Clear(liveLevels,0,liveLevels.Length);
+            if(!testing){liveEsc.Start();liveMeter.Start();}
         }
         OpenLiveMic();
         if(liveMic!=null && liveMic.Open)LiveStage("listening");
@@ -279,7 +292,7 @@ partial class Desktop {
     // microphone and the speaker close and what was kept goes.
     void CloseLive(){
         liveOn=liveMuted=liveWorkerReady=liveClientUp=false;
-        liveEsc.Stop();
+        liveEsc.Stop();liveMeter.Stop();livePeak=0;
         liveEarly.Clear();
         CloseLiveMic();
         var v=liveVoice;liveVoice=null;
@@ -307,6 +320,7 @@ partial class Desktop {
     // kept here, in order. True when something went out (or was kept to go).
     bool LiveAudioOut(byte[] pcm){
         if(!liveOn || liveVoice==null || liveMuted)return false;
+        livePeak=Math.Max(livePeak,BargeIn.Rms(pcm));   // the level meter (LiveMeterTick)
         List<byte[]> send;
         if(cfg.LiveHeadphones)send=new List<byte[]>{pcm};
         else{
@@ -356,9 +370,20 @@ partial class Desktop {
         if(!data.TryGetValue("text",out text) || !(text is string) || ((string)text).Trim()=="")return;
         data.TryGetValue("role",out role);
         string words=((string)text).Trim();
-        if(Flag(data,"final"))Add((role as string)=="user"?"You":"Jump Master",words);
+        bool user=(role as string)=="user";
+        // During Live the home screen shows the last thing heard and the last reply
+        // (You, Jump Master); the activity rows are the steps.
+        if(liveOn){
+            if(user)SetHeard(words);else SaidReply.Text=words;
+            if(!user || !Flag(data,"final"))response=words;
+            if(!user && Flag(data,"final"))answer=words;
+            ShowHome();UpdateFloat();
+            return;
+        }
+        if(Flag(data,"final"))Add(user?"You":"Jump Master",words);
         else{response=words;UpdateFloat();}
     }
+    void SetHeard(string words){liveHeard=words;SaidYou.Text=words;}
     // Text typed in the companion while Live is on: a typed request to the Live
     // model (worker op `live_text`). True: it was taken (or why not was said).
     bool LiveTyped(string text){
@@ -369,7 +394,8 @@ partial class Desktop {
             Add("Issue","Live is still starting. Send it again in a moment.");return true;
         }
         Prompt.Clear();
-        Add("You",text);
+        SetHeard(text);ShowHome();
+        workTyping=false;UpdateFloat();
         // Back to the app Live works in.
         if(barAside){QuietBar(true);GiveFocusBack();}
         return true;
@@ -377,14 +403,54 @@ partial class Desktop {
 
     // ---- what the person sees
     void LiveShow(){
-        if(liveHome!=null){
-            liveHome.Visibility=Show((!Busy || liveOn) && !paused);
-            liveHome.Content=liveOn?"End":"Live";
-        }
+        ShowHome();
         if(liveOn)SetState("live",LiveRules.MicState(liveMic!=null && liveMic.Open,liveMuted),StateBusy+50);
         else ClearState("live");
         LiveBarShow();
     }
+    // The status line during Live: what is shared, in words ("Sharing your voice and screen").
+    string LiveSharing(int index,string app){
+        string what=!ScreenAt(index)?app:index<=0?"screen":ShareWords(index,3);
+        return "Sharing your voice and "+what;
+    }
+
+    // ---- the level meter and the state word
+    // `count` signal-coloured bars, `height` tall at the most (Main.xaml LiveMeter, the companion bar).
+    void LiveMeterBars(Panel host,int count,double height){
+        host.Children.Clear();
+        for(int i=0;i<count;i++){
+            var bar=new Rectangle{Width=Theme.MeterBar,Height=Theme.MeterMin,RadiusX=Theme.MeterBar/2,RadiusY=Theme.MeterBar/2,
+                VerticalAlignment=VerticalAlignment.Center,Tag=height};
+            if(i<count-1)bar.Margin=Theme.MeterBarGap;
+            Ui.Paint(bar,Shape.FillProperty,Token.Signal);
+            host.Children.Add(bar);
+        }
+    }
+    // Bars from the newest levels, oldest on the left; a meter with fewer bars shows the newest.
+    void LiveMeterDraw(Panel host){
+        if(host==null)return;
+        int n=host.Children.Count;
+        for(int i=0;i<n;i++){
+            var bar=host.Children[i] as Rectangle;
+            if(bar==null)continue;
+            double level=liveLevels[liveLevels.Length-n+i];
+            bar.Height=LiveRules.BarHeight(level,Theme.MeterMin,(double)bar.Tag);
+        }
+    }
+    // About 15 times a second while Live is on: the loudest chunk since the last tick becomes
+    // the newest bar, and the state word follows the microphone, the reply and the steps.
+    void LiveMeterTick(){
+        if(!liveOn){liveMeter.Stop();return;}
+        LiveRules.Push(liveLevels,liveMuted?0:LiveRules.MeterFraction(livePeak));
+        livePeak=0;
+        LiveMeterDraw(LiveMeter);LiveMeterDraw(workMeter);
+        string word=LiveRules.LiveWord(liveMic!=null && liveMic.Open,liveMuted,liveVoice!=null && liveVoice.Playing,
+            DateTime.UtcNow-liveStepAt<Theme.WorkingFor);
+        if(word==liveWord)return;
+        liveWord=word;
+        ShowHome();UpdateFloat();
+    }
+
     void LiveBarShow(){
         if(liveBar==null)return;
         liveBar.Content=liveOn?"End":"Live";
@@ -418,8 +484,9 @@ partial class Desktop {
     }
     void SetBarAside(bool on){
         if(barAside==on)return;
-        barAside=on;
+        barAside=on;workTyping=false;
         QuietBar(on);
+        UpdateFloat();   // the working bar (Companion.cs ShowWorkBar)
         if(bubble!=null && bubble.IsVisible)PositionBar();
     }
     void QuietBar(bool on){
@@ -468,11 +535,18 @@ partial class Desktop {
         var at=LiveRules.MarkerAt(MonitorsNow(),px,py,Theme.MarkRing);
         if(at==null){HideCursorMark();return;}
         if(cursorMark==null){
-            var ring=new Ellipse{Width=Theme.MarkRing,Height=Theme.MarkRing,StrokeThickness=Theme.MarkStroke,IsHitTestVisible=false};
+            var ring=new Ellipse{Width=Theme.MarkRing,Height=Theme.MarkRing,StrokeThickness=Theme.MarkStroke,IsHitTestVisible=false,VerticalAlignment=VerticalAlignment.Top};
             Ui.Paint(ring,Shape.StrokeProperty,Token.Signal);
+            // The label beside the ring: what the step does, in two or three words ("Clicking in Notepad").
+            cursorLabel=Ui.Text("",Theme.Pill,Token.Ground);cursorLabel.MaxWidth=Theme.MarkLabelMax;
+            cursorPill=new Border{Child=cursorLabel,CornerRadius=Theme.RadiusControl,Padding=Theme.PillPad,Margin=Theme.PillAt,VerticalAlignment=VerticalAlignment.Top};
+            Ui.Paint(cursorPill,Border.BackgroundProperty,Token.Ink);
+            var content=new StackPanel{Orientation=Orientation.Horizontal,IsHitTestVisible=false};
+            content.Children.Add(ring);content.Children.Add(cursorPill);
             var w=cursorMark=new Window{WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,
-                Width=Theme.MarkRing,Height=Theme.MarkRing,ShowInTaskbar=false,Topmost=true,ShowActivated=false,
-                ResizeMode=ResizeMode.NoResize,Content=ring,Title="Pointer"};
+                SizeToContent=SizeToContent.WidthAndHeight,ShowInTaskbar=false,Topmost=true,ShowActivated=false,
+                ResizeMode=ResizeMode.NoResize,Content=content,Title="Pointer"};
+            w.SetResourceReference(Window.FontFamilyProperty,"FontSans");
             // Click-through, never activated, and left out of screen captures.
             w.SourceInitialized+=delegate{
                 var hw=new WindowInteropHelper(w).Handle;SetWindowLong(hw,-20,GetWindowLong(hw,-20)|0x08000020);
@@ -480,7 +554,48 @@ partial class Desktop {
             };
         }
         cursorMark.Left=at.X;cursorMark.Top=at.Y;
+        CursorLabel(LiveRules.PointerLabel(state as string,AppAt((int)px,(int)py)));
         if(!cursorMark.IsVisible)cursorMark.Show();
+    }
+    TextBlock cursorLabel;
+    Border cursorPill;
+    void CursorLabel(string text){
+        if(cursorMark==null)return;
+        cursorLabel.Text=text??"";
+        cursorPill.Visibility=Show(!String.IsNullOrEmpty(text));
+    }
+    // Typing and keys move no pointer: the label where it is says so, with the app in front.
+    void CursorLabelForStep(string line){
+        if(cursorMark==null || String.IsNullOrWhiteSpace(line))return;
+        string verb=line.Trim().Split(' ')[0];
+        if(verb!="type" && verb!="el_type" && verb!="press" && verb!="hold")return;
+        CursorLabel(LiveRules.PointerLabel(verb,AppName(Overlay.GetForegroundWindow())));
+    }
+    // The app under a point (physical pixels), by its product name ("Notepad"), or "" for
+    // this app, the desktop or one it cannot read. Names are kept per process.
+    readonly Dictionary<int,string> appNames=new Dictionary<int,string>();
+    string AppAt(int x,int y){
+        if(testing)return "";
+        try{return AppName(Overlay.RootAt(x,y));}catch(Exception){return "";}
+    }
+    string AppName(IntPtr window){
+        if(window==IntPtr.Zero)return "";
+        int pid=Overlay.ProcessOf(window);
+        if(pid==0)return "";
+        string name;
+        if(appNames.TryGetValue(pid,out name))return name;
+        name="";
+        try{
+            using(var p=Process.GetProcessById(pid)){
+                if(pid!=Process.GetCurrentProcess().Id && p.ProcessName!="explorer"){
+                    try{name=(p.MainModule.FileVersionInfo.FileDescription??"").Trim();}catch(Exception){name="";}
+                    if(name.Length==0)name=p.ProcessName;
+                }
+            }
+        }catch(Exception){name="";}
+        if(appNames.Count>200)appNames.Clear();
+        appNames[pid]=name;
+        return name;
     }
     void HideCursorMark(){
         var w=cursorMark;cursorMark=null;
@@ -527,6 +642,16 @@ partial class Desktop {
         var failures=new List<string>();
         Action<bool,string> expect=(ok,what)=>{if(!ok)failures.Add(what);};
         LiveRuleChecks.Run(expect);
+        int vendor=cfg.Vendor;
+        identities.Add("123-456");
+        try{
+            cfg.Vendor=7;
+            // Live with Local commands selected plans with a voice service, so the
+            // offline Local commands consent never covers the microphone.
+            int slot=identities.Count-1,planner=LivePlanner();
+            expect(planner!=7 && planner!=0,"Live with Local commands names a voice service");
+            expect(SharedKeyFor(slot,true,planner)!=SharedKeyFor(slot,false,7),"Local commands consent must not open the microphone");
+        }finally{cfg.Vendor=vendor;identities.RemoveAt(identities.Count-1);}
         if(Marshal.SizeOf(typeof(Input))!=40)failures.Add("SendInput's INPUT is "+Marshal.SizeOf(typeof(Input))+" bytes, want 40 on x64");
 
         // The request a Live session sends, through the same hooks as a task.
@@ -627,7 +752,7 @@ partial class Desktop {
                 expect(liveEarly.Bytes>0,"a start under way keeps what it heard");
                 await StartLiveVoice();
                 expect(!liveOn && liveMic==null && liveEarly.Bytes==0 && !states.ContainsKey("live") && !Busy,"End while Live starts ends the start and lets what was heard go");
-                expect((string)liveHome.Content=="Live","the idle state shows after a start is ended");
+                expect(GoText.Text=="Start Live" && Go.Tag as string==Ui.RolePrimary,"the idle state shows after a start is ended");
             }finally{livePending=false;}
 
             // A Live key alone starts Live: the request names a service it can use.

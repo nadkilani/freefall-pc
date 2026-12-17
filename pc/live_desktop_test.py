@@ -152,10 +152,11 @@ def scripted_backend(report, silence_ms=300):
 
 
 # ------------------------------------------------------------ the worker child
-def worker_main(settings):
+def worker_main(settings, factory=None):
     """`--worker [SETTINGS_JSON]`: the packaged worker, as the app starts it,
     with the scripted Live backend. SETTINGS_JSON (tests only): {"client":
-    path of a stand-in native client}."""
+    path of a stand-in native client}. `factory(report, silence_ms)`: the
+    scripted backend (pc/live_apps_test.py passes its own), else this test's."""
     if (RUNTIME / "bridge.py").exists():
         sys.path.insert(0, str(RUNTIME))
     else:  # a checkout without a packaged stage (Linux tests): this checkout's worker and brain
@@ -182,7 +183,7 @@ def worker_main(settings):
         worker._client_path = settings["client"]
 
     def make_backend(spec, config, silence_ms=300, **kw):
-        return scripted_backend(lambda kind, text="", **f: events.report(kind, text, **f), silence_ms)
+        return (factory or scripted_backend)(lambda kind, text="", **f: events.report(kind, text, **f), silence_ms)
 
     freefall.live.make_backend = make_backend
     bridge.main()
@@ -277,11 +278,11 @@ def request(mode, app="", identity=""):
     return req
 
 
-def worker_command(settings=None):
-    """This script as the worker child, in the stage's runtime when there is one."""
+def worker_command(settings=None, script=None):
+    """This script (or `script`) as the worker child, in the stage's runtime when there is one."""
     python = RUNTIME / "python.exe"
     exe = str(python) if python.exists() else sys.executable
-    cmd = [exe, "-I", "-B", str(Path(__file__).resolve()), "--worker"]
+    cmd = [exe, "-I", "-B", str(Path(script or __file__).resolve()), "--worker"]
     return cmd + ([json.dumps(settings)] if settings else [])
 
 

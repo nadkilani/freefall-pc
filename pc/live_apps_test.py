@@ -1,0 +1,1266 @@
+"""Live voice on real Windows apps, on the app's defaults (whole desktop, Drive).
+
+Our stand-in for trying Live by hand on a real PC. It starts the packaged
+worker once, with the scripted Live service of pc/live_desktop_test.py (no
+key, no network), and drives real apps on this desktop through the real
+client: Chrome, Firefox and Edge on a local page, Start, Notepad, File
+Explorer, the Run dialog, Settings and Paint or Task Manager. Each request
+is a tone sent as the microphone (one spoken request) and an act the scripted model answers with. The act's
+lines are queued by this script as files; `{role:Name}` in a line becomes
+the number the newest screen list gives that element (`click {button:Press
+me}` -> `click #12`), as a real model writes it, and the model waits for a
+list that names every target before it acts.
+
+For each step it prints `RESULT app=<name> step=<what> ok=<true|false>
+ms=<n> detail=<short>` (ms: from the act to its result for an act, from the
+act's result to the first list that shows the change for a `*_seen` or
+`*_listed` step, -1 when there is none), writes a table to
+GITHUB_STEP_SUMMARY and saves each app's first screen list to
+shots/lists/<app>.txt (the workflow uploads shots/**).
+
+It gates nothing. Every app has its own time limit and closes what it
+opened, a failure in one app never stops the next, the whole run stops after
+eight minutes with what it has, and it always exits 0.
+
+pc/tests/test_live_apps.py runs the parts that do not need Windows (the
+template filling, the act queue, the reporting) against a stand-in client.
+"""
+
+import csv
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.append(str(HERE))  # `python -I` leaves the script's own folder off sys.path
+import live_desktop_test as ldt  # noqa: E402
+
+ROOT = HERE.parent
+LISTS_DIR = ROOT / "shots" / "lists"
+APP_TIMEOUT_S = 60.0
+TOTAL_S = 480.0  # eight minutes: nine apps
+ACT_GAP_S = 1.5  # quiet between two requests, as a person leaves
+MAX_TURNS = 400
+NO_WINDOW = ldt.NO_WINDOW
+
+# ------------------------------------------------------------ act templates
+# `{button:Press me}`, `{*:alpha-report|alpha-report.txt}`, `{field/combobox:Search}`:
+# a role (or roles split by /, * for any) and names split by |.
+TEMPLATE = re.compile(r"\{([a-z*/]+):([^{}]+)\}")
+
+
+def norm(text):
+    return str(text).replace("\u2019", "'").replace("\u2018", "'").casefold().strip()
+
+
+def find_number(text, role, names):
+    """The list number of the element with this role and one of these names:
+    an exact name first (in the order given), then a name that contains one.
+    Names `*`: the first element with this role, whatever its name."""
+    roles = None if role == "*" else set(role.split("/"))
+    alts = [norm(a) for a in names.split("|") if a.strip()]
+    items = [(n, norm(nm)) for n, r, nm in ldt.entries(text) if roles is None or r in roles]
+    if alts == ["*"]:
+        return items[0][0] if items else None
+    for a in alts:
+        for n, nm in items:
+            if nm == a:
+                return n
+    for a in alts:
+        for n, nm in items:
+            if a in nm:
+                return n
+    return None
+
+
+def fill(lines, text):
+    """The lines with every template replaced by `#N` from this list, or None
+    when the list does not name one of them."""
+    if text is None:
+        return None
+    missing = []
+
+    def number(m):
+        n = find_number(text, m.group(1), m.group(2))
+        if n is None:
+            missing.append(m.group(0))
+            return m.group(0)
+        return f"#{n}"
+
+    out = [TEMPLATE.sub(number, line) for line in lines]
+    return None if missing else out
+
+
+def q(text):
+    """Text quoted for an act line, with the escapes the line parser reads."""
+    return '"' + str(text).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def has(text, role, names):
+    return find_number(text or "", role, names) is not None
+
+
+def describe_list(text, keep=6):
+    """A short account of a screen list: its size, roles and first lines."""
+    items = ldt.entries(text or "")
+    roles = {}
+    for _, r, _ in items:
+        roles[r] = roles.get(r, 0) + 1
+    top = "; ".join(line.strip() for line in (text or "").splitlines()[1 : keep + 1])
+    kinds = ",".join(f"{r}:{c}" for r, c in sorted(roles.items(), key=lambda rc: -rc[1])[:6])
+    return f"lines={len(items)} roles={kinds or 'none'} first: {top or '(none)'}"
+
+
+# ------------------------------------------------------------ the worker child
+def next_spec(acts):
+    """The oldest act queued in folder `acts`, taken off the queue, or None."""
+    for path in sorted(Path(acts).glob("act-*.json")):
+        try:
+            spec = json.loads(path.read_text(encoding="utf-8"))
+            path.unlink()
+            return spec
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+def queued_turn(report, acts):
+    """Each spoken request: the next queued act, its templates filled from the
+    newest screen list that names every target."""
+    import asyncio
+
+    async def turn(backend):
+        spec = None
+        for _ in range(50):
+            spec = next_spec(acts)
+            if spec is not None:
+                break
+            await asyncio.sleep(0.1)
+        if spec is None:
+            report("test_act", lines=[], id=None, reason="no act was queued for this request")
+            return [("transcript_out", {"text": "Nothing to do."})]
+        wait_s = float(spec.get("wait_s", 10))
+        lines = list(spec.get("lines") or [])
+        if any(TEMPLATE.search(line) for line in lines):
+            text = await backend.wait_context(lambda t: fill(lines, t) is not None, wait_s)
+            lines = fill(lines, text)
+        if not lines:
+            reason = "no screen list named every target in %.0f s" % wait_s
+            report("test_act", lines=[], id=spec.get("id"), reason=reason)
+            return [("transcript_out", {"text": "I cannot see it."})]
+        report("test_act", lines=lines, id=spec.get("id"))
+        return [("act", {"lines": lines})]
+
+    return turn
+
+
+def apps_backend(report, silence_ms, acts):
+    """The scripted Live backend: every request runs the next queued act.
+    Every list it is sent is saved whole (the event holds 4000 characters)."""
+    from freefall.live.fake import FakeLiveBackend
+
+    lists = Path(acts) / "lists"
+    lists.mkdir(parents=True, exist_ok=True)
+    count = [0]
+
+    class Backend(FakeLiveBackend):
+        async def send_context(self, text):
+            ok = await super().send_context(text)
+            if ok:
+                count[0] += 1
+                path = lists / f"{count[0]:05d}.txt"
+                try:
+                    path.write_text(text, encoding="utf-8")
+                except OSError:
+                    path = None
+                report(
+                    "test_list",
+                    text[:3500],
+                    seq=count[0],
+                    lines=len(ldt.entries(text)),
+                    chars=len(text),
+                    file=str(path) if path else "",
+                )
+            return ok
+
+        async def send_tool_result(self, call_id, name, result):
+            report("test_result", json.dumps(result)[:1500], name=name, ok=result.get("ok"))
+            await super().send_tool_result(call_id, name, result)
+
+    turn = queued_turn(report, acts)
+    backend = Backend("apps", script=[turn] * MAX_TURNS, silence_ms=silence_ms)
+    backend.name = ldt.SCRIPTED_NAME  # acts as a real model may (see live_desktop_test.scripted_backend)
+    return backend
+
+
+def worker_main(settings):
+    ldt.worker_main(settings, lambda report, silence_ms: apps_backend(report, silence_ms, settings["acts"]))
+
+
+# ------------------------------------------------------------ this side
+class Worker:
+    """One Live session in the worker child, on the app's defaults."""
+
+    def __init__(self, client=None, env=None, log=print):
+        self.acts = Path(tempfile.mkdtemp(prefix="jm-acts-"))
+        settings = {"acts": str(self.acts)}
+        if client:
+            settings["client"] = str(client)
+        self.cmd = ldt.worker_command(settings, script=__file__)
+        self.env, self.log = env, log
+        self.proc = self.out = self.err = None
+        self.stop_room = threading.Event()
+        self.speaking = threading.Event()
+        self.lock = threading.Lock()
+        self.seq = 0
+        self.reviews = 0
+        self.texts = {}  # list seq -> whole text
+        self.last_result_t = 0.0
+
+    # -- plumbing
+    def send(self, op, **fields):
+        with self.lock:
+            try:
+                self.proc.stdin.write((json.dumps(dict(op=op, **fields)) + "\n").encode())
+                self.proc.stdin.flush()
+            except (OSError, ValueError, AttributeError):
+                pass
+
+    def _on_line(self, line):
+        if ldt.kind(line, "review"):  # the gate asks: approve, as the person would (counted)
+            self.reviews += 1
+            self.send("review", id=ldt.event(line).get("id"), approve=True)
+
+    def _audio(self, pcm):
+        import base64
+
+        self.seq += 1
+        self.send("audio", pcm=base64.b64encode(pcm).decode(), seq=self.seq)
+
+    def _room(self):
+        while not self.stop_room.is_set():
+            if not self.speaking.is_set():
+                self._audio(ldt.QUIET)
+            time.sleep(0.04)
+
+    def speak(self):
+        pcm = ldt.tone()
+        self.speaking.set()
+        t0 = time.monotonic()
+        try:
+            for n, i in enumerate(range(0, len(pcm), ldt.CHUNK)):
+                self._audio(pcm[i : i + ldt.CHUNK].ljust(ldt.CHUNK, b"\0"))
+                wait = t0 + (n + 1) * 0.04 - time.monotonic()
+                if wait > 0:
+                    time.sleep(wait)
+        finally:
+            self.speaking.clear()
+
+    def alive(self):
+        return self.proc is not None and self.proc.poll() is None
+
+    def start(self, timeout=60.0):
+        """Start the worker and turn Live on: (ok, ms, detail)."""
+        t0 = time.monotonic()
+        self.proc = subprocess.Popen(
+            self.cmd,
+            cwd=str(ldt.RUNTIME if ldt.RUNTIME.exists() else HERE),
+            env=self.env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            creationflags=NO_WINDOW,
+        )
+        track(self.proc)
+        self.out = ldt.Lines(self.proc.stdout, on_line=self._on_line)
+        self.err = ldt.Lines(self.proc.stderr, keep=60)
+        with self.lock:
+            self.proc.stdin.write((json.dumps(ldt.request("drive")) + "\n").encode())
+            self.proc.stdin.flush()
+        on = self.out.wait(
+            lambda s: ldt.kind(s, "live_state") or ldt.kind(s, "error") or ldt.kind(s, "done"), timeout=timeout
+        )
+        ms = int((time.monotonic() - t0) * 1000)
+        if on is None or ldt.event(on[1][1]).get("on") is not True:
+            return False, ms, (on[1][1][:200] if on else f"no live_state in {timeout:.0f} s")
+        threading.Thread(target=self._room, daemon=True).start()
+        return True, ms, "provider=%s" % ldt.event(on[1][1]).get("provider")
+
+    def stop(self):
+        self.stop_room.set()
+        if self.proc is None:
+            return
+        self.send("live_stop")
+        try:
+            self.proc.wait(10)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                pass
+
+    # -- lists
+    def list_text(self, line):
+        """The whole text of a test_list line (read from its file once)."""
+        data = ldt.event(line)
+        seq = data.get("seq")
+        if seq not in self.texts:
+            text = data.get("text", "")
+            try:
+                if data.get("file"):
+                    text = Path(data["file"]).read_text(encoding="utf-8")
+            except OSError:
+                pass
+            self.texts[seq] = text
+        return self.texts[seq]
+
+    def count(self):
+        return self.out.count() if self.out else 0
+
+    def wait_list(self, test, after=0, timeout=10.0):
+        """The first list at line index >= after that passes test(text):
+        (index, time, text), or None."""
+        if self.out is None or timeout <= 0:
+            return None
+        found = self.out.wait(
+            lambda s: ldt.kind(s, "test_list") and bool(test(self.list_text(s))), after=after, timeout=timeout
+        )
+        if found is None:
+            return None
+        return found[0], found[1][0], self.list_text(found[1][1])
+
+    def newest_list(self, after=0):
+        lines = self.out.lines() if self.out else []
+        for line in reversed(lines[after:]):
+            if ldt.kind(line, "test_list"):
+                return self.list_text(line)
+        return None
+
+    # -- acts
+    def act(self, lines, wait_s=10.0, result_s=20.0):
+        """Queue an act and speak a request: dict(ok, lines, ms, result,
+        index, result_t, reason). ms: from the model's act to its result."""
+        gap = ACT_GAP_S - (time.monotonic() - self.last_result_t)
+        if gap > 0:
+            time.sleep(gap)
+        aid = uuid.uuid4().hex[:8]
+        path = self.acts / f"act-{time.time_ns():020d}-{aid}.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"id": aid, "lines": list(lines), "wait_s": wait_s}), encoding="utf-8")
+        os.replace(tmp, path)
+        before = self.count()
+        self.speak()
+        got = self.out.wait(
+            lambda s: ldt.kind(s, "test_act") and ldt.event(s).get("id") == aid, after=before, timeout=wait_s + 8
+        )
+        out = dict(ok=False, lines=None, ms=None, result=None, index=self.count(), result_t=None, reason="")
+        if got is None:
+            for p in (path, tmp):
+                try:
+                    p.unlink()
+                except OSError:
+                    pass
+            out["reason"] = "the scripted model did not answer (worker alive=%s)" % self.alive()
+            return out
+        data = ldt.event(got[1][1])
+        out["lines"], out["index"], out["act_t"] = data.get("lines"), got[0], got[1][0]
+        if not out["lines"]:
+            out["reason"] = str(data.get("reason"))
+            return out
+        res = self.out.wait(lambda s: ldt.kind(s, "test_result"), after=got[0], timeout=result_s)
+        if res is None:
+            out["reason"] = f"no tool result in {result_s:.0f} s"
+            return out
+        self.last_result_t = res[1][0]
+        rdata = ldt.event(res[1][1])
+        out.update(ok=rdata.get("ok") is True, ms=int((res[1][0] - got[1][0]) * 1000))
+        out.update(result=str(rdata.get("text", ""))[:400], result_t=res[1][0])
+        if not out["ok"]:
+            out["reason"] = out["result"]
+        return out
+
+
+# ------------------------------------------------------------ reporting
+def one_line(text, limit=180):
+    return " ".join(str(text).split())[:limit]
+
+
+def result_line(app, step, ok, ms, detail):
+    return "RESULT app=%s step=%s ok=%s ms=%d detail=%s" % (
+        app,
+        step,
+        "true" if ok else "false",
+        -1 if ms is None else int(ms),
+        one_line(detail),
+    )
+
+
+class Report:
+    def __init__(self, emit=print):
+        self.rows, self.emit = [], emit
+        self.lock = threading.Lock()
+        self.closed = False
+
+    def add(self, app, step, ok, ms=None, detail=""):
+        with self.lock:
+            if self.closed:
+                return
+            self.rows.append((app, step, bool(ok), ms, one_line(detail)))
+            self.emit(result_line(app, step, ok, ms, detail))
+
+    def markdown(self):
+        def cell(v):
+            return str(v).replace("|", "/")
+
+        ok = sum(1 for r in self.rows if r[2])
+        out = [
+            "### Live on real apps (whole desktop, Drive, scripted Live service)",
+            "",
+            f"{ok} of {len(self.rows)} steps ok.",
+            "",
+            "| app | step | ok | ms | detail |",
+            "|---|---|---|---|---|",
+        ]
+        for app, step, good, ms, detail in self.rows:
+            out.append(
+                f"| {cell(app)} | {cell(step)} | {'yes' if good else 'NO'} | {'' if ms is None else int(ms)} | "
+                f"{cell(detail)} |"
+            )
+        return "\n".join(out) + "\n"
+
+    def finish(self):
+        """Print and write the summary once."""
+        with self.lock:
+            if self.closed:
+                return
+            self.closed = True
+            text = self.markdown()
+        self.emit(text)
+        summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if summary:
+            try:
+                with open(summary, "a", encoding="utf-8") as f:
+                    f.write(text + "\n")
+            except OSError as exc:
+                self.emit(f"could not write the job summary: {exc}")
+
+
+class Case:
+    """One app's run: its own deadline, its steps, its first list."""
+
+    def __init__(self, name, report, worker, timeout=APP_TIMEOUT_S, lists_dir=LISTS_DIR):
+        self.name, self.report, self.worker = name, report, worker
+        self.deadline = time.monotonic() + timeout
+        self.lists_dir = lists_dir
+        self.saved = False
+        self.start = worker.count()
+
+    def left(self, cap=None):
+        left = max(0.0, self.deadline - time.monotonic())
+        return left if cap is None else min(cap, left)
+
+    def step(self, step, ok, ms=None, detail=""):
+        self.report.add(self.name, step, ok, ms, detail)
+        return ok
+
+    def save(self, text, note=""):
+        """Save the app's first list, once."""
+        if self.saved or not text:
+            return
+        self.saved = True
+        try:
+            self.lists_dir.mkdir(parents=True, exist_ok=True)
+            (self.lists_dir / f"{self.name}.txt").write_text(text + ("\n" + note if note else ""), encoding="utf-8")
+        except OSError as exc:
+            self.step("save_list", False, detail=str(exc))
+
+    def act(self, step, lines, wait_s=10.0):
+        """Run one act and report it: the act's result dict."""
+        if self.left() < 3:
+            self.step(step, False, detail="no time left for this app")
+            return dict(ok=False, lines=None, ms=None, index=self.worker.count(), result_t=None)
+        r = self.worker.act(lines, wait_s=self.left(wait_s), result_s=self.left(20))
+        detail = " ; ".join(r["lines"] or []) + (" -> " + r["reason"] if r.get("reason") else "")
+        self.step(step, r["ok"], r["ms"], detail or "no act")
+        return r
+
+    def seen(self, step, test, act, timeout=10.0, show=None):
+        """The first list from `act` on that passes test: reported with the ms
+        from the act's result (negative: it came before the result). Its text, or None."""
+        after = act["index"] if act and act.get("index") is not None else self.worker.count()
+        found = self.worker.wait_list(test, after=after, timeout=self.left(timeout))
+        if found is None:
+            newest = self.worker.newest_list(self.start)
+            self.step(step, False, detail="not in any list; newest: " + describe_list(newest))
+            return None
+        _, t, text = found
+        base = act.get("result_t") if act else None
+        ms = int((t - base) * 1000) if base else None
+        self.step(step, True, ms, show(text) if show else describe_list(text, 3))
+        return text
+
+    def finish(self):
+        if not self.saved:
+            newest = self.worker.newest_list(self.start)
+            self.save(newest, "(no list matched; this is the newest list seen while the app ran)")
+
+
+def run_cases(cases, report, make_worker, total_deadline, app_timeout=APP_TIMEOUT_S, lists_dir=LISTS_DIR):
+    """Run each (name, function) with a fresh deadline. A case that raises
+    is reported and the next one runs; a worker that ended is started again."""
+    worker = None
+    try:
+        for name, fn in cases:
+            if time.monotonic() > total_deadline - 10:
+                report.add(name, "skipped", False, detail="the run's time limit was reached")
+                continue
+            if worker is None or not worker.alive():
+                if worker is not None:
+                    report.add(name, "worker_restart", False, detail="the Live worker had ended; starting it again")
+                    worker.stop()
+                worker = make_worker()
+                ok, ms, detail = worker.start()
+                report.add(name, "live_on", ok, ms, detail)
+                if not ok:
+                    tail = " | ".join(worker.err.lines()[-5:]) if worker.err else ""
+                    report.add(name, "worker_stderr", False, detail=tail or "(empty)")
+                    worker.stop()
+                    worker = None
+                    continue
+            case = Case(name, report, worker, timeout=min(app_timeout, total_deadline - time.monotonic()),
+                        lists_dir=lists_dir)
+            try:
+                fn(case)
+            except Exception as exc:  # noqa: BLE001 - one app never stops the others
+                case.step("error", False, detail=f"{type(exc).__name__}: {exc}")
+            finally:
+                try:
+                    case.finish()
+                except Exception as exc:  # noqa: BLE001
+                    report.add(name, "save_list", False, detail=f"{type(exc).__name__}: {exc}")
+    finally:
+        if worker is not None:
+            worker.stop()
+    return worker
+
+
+# ------------------------------------------------------------ Windows helpers
+STARTED = []  # processes this script started (killed with their trees at the end)
+
+
+def track(proc):
+    STARTED.append(proc)
+
+
+def run(args, timeout=15):
+    """A short command, never through a shell: (returncode, stdout) or (None, why)."""
+    try:
+        done = subprocess.run(args, capture_output=True, timeout=timeout, creationflags=NO_WINDOW, shell=False)
+        return done.returncode, done.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.SubprocessError) as exc:
+        return None, f"{type(exc).__name__}: {exc}"
+
+
+def pids(image):
+    """Running process ids with this image name (tasklist)."""
+    code, out = run(["tasklist", "/FO", "CSV", "/NH", "/FI", f"IMAGENAME eq {image}"])
+    found = set()
+    if code != 0:
+        return found
+    for row in csv.reader(out.splitlines()):
+        if len(row) > 1 and row[0].lower() == image.lower() and row[1].isdigit():
+            found.add(int(row[1]))
+    return found
+
+
+def kill_tree(pid):
+    run(["taskkill", "/T", "/F", "/PID", str(pid)])
+
+
+def kill_new(image, before):
+    """Kill the processes with this image that were not running before."""
+    new = pids(image) - set(before)
+    for pid in new:
+        kill_tree(pid)
+    return new
+
+
+def kill_started():
+    """Kill the trees of the processes this script started that still run (a
+    Popen holds its process handle, so a pid seen running here is still ours)."""
+    while STARTED:
+        proc = STARTED.pop()
+        if proc.poll() is None:
+            kill_tree(proc.pid)
+
+
+class Win:
+    """The few user32 calls this test needs: window titles, WM_CLOSE, clipboard."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+
+        self.ct, self.wt = ctypes, wintypes
+        u = self.user32 = ctypes.windll.user32
+        k = self.kernel32 = ctypes.windll.kernel32
+        self.enum_proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        u.EnumWindows.argtypes = [self.enum_proc, wintypes.LPARAM]
+        u.GetWindowTextLengthW.argtypes = [wintypes.HWND]
+        u.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        u.IsWindowVisible.argtypes = [wintypes.HWND]
+        u.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        u.GetForegroundWindow.restype = wintypes.HWND
+        u.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+        u.OpenClipboard.argtypes = [wintypes.HWND]
+        u.GetClipboardData.restype = ctypes.c_void_p
+        u.GetClipboardData.argtypes = [wintypes.UINT]
+        k.GlobalLock.restype = ctypes.c_void_p
+        k.GlobalLock.argtypes = [ctypes.c_void_p]
+        k.GlobalUnlock.argtypes = [ctypes.c_void_p]
+
+    def title(self, hwnd):
+        n = self.user32.GetWindowTextLengthW(hwnd)
+        buf = self.ct.create_unicode_buffer(n + 1)
+        self.user32.GetWindowTextW(hwnd, buf, n + 1)
+        return buf.value
+
+    def windows(self):
+        """(hwnd, title) of every visible top-level window with a title."""
+        found = []
+
+        def each(hwnd, _):
+            if self.user32.IsWindowVisible(hwnd):
+                t = self.title(hwnd)
+                if t:
+                    found.append((hwnd, t))
+            return True
+
+        self.user32.EnumWindows(self.enum_proc(each), 0)
+        return found
+
+    def find(self, test):
+        return [(h, t) for h, t in self.windows() if test(t)]
+
+    def close(self, test):
+        """WM_CLOSE to every visible window whose title passes test: how many."""
+        hits = self.find(test)
+        for hwnd, _ in hits:
+            self.user32.PostMessageW(hwnd, 0x0010, 0, 0)
+        return len(hits)
+
+    def class_name(self, hwnd):
+        buf = self.ct.create_unicode_buffer(256)
+        self.user32.GetClassNameW(hwnd, buf, 256)
+        return buf.value
+
+    def foreground_hwnd(self):
+        return self.user32.GetForegroundWindow()
+
+    def foreground(self):
+        h = self.user32.GetForegroundWindow()
+        return self.title(h) if h else ""
+
+    def clipboard(self):
+        """The clipboard's text, or None."""
+        for _ in range(10):
+            if self.user32.OpenClipboard(None):
+                break
+            time.sleep(0.1)
+        else:
+            return None
+        try:
+            handle = self.user32.GetClipboardData(13)  # CF_UNICODETEXT
+            if not handle:
+                return None
+            ptr = self.kernel32.GlobalLock(handle)
+            if not ptr:
+                return None
+            try:
+                return self.ct.wstring_at(ptr)
+            finally:
+                self.kernel32.GlobalUnlock(handle)
+        finally:
+            self.user32.CloseClipboard()
+
+
+WIN = None
+
+
+def win():
+    global WIN
+    if WIN is None:
+        WIN = Win()
+    return WIN
+
+
+def window_gone(test, timeout):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if not win().find(test):
+            return True
+        time.sleep(0.3)
+    return not win().find(test)
+
+
+# ------------------------------------------------------------ the apps
+PAGE_TITLE = "JM Live Test Page"
+PAGE_ITEMS = 40
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>%(title)s</title>
+<style>body{font:16px sans-serif;margin:24px} li{height:44px} input{font-size:16px}</style></head>
+<body>
+<h1>Jump Master test page</h1>
+<p id="status">Status: waiting</p>
+<p><label for="name">Your name</label> <input id="name" type="text"></p>
+<p><input id="agree" type="checkbox" aria-label="I agree"> <span id="agreetext">I agree</span></p>
+<p><button id="go" type="button">Press me</button> <a href="#bottom">Jump to the end</a></p>
+<ul>%(items)s</ul>
+<p id="bottom">End of page</p>
+<script>
+var go = document.getElementById("go"), st = document.getElementById("status");
+var agree = document.getElementById("agree"), agreetext = document.getElementById("agreetext");
+go.addEventListener("click", function () {
+  go.textContent = "Pressed"; st.textContent = "Status: clicked"; document.title = "JM Clicked";
+});
+agree.addEventListener("change", function () {
+  var t = agree.checked ? "I agree (ticked)" : "I agree";
+  agree.setAttribute("aria-label", t); agreetext.textContent = t; st.textContent = "Status: " + t;
+});
+</script>
+</body></html>
+"""
+LAST_ITEM = f"List entry {PAGE_ITEMS} (last)"
+
+
+def page_html():
+    items = "".join(
+        f"<li>{LAST_ITEM if i == PAGE_ITEMS else f'List entry {i}'}</li>" for i in range(1, PAGE_ITEMS + 1)
+    )
+    return PAGE % {"title": PAGE_TITLE, "items": items}
+
+
+ROW_PX = 44  # li height on the page, in CSS pixels
+ROW = re.compile(r"\bList entry (\d+)\b")
+
+
+def rows_listed(text):
+    """The page's list rows named in a screen list, in order."""
+    return sorted({int(n) for _, _, nm in ldt.entries(text or "") for n in ROW.findall(nm)})
+
+
+def app_path(exe):
+    """An app's path from the registry's App Paths (HKLM, then HKCU), or None."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+        try:
+            with winreg.OpenKey(hive, rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe}") as key:
+                value = winreg.QueryValue(key, None)
+        except OSError:
+            continue
+        path = Path(value.strip().strip('"'))
+        if path.exists():
+            return path
+    return None
+
+
+def find_exe(exe, *folders):
+    """`exe` under Program Files (x86), Program Files or LocalAppData in one of
+    `folders`, else from App Paths, or None."""
+    for var in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        base = os.environ.get(var)
+        for folder in folders:
+            if base and (Path(base) / folder / exe).exists():
+                return Path(base) / folder / exe
+    return app_path(exe)
+
+
+FIREFOX_PREFS = """user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("browser.startup.homepage_override.mstone", "ignore");
+user_pref("startup.homepage_welcome_url", "");
+user_pref("startup.homepage_welcome_url.additional", "");
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("trailhead.firstrun.didSeeAboutWelcome", true);
+user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);
+user_pref("toolkit.telemetry.reportingpolicy.firstRun", false);
+user_pref("browser.startup.page", 0);
+user_pref("app.update.auto", false);
+user_pref("browser.tabs.warnOnClose", false);
+user_pref("browser.sessionstore.resume_from_crash", false);
+"""
+
+
+class Browser:
+    """How to start one browser on the test page, with a profile of its own."""
+
+    def __init__(self, name, image, folders, chromium=True, force_retry=True):
+        self.name, self.image, self.folders = name, image, folders
+        self.chromium, self.force_retry = chromium, force_retry
+
+    def exe(self):
+        return find_exe(self.image, *self.folders)
+
+    def args(self, exe, url, profile, force=False):
+        if not self.chromium:  # Firefox
+            profile.mkdir(parents=True, exist_ok=True)
+            (profile / "user.js").write_text(FIREFOX_PREFS, encoding="utf-8")
+            return [str(exe), "-profile", str(profile), "-no-remote", "-new-window", url]
+        args = [
+            str(exe),
+            "--new-window",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-sync",
+            "--disable-background-networking",
+            "--user-data-dir=" + str(profile),
+        ]
+        if self.image == "msedge.exe":
+            args.append("--disable-features=msImplicitSignin,msEdgeWelcomePage,EdgeCollections,msUndersideButton")
+        if force:
+            args.append("--force-renderer-accessibility")
+        return args + [url]
+
+
+BROWSERS = {
+    "chrome": Browser("chrome", "chrome.exe", [Path("Google") / "Chrome" / "Application"]),
+    "firefox": Browser("firefox", "firefox.exe", [Path("Mozilla Firefox")], chromium=False, force_retry=False),
+    "edge": Browser("edge", "msedge.exe", [Path("Microsoft") / "Edge" / "Application"]),
+}
+
+
+def case_browser(case, temp, browser):
+    exe = browser.exe()
+    if exe is None:
+        case.step("present", False, detail=f"absent: {browser.image} not under Program Files, LocalAppData or App Paths")
+        return
+    page = temp / f"jm {browser.name} page.html"  # a space in the path, as real paths have
+    page.write_text(page_html(), encoding="utf-8")
+    url = page.as_uri()
+    before = pids(browser.image)
+    listed = lambda t: has(t, "button", "Press me")  # noqa: E731
+    try:
+        for force in (False, True) if browser.force_retry else (False,):
+            t0 = time.monotonic()
+            after = case.worker.count()
+            profile = temp / f"{browser.name}-profile{'-forced' if force else ''}"
+            proc = subprocess.Popen(browser.args(exe, url, profile, force), stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, shell=False)
+            track(proc)
+            case.step("launch_forced" if force else "launch", True, detail=f"{exe} {url}")
+            found = case.worker.wait_list(listed, after=after, timeout=case.left(20 if force else 30))
+            step = "page_in_list_forced" if force else "page_in_list"
+            if found is not None:
+                _, t, text = found
+                case.save(text)
+                case.step(step, True, int((t - t0) * 1000), describe_list(text, 4) + f" chars={len(text)}")
+                break
+            newest = case.worker.newest_list(after)
+            case.save(newest, "(the page's button was in no list; this is the newest list)")
+            front = win().foreground()
+            case.step(step, False, detail=f"foreground={front!r}; newest list: " + describe_list(newest, 10))
+            kill_new(browser.image, before)
+            if case.left() < 15:
+                return
+        else:
+            return
+        click = case.act("click_button", ["click {button:Press me}"])
+        if click["ok"]:
+            case.seen("click_seen", lambda t: has(t, "button", "Pressed") or "Status: clicked" in t, click)
+        typed = case.act("type_field", ["click {field:Your name}", 'type "Jump test 42"'])
+        if typed["ok"]:
+            case.seen("type_seen", lambda t: "Jump test 42" in t, typed)
+        tick = case.act("checkbox", ["click {checkbox:I agree}"])
+        if tick["ok"]:
+            case.seen("checkbox_seen", lambda t: "I agree (ticked)" in t, tick)
+        scroll_steps(case)
+    finally:
+        new = kill_new(browser.image, before)
+        case.step("closed", True, detail=f"killed {len(new)} new {browser.image} processes")
+
+
+def scroll_steps(case):
+    """Scroll as a model would and report which page row is at the top after
+    each scroll. `scroll X Y DX DY` (the only scroll an act line takes): DY in
+    screenshot pixels, > 0 down; the Windows client turns 40 px into one wheel
+    line (WHEEL_DELTA 120 = 3 lines = 120 px)."""
+    last = lambda t: LAST_ITEM.casefold() in t.casefold()  # noqa: E731
+    newest = case.worker.newest_list(case.start) or ""
+    rows = rows_listed(newest)
+    case.step("rows_before_scroll", bool(rows) and not last(newest),
+              detail=f"rows {rows[0]}-{rows[-1]} listed ({len(rows)})" if rows else "no page rows listed")
+    if not rows:
+        return
+    visible = len(rows)
+    for step, line in (("scroll_down_words", "scroll down"), ("scroll_1_notch", "scroll {row/text:%s} 0 120"),
+                       ("scroll_600px", "scroll {row/text:%s} 0 600")):
+        top = rows_listed(case.worker.newest_list(case.start))
+        if not top or last(case.worker.newest_list(case.start) or ""):
+            break
+        r = case.act(step, [line % f"List entry {top[0]}" if "%s" in line else line])
+        if not r["ok"]:
+            continue
+        moved = case.worker.wait_list(lambda t, first=top[0]: rows_listed(t)[:1] not in ([], [first]),
+                                      after=r["index"], timeout=case.left(4))
+        if moved is None:
+            case.step(step + "_moved", False, detail=f"top row stayed {top[0]} (no new list with other rows in 4 s)")
+            continue
+        now = rows_listed(moved[2])
+        dy = 120 if "120" in line else 600 if "600" in line else None
+        px = (now[0] - top[0]) * ROW_PX
+        per = f"; page px per scroll px {px / dy:.2f}; one screen (~{visible * ROW_PX} px) needs DY about " \
+              f"{int(visible * ROW_PX * dy / px)}" if dy and px > 0 else ""
+        case.step(step + "_moved", now[0] > top[0], int((moved[1] - r["result_t"]) * 1000),
+                  f"top row {top[0]} -> {now[0]} ({now[0] - top[0]} rows, ~{px} px){per}")
+    if not last(case.worker.newest_list(case.start) or ""):
+        end = case.act("press_end", ["press end"])
+        if end["ok"]:
+            case.seen("end_key_last_item", last, end, timeout=6)
+
+
+def notepad_front(text):
+    t = text or ""
+    return has(t, "field/document", "Text Editor|Text editor") or (
+        has(t, "menuitem", "File") and has(t, "menuitem", "Edit") and has(t, "menuitem", "Format|View")
+    )
+
+
+def case_notepad(case, temp):
+    before = pids("notepad.exe")
+    words = "Jump Master live test 7"
+    try:
+        opened = case.act("open", ['open "Notepad"'])
+        front = case.seen("in_front", notepad_front, opened, timeout=25)
+        if front is None and not opened["ok"]:
+            proc = subprocess.Popen(["notepad.exe"], shell=False)
+            track(proc)
+            after = case.worker.count()
+            got = case.worker.wait_list(notepad_front, after=after, timeout=case.left(15))
+            front = got[2] if got else None
+            case.step("in_front_fallback", got is not None, detail="started notepad.exe directly; " +
+                      describe_list(front or case.worker.newest_list(after), 6))
+        if front is None:
+            return
+        case.save(front)
+        area = [(n, r, nm) for n, r, nm in ldt.entries(front) if r in ("document", "field")]
+        case.step("text_area_listed", bool(area), detail=f"#{area[0][0]} {area[0][1]} {area[0][2]!r}" if area
+                  else "no document or field line: " + describe_list(front, 8))
+        name = (area[0][2] or "*") if area else "*"
+        typed = case.act("type", ["click {document/field:%s}" % name, f"type {q(words)}"])
+        if typed["ok"]:
+            case.seen("text_in_list", lambda t: words in t, typed, timeout=6)
+            copy = case.act("copy", ["press ctrl+a", "press ctrl+c"])
+            if copy["ok"]:
+                time.sleep(0.5)
+                clip = win().clipboard()
+                case.step("text_on_clipboard", clip is not None and words in clip, detail=f"clipboard={clip!r}"[:120])
+        if notepad_front(case.worker.newest_list(case.start)):
+            close = case.act("close", ["press alt+f4"])
+            dont = "Don't save|Don't Save"
+            prompt = case.seen("save_prompt", lambda t: has(t, "button", dont), close, timeout=8)
+            if prompt is not None:
+                done = case.act("dont_save", ["click {button:%s}" % dont])
+                gone = done["ok"] and not wait_for(lambda: not (pids("notepad.exe") - before), 6)
+                case.step("closed_without_saving", gone, detail="Notepad ended" if gone else "Notepad still ran")
+    finally:
+        new = kill_new("notepad.exe", before)
+        if new:
+            case.step("cleanup", True, detail=f"killed {len(new)} Notepad processes left open")
+
+
+def wait_for(test, timeout):
+    """False once test() passes within timeout, else True (it timed out)."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if test():
+            return False
+        time.sleep(0.3)
+    return not test()
+
+
+EXPLORER_FILES = ("alpha-report.txt", "beta-notes.txt", "gamma-data.csv")
+
+
+class ExplorerPoll:
+    """Polls, every 50 ms for 25 s from its start, for the Explorer window
+    (class CabinetWClass, the folder's name in its title) and for it being
+    the foreground window: Explorer's own start, apart from our list."""
+
+    def __init__(self, title):
+        self.title = title.casefold()
+        self.exists_t = self.front_t = None
+        self.front_title = ""
+        self.stop = threading.Event()
+        win()  # made here, on this thread
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        end = time.monotonic() + 25
+        w = win()
+        while time.monotonic() < end and not self.stop.is_set() and self.front_t is None:
+            try:
+                mine = {h for h, t in w.windows() if self.title in t.casefold() and w.class_name(h) == "CabinetWClass"}
+                if mine and self.exists_t is None:
+                    self.exists_t = time.monotonic()
+                front = w.foreground_hwnd()
+                if front in mine:
+                    self.front_t = time.monotonic()
+                elif front:
+                    self.front_title = f"{w.title(front)!r} ({w.class_name(front)})"
+            except Exception:  # noqa: BLE001 - polling only
+                pass
+            time.sleep(0.05)
+
+    def report(self, case, act, text):
+        """ms from the open act's line to: window exists, window in front, files listed."""
+        self.stop.set()
+        t0 = act.get("act_t")
+
+        def ms(t):
+            return int((t - t0) * 1000) if t and t0 else None
+
+        case.step("window_exists", self.exists_t is not None, ms(self.exists_t),
+                  "CabinetWClass window with the folder name" if self.exists_t else "no such window in 25 s")
+        case.step("window_in_front", self.front_t is not None, ms(self.front_t),
+                  "it became the foreground window" if self.front_t else
+                  f"never the foreground window: our open did not bring it to the front; foreground was {self.front_title}")
+        if text is not None and t0:
+            found = case.worker.wait_list(lambda t: t == text, after=act["index"], timeout=0.1)
+            case.step("files_listed_after_act", True, ms(found[1]) if found else None, "ms from the act line")
+
+
+def case_explorer(case, temp):
+    folder = temp / f"jm-explorer-{uuid.uuid4().hex[:6]}"
+    folder.mkdir()
+    for name in EXPLORER_FILES:
+        (folder / name).write_text(f"{name}\n", encoding="utf-8")
+    stems = [Path(n).stem for n in EXPLORER_FILES]
+    in_title = lambda t: folder.name.casefold() in t.casefold()  # noqa: E731
+
+    def names_found(text):
+        return [s for s in stems if s.casefold() in (text or "").casefold()]
+
+    try:
+        poll = ExplorerPoll(folder.name)
+        opened = case.act("open", [f"open {q(folder)}"])
+        text = case.seen("files_listed", lambda t: len(names_found(t)) == len(stems), opened, timeout=20,
+                         show=lambda t: "found " + ", ".join(names_found(t)) + "; " + describe_list(t, 3))
+        poll.report(case, opened, text)
+        if text is None and not opened["ok"]:
+            after = case.worker.count()
+            run(["explorer.exe", str(folder)])  # returns at once (exit code 1 is normal)
+            got = case.worker.wait_list(lambda t: names_found(t), after=after, timeout=case.left(15))
+            text = got[2] if got else None
+            case.step("files_listed_fallback", got is not None,
+                      detail="explorer.exe started directly; found " + ", ".join(names_found(text)))
+        if text is None:
+            some = case.worker.newest_list(case.start)
+            case.step("names_found", False, detail="found " + (", ".join(names_found(some)) or "none"))
+            return
+        case.save(text)
+        target = "|".join([EXPLORER_FILES[0], stems[0]])
+        click = case.act("click_file", ["click {row/cell/text/*:%s}" % target])
+        if click["ok"]:
+            case.seen("selection_seen", lambda t: "selected" in t.casefold(), click, timeout=6)
+    finally:
+        closed = win().close(in_title)
+        gone = window_gone(in_title, 5)
+        case.step("closed", gone, detail=f"WM_CLOSE to {closed} window(s); gone={gone}")
+
+
+SETTINGS_NAV = ("Home", "System", "Bluetooth & devices", "Network & internet", "Personalization", "Apps",
+                "Accounts", "Time & language", "Gaming", "Accessibility", "Privacy & security", "Windows Update",
+                "Update & Security", "Devices", "Phone", "Ease of Access", "Search")
+
+
+def settings_listed(text):
+    names = {norm(nm) for _, _, nm in ldt.entries(text or "")}
+    return [n for n in SETTINGS_NAV if norm(n) in names]
+
+
+def case_settings(case, temp):
+    before = pids("SystemSettings.exe")
+    try:
+        opened = case.act("open", ['open "Settings"'])
+        text = case.seen("nav_listed", lambda t: len(settings_listed(t)) >= 3, opened, timeout=20,
+                         show=lambda t: "found " + ", ".join(settings_listed(t)))
+        if text is None:
+            after = case.worker.count()
+            try:
+                os.startfile("ms-settings:")  # noqa: S606 - a fixed URI, no shell text
+                started = "ms-settings: started"
+            except OSError as exc:
+                started = f"ms-settings: failed ({exc})"
+            got = case.worker.wait_list(lambda t: len(settings_listed(t)) >= 3, after=after, timeout=case.left(15))
+            text = got[2] if got else None
+            running = bool(pids("SystemSettings.exe"))
+            if got is None and not running:
+                case.step("present", False, detail=f"absent: no SystemSettings.exe after open and {started}")
+                return
+            case.step("nav_listed_fallback", got is not None, detail=f"{started}; SystemSettings running={running}; "
+                      + ("found " + ", ".join(settings_listed(text)) if text else
+                         describe_list(case.worker.newest_list(after), 8)))
+        if text is not None:
+            case.save(text)
+    finally:
+        new = kill_new("SystemSettings.exe", before)
+        case.step("closed", True, detail=f"killed {len(new)} SystemSettings processes")
+
+
+def run_dialog(text):
+    return has(text, "button", "OK") and has(text, "button", "Cancel") and has(text, "button", "Browse...|Browse")
+
+
+def case_run(case, temp):
+    typed_path = "C:\\Windows\\Temp"
+    is_run = lambda t: t == "Run"  # noqa: E731
+    try:
+        opened = case.act("open", ["press win+r"])
+        text = case.seen("dialog_listed", run_dialog, opened, timeout=10,
+                         show=lambda t: describe_list(t, 8))
+        if text is None:
+            return
+        case.save(text)
+        typed = case.act("type", [f"type {q(typed_path)}"])
+        if typed["ok"]:
+            case.seen("typed_seen", lambda t: typed_path in t.replace("\\\\", "\\"), typed, timeout=6)
+        esc = case.act("escape", ["press escape"])
+        if esc["ok"]:
+            case.seen("dialog_closed", lambda t: not run_dialog(t), esc, timeout=6)
+    finally:
+        if win().close(is_run):
+            case.step("cleanup", True, detail="closed a Run window left open")
+
+
+def case_start(case, temp):
+    """Start: press win, a list, type notepad, a list naming Notepad, Enter, a Notepad window."""
+    before = pids("notepad.exe")
+    opened_notepad = False
+    try:
+        opened = case.act("open", ["press win"])
+        text = case.seen("list_not_empty", lambda t: bool(ldt.entries(t)), opened, timeout=10,
+                         show=lambda t: describe_list(t, 15))
+        if text is None:
+            return
+        case.save(text)
+        print("LIST start (first 15 lines):\n" + "\n".join(text.splitlines()[:16]), flush=True)
+        typed = case.act("type", ['type "notepad"'])
+        if not typed["ok"]:
+            return
+
+        def results(t):
+            # Lines that name Notepad, other than a search field holding what was typed.
+            return [x.strip() for x in t.splitlines() if "notepad" in x.casefold() and '= "notepad"' not in x]
+
+        found = case.seen("notepad_listed", results, typed, timeout=10, show=lambda t: "; ".join(results(t)[:6]))
+        if found is None:
+            return
+        enter = case.act("press_return", ["press return"])
+        if enter["ok"]:
+            t0 = enter.get("result_t") or time.monotonic()
+            late = wait_for(lambda: bool(pids("notepad.exe") - before), case.left(10))
+            opened_notepad = not late
+            case.step("notepad_opened", opened_notepad, int((time.monotonic() - t0) * 1000) if opened_notepad
+                      else None, "a new notepad.exe runs" if opened_notepad else "no new notepad.exe in 10 s")
+    finally:
+        if not opened_notepad and case.left() > 3:
+            case.act("escape", ["press escape"])
+        new = kill_new("notepad.exe", before)
+        if new:
+            case.step("closed", True, detail=f"killed {len(new)} Notepad processes")
+
+
+def case_extra(case, temp):
+    """Paint if it is there, else Task Manager: a list arrives and one click works."""
+    system = Path(os.environ.get("SystemRoot", "C:\\Windows")) / "System32"
+    if (system / "mspaint.exe").exists():
+        app, image, target = "Paint", "mspaint.exe", "{button/tab/menuitem:Pencil|View|Home|Brushes}"
+    else:
+        app, image, target = "Task Manager", "Taskmgr.exe", "{tab/menuitem/button/row/radio:Performance|More details}"
+    case.step("which", True, detail=app)
+    before = pids(image)
+    try:
+        opened = case.act("open", [f"open {q(app)}"])
+        text = case.seen("listed", lambda t: fill([target], t) is not None, opened, timeout=20,
+                         show=lambda t: describe_list(t, 6))
+        if text is None:
+            return
+        case.save(text)
+        click = case.act("click", [f"click {target}"])
+        if click["ok"]:
+            case.seen("click_seen", lambda t: t != text, click, timeout=6, show=lambda t: describe_list(t, 4))
+    finally:
+        new = kill_new(image, before)
+        case.step("closed", bool(new), detail=f"killed {len(new)} {image} processes")
+
+
+CASES = [
+    ("chrome", lambda case, temp: case_browser(case, temp, BROWSERS["chrome"])),
+    ("start", case_start),
+    ("notepad", case_notepad),
+    ("explorer", case_explorer),
+    ("firefox", lambda case, temp: case_browser(case, temp, BROWSERS["firefox"])),
+    ("edge", lambda case, temp: case_browser(case, temp, BROWSERS["edge"])),
+    ("run_dialog", case_run),
+    ("settings", case_settings),
+    ("extra_app", case_extra),
+]
+
+
+def main(total_s=TOTAL_S):
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="backslashreplace")
+        except (AttributeError, ValueError):
+            pass
+    if sys.platform != "win32":
+        print("Live apps test skipped: it drives real Windows apps (pc/tests/test_live_apps.py runs here)")
+        return
+    if not (ldt.RUNTIME / "python.exe").exists():
+        print("Live apps test skipped: no packaged runtime at", ldt.RUNTIME)
+        return
+    report = Report(lambda text: print(text, flush=True))
+    temp = Path(tempfile.mkdtemp(prefix="jm-live-apps-")).resolve()  # long names, as Explorer shows them
+    started = time.monotonic()
+
+    def overall_limit():
+        report.add("all", "time_limit", False, int((time.monotonic() - started) * 1000),
+                   f"stopped after {total_s:.0f} s; what ran is above")
+        kill_started()
+        report.finish()
+        sys.stdout.flush()
+        os._exit(0)
+
+    timer = threading.Timer(total_s, overall_limit)
+    timer.daemon = True
+    timer.start()
+    cases = [(name, lambda case, fn=fn: fn(case, temp)) for name, fn in CASES]
+    try:
+        run_cases(cases, report, Worker, started + total_s)
+    finally:
+        timer.cancel()
+        kill_started()
+        report.add("all", "total", True, int((time.monotonic() - started) * 1000), f"lists in {LISTS_DIR}")
+        report.finish()
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--worker"]:
+        worker_main(json.loads(sys.argv[2]) if len(sys.argv) > 2 else {})
+    else:
+        try:
+            main()
+        except BaseException as exc:  # noqa: BLE001 - it reports, it never fails a build
+            print("Live apps test FAILED to run:", type(exc).__name__, exc, flush=True)
+        sys.exit(0)

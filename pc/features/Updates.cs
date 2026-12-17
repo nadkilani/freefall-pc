@@ -21,7 +21,7 @@ using System.Windows.Threading;
 partial class Desktop {
     public partial class Profile { public bool UpdateDaily; }   // off unless the person turns it on
 
-    const string AppVersion="0.5.0";                     // pc/VERSION and updates.VERSION say the same
+    const string AppVersion="0.5.1";                     // pc/VERSION and updates.VERSION say the same
     const string UpdateInstaller="JumpMaster-Setup-x64.msi";
     const string UpdateNotesPrefix="https://github.com/nadkilani/jump-master/releases/tag/v";   // the pinned feed
     static readonly Regex UpdateVersionPattern=new Regex(@"^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$");
@@ -38,6 +38,7 @@ partial class Desktop {
     DispatcherTimer updateTimer;
 
     void Init_Updates(){
+        if(DesktopPreview)return;
         AddSettingsSection("Updates",930,delegate{
             updateFacts=Ui.FactLine();
             updateCheck=Ui.Secondary("Check for updates","Check for updates",delegate{var t=CheckForUpdates(false);});

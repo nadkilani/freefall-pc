@@ -27,11 +27,21 @@ partial class Desktop {
     bool dragArmed;
     int dock=1;
 
+    // While Live or Drive works the bar is one line instead (the 17 December mock-up): the
+    // level meter, the state word over the request being done, Mute (or Pause) and End (or Stop).
+    DockPanel workBar;
+    StackPanel workMeter, barBody;
+    TextBlock workState, workLine;
+    Button workType, workHold, workEnd;
+    bool workTyping;   // the person opened the field to type to Live or change the task
+    const int WorkLineChars=26;
+
     // The companion: a single bar (the live dot, the field, send), a fact line
     // under it (state, mode, app) and, when expanded, the reply and feature blocks.
-    // Same palette as the main window. No orb, no shadow.
+    // Same palette as the main window. No orb. One soft shadow under it, the only
+    // shadow in the app, in the transparent room around the bar.
     void CreateCompanion(){
-        bubble=new Window{Title="Jump Master companion",Width=Theme.CompanionWidth,SizeToContent=SizeToContent.Height,
+        bubble=new Window{Title="Jump Master companion",Width=Theme.CompanionWidth+Theme.ShadowRoom.Left+Theme.ShadowRoom.Right,SizeToContent=SizeToContent.Height,
             WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,
             Background=null,Topmost=true,ShowInTaskbar=true,UseLayoutRounding=true};
         bubble.SetResourceReference(Window.FontFamilyProperty,"FontSans");bubble.FontSize=Theme.SizeBody;
@@ -39,8 +49,11 @@ partial class Desktop {
         bubble.SourceInitialized+=delegate{if(!Demo)SetWindowDisplayAffinity(new WindowInteropHelper(bubble).Handle,0x11);};
         card=new Border{CornerRadius=Theme.RadiusSurface,BorderThickness=Theme.Hairline,Padding=Theme.SurfacePad,Cursor=Cursors.SizeAll};
         Ui.Paint(card,Border.BackgroundProperty,Token.Raised);Ui.Paint(card,Border.BorderBrushProperty,Token.Line);
-        bubble.Content=card;
-        var body=new StackPanel{Cursor=Cursors.Arrow};card.Child=body;
+        card.Effect=Theme.BarShadow();
+        bubble.Content=new Border{Padding=Theme.ShadowRoom,Child=card};
+        var layers=new Grid();card.Child=layers;
+        var body=barBody=new StackPanel{Cursor=Cursors.Arrow};layers.Children.Add(body);
+        layers.Children.Add(CreateWorkBar());
         // Drag the bar by any empty part of it to dock at the left, middle or right of the top edge
         // of any display (pc/features/Displays.cs).
         // No mouse capture, so clicks on the reply and the buttons still arrive.
@@ -71,6 +84,7 @@ partial class Desktop {
         draft=new TextBox{Background=Brushes.Transparent,BorderThickness=Theme.NoBorder,Padding=Theme.NoBorder,
             TextWrapping=TextWrapping.Wrap,MaxHeight=Theme.DraftMax,MaxLength=3000,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         System.Windows.Automation.AutomationProperties.SetName(draft,"Ask Jump Master");
+        draft.PreviewKeyDown+=PointByNumber;
         watermark=Ui.Text("Ask Jump Master",Theme.Body,Token.InkFaint);watermark.Margin=Theme.CaretNudge;watermark.IsHitTestVisible=false;
         input.Children.Add(draft);input.Children.Add(watermark);
         draft.TextChanged+=delegate{
@@ -101,15 +115,63 @@ partial class Desktop {
         facts.Children.Add(Sep());facts.Children.Add(actionMode);facts.Children.Add(Sep());facts.Children.Add(target);
         foreach(var b in new[]{actionMode,target})b.FontSize=Theme.SizeSmall;
         hideBar.ToolTip=summon==""?"Hide the companion":"Hide the companion ("+summon+" opens it again)";
+        bubble.PreviewKeyDown+=FindAppKey;
         bubble.PreviewKeyDown+=async(s,e)=>{
             if(e.Key==Key.D && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;if(!e.IsRepeat)ToggleTalk();}
             if(e.Key==Key.Enter && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}
             if(e.Key==Key.Escape){
                 e.Handled=true;ClearMark();Silence();
+                if(workTyping){workTyping=false;UpdateFloat();}
                 if(live)Disconnect("");else if(recording)EndVoice();else if(expanded)Expand(false);else if(!Busy)HideCompanion();
             }
         };
         bubble.Closing+=(s,e)=>{if(!closing){e.Cancel=true;HideCompanion();}};
+    }
+    DockPanel CreateWorkBar(){
+        workBar=new DockPanel{Height=Theme.CompanionBarHeight-Theme.Hairline.Top-Theme.Hairline.Bottom,Cursor=Cursors.Arrow,Visibility=Visibility.Collapsed};
+        workMeter=new StackPanel{Orientation=Orientation.Horizontal,Height=Theme.BarMeterHeight,VerticalAlignment=VerticalAlignment.Center,Margin=Theme.WorkGap};
+        LiveMeterBars(workMeter,4,Theme.BarMeterHeight);
+        DockPanel.SetDock(workMeter,Dock.Left);workBar.Children.Add(workMeter);
+        workEnd=Ui.Role(Ui.Primary("End","End live voice",delegate{if(liveOn || livePending)StartOrEndLive();else Stop();}),Ui.RoleLive);
+        workHold=Ui.Secondary("Mute","Mute or unmute the microphone",delegate{if(liveOn)ToggleLiveMute();else PauseOrResume();});
+        workType=Ui.Glyph("\uE765","Type to Jump Master",delegate{
+            workTyping=true;UpdateFloat();QuietBar(false);bubble.Activate();draft.Focus();
+        });
+        foreach(var b in new[]{workEnd,workHold,workType}){
+            DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;b.VerticalAlignment=VerticalAlignment.Center;workBar.Children.Add(b);
+        }
+        foreach(var b in new[]{workEnd,workHold}){b.FontWeight=FontWeights.Medium;b.Resources["RadiusControl"]=Theme.RadiusSurface;}
+        var what=new StackPanel{VerticalAlignment=VerticalAlignment.Center,MinWidth=Theme.WorkWhatMin};
+        workState=Ui.Text("Listening",Theme.Body,Token.Ink);
+        workLine=Ui.Text("",Theme.Small,Token.InkSoft);workLine.MaxWidth=Theme.WorkLineMax;
+        what.Children.Add(workState);what.Children.Add(workLine);
+        workBar.Children.Add(what);
+        return workBar;
+    }
+    // The working bar for the state now: Live (meter, state word, what was heard, Mute, End)
+    // or a task in Drive (Working or Paused, the task, Pause, Stop).
+    void ShowWorkBar(){
+        if(workBar==null)return;
+        bool work=barAside && (liveOn || livePending || Busy || paused) && !workTyping;
+        barBody.Visibility=Show(!work);workBar.Visibility=Show(work);
+        card.Padding=work?Theme.WorkPad:Theme.SurfacePad;
+        card.CornerRadius=work?Theme.RadiusBar:Theme.RadiusSurface;
+        if(!work)return;
+        bool voice=liveOn || livePending;
+        workMeter.Visibility=Show(liveOn);
+        LiveMeterDraw(workMeter);
+        workState.Text=voice?liveWord:paused?"Paused":"Working";
+        string line=voice?liveHeard:currentTask;
+        workLine.Text=String.IsNullOrWhiteSpace(line)?(voice?"Say what you want done":""):Quoted(LiveRules.Tail(line,WorkLineChars));
+        workLine.ToolTip=String.IsNullOrWhiteSpace(line)?null:line;
+        workLine.Visibility=Show(workLine.Text.Length>0);
+        workHold.Content=voice?(liveMuted?"Unmute":"Mute"):paused?"Resume":"Pause";
+        workHold.Visibility=voice?Show(liveOn):PauseTask.Visibility;
+        workHold.IsEnabled=voice || PauseTask.IsEnabled;
+        System.Windows.Automation.AutomationProperties.SetName(workHold,voice?"Mute or unmute the microphone":"Pause or resume task");
+        workEnd.Content=voice?"End":"Stop";
+        System.Windows.Automation.AutomationProperties.SetName(workEnd,voice?"End live voice":"Stop task");
+        workType.ToolTip=voice?"Type to Jump Master":"Change the task";
     }
     static TextBlock Sep(){
         var t=Ui.Text("·",Theme.Small,Token.InkSoft);t.Margin=Theme.Between;
@@ -133,11 +195,14 @@ partial class Desktop {
     }
     void ChooseTarget(UIElement at){
         if(Demo){Restore();Edit();return;}
+        var menu=new ContextMenu{MaxHeight=410};
+        var find=new MenuItem{Header="Find an app",InputGestureText="Ctrl + K",IsEnabled=CanFindApp()};
+        find.Click+=delegate{FindApp();};
+        menu.Items.Add(find);menu.Items.Add(new Separator());
         string identity=Scope.SelectedIndex>0?identities[Scope.SelectedIndex]:"";
         Apps();
         Scope.SelectedIndex=identities.IndexOf(identity);
         UpdateFloat();
-        var menu=new ContextMenu{MaxHeight=410};
         foreach(int i in Enumerable.Range(0,identities.Count)){
             var item=new MenuItem{Header=Scope.Items[i].ToString().Replace("   ·   "," · "),IsChecked=i==Scope.SelectedIndex};
             item.Click+=delegate{Scope.SelectedIndex=i;UpdateFloat();};menu.Items.Add(item);
@@ -150,6 +215,7 @@ partial class Desktop {
     }
     async Task SubmitBar(){
         if(speech!=null || reviewing || replacing)return;
+        workTyping=false;
         if(Busy){
             if(String.IsNullOrWhiteSpace(draft.Text)){Stop();return;}
             if(CorrectTask(draft.Text))return;  // a change of the running task (features/Correction.cs)
@@ -203,7 +269,7 @@ partial class Desktop {
         result.Text=lastError!=""?lastError:response;result.Visibility=Show(result.Text.Length>0);
         watermark.Text=Busy?"Change the task":finished?"Ask a follow-up":"Ask Jump Master";
         if(recording)Ui.Paint(listen,Control.BackgroundProperty,Token.Line);else listen.Background=Brushes.Transparent;
-        LiveControls();LiveBarShow();
+        LiveControls();LiveBarShow();ShowWorkBar();
         submit.ToolTip=Busy?"Change the steps still to come (Enter)":"Send (Enter)";
     }
 }

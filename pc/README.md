@@ -1,6 +1,6 @@
-# Jump Master • 0.5.0 • Windows 11 x64
+# Jump Master • 0.5.1 • Windows 11 x64
 
-This guide describes Jump Master 0.5.0, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet.
+This guide describes Jump Master 0.5.1, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet.
 
 Jump Master (formerly Freefall PC) is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
@@ -11,7 +11,7 @@ Close the old app before installing Jump Master. The per-user MSI replaces the p
 ## First run
 
 1. Open the app. Start JumpMaster.exe from the unpacked portable folder, or install JumpMaster-Setup-x64.msi and open Jump Master from Start. If you use the portable folder, keep the runtime folder, JumpMasterPractice.exe and freefall-windows.exe beside JumpMaster.exe.
-2. Click **Run demo**. The demo uses a simulated screen, simulated input and a fixed script. It needs no API key and sends nothing. A task you type in demo mode can get the same example back.
+2. Click **Run the demo first** under Try (or type a task and press Enter). The demo uses a simulated screen, simulated input and a fixed script. It needs no API key and sends nothing. A task you type in demo mode can get the same example back.
 3. Choose a model. Click **Offline demo** or the gear to open Settings. **Local commands** handles simple tasks with no model and no network. For tasks that need ordinary language or reading the screen, choose OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, a custom server or your ChatGPT plan (see Models and services). Replace the suggested ID with a model that can read images and that your account or server actually serves. Hosted models need their own API key and may charge you. Local servers use localhost on port 11434 for Ollama or 1234 for LM Studio.
 4. Choose what to share. Open an app with nothing private in it, click refresh, and select it in the list. The number beside the name is its process ID. Sharing one app can include every visible window of that app. If several copies are open, Jump Master keeps to the copy you selected, and a closed or replaced copy is never swapped for another. Restore a minimized window before sharing it. Windows Terminal cannot be chosen. Store apps that Windows draws inside a shared frame, such as Calculator and Settings, cannot be chosen yet. **Whole desktop** shares the display with the window in front, on any of your displays, including other applications.
 5. Start with **Dry run** and a request like “Find the Name field and show me the steps to fill it.” Read the sharing dialog before you approve it. A real session can send screen images, the text of the app's controls and your request to the provider you chose, even in Dry run. Keep sensitive windows closed. Password fields are blacked out in every screen image and their values are left out of the text, but only in apps that mark them as password fields. Other secrets on screen can still be sent (see Hidden apps and password fields).
@@ -28,7 +28,9 @@ Close the old app before installing Jump Master. The per-user MSI replaces the p
 
 ## The floating companion
 
-Click **Open companion** or press **Ctrl + Space** to bring up the companion. Hover over the button to see the active shortcut. If another program has claimed Ctrl + Space, Jump Master tries Ctrl + Shift + Space and then Alt + Shift + Space. To pick another one, go to Settings, **Shortcut to open the companion**: choose a preset, record your own, or choose tray and button only. Jump Master refuses a shortcut that uses Esc, Ctrl + Enter, Ctrl + D, the talk shortcut or a common Windows shortcut such as Ctrl + C, and says why. Settings refuses one that another program already owns. If a program takes it later, the home screen says so; the tray menu always works and shows the shortcut. One Esc leaves a draft with text where it is. Esc twice within one second stops a running task.
+Press **Ctrl + K** in Jump Master to find an open app by process name or ID. Press Enter on a single match, or use the down arrow and choose a result. Escape cancels the search. Picking an app keeps your draft and starts no task.
+
+Press **Ctrl + Space**, or choose **Open companion** in the tray menu, to bring up the companion. The tray menu shows the active shortcut. If another program has claimed Ctrl + Space, Jump Master tries Ctrl + Shift + Space and then Alt + Shift + Space. To pick another one, go to Settings, **Shortcut to open the companion**: choose a preset, record your own, or choose tray and button only. Jump Master refuses a shortcut that uses Esc, Ctrl + Enter, Ctrl + D, the talk shortcut or a common Windows shortcut such as Ctrl + C, and says why. Settings refuses one that another program already owns. If a program takes it later, the home screen says so; the tray menu always works and shows the shortcut. One Esc leaves a draft with text where it is. Esc twice within one second stops a running task.
 
 - Drag the orb toward a top corner to dock it. Click it or the chevron to collapse and expand. Use the square to stop, X to minimize when idle and the pop-out icon to return to the main window.
 - Press Enter to submit. Ctrl + D or the microphone button toggles local dictation, in the companion and the main window. The microphone stops after 45 seconds at most. Review the draft before submitting.
@@ -51,6 +53,12 @@ An app that runs as administrator is marked "administrator" in the app list. Jum
 Settings, **Notes for one app**, keeps up to 5 short lines for each of up to 10 apps, such as "Save as plain text" for notepad. Pick the app as the app list names it, or choose **Another app** and type its name. The notes go to the model only with a task shared with that app, matched by its program name, never by a window title, and the review before the task says they are sent. They go to model services only, not to the offline demo or local commands. They guide the model and nothing else: a note cannot approve a step, skip a confirmation or change what is shared. They are saved with your other settings, encrypted for your Windows account. Leave out passwords and keys.
 
 ## Task report
+
+If a model finishes an action and the engine cannot confirm the result, Jump Master labels the reply and saved report as unchecked. For a single app, choose **Inspect in Guide** to ask the model what is visible now. This starts a fresh read-only request using the same service, which may cost money. It leaves out the previous reply and keeps you in Guide. A second reading can still be wrong.
+
+After you stop a Background or Drive task, the main window and expanded companion show how many inputs Windows acknowledged before the stop. Unconfirmed inputs might still have reached the app. An acknowledgement does not prove the result, and Stop cannot undo a change.
+
+For an unchanged request in a single app, **Edit in dry run** puts the request back in the empty task box and switches to Dry run. Nothing runs until you submit it. Check the app and remove any steps already completed. Starting another task, changing apps, saving settings or clearing activity discards the offer.
 
 After a task finishes or fails, the home screen shows how long it took on one line: screen to model, model to first step, and app response ("not known" when nothing measured it). **Save report** shows the report first, then saves one text file where you choose. It lists the steps, problems, mode, model service, model name, versions and the timing of each step. By default it leaves out the task, typed text, key names, labels and window titles; tick the box to include the task and the steps in full. Screenshots are never in it. Nothing is written until you save, and nothing is uploaded. A stopped task has no report.
 
@@ -105,9 +113,17 @@ Guide pointers, marks and pinned answers appear on whichever display shows the s
 
 ## Local commands
 
+While Local commands is selected, Jump Master keeps one worker ready for the next request. It uses memory while waiting. It starts no screen capture, client or microphone until a request arrives. Each worker handles one task and exits. The normal sharing and review prompts still apply.
+
 Choose one app and try **list controls**. Use **find controls save** to narrow the list to names containing “save”. The desktop and expanded companion list up to five unique, enabled controls. Guide also points to them by number. Searching never clicks, even in Background or Drive.
 
-With an empty draft, choose a result to prepare a “Show me” request in Guide. Review it and press Run to look up the name again. Search results clear after one minute, on the next task or when you switch apps. The list uses accessibility names, which can include private text. It skips unnamed and ambiguous controls and never reads a field value for the list.
+If you ask for “the Add star button” or mistype “Add tsar”, Jump Master can suggest **Add star**. A close match never clicks or points on its own, even in Drive.
+
+Choose a name to draft a “Show me” request. For an immediate lookup, choose **Point** or press **Ctrl + 1** through **Ctrl + 5** in the empty task box. Jump Master switches to Guide and finds the control again without clicking. If Guide finds a single eligible control, **Review step** lets you approve one action in Background from the main window or expanded companion.
+
+You can also say “show me number two” or “point to the first one” with Local commands. Jump Master looks up that label again in Guide. A spoken number cannot approve a click.
+
+Search results clear after one minute, on the next task or when you switch apps. The list uses accessibility names, which can include private text. It skips unnamed and ambiguous controls and never reads a field value for the list.
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Jump Master’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.
 
@@ -115,7 +131,7 @@ Choose Local commands, save, and pick one running app. This mode requires no mod
 
 The practice window is **JumpMasterPractice.exe**, which comes with the installer and the portable ZIP.
 
-Choose **Local commands** in Settings, save and click **Open practice window** on the home screen with an empty draft. Jump Master selects the sample process, switches to Guide and fills in the first request. You still choose when to run it. Keep the sample visible beside Jump Master.
+In the offline demo, leave the draft empty and choose **Try real controls**. Confirm to save Local commands and Guide as your defaults. You can change them in Settings. If you already use Local commands, choose **Open practice window**. Jump Master selects the sample process and fills in the first request. You still choose when to run it. Keep the sample visible beside Jump Master.
 
 | Try this in Jump Master | What to look for |
 |---|---|
@@ -138,6 +154,8 @@ Windows English speech recognition runs locally. The provider gets accepted requ
 **Drive** is the fourth mode. It moves your real mouse pointer and types with your real keyboard, on the whole desktop or in the one app you chose. A marker shows where the next click goes. The review window for a step that needs your approval does not take the focus from the app being driven. Sending, deleting, paying and entering a password still ask every time. Esc twice or Stop ends it. Use Drive for apps that Background cannot reach, and try it on a copy of your work first.
 
 ## Live voice
+
+Starting **Live** uses your Live voice service even when **Local commands** is selected. It shares microphone audio and the chosen screen or app with that service, and the sharing notice names that service before the microphone starts. Local commands without Live stay offline.
 
 Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays.
 
@@ -188,7 +206,9 @@ Windows speech is the default and needs no download. For dictation that does not
 
 ## Usage and the usage limit
 
-Once a session has usage, the home screen and the companion show it on one line: the model, the model requests Jump Master sent, the tokens by the model service's own count, the screenshots sent to the model, the time listening and the time in use (a task running or the microphone open). A count the service did not report is "not known", never 0; when only some requests reported tokens, the line says for how many. Hands-free requests and dictation send no audio, so they add no audio usage. Jump Master has no price list, so it shows no cost ("price not known"). With a separate decision model (Settings, Speed and step checks) its requests are not counted, and the line says "step checks not counted". The counts stay in memory, hold no text and start again when you clear the activity or come back from Settings.
+Choose **gemini-3.5-flash-lite** from the Gemini model menu to see an estimated USD cost. Jump Master uses the [standard paid rate](https://aistudio.google.com/docs/pricing#gemini-3.5-flash-lite) from December 17, 2026, $0.30 per million input tokens and $2.50 per million output tokens. The estimate covers reported prompt and candidate tokens only. It excludes Live, separate checks, unreported tokens, thinking tokens, retries without counts, discounts, free quotas and taxes. It is neither a spending limit nor a bill. Check the provider dashboard for actual charges.
+
+Once a session has usage, the home screen and the companion show it on one line: the model, the model requests Jump Master sent, the tokens by the model service's own count, the screenshots sent to the model, the time listening and the time in use (a task running or the microphone open). A count the service did not report is "not known", never 0; when only some requests reported tokens, the line says for how many. Hands-free requests and dictation send no audio, so they add no audio usage. Prices are unknown except for the direct Gemini estimate below. With a separate decision model (Settings, Speed and step checks) its requests are not counted, and the line says "step checks not counted". The counts stay in memory, hold no text and start again when you clear the activity or come back from Settings.
 
 Settings, **Usage limit**, takes a number of model requests and a number of minutes in use per session; either works without any price. Near the limit the line says when Jump Master will pause. At the limit Jump Master stops before the next model request, drops steps that have not run, mutes the hands-free microphone and refuses new tasks. Your task goes back into the task field. **Allow 20 more requests** (or minutes) raises the limit once and runs the task again after its usual review; **Stop** discards it. A model reply or a spoken phrase cannot lift the pause, and Jump Master never reopens the microphone itself: press Unmute when you want it.
 
@@ -219,9 +239,22 @@ Use PowerShell 7 in the checkout root, Git, Python 3.11+ with pip, a recent Rust
 
 The output is under dist. The desktop and MSI share the release number in pc/VERSION. Rebuild the desktop after changing that file. The installer is per user. For another local build with the same MSI version, uninstall the old one first. Check SHA256SUMS.txt against Get-FileHash for file integrity. Omit -Fixture to skip the temporary window tests and -Voice to skip the synthetic speech checks. The fixture tests cover two simultaneous app instances, separate action review (Send, and Confirm with --confirm) and a loopback model with malformed and truncated responses. On a PC with English Windows speech installed, run JumpMaster.exe --check-voice from a writable test folder to transcribe synthetic speech into voice-check.txt without activating a microphone. Run JumpMaster.exe --check-live to test addressed speech, playback suppression, muted typing and late partial results with synthetic input. This test requires a default Windows audio output. Run JumpMaster.exe --check-session for a continuous synthetic English audio stream, two spoken turns, a muted typed request, unmute and end. This test does not open a microphone. The screen benchmark accepts two native executable paths, for example, runtime/python.exe -I -B pc/bench_screen.py OLD.exe NEW.exe from an appropriately staged checkout. It prints one row a client: the time from a change in the window to the first frame that shows it, the time from that frame to the action, and the frames and megabytes sent a minute while nothing changes, next to the client's caps of 240 frames and 123 MB a minute. Add --json results.json to keep the numbers. [QA-0.4.1.md](QA-0.4.1.md) and [QA-0.4.2.md](QA-0.4.2.md) list the Windows checks behind 0.4.1 and 0.4.2, with a slow review run (PC_SLOW_REVIEW=1 with pc/review_test.py) and a worker shutdown check (pc/check_workers.py, developer Python with psutil).
 
+### Run the desktop beside an installed copy
+
+After a full Windows build, copy the runtime and native client into a new directory and compile the preview.
+
+```powershell
+New-Item -ItemType Directory dist/DesktopPreview
+Copy-Item dist/JumpMaster/runtime,dist/JumpMaster/freefall-windows.exe,dist/JumpMaster/LICENSE.txt dist/DesktopPreview -Recurse
+./pc/ui.ps1 -BuildName DesktopPreview -DesktopPreview
+./dist/DesktopPreview/JumpMasterDesktopPreview.exe
+```
+
+The preview uses its own instance and stores desktop settings in `%LOCALAPPDATA%\JumpMasterDesktopPreview`. It skips global shortcuts, startup registration, Full access, the MCP endpoint and the updater. The preview still controls real apps and can use network providers. Use the practice window for experiments. Close the preview before rebuilding it.
+
 ## Jump Master workspace preview
 
-Open **Workspace** beside **Open companion** while no task is running. The preview is for local documents. It never starts a model, watches another window or opens a microphone on its own.
+Open **Workspace** at the top of the window while no task is running. The preview is for local documents. It never starts a model, watches another window or opens a microphone on its own.
 
 ### A Monday briefing without a key
 
@@ -255,7 +288,7 @@ Use ordinary files on a fixed local drive. The workspace refuses multiple hard l
 
 ### Project recall
 
-Choose **Project recall** and select up to 30 ordinary .txt or .md files. Each search reads those exact paths locally. **Search** matches words in a line or file name. **Follow ups** finds English action, meeting and question cues. It can miss items. Up to 20 hits per file and 60 total are shown. Check a few lines and choose **Draft selected** to bring a copy with names and line numbers into the editor. Review it before any handoff. Other apps can replace a document at the same path. Confirm the source before relying on it.
+Choose **Project recall** and select up to 30 ordinary .txt or .md files. Each search reads those exact paths locally. Press Enter in the search field or choose **Search** to match words in a line or file name. Closing the dialog cancels the remaining search work. **Follow ups** finds English action, meeting and question cues. It can miss items. Up to 20 hits per file and 60 total are shown. Check a few lines and choose **Draft selected** to bring a copy with names and line numbers into the editor. Review it before any handoff. Other apps can replace a document at the same path. Confirm the source before relying on it.
 
 The list lasts for this dialog unless you choose **Save links**. This stores the paths for seven days in the encrypted workspace. Expired saved paths are purged the next time Project recall opens. You can remove a link or forget all saved paths sooner. No content index is kept. Forgetting a link leaves the original file, separately saved notes, recipes and checkpoints alone.
 

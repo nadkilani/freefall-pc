@@ -21,8 +21,8 @@ What that means on screen:
 - Colour is off until Jump Master is live. When an app is shared or an action is running,
   the signal colour appears on the status line, the edge of the shared window and the
   Stop button. When nothing is shared there is no colour on screen at all.
-- Serif for what Jump Master says to you (answers, the plan in words). Sans for what you
-  act on (buttons, fields, settings). Tabular figures for times, counts and coordinates.
+- One typeface, Segoe UI Variable: Display for headings, Text for everything else.
+  Tabular figures for times, counts and coordinates.
 - It follows Windows: light or dark from the system setting.
 
 Status: recommended on 17 December 2026 and not yet picked by Nad. Two alternatives are
@@ -74,8 +74,10 @@ Neutrals plus one signal. Two palettes with the same token names.
 
 | Token | Family | Size | Used for |
 |---|---|---|---|
-| `Say` | Sitka Text, Georgia | 16 | What Jump Master tells you: answers, the plan in words |
-| `SayLarge` | Sitka Text, Georgia | 22 | The one line at the top of the home screen |
+| `Heading` | Segoe UI Variable Display, Segoe UI, semibold | 34 | The home screen's heading, and the Live state |
+| `SayLarge` | Segoe UI Variable Display, Segoe UI, semibold | 22 | Page headings: Settings, Workspace, the review |
+| `Large` | Segoe UI Variable Text, Segoe UI | 17 | Start Live, End, Mute; what was heard and said during Live |
+| `Say` | Segoe UI Variable Text, Segoe UI | 16 | What Jump Master tells you: answers, the plan in words |
 | `Body` | Segoe UI Variable Text, Segoe UI | 14 | Controls, rows, settings |
 | `Small` | Segoe UI Variable Text, Segoe UI | 12 | Labels, the status line |
 | `Figure` | same as `Body`, tabular figures | 14 | Times, counts, coordinates |
@@ -87,7 +89,7 @@ Two weights: regular and semibold. No italics, no all caps, no letter spacing tr
 - Spacing: 4, 8, 12, 16, 24, 32. Label to field 8. Row to row 12. Section to section 32.
 - Radius: 4 on controls, 8 on the window-level surfaces (the task field, the companion,
   menus). Nothing with a radius sits inside something with a radius.
-- Borders: 1 px `Line`. No shadows except the system shadow on floating windows.
+- Borders: 1 px `Line`. One shadow: the soft one under the companion bar (`Theme.BarShadow`).
 - Motion: 120 ms for state changes, none for decoration. Nothing loops except the live
   indicator, which is a steady dot, not a pulse. Windows "show animations" off means none.
 - Controls keep their size and place between screens.
@@ -165,10 +167,14 @@ These are rules, not style.
 
 ## 6. Surfaces
 
-- **Home.** One serif line, the task field, the mode and app on one fact line, the
-  activity as ruled rows. One filled button: Run, or Stop while live. No hero art.
+- **Home.** The heading "What do you want done?", Start Live (the one filled button) with
+  the talk shortcut beside it, a one-line task field, two example requests under Try, and a
+  footer with the Live or model service, the mode and the scope as words, and what is shared.
+  During Live the heading is the state beside a level meter, then what was heard and said,
+  the steps, End (signal) and Mute. No hero art.
 - **Companion.** A single bar at the screen edge: the live dot, the field, send. No orb.
-  Light or dark with the system, the same as the main window.
+  While Live or Drive works it is one 58 px line in the bottom-right corner: the level meter,
+  the state over the request, Mute and End. Light or dark with the system.
 - **On-screen marks** (pointer, labels, boxes). The signature mark: one thin `Signal`
   ring and a small label in `Raised`. Used only for what Jump Master is pointing at.
 - **Settings.** Sections with ruled rows. Every row is a label, a control and at most
@@ -208,6 +214,26 @@ new snapshot from the Windows runner and reading it cold.
 ## 9. Decisions
 
 Newest first. Each entry: what was recommended, what was picked, what was rejected and why.
+
+**17 December 2026. The home screen is a product you talk to.** Nad looked at the app and
+said it looks ugly: Live, the headline feature, was a four-letter link; two thirds of the
+window were empty; a serif heading sat over a sans interface; the fact line read like debug
+output. Picked: the mock-up he was shown (four panels). Built: one typeface (Segoe UI
+Variable; the serif is gone everywhere); a 34 px heading; Start Live as the one filled
+button (54 px, 17 semibold, a microphone glyph) with the talk shortcut, or why Live cannot
+start, beside it; a one-line field with an outlined arrow; a Try block whose second line
+runs the demo when no Live key is saved; a footer of plain words. The window opens at about
+720 x 470. During Live: the state as the heading with a five-bar meter from the real
+microphone level, You and Jump Master rows, the steps, End and Mute. The companion while
+it works is the mock's 58 px bar with one soft shadow, the only one. The Drive pointer's
+ring gets a dark label ("Clicking in Notepad"). Departures from the mock, and why:
+WPF has no letter spacing, so the heading is not tightened; the dark signal stays the
+picked amber (`#FF9F1A`), not the mock's orange, with dark text on it for contrast; the
+status line keeps the signal colour while live (section 5) where the mock is grey; step
+rows keep their label column and have no times (the worker sends none); the pointer
+stays a ring, since the real pointer is drawn there too, and its label names the app
+but not the control (the worker sends no control name). Open companion left the window;
+Ctrl + Space and the tray open it.
 
 **17 December 2026. Who it is for.** Nad: "focus on only building for me as a customer so
 don't worry about other languages or blind people or deaf people". Picked: one customer,

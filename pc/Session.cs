@@ -52,11 +52,11 @@ partial class Desktop {
             Add("Paused",response);
         }
         if(!Busy){
-            Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=!paused;
-            // Paused: Go stays Stop (it discards the paused task) in the signal colour.
-            Ui.Role(Go,paused?Ui.RoleLive:Ui.RolePrimary);
+            Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=SendTask.IsEnabled=!paused;
             if(!paused)SetMode(mode);
         }
+        // Paused: Go stays Stop (it discards the paused task) in the signal colour (App.cs ShowHome).
+        ShowHome();
         UpdateFloat();
     }
     Window actionReview;
@@ -95,13 +95,14 @@ partial class Desktop {
         };
         var stack=new StackPanel{Margin=Theme.WindowPad};
         stack.Children.Add(Ui.Text("Review one action",Theme.SayLarge,Token.Ink));
-        var where=Ui.Text(scope,Theme.Body,Token.Ink);where.TextWrapping=TextWrapping.Wrap;where.TextTrimming=TextTrimming.None;where.Margin=Theme.NoteGap;
+        // The app as a fact line under the heading, as in the approval dialog; the step itself in Say.
+        var where=Ui.FactLine(scope);where.TextTrimming=TextTrimming.None;where.Margin=Theme.NoteGap;
         stack.Children.Add(where);
         if(!String.IsNullOrEmpty(destination)){
             var to=Ui.Text(destination,Theme.BodyStrong,Token.Ink);to.TextWrapping=TextWrapping.Wrap;to.TextTrimming=TextTrimming.None;to.Margin=Theme.NoteGap;
             stack.Children.Add(to);
         }
-        var what=Ui.Text(description,Theme.Body,Token.Ink);what.TextWrapping=TextWrapping.Wrap;what.TextTrimming=TextTrimming.None;
+        var what=Ui.Text(description,Theme.Say,Token.Ink);what.TextWrapping=TextWrapping.Wrap;what.TextTrimming=TextTrimming.None;
         stack.Children.Add(new ScrollViewer{MaxHeight=Theme.ReviewMax,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=what,Margin=Theme.Above});
         var note=Ui.Text("Check the destination and contents in the app. This request expires in 45 seconds.",Theme.Body,Token.InkSoft);
         note.TextWrapping=TextWrapping.Wrap;note.TextTrimming=TextTrimming.None;note.Margin=Theme.Above;

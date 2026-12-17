@@ -35,6 +35,37 @@ static class LiveRuleChecks {
         Shared(expect);
         Marker(expect);
         Keys(expect);
+        Looks(expect);
+    }
+
+    // What the home screen, the companion bar and the Drive pointer say and draw during Live.
+    static void Looks(Action<bool,string> expect){
+        expect(LiveRules.LiveWord(true,false,false,false)=="Listening","an open microphone is listening");
+        expect(LiveRules.LiveWord(true,true,true,true)=="Muted","muted says so before anything else");
+        expect(LiveRules.LiveWord(true,false,true,true)=="Speaking","a playing reply is speaking");
+        expect(LiveRules.LiveWord(true,false,false,true)=="Working","a recent step is working");
+        expect(LiveRules.LiveWord(false,false,false,false)=="Starting","no microphone yet is starting");
+
+        expect(LiveRules.MeterFraction(0)==0 && LiveRules.MeterFraction(-1)==0 && LiveRules.MeterFraction(Double.NaN)==0,"silence is an empty bar");
+        expect(LiveRules.MeterFraction(32767)==1,"full scale is a full bar");
+        double quiet=LiveRules.MeterFraction(BargeIn.FloorRms), speech=LiveRules.MeterFraction(3000);
+        expect(quiet>0 && quiet<speech && speech<1,"louder is taller: "+quiet.ToString("0.00")+" < "+speech.ToString("0.00"));
+        expect(LiveRules.MeterFraction(BargeIn.Rms(Level(3000,40)))>0.5,"speech fills more than half the bar");
+        expect(LiveRules.BarHeight(0,6,34)==6 && LiveRules.BarHeight(1,6,34)==34 && LiveRules.BarHeight(2,6,34)==34 && LiveRules.BarHeight(Double.NaN,6,34)==6,"bar heights stay between the least and the most");
+        var history=new double[]{.1,.2,.3,.4,.5};
+        LiveRules.Push(history,.9);
+        expect(history[0]==.2 && history[4]==.9,"the meter keeps the newest levels, oldest first");
+
+        expect(LiveRules.Tail("Open Notepad and write a shopping list",24)=="\u2026write a shopping list","a long request shows its end from a word start: "+LiveRules.Tail("Open Notepad and write a shopping list",24));
+        expect(LiveRules.Tail("  Open   Notepad ",24)=="Open Notepad","a short request shows whole, spaces tidied");
+        expect(LiveRules.Tail(null,24)=="","no request, no words");
+        expect(LiveRules.Tail(new string('x',40),10)=="\u2026"+new string('x',9),"one long word is cut, not lost");
+
+        expect(LiveRules.PointerLabel("click","Notepad")=="Clicking in Notepad","a click names the app");
+        expect(LiveRules.PointerLabel("type","Notepad")=="Typing in Notepad","typing names the app");
+        expect(LiveRules.PointerLabel("double","")=="Double-clicking","with no app, the verb alone");
+        expect(LiveRules.PointerLabel("press","Notepad")=="Pressing keys","keys stay two words");
+        expect(LiveRules.PointerLabel("say","Notepad")==null && LiveRules.PointerLabel(null,null)==null,"a step that is not input has no label");
     }
 
     // The audio seam: a WAV source becomes 40 ms chunks of 24 kHz mono, the way

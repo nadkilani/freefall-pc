@@ -132,8 +132,14 @@ def test_live_on_the_whole_desktop_lists_the_table_and_clicks_a_number_without_a
                     break
                 await asyncio.sleep(0.02)
             listed = agent.backend.contexts[0].splitlines()
-            assert listed[1:] == ['#1 menuitem "File"', '#2 button "Start"', '#3 button "Notepad - 1 running window"']
-            line, err = await agent._resolve_line("click #2")
+            # The editor's text area is one line too: the model can click into it.
+            assert listed[1:] == [
+                '#1 menuitem "File"',
+                '#2 document "Text editor"',
+                '#3 button "Start"',
+                '#4 button "Notepad - 1 running window"',
+            ]
+            line, err = await agent._resolve_line("click #3")
             assert err is None and line == "click 620 810", (line, err)
             # A description of a listed element is found in the table too.
             found = await agent.resolver.find("the start button")
@@ -147,7 +153,7 @@ def test_live_on_the_whole_desktop_lists_the_table_and_clicks_a_number_without_a
                 if len(agent.backend.contexts) > 1:
                     break
                 await asyncio.sleep(0.02)
-            assert '#4 button "Equals"' in agent.backend.contexts[-1].splitlines()
+            assert '#5 button "Equals"' in agent.backend.contexts[-1].splitlines()
         finally:
             await s.live_stop()
 

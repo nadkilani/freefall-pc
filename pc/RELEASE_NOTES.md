@@ -1,0 +1,44 @@
+Jump Master 0.5.1 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
+
+Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. On that Windows machine a script in place of the model clicked, typed and scrolled in Edge, Notepad, File Explorer, the Run dialog and Settings through Live's own path. Nobody has tried Live voice or Drive by hand on a real PC yet. Use it on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+
+### New since 0.5.0
+
+- Saying "stop" halts a running action on every Live model, and so does starting to talk over it. In our test with Gemini Live on 0.5.0, an action kept going for about four seconds after "stop".
+- When something you ask for is not on screen, Jump Master now pages down to look before it says it is not there.
+- The screen list reads the Start menu's search box and names the text area of an editor such as Notepad.
+- Settings, the approval and review cards and the Workspace line up with the new home screen.
+
+### Try it
+
+1. Exit an older running copy from its tray menu. Install `JumpMaster-Setup-x64.msi`, which upgrades Freefall PC and keeps your settings and keys, or extract the whole portable ZIP and open `JumpMaster.exe`.
+2. Click **Run the demo first** to see a practice task on a pretend screen.
+3. Open Settings, **Live voice**, and paste a Gemini API key from Google AI Studio or an OpenAI API key.
+4. Click **Start Live** and say "open Notepad and write a shopping list for pancakes". Jump Master tells you once what it shares and with which service.
+5. Press **Esc** twice to stop everything. Your own mouse or keyboard stops the step that is running.
+
+### What is new
+
+- A rebuilt home screen with one **Start Live** button, a typed-request field under it, and a small bar that stays on screen while Jump Master works.
+- **Live voice** with Gemini Live, Gemini full duplex or OpenAI Realtime. It listens from the moment you press Live and has no time limit.
+- **Drive** uses the real pointer and keyboard on the whole desktop or inside one app. A new install starts in Drive on the whole desktop.
+- Jump Master sends the model a short numbered list of what is on screen. In our test with Gemini Live, a spoken request to a finished click took a median of 0.83 seconds (30 runs on a cloud machine with a simulated screen, 17 December 2026). This has not been repeated on a real Windows PC.
+- It asks before sending, deleting, paying or typing into a password field, in every mode that acts.
+- It can open an app, a folder or a link you name.
+- Settings has a **Full access** section: start as administrator without a prompt, show Windows permission prompts where Jump Master can see them, keep the PC awake during a task, start with Windows.
+- Guide can circle a control, box an area, number the steps and pin an answer beside the app.
+- More model services for typed requests: DeepSeek, Vercel AI Gateway and any OpenAI-format server.
+- An opt-in **Workspace** keeps encrypted project notes with history, reusable edits and three side-by-side text jobs. It works offline or with a model on your own PC.
+- A practice window with a star counter lets you try pointing and approval on a real Windows control. In the offline demo, **Try real controls** opens it.
+- **Ctrl + K** finds an open app by name.
+- After you stop a task, Jump Master shows how many inputs Windows acknowledged before the stop.
+
+### Limits
+
+- A model can misread the screen. Asking for the same thing again in one Live session used to be refused or done twice. With the fix in this version, Gemini Live pressed exactly once for 30 of 30 repeated requests in our test.
+- A pause of about half a second in the middle of a sentence can make Gemini Live act on the first half.
+- Talking over Jump Master while it speaks through speakers has not been tried on real hardware and may not work. Headphones let you talk over it.
+- The installer is not signed, so Windows shows a warning. The update check stays off until releases are signed.
+- Speech and built-in commands are English only.
+
+See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.1/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.

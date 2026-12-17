@@ -90,14 +90,15 @@ partial class Desktop {
             Content=root;
             var sidebar=new DockPanel{Width=Theme.CardWidth-Theme.S8*2,Margin=Theme.After};
             DockPanel.SetDock(sidebar,Dock.Left);root.Children.Add(sidebar);
-            DockTop(sidebar,Ui.Text("Project memory",Theme.Say,Token.Ink));
+            // Both column headings in one style, so they share a baseline.
+            DockTop(sidebar,Ui.Text("Project memory",Theme.SayLarge,Token.Ink));
             DockTop(sidebar,Ui.Note("Saved on this PC and encrypted for your Windows account."));
             DockTop(sidebar,Ui.Field("Search notes",search));
             DockTop(sidebar,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
-            DockTop(sidebar,Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief));
+            DockTop(sidebar,Link(Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief)));
             DockTop(sidebar,Ui.Secondary("Files","Import, update or restore a file",OpenFiles));
             DockTop(sidebar,Ui.Secondary("Project recall","Search selected files",Recall));
-            var clear=Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);});
+            var clear=Link(Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);}));
             DockPanel.SetDock(clear,Dock.Bottom);sidebar.Children.Add(clear);
             sidebar.Children.Add(ScrollArea(results));
             var main=new DockPanel{Margin=Theme.Before};root.Children.Add(main);
@@ -142,6 +143,8 @@ partial class Desktop {
             var b=Ui.Secondary(label,label,action);b.Margin=Theme.After;actions.Children.Add(b);
         }
         void Tell(string text){status.Text=text;}
+        // A text-only button in the sidebar: its words start on the column's edge, like the fields above.
+        static Button Link(Button b){b.HorizontalContentAlignment=HorizontalAlignment.Left;b.Padding=Theme.LinkPad;return b;}
         bool leaving;
         public void Leave(Action start){
             if(leaving){host.afterWorkspace+=start;return;}
@@ -187,7 +190,7 @@ partial class Desktop {
             foreach(var note in book.Find(search.Text)){
                 var item=Ui.Plain(note.Title,note.Title,delegate{OpenNote(note);});
                 item.Content=Ui.Text(note.Title,Theme.BodyStrong,Token.Ink);
-                item.HorizontalContentAlignment=HorizontalAlignment.Left;
+                Link(item);
                 item.ToolTip=note.Title+Environment.NewLine+DateTime.Parse(note.Updated).ToLocalTime().ToString("g");
                 results.Children.Add(item);
             }
@@ -250,8 +253,17 @@ partial class Desktop {
             using(var book=new Notebook(folder)){
                 var note=book.Find("MONday phrase").Single();
                 var room=new Workspace(this,book);
-                try{room.Show();await Task.Delay(180);Snapshot("workspace",room);room.CheckWalkthrough();}
-                finally{room.Close();}
+                var previous=voiceBegin;
+                try{
+                    room.Show();await Task.Delay(180);Snapshot("workspace",room);
+                    workspaceOpen=true;
+                    bool started=false;
+                    voiceBegin=delegate{started=true;return true;};
+                    BeginVoice(true);
+                    if(started)throw new Exception("Workspace allowed dictation");
+                    workspaceOpen=false;
+                    room.CheckWalkthrough();
+                }finally{voiceBegin=previous;workspaceOpen=false;room.Close();}
                 book.Remove(null);
                 if(book.Find("").Any())throw new Exception("Deleted note remained");
             }

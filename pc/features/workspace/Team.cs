@@ -32,6 +32,7 @@ partial class Desktop {
             DockTop(pane,Ui.FactLine("Line numbers show exact matches after trimming spaces. Check other wording and numbers against the original brief. A match does not verify a claim."));
             var split=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};
             var close=Ui.Secondary("Back to results","Back to results",delegate{view.Close();});
+            close.HorizontalAlignment=HorizontalAlignment.Right;close.Margin=Theme.Above;
             DockPanel.SetDock(close,Dock.Bottom);pane.Children.Add(close);
             pane.Children.Add(split);
             string results=String.Join("\r\n",lanes.Where(l=>!String.IsNullOrWhiteSpace(l.Output.Text))
@@ -102,6 +103,8 @@ partial class Desktop {
                         source.Text=lane.Output.Text;
                 });
                 lane.Use.IsEnabled=false;buttons.Children.Add(lane.Use);
+                // Stop starts on the column's edge, over the result box.
+                Link(lane.Stop);Link(lane.Use).Margin=Theme.BeforeWide;
                 DockPanel.SetDock(buttons,Dock.Bottom);col.Children.Add(buttons);
                 col.Children.Add(lane.Output);
             }
@@ -133,7 +136,7 @@ partial class Desktop {
             });
             review.IsEnabled=false;
             var start=Ui.Primary("Run team","Run team",null);
-            toolbar.Children.Add(start);toolbar.Children.Add(stop);toolbar.Children.Add(review);toolbar.Children.Add(take);
+            foreach(var b in new[]{start,stop,review,take}){b.Margin=Theme.After;toolbar.Children.Add(b);}
             Func<Lane,Task> run=async single=>{
                 if(running)return;
                 if(String.IsNullOrWhiteSpace(source.Text)){feedback.Text="Add a brief first.";return;}

@@ -186,26 +186,36 @@ static class Theme {
 
     public static SolidColorBrush Brush(Color c){var b=new SolidColorBrush(c);b.Freeze();return b;}
 
-    // ---- type (DESIGN.md section 3): Say for what Jump Master tells you, Body and
-    // Small for what you act on, Figure for times, counts and coordinates.
+    // ---- type (DESIGN.md section 3): one family, Segoe UI Variable. Display for the
+    // headings, Text for the rest (Segoe UI where Variable is missing). Say is what
+    // Jump Master tells you, Body and Small what you act on, Figure for times, counts
+    // and coordinates. No serif anywhere (the 17 December mock-up, DESIGN.md section 9).
     public static readonly FontFamily Sans=new FontFamily("Segoe UI Variable Text, Segoe UI");
-    public static readonly FontFamily Serif=Look=="C"?Sans:new FontFamily("Sitka Text, Georgia");
+    public static readonly FontFamily Display=new FontFamily("Segoe UI Variable Display, Segoe UI");
     public static readonly FontFamily Glyphs=new FontFamily("Segoe MDL2 Assets");
-    public const double SizeSayLarge=22, SizeSay=16, SizeBody=14, SizeSmall=12, SizeGlyph=14, SizeTick=10;
-    public static readonly TextStyle SayLarge=new TextStyle(Serif,SizeSayLarge,Look=="C"?FontWeights.SemiBold:FontWeights.Normal);
-    public static readonly TextStyle Say=new TextStyle(Serif,SizeSay,FontWeights.Normal);
+    public const double SizeHeading=34, SizeSayLarge=22, SizeLarge=17, SizeSay=16, SizeField=15, SizeBody=14, SizeFoot=13, SizeSmall=12,
+        SizeGlyph=14, SizeGoGlyph=18, SizeTick=10;
+    public static readonly TextStyle Heading=new TextStyle(Display,SizeHeading,FontWeights.SemiBold);
+    public static readonly TextStyle SayLarge=new TextStyle(Display,SizeSayLarge,FontWeights.SemiBold);
+    public static readonly TextStyle Say=new TextStyle(Sans,SizeSay,FontWeights.Normal);
+    public static readonly TextStyle Large=new TextStyle(Sans,SizeLarge,FontWeights.Normal);
     public static readonly TextStyle Body=new TextStyle(Sans,SizeBody,FontWeights.Normal);
     public static readonly TextStyle BodyStrong=new TextStyle(Sans,SizeBody,FontWeights.SemiBold);
     public static readonly TextStyle Small=new TextStyle(Sans,SizeSmall,FontWeights.Normal);
+    public static readonly TextStyle Pill=new TextStyle(Sans,SizeSmall,FontWeights.Medium);   // the pointer's label
     public static readonly TextStyle Figure=new TextStyle(Sans,SizeBody,FontWeights.Normal,true);
     public static readonly TextStyle StepNumber=new TextStyle(Sans,SizeSmall,FontWeights.SemiBold,true);
 
     // ---- spacing scale, shape, motion
     public const double S1=4, S2=8, S3=12, S4=16, S6=24, S8=32;
-    public static readonly CornerRadius RadiusControl=new CornerRadius(4), RadiusSurface=new CornerRadius(8);
+    // RadiusBar: the companion bar while it works. RadiusSurface also rounds the large buttons and the task field.
+    public static readonly CornerRadius RadiusControl=new CornerRadius(4), RadiusSurface=new CornerRadius(8), RadiusBar=new CornerRadius(10);
     public static readonly Thickness Hairline=new Thickness(1), NoBorder=new Thickness(0), Rule=new Thickness(0,0,0,1),
         FocusLine=new Thickness(2), FocusGap=new Thickness(-3);
     public static readonly TimeSpan Motion=TimeSpan.FromMilliseconds(120);
+    // The Live level meter redraws this often (about 15 times a second); a step or pointer
+    // move this recent makes the Live state "Working".
+    public static readonly TimeSpan MeterTick=TimeSpan.FromMilliseconds(66), WorkingFor=TimeSpan.FromSeconds(2);
     // Guide marks without `keep` stay this long; overlays follow their app this often.
     public static readonly TimeSpan MarkLinger=TimeSpan.FromSeconds(20), MarkTrack=TimeSpan.FromMilliseconds(50),
         SecureWait=TimeSpan.FromSeconds(2);   // the longest a password field read may take before marks hide
@@ -220,24 +230,50 @@ static class Theme {
         LabelGap=new Thickness(0,0,0,S2), NoteGap=new Thickness(0,S2,0,0),
         After=new Thickness(0,0,S2,0), Before=new Thickness(S2,0,0,0), Between=new Thickness(S2,0,S2,0), CaretNudge=new Thickness(S1/2,0,0,0),
         Above=new Thickness(0,S4,0,0), Below=new Thickness(0,0,0,S4), BelowLarge=new Thickness(0,0,0,S6),
-        SectionGap=new Thickness(0,S8,0,S2), SectionFirst=new Thickness(0,0,0,S2), ActionsRow=new Thickness(0,S6,0,S2),
-        CheckGap=new Thickness(S2,0,0,0), ScrollThumb=new Thickness(S1/2,S1/2,S1/2,S1/2);
+        SectionGap=new Thickness(0,S4,0,S2), SectionFirst=new Thickness(0,0,0,S2), ActionsRow=new Thickness(0,S6,0,S2),
+        CheckGap=new Thickness(S2,0,0,0), ScrollThumb=new Thickness(S1/2,S1/2,S1/2,S1/2),
+        // A text-only button whose words line up with the edge of the column it sits in
+        // (Clear activity, Save report, the Workspace's note list): no side padding.
+        LinkPad=new Thickness(0,S1,0,S1),
+        // The home screen (the 17 December mock-up): heading, Start Live, the task field, Try, the footer.
+        HeadingGap=new Thickness(0,S8,0,0), PageGap=new Thickness(0,S6,0,0), StartGap=new Thickness(0,S6,0,0), LiveStartGap=new Thickness(0,S4,0,0),
+        FieldGap=new Thickness(0,S6,0,0), FieldInset=new Thickness(S4,0,S2,0), TryGap=new Thickness(0,S6,0,0),
+        TryLabelGap=new Thickness(0,0,0,S1/2), TryPad=new Thickness(0,S1,0,S1), SaidGap=new Thickness(0,S6-S1,0,0),
+        FeedGap=new Thickness(0,S4,0,0), FootGap=new Thickness(0,S4,0,0), FootPad=new Thickness(0,S1,0,0),
+        Beside=new Thickness(S1,0,S1,0), BeforeWide=new Thickness(S4,0,0,0), GlyphGap=new Thickness(0,0,S3,0),
+        LargePad=new Thickness(S4+S1,0,S6,0), LargeTextPad=new Thickness(S6,0,S6,0),
+        MeterGap=new Thickness(0,0,S4,0), MeterBarGap=new Thickness(0,0,S1,0),
+        // The companion bar while it works, and room around it for its one shadow.
+        WorkPad=new Thickness(S4,0,S2+S1/2,0), WorkGap=new Thickness(0,0,S3,0), ShadowRoom=new Thickness(S3),
+        // The pointer's label: beside and below the ring.
+        PillPad=new Thickness(S2,S1,S2,S1), PillAt=new Thickness(S1,S4,0,0),
+        // Settings: the gap above a section heading. The row above it ends with FieldRowPad's
+        // 16, or with a check box row's 6 and CheckTail's 10, so every gap is 32.
+        SectionTail=new Thickness(0,0,0,S4-S3/2);
     public const double ControlHeight=36, PromptHeight=72, AreaHeight=72, MenuMax=270, CheckSize=16, ScrollWidth=S2+S1/2,
         DotSize=8, RowLabelWidth=88, PageWidth=630, CompanionWidth=480, ReplyMax=104, DraftMax=104, TaskMax=96,
         DialogWidth=460, MarkRing=28, MarkStroke=1.5, MarkLabelMax=220, MarkWidth=340, MarkHeight=96,
         ReviewWidth=398, ReviewMax=210,
-        StepBadge=20, MarkEdge=1, MarkPad=32, CardWidth=320, CardMaxHeight=280, PracticeWidth=560, PracticeHeight=320;
+        StepBadge=20, MarkEdge=1, MarkPad=32, CardWidth=320, CardMaxHeight=280, PracticeWidth=560, PracticeHeight=320,
+        // The home screen and the Live meter (the 17 December mock-up).
+        HeadingLine=39, LargeHeight=54, FieldHeight=46, SendSize=30, SaidLabel=88, FootHeight=28,
+        MeterHeight=34, BarMeterHeight=26, MeterBar=5, MeterMin=6, CompanionBarHeight=58, WorkLineMax=190, WorkWhatMin=150,
+        ShadowBlur=10, ShadowDepth=2, ShadowOpacity=.18;
 
     // Every token as an application resource: brushes by token name, every
     // public double, Thickness and CornerRadius by field name, fonts as FontSans,
-    // FontSay and FontGlyphs. Call again after Select (Use does both).
+    // FontDisplay and FontGlyphs. Call again after Select (Use does both).
     public static void Install(ResourceDictionary r){
         if(Current==null)Select(Startup());
         foreach(var t in Current.Tokens())r[t.Key]=t.Value;
         foreach(var f in typeof(Theme).GetFields(BindingFlags.Public|BindingFlags.Static)){
             if(f.FieldType==typeof(double) || f.FieldType==typeof(CornerRadius) || f.FieldType==typeof(Thickness))r[f.Name]=f.GetValue(null);
         }
-        r["FontSans"]=Sans;r["FontSay"]=Serif;r["FontGlyphs"]=Glyphs;
+        r["FontSans"]=Sans;r["FontDisplay"]=Display;r["FontGlyphs"]=Glyphs;
+    }
+    // The one shadow in the app: under the companion bar (DESIGN.md section 9).
+    public static System.Windows.Media.Effects.DropShadowEffect BarShadow(){
+        return new System.Windows.Media.Effects.DropShadowEffect{Color=Colors.Black,BlurRadius=ShadowBlur,ShadowDepth=ShadowDepth,Direction=270,Opacity=ShadowOpacity};
     }
     // Switch palette ("dark" or "light") in every open window.
     public static void Use(string name){

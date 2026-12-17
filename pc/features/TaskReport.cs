@@ -22,12 +22,14 @@ partial class Desktop {
     void Init_TaskReport(){
         reportFacts=Ui.FactLine();
         var row=new DockPanel();
-        var save=Ui.Plain("Save report","Save a report of this task",delegate{SaveReport();});
+        var save=Ui.Plain("Save report","Save a report of this task",delegate{SaveReport();});save.Padding=Theme.LinkPad;
         DockPanel.SetDock(save,Dock.Right);row.Children.Add(save);row.Children.Add(reportFacts);
         reportCard=Ui.Card(row);reportCard.Visibility=Visibility.Collapsed;
         AddDashboardCard(450,delegate{return reportCard;});
 
         On("task_report",e=>{
+            object uncheckedFlag;
+            reportUnchecked=e.Data.TryGetValue("result_unchecked",out uncheckedFlag) && true.Equals(uncheckedFlag);
             reportText=Text(e.Data,"report");reportDetailed=Text(e.Data,"detailed");
             reportFacts.Text=Ui.Facts("Screen to model "+Millis(e.Data,"screen_ms"),"model to first step "+Millis(e.Data,"model_ms"),
                 "app response "+Millis(e.Data,"app_ms"));
