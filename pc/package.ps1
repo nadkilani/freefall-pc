@@ -12,6 +12,8 @@ if(!(Test-Path .tools/wix.zip)) {
 if((Get-FileHash .tools/wix.zip).Hash -ne '6AC824E1642D6F7277D0ED7EA09411A508F6116BA6FAE0AA5F2C7DAA2FF43D31'){ throw "Wrong WiX archive" }
 if(!(Test-Path .tools/wix/candle.exe)){Expand-Archive .tools/wix.zip .tools/wix}
 if(Test-Path pc/README.md){Copy-Item pc/README.md "$outDir\JumpMaster\START-HERE.txt" -Force}
+& "$outDir\JumpMaster\runtime\python.exe" -I -B pc/precompile.py
+if($LASTEXITCODE){throw 'Worker precompilation failed'}
 python pc/installer.py "$outDir"
 if($LASTEXITCODE){throw 'Could not generate installer'}
 & .tools\wix\candle.exe -nologo -arch x64 -out .tools\pc.wixobj .tools\pc.wxs
