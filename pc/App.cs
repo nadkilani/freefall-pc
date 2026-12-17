@@ -140,7 +140,8 @@ partial class Desktop {
         Save.Click += delegate { Store(); };
         Cancel.Click += delegate { Back(); };
         Prompt.TextChanged += delegate { Hint.Visibility=Show(Prompt.Text.Length==0);SyncDraft(); };
-        Go.Click += async delegate { if(Busy) Stop(); else await Run(); };
+        PauseTask.Click+=delegate{PauseOrResume();};
+        Go.Click += async delegate { if(Busy || paused) Stop(); else await Run(); };
         win.PreviewKeyDown += async (s,e)=>{
             if(e.Key==System.Windows.Input.Key.Enter && System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control && !Busy && Home.IsVisible){
                 e.Handled=true; await Run();
@@ -186,7 +187,7 @@ partial class Desktop {
         }
     }
     void Edit(){
-        if(Busy)return;
+        if(Busy || paused)return;
         EndVoice(); Silence();
         Home.Visibility=Visibility.Collapsed; Prefs.Visibility=Visibility.Visible;
         Vendor.SelectedIndex=cfg.Vendor; SelectVendor(); Shortcut.SelectedIndex=cfg.Shortcut;
@@ -297,7 +298,7 @@ partial class Desktop {
         ClearMark();
     }
     void NewChat(){
-        if(Busy)return;
+        if(Busy || paused)return;
         Forget(); Prompt.Clear(); Feed.Children.Clear();Silence();UpdateFloat();
     }
     bool ApproveTask(string task,string disclosure){
@@ -320,11 +321,17 @@ partial class Desktop {
         return review.ShowDialog()==true;
     }
     void Stop(){
+        paused=false;
+        if(!Busy){cancelled=true;Status.Text="Stopped";response="";PauseState();return;}
+        StopWorker();
+    }
+    void StopWorker(){
         if(worker==null)return;
         cancelled=true;DismissReview();
         try{ if(!worker.HasExited)worker.Kill(); }catch(InvalidOperationException){}
     }
-    async Task Run(){
+    async Task Run(bool resume=false){
+        if(paused && !resume)return;
         if(Busy || speech!=null || reviewing || replacing)return;
         var task=Prompt.Text.Trim();
         if(Demo && task=="")task="Show a simulated example";
@@ -336,6 +343,10 @@ partial class Desktop {
         string scope=(string)Scope.SelectedItem, name=index==0?"":scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
         string keyScope=cfg.Vendor+"|"+cfg.Models[cfg.Vendor]+"|"+identities[index];
         string prior=cfg.Vendor!=7 && keyScope==identityKey && (DateTime.UtcNow-previousAt).TotalMinutes<10?previous:"";
+        if(resume){
+            prior=("Interrupted. Inspect the current screen. Preserve manual edits. Do not repeat acknowledged actions. If uncertain, ask. Completed steps: "+completed+"\n"+prior);
+            prior=prior.Substring(0,Math.Min(1250,prior.Length));
+        }
         if(!Demo){
             if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
             string message=Current+" ("+cfg.Models[cfg.Vendor]+") will receive your request and "+(index==0?"screenshots of your entire primary display.":"visible windows and accessible controls of "+scope+".")+
@@ -350,6 +361,8 @@ partial class Desktop {
                 if(!ApproveTask(task,message))return;
             }finally{reviewing=false;}
         }
+        paused=false;
+        if(!resume)completed="";
         int runEpoch=epoch;
         currentTask=task;lastError=response=answer="";Prompt.Clear();
         if(prior=="")Feed.Children.Clear();
@@ -365,7 +378,7 @@ partial class Desktop {
         try{
             var request=json.Serialize(new {vendor=Vendors[cfg.Vendor],model=cfg.Models[cfg.Vendor],key=cfg.Keys[cfg.Vendor],task,context=prior,instructions=cfg.Instructions,desktop=true,mode=Modes[mode],app=name,identity=identities[index],approved=true});
             using(worker=Process.Start(start)){
-                if(Floating)Expand(false);else UpdateFloat();
+                PauseState();if(Floating)Expand(false);else UpdateFloat();
                 var errors=worker.StandardError.ReadToEndAsync();
                 var bytes=Encoding.UTF8.GetBytes(request+"\n");
                 worker.StandardInput.BaseStream.Write(bytes,0,bytes.Length); worker.StandardInput.BaseStream.Flush();
@@ -375,6 +388,8 @@ partial class Desktop {
                     var data=json.Deserialize<Dictionary<string,object>>(line);
                     string kind=(string)data["kind"], msg=(string)data["text"];
                     switch(kind){
+                        case "completed": completed=(msg+"\n"+completed);completed=completed.Substring(0,Math.Min(750,completed.Length));break;
+                        case "paused": paused=true;cancelled=true;DismissReview();break;
                         case "review": ReviewAction(scope,msg,(string)data["id"],(object[])data["region"]);break;
                         case "dismiss": if(challenge==(string)data["id"])DismissReview();break;
                         case "step": Add(mode==2?"Action":"Plan",msg); break;
@@ -402,9 +417,9 @@ partial class Desktop {
             if(failed && Prompt.Text=="")Prompt.Text=task;
             if(Floating && !replacing)Expand(true);
             Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=true;
-            Go.Background=Ink("#78EBD5");SetMode(mode);
+            Go.Background=Ink("#78EBD5");if(!paused)SetMode(mode);
             Status.Text=(cancelled?"Stopped":failed?"Check session activity":"Finished")+"  ·  Nothing is being shared";
-            UpdateFloat();
+            PauseState();
         }
     }
 }

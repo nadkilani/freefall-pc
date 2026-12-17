@@ -136,6 +136,7 @@ class Activity:
         self.hub, self.decisions = hub, decisions
         self.latest, self.elements = None, []
         self.reviewed = {}
+        self.actions = {}
         self.fresh = asyncio.Event()
         self.controls = controls
         self.memory = memory
@@ -151,6 +152,13 @@ class Activity:
         async for msg in self.ws:
             if isinstance(msg, str):
                 event = json.loads(msg)
+                if event["type"] == "computer.input.nack":
+                    report("paused" if event["data"]["scope"] == "user-input" else "stopped")
+                if event["type"] == "computer.command.results":
+                    for result in event["data"]["results"]:
+                        action = self.actions.pop(result["cmd_id"], None)
+                        if action and result.get("ok"):
+                            report("completed", action)
                 if event["type"] == "ax.elements":
                     d = event["data"]
                     self.latest = d["frame_seq"]
@@ -219,6 +227,7 @@ class Activity:
             for cmd in data["cmds"]:
                 line = cmd["line"]
                 if line.split(" ", 1)[0] not in ("say", "done", "wait"):
+                    self.actions[cmd["cmd_id"]] = line
                     report("step", line)
                 point, frame = cmd.get("target"), self.frames.get(cmd.get("frame_seq"))
                 if point and frame and frame["display"] == 1:

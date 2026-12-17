@@ -104,6 +104,7 @@ pub struct Client<T: Transport> {
     wake: Option<Instant>,
     /// Results not sent yet.
     finished: Vec<CommandResult>,
+    scoped_takeover: bool,
     stopped: bool,
     /// The OS user-input monitor (low-level hooks on Windows), polled between
     /// brain messages and before every command, so takeover and Esc twice
@@ -139,6 +140,7 @@ impl<T: Transport> Client<T> {
             queue: VecDeque::new(),
             wake: None,
             finished: Vec::new(),
+            scoped_takeover: false,
             stopped: false,
             monitor: None,
             log: Vec::new(),
@@ -678,6 +680,11 @@ impl<T: Transport> Client<T> {
         Ok(json!({ "via": via, "element": read_back }))
     }
 
+    /// Enable only when the monitor filters user input to the bound process.
+    pub fn scoped_takeover(&mut self) {
+        self.scoped_takeover = true;
+    }
+
     /// Feed one user input event from the OS monitor. Esc twice stops the
     /// session for good; other user input NACKs what is in flight.
     ///
@@ -687,11 +694,17 @@ impl<T: Transport> Client<T> {
     /// in every mode. Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
         let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
-        let busy = interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty());
+        let busy = self.scoped_takeover || (interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty()));
         let d = self.arbiter.observe(e, busy);
         let scope = match d {
             Decision::Ignore => return Ok(d),
-            Decision::Interrupt => NackScope::UserInput,
+            Decision::Interrupt => {
+                // End this worker. A resume creates a fresh authenticated session.
+                if self.scoped_takeover {
+                    self.stopped = true;
+                }
+                NackScope::UserInput
+            },
             Decision::KillAll => {
                 self.stopped = true;
                 NackScope::Escape
@@ -751,6 +764,26 @@ impl<T: Transport> Drop for Client<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scoped_takeover_ends_worker_and_discards_queued_input() {
+        let (transport, _peer) = crate::transport::mem_pair();
+        let target = crate::runner::FAKE_TARGET;
+        let (b, h) = crate::fakes::backends(Some(target));
+        let mut cfg = ClientConfig::new("windows");
+        cfg.mode = Mode::Background;
+        cfg.scope = CaptureScope::Private { display: 1, binding: target, name: "Test".into() };
+        let mut client = Client::new(cfg, transport, b);
+        client.scoped_takeover();
+        let mut key = UserEvent { kind: safety::UserEventKind::KeyDown { escape: false }, tag: safety::EVENT_TAG, t: 1. };
+        assert_eq!(client.on_user_event(key).unwrap(), Decision::Ignore);
+        let cmd: WireCommand = serde_json::from_value(json!({"cmd_id":"next", "line":"press a"})).unwrap();
+        client.queue.push_back(cmd.clone());
+        key.tag = 0;
+        assert_eq!(client.on_user_event(key).unwrap(), Decision::Interrupt);
+        assert!(client.stopped() && client.queue.is_empty());
+        assert!(client.run(&cmd).is_err() && h.posted.borrow().is_empty());
+    }
 
     #[test]
     fn a_refusal_hint_needs_one_unambiguous_input_family() {

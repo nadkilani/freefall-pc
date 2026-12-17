@@ -68,6 +68,7 @@
       <Button Name="Mic" FontFamily="Segoe MDL2 Assets" FontSize="17" Content="&#xE720;" AutomationProperties.Name="Hold to dictate"/>
       <TextBlock Name="Hotkey" Margin="11,0" VerticalAlignment="Center" Foreground="#A7B5C1" FontSize="13"/>
       <Button DockPanel.Dock="Right" Name="Go" Background="#78EBD5" Foreground="#0F2927" MinWidth="123" Padding="20,11"/>
+      <Button DockPanel.Dock="Right" Name="PauseTask" Content="Pause" Visibility="Collapsed" Margin="0,0,10,0"/>
       <TextBlock DockPanel.Dock="Right" Text="Ctrl + Enter" Margin="0,0,14,0" Foreground="#99A6B1" VerticalAlignment="Center" FontSize="12"/>
      </DockPanel>
     </Grid>

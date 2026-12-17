@@ -5,6 +5,48 @@ using System.Windows.Controls;
 using System.Windows.Media;
 
 partial class Desktop {
+    bool paused;
+    string completed="";
+    Button barPause;
+    void PauseOrResume(){
+        if(paused){
+            if(Busy)return;
+            if(cfg.Vendor==7 && completed.Length>0){
+                Stop();Add("Result","The local command already completed.");return;
+            }
+            Prompt.Text=currentTask;
+            ResumeTask();
+        }else if(Busy && !cancelled){
+            paused=true;StopWorker();
+        }
+    }
+    async void ResumeTask(){
+        try{await Run(true);}catch(Exception ex){Add("Issue",ex.Message);}
+    }
+    void PauseState(){
+        string label=paused?"Resume":"Pause";
+        PauseTask.Content=label;
+        PauseTask.Visibility=Show((paused || Busy) && mode==2);
+        PauseTask.IsEnabled=!paused || !Busy;
+        if(barPause!=null){
+            barPause.Content=label;
+            barPause.Visibility=PauseTask.Visibility;
+            barPause.IsEnabled=PauseTask.IsEnabled;
+        }
+        if(paused && !Busy){
+            pausedKeys.Start();
+            cancelled=failed=finished=false;
+            Status.Text="Paused  ·  Screen sharing stopped";
+            response="Resume to review the task again from the current screen.";
+            Add("Paused",response);
+        }
+        if(!Busy){
+            Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=!paused;
+            Go.Background=Ink(paused?"#FFAC98":"#78EBD5");
+            if(!paused)SetMode(mode);
+        }
+        UpdateFloat();
+    }
     Window actionReview;
     string challenge;
     void DismissReview(){

@@ -125,7 +125,11 @@ fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         }
     }
     let backends = win::backends(target, a.mode == freefall_client_core::protocol::Mode::Background)?;
-    let monitor = win::monitor::Monitor::start()?;
+    let monitor = if a.mode == freefall_client_core::protocol::Mode::Background {
+        win::monitor::Monitor::scoped(target.ok_or("no_target_app")?.pid)?
+    } else {
+        win::monitor::Monitor::start()?
+    };
     let hooks = RunHooks {
         // Unused without --private (full screen binds nothing).
         target: target.unwrap_or(FAKE_TARGET),

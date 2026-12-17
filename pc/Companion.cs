@@ -82,6 +82,8 @@ partial class Desktop {
         caption.Cursor=Cursors.Hand;caption.MouseLeftButtonUp+=delegate{Expand(!expanded);};cap.Children.Add(caption);
         halt=Tool("■","Stop task",delegate{Stop();},false);
         halt.Background=Ink("#161B22");halt.Foreground=Brushes.White;halt.FontSize=11;halt.Padding=new Thickness(6,3,6,4);
+        barPause=Tool("Pause","Pause or resume task",PauseOrResume,false);
+        barPause.Padding=new Thickness(5,2,5,2);cap.Children.Add(barPause);
         cap.Children.Add(halt);
         chevron=Tool("\uE70D","Expand or collapse",delegate{Expand(!expanded);});cap.Children.Add(chevron);
         cap.Children.Add(Tool("\uE711","Minimize to tray",HideCompanion));
@@ -216,14 +218,16 @@ partial class Desktop {
     void UpdateFloat(){
         if(bubble==null || closing)return;
         SyncDraft();
-        Caption(recording?"Listening…":Busy?currentTask:lastError!=""?"Needs attention":cancelled?"Stopped":finished?"Done":"Ready");
-        halt.Visibility=Show(Busy);
+        Caption(paused?"Paused":recording?"Listening…":Busy?currentTask:lastError!=""?"Needs attention":cancelled?"Stopped":finished?"Done":"Ready");
+        halt.Visibility=Show(Busy || paused);
+        barPause.Visibility=PauseTask.Visibility;barPause.Content=PauseTask.Content;
+        draft.IsEnabled=submit.IsEnabled=listen.IsEnabled=!paused;
         actionMode.Content=Demo?"Offline demo  ⌄":new[]{"Dry run  ⌄","Guide  ⌄","Background  ⌄"}[mode];
         string scope=(Scope.SelectedItem??"Choose app").ToString().Split('·')[0].Trim();
         target.Content=(scope.Length>17?scope.Substring(0,16)+"…":scope)+"  ⌄";
         target.ToolTip=Scope.SelectedItem??"Choose app";
         scopeName.Text=Demo?"":Current;
-        actionMode.IsEnabled=target.IsEnabled=!Busy;
+        actionMode.IsEnabled=target.IsEnabled=!Busy && !paused;
         result.Text=lastError!=""?lastError:response;result.Visibility=Show(result.Text.Length>0);
         result.Foreground=Ink(lastError!=""?"#9F3628":"#253446");
         watermark.Text=Busy?"Change the request…":finished?"Ask a follow-up…":Demo?"Press Enter to try a demo…":"Ask Freefall…";

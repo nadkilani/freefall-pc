@@ -28,7 +28,19 @@ partial class Desktop {
     DateTime began;
     readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(60)};
     readonly DispatcherTimer hide=new DispatcherTimer{Interval=TimeSpan.FromSeconds(3)};
+    readonly DispatcherTimer pausedKeys=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(35)};
+    DateTime lastEsc;
+    bool escDown;
     void NativeSetup(){
+        pausedKeys.Tick+=delegate{
+            if(!paused){pausedKeys.Stop();return;}
+            bool down=GetAsyncKeyState(27)<0;
+            if(down && !escDown){
+                if((DateTime.UtcNow-lastEsc).TotalMilliseconds<650)Stop();
+                lastEsc=DateTime.UtcNow;
+            }
+            escDown=down;
+        };
         handle=new WindowInteropHelper(win).Handle;
         int dark=1;
         DwmSetWindowAttribute(handle,20,ref dark,4);
@@ -64,6 +76,7 @@ partial class Desktop {
         if(launcher!=null)launcher.Text=open==""?"Use tray to open":"Open with "+open;
     }
     IntPtr OnMessage(IntPtr h,int msg,IntPtr p,IntPtr l,ref bool handled){
+        if(paused && msg==0x312 && p.ToInt32()==102)return IntPtr.Zero;
         if(msg!=0x312 || Prefs.Visibility==Visibility.Visible || reviewing)return IntPtr.Zero;
         if(p.ToInt32()==103){
             handled=true;
