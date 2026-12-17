@@ -17,6 +17,8 @@ PC = Path(__file__).resolve().parents[1]
 PROPER = {
     # The product, Jump Master, and the platform
     "Jump", "Master", "PC", "Windows",
+    # File formats offered in save dialogs
+    "Markdown",
     # Model services (Names in App.cs) and the model the approval example names
     "OpenAI", "Anthropic", "Google", "Gemini", "OpenRouter", "Ollama", "LM", "Studio",
     # Model services added with #38 and #19, the Claude model family and the Dexter pointer server (#20)

@@ -10,7 +10,7 @@ partial class Desktop {
         void SaveDraftCopy(Window parent,TextBlock info){
             string text=editor.Text;
             if(String.IsNullOrWhiteSpace(text)){info.Text="Add text to the draft before saving a copy.";return;}
-            var picker=new SaveFileDialog{Title="Choose a new file",Filter="Text|*.txt|Markdown|*.md",
+            var picker=new SaveFileDialog{Title="Choose a new file",Filter="Text file|*.txt|Markdown file|*.md",
                 FileName="draft",AddExtension=true,CheckPathExists=true,DereferenceLinks=false,OverwritePrompt=false};
             if(picker.ShowDialog(parent)!=true)return;
             string path=picker.FileName;

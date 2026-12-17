@@ -786,7 +786,7 @@ partial class Desktop {
             expect(CorrectTask(Prompt.Text) && lastError=="Live is still starting. Send it again in a moment.",
                 "a final emoji fits the worker limit");
             Prompt.Text+="!";
-            expect(CorrectTask(Prompt.Text) && lastError.Contains("2,000") && Prompt.Text.EndsWith("\U0001F680!"),
+            expect(CorrectTask(Prompt.Text) && lastError.Contains("2,000") && Prompt.Text.Length==2002 && Prompt.Text.EndsWith("!"),
                 "one extra character keeps the entire draft");
             Prompt.Text=savedDraft;
             lastError="";
