@@ -13,7 +13,7 @@ Its automated tests pass on Linux and on a Windows test machine in GitHub's clou
 
 ### New since 0.5.2
 
-- Live now waits 700 milliseconds of silence before it answers. With the old 300, Gemini Live cut a sentence at a half-second pause in 3 of 5 tries and then pressed buttons twice. At 700 it kept the sentence together in 5 of 5, and a plain request took 0.94 seconds against 0.96. Settings, Live voice, **Pause before acting** changes it.
+- Live now waits 700 milliseconds of silence before it answers. With the old 300, Gemini Live cut a sentence at a half-second pause in 3 of 5 tries and then pressed buttons twice. At 700 it kept the sentence together in 5 of 5. A later run of ten each put a short request at 0.96 seconds with 700 and 0.80 with 300, so the longer pause costs about 0.15 seconds; longer requests were no slower. Settings, Live voice, **Pause before acting** changes it.
 - A model that sent the same click once and twice in turn got through the repeat check, and one test run pressed a button 12 times. The same lines in a different count now count as the same action.
 - Page down pressed again after a scroll that moved the page now runs.
 - Muting while Live starts drops the audio that was waiting, and after End or Stop nothing that was still waiting arrives late.
