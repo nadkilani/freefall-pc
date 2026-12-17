@@ -774,7 +774,23 @@ pub fn parse_line(
             };
             match combo {
                 Some(keys) => cmd("press", args! {"keys" => keys}),
-                None => bad(format!("unknown key in {}", repr(&rest))),
+                None => {
+                    // An element id without its "#": `press 35` for element #35.
+                    let n = if (1..=6).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_digit()) {
+                        rest.parse::<i64>().unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    if (1..=MAX_ELEMENT_ID).contains(&n)
+                        && elements.and_then(|e| e.get(n)).is_some_and(Value::is_object)
+                    {
+                        return bad(format!(
+                            "unknown key in {}; to press element #{n} write press #{n}",
+                            repr(&rest)
+                        ));
+                    }
+                    bad(format!("unknown key in {}", repr(&rest)))
+                }
             }
         }
         "hold" | "release" => {

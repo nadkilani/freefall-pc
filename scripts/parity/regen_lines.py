@@ -40,9 +40,10 @@ from freefall.act import keys  # noqa: E402
 
 FIXTURE = t.FIXTURE
 
-# Lines appended to the fixture when missing: (line, windows key names).
-# Parsed at 1280 x 800, index 0, without an element table.
-EXTRA_LINES: list[tuple[str, bool]] = [
+# Lines appended to the fixture when missing: (line, windows key names), and
+# optionally the index of one of the fixture's element tables. Parsed at
+# 1280 x 800, index 0.
+EXTRA_LINES: list[tuple] = [
     # A second command on the same line is refused; notes and key words are not commands.
     *(
         (line, False)
@@ -80,6 +81,12 @@ EXTRA_LINES: list[tuple[str, bool]] = [
             "scroll 10 20 0 300 then rect 1 2 3 4",
         )
     ),
+    # press N for element #N names the element line (table 30: elements 1 to 10).
+    ("press 10", False, 30),
+    ("press 11", False, 30),
+    ("press 10 left", False, 30),
+    ("press 10", False),
+    ("press 1", False, 30),
 ]
 
 # Streamed sessions appended when missing: the feeds (a None is a flush; a
@@ -120,10 +127,11 @@ class Regen:
         t.host(self.mp, windows)
 
     def extras(self) -> None:
-        have = {(x["l"], x["k"]) for x in self.f["lines"]}
-        for line, windows in EXTRA_LINES:
-            if (line, windows) not in have:
-                case = {"l": line, "w": 1280, "h": 800, "i": 0, "k": windows, "o": None, "e": None}
+        have = {(x["l"], x["k"], x["e"]) for x in self.f["lines"]}
+        for line, windows, *e in EXTRA_LINES:
+            e = e[0] if e else None
+            if (line, windows, e) not in have:
+                case = {"l": line, "w": 1280, "h": 800, "i": 0, "k": windows, "o": None, "e": e}
                 self.f["lines"].append(case)
                 self.added.add(id(case))
         have_s = {json.dumps([x["w"], x["h"], x["space"], x["k"], x["ops"]]) for x in self.f["sessions"]}
