@@ -1,6 +1,6 @@
 # Jump Master • 0.5.0 • Windows 11 x64
 
-This guide describes the code in this repository, which is Jump Master 0.5.0. The download on GitHub is still the Freefall PC 0.4.0 preview. That download has the first run, the companion, local commands, hands-free requests, and pause and resume. The other sections describe features that arrive with the next release.
+This guide describes Jump Master 0.5.0, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet.
 
 Jump Master (formerly Freefall PC) is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
@@ -113,7 +113,7 @@ Choose Local commands, save, and pick one running app. This mode requires no mod
 
 ### Practice on a real Windows control
 
-This feature is available in builds that include **JumpMasterPractice.exe**. The published 0.4.0 preview only has the scripted demo.
+The practice window is **JumpMasterPractice.exe**, which comes with the installer and the portable ZIP.
 
 Choose **Local commands** in Settings, save and click **Open practice window** on the home screen with an empty draft. Jump Master selects the sample process, switches to Guide and fills in the first request. You still choose when to run it. Keep the sample visible beside Jump Master.
 
