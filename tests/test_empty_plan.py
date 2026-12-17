@@ -39,11 +39,29 @@ def plan(monkeypatch, body, *, stop=False):
     return result
 
 
-@pytest.mark.parametrize("body", [END, USAGE, ROLE + END, BLANK + BLANK + END, EMPTY_AT_LIMIT])
-def test_empty_plan_stops_without_sending_the_screen_again(monkeypatch, body):
+THINKING = 'data: {"choices":[{"delta":{"reasoning_content":"Let me look"}}]}\n\n'
+REASONING = 'data: {"choices":[{"delta":{"reasoning":"Hmm"}}]}\n\n'
+THOUGHT_TO_LIMIT = 'data: {"choices":[{"delta":{"reasoning_content":"and"},"finish_reason":"length"}]}\n\n'
+
+
+@pytest.mark.parametrize(
+    ("body", "why"),
+    [
+        (END, ""),
+        (USAGE, ""),
+        (ROLE + END, ""),
+        (BLANK + BLANK + END, ""),
+        (EMPTY_AT_LIMIT, ": the reply hit the token limit before any text"),
+        # Local and custom servers stream thinking apart from the reply (upstream pull request 1737).
+        (THINKING + END, ": the model only thought and wrote no reply"),
+        (REASONING + BLANK + END, ": the model only thought and wrote no reply"),
+        (THINKING + THOUGHT_TO_LIMIT, ": the model was still thinking at the token limit"),
+    ],
+)
+def test_empty_plan_stops_without_sending_the_screen_again(monkeypatch, body, why):
     result = plan(monkeypatch, body)
     assert result.status == "error" and result.failed_model == "openai-compatible:test"
-    assert result.error == "the planner returned no text"
+    assert result.error == "the planner returned no text" + why
     assert result.commands == 0
 
 

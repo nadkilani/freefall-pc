@@ -359,6 +359,18 @@ pub fn parse(
     }
     let mut toks = match tokens(rest) {
         Ok(t) => t,
+        // `answer I don't know`: an apostrophe is not an open quote. The
+        // plain answer path below takes the whole rest as the text.
+        Err(e) if verb == "answer" && !prose_ok => {
+            let body = strip(rest.trim_start_matches(':'));
+            if body.is_empty()
+                || body.starts_with(['"', '\'', '#'])
+                || body.starts_with(|c: char| c.is_ascii_digit())
+            {
+                return bad(e.into());
+            }
+            vec![body.to_string()]
+        }
         Err(e) => return bad(e.into()),
     };
     if verb == "answer" && toks.first().is_some_and(|t| t.starts_with(':')) {

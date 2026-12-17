@@ -36,8 +36,9 @@ RISKY = re.compile(
 # Button names that back out of a dialog. A button in a dialog whose text is
 # risky ("Delete Report 12? This cannot be undone.") asks unless it is one of
 # these; a name that is itself risky ("Cancel subscription") still asks.
+# "Don't Save" is not one: it closes the document and drops its changes.
 BACKS_OUT = re.compile(
-    r"^(cancel|no|not now|don['’]?t\b.*|keep\b.*|close|back|dismiss|never mind|"
+    r"^(cancel|no|not now|don['’]?t\b(?!\s*save\b).*|keep\b.*|close|back|dismiss|never mind|"
     r"cancelar|cerrar|no|annuler|fermer|non|abbrechen|schließen|nein|fechar|não|"
     r"отмена|отменить|закрыть|нет|إلغاء|الغاء|إغلاق|اغلاق|لا|रद्द करें|रद्द|बंद करें|नहीं|"
     r"取消|关闭|關閉|否|キャンセル|閉じる|いいえ|취소|닫기|아니요|아니오)$",
@@ -242,6 +243,11 @@ class LocalDecider:
                     a.probability = 0.85 if imperative(text) else 0.3
                 elif q.name == "needs_replan":
                     a.probability = 0.1
+                elif q.name in ("step_done", "check"):
+                    # This decider never looks at the screen. Its 0.5 passed
+                    # the 0.5 done threshold, so every done counted as
+                    # checked. No verdict: the run ends "unverified".
+                    a.probability = None
                 else:
                     a.probability = 0.5
             elif q.kind == "choice":

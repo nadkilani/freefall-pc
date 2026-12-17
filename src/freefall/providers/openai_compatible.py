@@ -113,7 +113,7 @@ class OpenAICompatibleProvider:
         if not self.base_url:
             raise ProviderError(f"no base URL for {self.vendor}")
         self.timing = StreamTiming()
-        cut_off = wrote = False
+        cut_off = wrote = thought = False
         async for ev in sse_json(
             f"{self.base_url}/chat/completions",
             headers=self.headers(),
@@ -129,7 +129,9 @@ class OpenAICompatibleProvider:
                 cut_off = cut_off or choice.get("finish_reason") in CUT_OFF_REASONS
                 if cut_off:
                     self.timing.truncated = True
-                text = (choice.get("delta") or {}).get("content")
+                delta = choice.get("delta") or {}
+                thought = thought or bool(delta.get("reasoning_content") or delta.get("reasoning"))
+                text = delta.get("content")
                 if text:
                     self.timing.mark_token()
                     wrote = wrote or not text.isspace()
@@ -139,6 +141,14 @@ class OpenAICompatibleProvider:
                 self.timing.input_tokens = usage.get("prompt_tokens")
                 self.timing.output_tokens = usage.get("completion_tokens")
         self.timing.mark_done()
+        if not wrote:
+            # Local and custom servers: say why the reply has no text (upstream pull request 1737).
+            if thought and cut_off:
+                self.timing.empty_reason = "the model was still thinking at the token limit"
+            elif thought:
+                self.timing.empty_reason = "the model only thought and wrote no reply"
+            elif cut_off:
+                self.timing.empty_reason = "the reply hit the token limit before any text"
         if cut_off and wrote:  # an empty reply stays "no text"
             raise ReplyCutOff(f"{self.vendor} reply cut off at the token limit (finish_reason length)")
 

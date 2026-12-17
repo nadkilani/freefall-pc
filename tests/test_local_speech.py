@@ -75,8 +75,12 @@ def test_overlapping_speech_installs_keep_each_download_intact(files):
 def test_a_wrong_or_failed_download_never_looks_installed(files):
     with pytest.raises(local_speech.LocalSpeechError, match="not the expected"):
         local_speech.install(SPEC, http=web({**files, "a.onnx": b"x" * 5000}))
-    with pytest.raises(local_speech.LocalSpeechError, match="Download failed"):
+    # A file the server no longer has: trying again will not help (upstream pull request 1742).
+    with pytest.raises(local_speech.LocalSpeechError, match="no longer available .HTTP 404.. Update Freefall"):
         local_speech.install(SPEC, http=web({"a.onnx": files["a.onnx"]}))
+    busy = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(503)))
+    with pytest.raises(local_speech.LocalSpeechError, match="Download failed.*Check your connection"):
+        local_speech.install(SPEC, http=busy)
     assert not local_speech.installed(SPEC) and not list(local_speech.model_dir(SPEC).glob("*.part"))
 
 
@@ -245,6 +249,9 @@ def test_the_catalog_is_pinned_and_each_spec_makes_a_recognizer():
         assert len(m.revision) == 40 and all(len(sha) == 64 and size > 0 for _, size, sha in m.files.values())
         assert make_stt(spec, Config()).name == spec
     assert len({m.folder for m in local_speech.MODELS.values()}) == len(local_speech.MODELS)
+    # The earlier Parakeet revision (36f28a2d...) answers 404 on Hugging Face.
+    # This one serves the same four files with the same sizes and hashes.
+    assert local_speech.MODELS["parakeet:v3"].revision == "676e7dfc730a954fba4463b3c03611ab513fa273"
 
 
 def test_language_follows_the_user(monkeypatch):

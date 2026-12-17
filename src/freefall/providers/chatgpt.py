@@ -290,7 +290,13 @@ def _path_dirs(env: dict[str, str]) -> list[str]:
         cwd = None
     out = []
     for entry in env.get("PATH", "").split(os.pathsep):
-        if not entry or not os.path.isabs(entry) or os.path.realpath(entry) == cwd:
+        if not entry or not os.path.isabs(entry):
+            continue
+        try:
+            real = os.path.realpath(entry)
+        except OSError:
+            continue  # a locked or offline drive (Windows): not searched
+        if real == cwd:
             continue
         out.append(entry)
     return out

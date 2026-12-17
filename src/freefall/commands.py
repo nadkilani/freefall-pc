@@ -353,6 +353,33 @@ def _trailing_command(tokens: list[str]) -> bool:
     )
 
 
+def _after_quote(text: str) -> str | None:
+    """What follows the first quoted string in `text` when the line does not
+    end with that quote mark (`"hello" press enter` -> ` press enter`), else
+    None. A line that ends with its quote is one string, inner quotes and all
+    (`"say "open the door" now"`)."""
+    s = text.strip()
+    if len(s) < 2 or s[0] not in "\"'" or s[-1] == s[0]:
+        return None
+    i = 1
+    while i < len(s):
+        if s[i] == "\\":
+            i += 2
+            continue
+        if s[i] == s[0]:
+            return s[i + 1 :]
+        i += 1
+    return None
+
+
+def _extra_keys(tokens: list[str]) -> bool:
+    """True when every word after a key is itself a key (`press enter tab`):
+    a second key press that would be dropped, not prose ("press enter to
+    submit") or the word key ("press enter key")."""
+    words = [w for w in _strip_notes(" ".join(tokens)).split() if w.lower() != "key"]
+    return bool(words) and all(parse_combo(w) is not None for w in words)
+
+
 def _nums(tokens: list[str], n: int) -> list[int] | None:
     if len(tokens) < n:
         return None
@@ -511,6 +538,9 @@ def parse_line(
             rest = rest[1:].strip()
         if _unterminated_quote(rest):
             return bad("unterminated quoted string")
+        tail = _after_quote(rest)
+        if tail is not None and _trailing_command(tail.split()):
+            return bad(f"{verb} takes one quoted text and nothing after it: send one command per line")
         text = _unquote(rest)
         if verb in {"type"} and not text:
             return bad("type needs text")
@@ -612,6 +642,8 @@ def parse_line(
             if elements is not None and 1 <= n <= MAX_ELEMENT_ID and isinstance(elements.get(n), dict):
                 return bad(f"unknown key in {rest!r}; to press element #{n} write press #{n}")
             return bad(f"unknown key in {rest!r}")
+        if "+" not in rest and _extra_keys(tokens[1:]):
+            return bad("press takes one combo; join keys pressed together with + or send one press per line")
         return Command("press", {"keys": combo}, raw, index)
 
     if verb in {"hold", "release"}:
@@ -774,6 +806,13 @@ class LineParser:
     in_fence: bool = False
     thinking: bool = field(default=False, init=False)  # inside a thinking block (THINK_OPEN): not the reply
     prose: list[str] = field(default_factory=list)
+    # Set when the reply starts over after its commands (a code fence opened
+    # after them, or prose and then the first command again): the lines
+    # before that point run, the rest of the reply is kept in `cut` unrun.
+    cut_why: str = field(default="", init=False)
+    cut: list[str] = field(default_factory=list, init=False)
+    _first: str | None = field(default=None, init=False)  # the reply's first command
+    _text_after: bool = field(default=False, init=False)  # a line that is not a command came after it
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
 
@@ -815,11 +854,21 @@ class LineParser:
                 return []
             line = line[end + len(THINK_CLOSE) :]
         stripped = line.strip()
+        if self.cut_why:
+            if stripped:
+                self.cut.append(stripped)
+            return []
         if stripped.startswith("```"):
-            self.in_fence = not self.in_fence
             rest = stripped.lstrip("`").strip()
             # ```text  -> language tag, ignore; ```click 1 2``` -> command
-            if not rest or re.fullmatch(r"[A-Za-z0-9_-]+", rest) and rest.lower() not in VERBS:
+            bare = not rest or bool(re.fullmatch(r"[A-Za-z0-9_-]+", rest)) and rest.lower() not in VERBS
+            if bare and not self.in_fence and self._first is not None:
+                # A fence opened after commands already went out: the model
+                # is writing its plan again ("Wait, no fences. Correcting:").
+                # Running the second copy would do everything twice.
+                return self._cut("a code fence after the commands", stripped)
+            self.in_fence = not self.in_fence
+            if bare:
                 return []
             line = rest
         if self.space == NORM1000:
@@ -832,9 +881,23 @@ class LineParser:
         if p is None:
             if stripped:
                 self.prose.append(stripped)
+                self._text_after = self._text_after or self._first is not None
             return []
+        if isinstance(p, Rejected):
+            self._text_after = self._text_after or self._first is not None
+        elif self._first is None:
+            self._first = p.raw
+        elif self._text_after and p.raw == self._first:
+            # Prose (or a line that is not a command) after the commands,
+            # then the first command again: the same plan a second time.
+            return self._cut("the plan written a second time", stripped)
         self.count += 1
         return [p]
+
+    def _cut(self, why: str, line: str) -> list[Parsed]:
+        self.cut_why = why
+        self.cut.append(line)
+        return []
 
 
 def parse_all(

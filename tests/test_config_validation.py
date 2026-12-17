@@ -46,6 +46,18 @@ def test_string_for_a_list_field_is_rejected(tmp_path):
         load_config(write(tmp_path, 'exclude_bundle_ids = "com.apple.Safari"\n'))
 
 
+@pytest.mark.parametrize("body", ['key_envs = { openai = "MY_KEY" }', "key_envs = { openai = [1] }", 'key_envs = "x"'])
+def test_key_envs_must_be_a_table_of_lists_of_strings(tmp_path, body):
+    """A string where the list belongs was read one character at a time."""
+    with pytest.raises(ConfigError, match="key_envs"):
+        load_config(write(tmp_path, body + "\n"))
+
+
+def test_key_envs_as_lists_of_strings_load(tmp_path):
+    cfg = load_config(write(tmp_path, 'key_envs = { openai = ["MY_KEY"] }\n'))
+    assert cfg.key_envs["openai"] == ["MY_KEY"]
+
+
 def test_string_for_a_boolean_field_is_rejected(tmp_path):
     # Before: "false" is a truthy string, so the setting silently did nothing.
     with pytest.raises(ValueError, match="dry_run"):

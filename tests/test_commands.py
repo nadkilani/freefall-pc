@@ -79,6 +79,30 @@ def test_prose_is_ignored():
     assert parse_line("# comment") is None
 
 
+def test_a_quoted_text_or_a_key_followed_by_another_command_is_rejected():
+    """`type "hello" press enter` typed the whole line, quotes included, and
+    `press enter tab` pressed return and dropped tab."""
+    for line in (
+        'type "hello" press enter',
+        'open "Paint" wait 1500',
+        'open "Paint"wait 1500',
+        'note "done" click 10 20',
+        "press enter tab",
+    ):
+        out = parse_line(line, width=1280, height=800)
+        assert isinstance(out, Rejected), line
+        assert "one command per line" in out.reason or "one press per line" in out.reason
+    # A capitalised line is still prose, and a string that ends with its
+    # quote is one string, inner quotes and all.
+    assert parse_line('Type "hello" press enter') is None
+    assert parse_line("Type the hello into box") is None
+    assert cmd('type "say "open the door" now"').args["text"] == 'say "open the door" now'
+    assert cmd('open "Paint"').args["text"] == "Paint"
+    # Words after a key that are not all keys are prose, as before.
+    assert cmd("press enter to submit").args == {"keys": ["return"]}
+    assert cmd("press enter a second time").args == {"keys": ["return"]}
+
+
 def test_a_second_command_on_the_same_line_is_rejected():
     """A model that drops the newline between commands writes both on one
     line. The parser used to keep the first command and silently drop the
@@ -113,7 +137,8 @@ def test_a_second_command_on_the_same_line_is_rejected():
     # Commas between numbers, spaced chords and key sequences still parse.
     assert cmd("scroll 100, 200, 0, 300").args == {"x": 100, "y": 200, "dx": 0, "dy": 300}
     assert cmd("press cmd + l").args["keys"] == ["cmd", "l"]
-    assert cmd("press command shift t").args == {"keys": ["cmd"]}
+    # Keys after the first key were dropped: "press command shift t" pressed cmd alone.
+    assert isinstance(parse_line("press command shift t"), Rejected)
     assert cmd("press enter key").args == {"keys": ["return"]}
     assert cmd("hold shift key").args["key"] == "shift"
     # Balanced bracket/parenthesis notes the brain appends are not commands.
@@ -153,3 +178,33 @@ def test_code_fences_and_flush():
     out = parse_all(text)
     assert [c.verb for c in out] == ["click", "press", "done"]
     assert [c.index for c in out] == [0, 1, 2]
+
+
+def _feed_all(text):
+    from freefall.commands import LineParser
+
+    p = LineParser(width=1280, height=831)
+    out = p.feed(text) + p.flush()
+    return [c.raw for c in out if isinstance(c, Command)], p
+
+
+def test_a_reply_that_starts_over_runs_once():
+    # Seen on Windows: the plan, a fence, "Wait, no code fences.
+    # Correcting:", the plan again. Both copies ran: text typed twice.
+    plan = 'click 10 20\ntype "hello"\n'
+    ran, p = _feed_all(plan + "```\nWait, no code fences. Correcting:\n" + plan + "```\n")
+    assert ran == ["click 10 20", 'type "hello"'] and p.cut_why == "a code fence after the commands"
+    ran, p = _feed_all(plan + "Let me do that again.\n" + plan)
+    assert ran == ["click 10 20", 'type "hello"'] and p.cut_why == "the plan written a second time"
+    assert p.cut[0] == "click 10 20"
+
+
+def test_ordinary_replies_are_not_cut():
+    for text in (
+        '```\nclick 10 20\ntype "hello"\n```\n',  # one fenced plan
+        "```text\nclick 10 20\n```\n",
+        "press down\npress down\npress return\n",  # the same key again, no prose between
+        'I will open it.\nclick 10 20\nNow type.\ntype "x"\n',  # prose between different lines
+    ):
+        ran, p = _feed_all(text)
+        assert not p.cut_why and ran, text

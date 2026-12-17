@@ -887,3 +887,22 @@ def test_open_a_new_safari_tab_reaches_a_dry_run_action_on_fixture_app(codex):
         f"\nDONE CHECK: {len(cmds)} dry-run command(s) {[c['line'] for c in cmds]}, "
         f"{len(safety)} safety check(s) allow, final state {final['state']}"
     )
+
+
+def test_a_path_entry_on_a_locked_drive_is_skipped(monkeypatch, tmp_path):
+    # On Windows, realpath of a folder on a BitLocker-locked or offline
+    # drive can raise; the search skipped nothing and crashed instead.
+    import os
+
+    from freefall.providers import chatgpt
+
+    locked, good = str(tmp_path / "locked"), str(tmp_path / "good")
+    real = os.path.realpath
+
+    def realpath(p, *a, **kw):
+        if p == locked:
+            raise OSError(21, "the device is not ready")
+        return real(p, *a, **kw)
+
+    monkeypatch.setattr(chatgpt.os.path, "realpath", realpath)
+    assert chatgpt._path_dirs({"PATH": os.pathsep.join([locked, good])}) == [good]

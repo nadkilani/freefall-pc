@@ -155,3 +155,45 @@ def test_direct_confirm_button_has_a_floor():
     for text in ("Confirm", "CONFIRM", "Confirm changes"):
         assert SafetyGate.floor(cmd, targets=[el(1, "button", text, 10, 20)])
     assert not SafetyGate.floor(cmd, targets=[el(1, "button", "Press me", 10, 20)])
+
+
+def test_discarding_revoking_resetting_and_paying_names_have_a_floor():
+    cmd = parse_line("click 10 20")
+    for text in (
+        "Don't Save",
+        "Don’t save",
+        "Discard changes",
+        "Start free trial",
+        "Upgrade to Pro",
+        "Donate",
+    ):
+        assert SafetyGate.floor(cmd, targets=[el(1, "AXButton", text, 10, 20)]), text
+    assert SafetyGate.floor(cmd, under='button "Don\'t Save"')
+    for text in ("Save", "Don't Allow", "Keep editing", "Trial balance", "Settings"):
+        assert not SafetyGate.floor(cmd, targets=[el(1, "AXButton", text, 10, 20)]), text
+
+
+def test_a_price_on_a_button_or_menu_item_has_a_floor():
+    cmd = parse_line("click 10 20")
+    for role, text in (
+        ("AXButton", "Rent $3.99"),
+        ("button", "Get it for 4,99 €"),
+        ("AXMenuItem", "Gift card 25 EUR"),
+        ("button", "£10"),
+    ):
+        reason = SafetyGate.floor(cmd, targets=[el(1, role, text, 10, 20)])
+        assert reason.endswith("(a price)"), (role, text, reason)
+    # A price in text or a link is not a button; a number alone is no price.
+    assert not SafetyGate.floor(cmd, targets=[el(1, "AXStaticText", "Total $3.99", 10, 20)])
+    assert not SafetyGate.floor(cmd, targets=[el(1, "AXButton", "Page 2 of 10", 10, 20)])
+
+
+def test_dont_save_in_a_risky_dialog_is_not_backing_out():
+    from freefall.decide.local import BACKS_OUT
+
+    assert not BACKS_OUT.match("Don't Save") and not BACKS_OUT.match("Don’t save")
+    assert BACKS_OUT.match("Don't Allow") and BACKS_OUT.match("Cancel")
+    cmd = parse_line("click 10 20")
+    dialog = "Delete the draft? This cannot be undone."
+    assert SafetyGate.floor(cmd, targets=[el(1, "AXButton", "Don't Allow", 10, 20, dialog=dialog)]) == ""
+    assert SafetyGate.floor(cmd, targets=[el(1, "AXButton", "Don't Save", 10, 20, dialog=dialog)])

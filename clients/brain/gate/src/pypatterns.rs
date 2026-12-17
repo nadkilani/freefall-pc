@@ -57,3 +57,9 @@ pub const PS_LITERAL: &str = r#"[ \t]*+(?:'([^'\r\n]*+)'|"([^"`$\r\n]*+)")[ \t]*
 
 /// `freefall.safety.gate._PS_SETS_OTHERWISE` (re.I).
 pub const PS_SETS_OTHERWISE: &str = r#"\b(?:set-variable|new-variable|sv|nv|set-item|si|foreach)\b|\[ref\]|\bvariable:|[-–—―](?:outvariable|ov|errorvariable|ev|warningvariable|wv|informationvariable|iv|pipelinevariable|pv)\b"#;
+
+/// `freefall.safety.gate._PS_JOINED_CALL` (no flags).
+pub const PS_JOINED_CALL: &str = r#"&[ \t]*+\([ \t]*+((?:'[^'\r\n]*+'|"[^"`$\r\n]*+")(?:[ \t]*+\+[ \t]*+(?:'[^'\r\n]*+'|"[^"`$\r\n]*+"))++)[ \t]*+\)"#;
+
+/// `freefall.safety.gate._PS_PIECE` (no flags).
+pub const PS_PIECE: &str = r#"'([^'\r\n]*+)'|"([^"\r\n]*+)\""#;

@@ -162,6 +162,8 @@ struct Ps {
     set: Fancy,
     literal: Fancy,
     otherwise: Fancy,
+    joined_call: Fancy,
+    piece: Fancy,
 }
 
 fn ps() -> &'static Ps {
@@ -177,6 +179,8 @@ fn ps() -> &'static Ps {
             set: build(&translate(pypatterns::PS_SET_VAR, plain)),
             literal: build(&translate(pypatterns::PS_LITERAL, plain)),
             otherwise: build(&translate(pypatterns::PS_SETS_OTHERWISE, nocase)),
+            joined_call: build(&translate(pypatterns::PS_JOINED_CALL, plain)),
+            piece: build(&translate(pypatterns::PS_PIECE, plain)),
         }
     })
 }
@@ -262,17 +266,47 @@ fn ps_called_text(text: &str) -> Option<String> {
     Some(out)
 }
 
+/// Python `_ps_joined_text`: `text` with each call on a name joined from
+/// quoted pieces (`& ('Re'+'move-Item')`) replaced by `& name`. None: an
+/// engine error, which denies.
+fn ps_joined_text(text: &str) -> Option<String> {
+    if !text.contains('+') || !text.contains('&') {
+        return Some(text.to_string());
+    }
+    let p = ps();
+    let mut out = String::with_capacity(text.len());
+    let mut at = 0;
+    for c in p.joined_call.captures_iter(text) {
+        let c = c.ok()?;
+        let whole = c.get(0)?;
+        let pieces = c.get(1)?.as_str();
+        out.push_str(&text[at..whole.start()]);
+        out.push_str("& ");
+        for piece in p.piece.captures_iter(pieces) {
+            let piece = piece.ok()?;
+            if let Some(m) = piece.get(1).or_else(|| piece.get(2)) {
+                out.push_str(m.as_str());
+            }
+        }
+        at = whole.end();
+    }
+    out.push_str(&text[at..]);
+    Some(out)
+}
+
 /// The texts [`windows_deny_text`] searches, in its order: for the text, its
-/// cmd.exe variable expansion and its PowerShell call-operator expansion
-/// ([`ps_called_text`]), the text itself, without `^` escapes, and past all
-/// escapes (only the passes Python runs). None: the expansion is too long
-/// to check, or the text calls a variable whose value is not known, which
+/// cmd.exe variable expansion, its PowerShell call-operator expansion
+/// ([`ps_called_text`]) and that with joined names ([`ps_joined_text`]):
+/// the text itself, without `^` escapes, and past all escapes (only the
+/// passes Python runs). None: the expansion is too long to check, the text
+/// calls a variable whose value is not known, or an engine error, which
 /// denies.
 fn windows_readings(text: &str) -> Option<Vec<String>> {
     let expanded = cmd_variable_text(text)?;
     let called = ps_called_text(text)?;
+    let joined = ps_joined_text(&called)?;
     let mut out = vec![];
-    for t in [text.to_string(), expanded, called] {
+    for t in [text.to_string(), expanded, called, joined] {
         if out.first() == Some(&t) {
             continue;
         }

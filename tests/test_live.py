@@ -14,7 +14,8 @@ from PIL import Image
 from freefall.config import Config
 from freefall.elements import ElementStore
 from freefall.live import Resolver, make_backend, match_ax
-from freefall.live.agent import QUEUED_AFTER_DENY, LiveAgent, act_failed, voiced
+from freefall.live.resolve import Found
+from freefall.live.agent import ACT_LINE_LIMIT, QUEUED_AFTER_DENY, LiveAgent, act_denied, act_failed, voiced
 from freefall.live.base import LiveEvent, Usage, resample_pcm16
 from freefall.live.fake import FakeLiveBackend
 from freefall.live.gemini import GeminiLiveBackend, usage_from
@@ -1406,3 +1407,98 @@ def test_live_start_error_hides_proxy_passwords_with_slash_or_at(monkeypatch, ca
     for text in (shown, log):
         assert "InvalidProxy" in text and "127.0.0.1:9" in text
         assert "Pr0xy" not in text and "S3cret" not in text, text
+
+
+def test_a_brain_refusal_counts_as_a_denial():
+    assert act_denied("type (1200 characters) (refused: too long for Windows Drive)")
+    assert act_denied("click 1 2 (denied: risk 1.00 (not confirmed))")
+    assert not act_denied('type "refused (ok)" (ok)')
+
+
+async def _queued_calls(s, calls):
+    for cid, name, lines in calls:
+        await s.live._on_event(LiveEvent("tool_call", call_id=cid, name=name, args={"lines": lines}))
+    await asyncio.gather(*s.live.tasks, return_exceptions=True)
+    return dict((name + cid[-1], res) for (name, res), (cid, _, _) in zip(s.live.backend.results, calls))
+
+
+def test_a_refused_live_type_drops_the_return_queued_in_the_same_burst():
+    """A Windows Drive `type` over the length limit is refused at once, before
+    the press return queued with it starts. The Return must not run."""
+
+    async def run():
+        s, _ = local_session()
+        await s.live_start()
+        ran = []
+
+        async def live_act(lines):
+            ran.append(lines[0])
+            if lines[0].startswith("type"):
+                return ["type (1200 characters) (refused: too long for Windows Drive)"]
+            return [f"{lines[0]} (ok)"]
+
+        s.live_act = live_act
+        try:
+            async with asyncio.timeout(5):
+                out = await _queued_calls(s, [("a1", "act", ['type "long text"']), ("a2", "act", ["press return"])])
+        finally:
+            await s.close()
+        return out, ran
+
+    out, ran = asyncio.run(run())
+    assert ran == ['type "long text"']
+    assert out["act2"] == {"ok": False, "done": [], "error": QUEUED_AFTER_DENY}
+
+
+def test_an_oversized_live_act_drops_the_return_queued_behind_it():
+    async def run():
+        s, _ = local_session()
+        await s.live_start()
+        ran = []
+
+        async def live_act(lines):
+            ran.append(lines[0])
+            return [f"{lines[0]} (ok)"]
+
+        s.live_act = live_act
+        too_many = [f'type "{i}"' for i in range(ACT_LINE_LIMIT + 1)]
+        try:
+            async with asyncio.timeout(5):
+                out = await _queued_calls(s, [("a1", "act", too_many), ("a2", "act", ["press return"])])
+                # A call the model sends after the refusal runs as usual.
+                after = await s.live.tool_act(["press return"])
+        finally:
+            await s.close()
+        return out, after, ran
+
+    out, after, ran = asyncio.run(run())
+    assert "No lines ran" in out["act1"]["error"]
+    assert out["act2"] == {"ok": False, "done": [], "error": QUEUED_AFTER_DENY}
+    assert after["ok"] and ran == ["press return"]
+
+
+def test_a_draw_whose_target_lookup_overlaps_a_denial_is_dropped():
+    async def run():
+        s, _ = local_session()
+        await s.live_start()
+        ran = []
+
+        async def live_act(lines):
+            ran.extend(lines)
+            return [f"{line} (ok)" for line in lines]
+
+        async def find(desc, **_):
+            s.live.denials += 1  # an act is denied while this lookup runs
+            return Found(100, 100, desc, "ax", 1.0)
+
+        s.live_act = live_act
+        s.live.resolver.find = find
+        try:
+            out = await s.live.tool_draw(['box @"logo" 140 140'])
+        finally:
+            await s.close()
+        return out, ran
+
+    out, ran = asyncio.run(run())
+    assert out == {"ok": False, "done": [], "error": QUEUED_AFTER_DENY}
+    assert ran == []

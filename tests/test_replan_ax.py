@@ -215,3 +215,32 @@ def test_a_dialog_that_opens_is_still_asked_about_with_its_frame():
     asked = [c for c in decider.calls if "needs_replan" in c["questions"]]
     assert asked and all(c["images"] == 1 for c in asked)
     assert brain.replans_skipped == 0
+
+
+def test_the_watch_looks_away_while_a_confirmation_is_open():
+    """The app's "Review one action" window is on screen while the user
+    decides. A needs_replan then dropped the very step they approved. The
+    watch asks nothing while a confirmation is open, and after it closes
+    starts again from the screen as it is."""
+    brain, decider = _brain(FakeDecider({"needs_replan": 0.98}))
+
+    async def go():
+        brain._last_dispatch_t = None
+        watch = asyncio.create_task(brain._replan_watch(brain.clock.now()))
+        brain.gate.asking = 1
+        await asyncio.sleep(0.12)
+        brain.ring.push(_frame(2, brain.clock.now(), rect=DIALOG), seq=2)  # the review window
+        brain.elements.receive(_same(2, table="e2")[0])
+        await asyncio.sleep(0.3)
+        brain.gate.asking, brain.gate.answered = 0, brain.gate.answered + 1
+        await asyncio.sleep(0.3)
+        asked_after_close = len(_asked(decider))
+        brain.ring.push(_frame(3, brain.clock.now(), rect=DIALOG), seq=3)  # a real change later
+        brain.elements.receive(_same(3, table="e3")[0])
+        await asyncio.sleep(0.3)
+        watch.cancel()
+        await asyncio.gather(watch, return_exceptions=True)
+        return asked_after_close
+
+    assert asyncio.run(go()) == 0
+    assert len(_asked(decider)) == 1 and brain.interrupted.is_set()

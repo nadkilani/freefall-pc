@@ -93,12 +93,33 @@ EXTRA_LINES: list[tuple] = [
     ('answer "[doc](https://example.org)"', False),
     ("answer see C:\\temp\\new file", False),
     ('answer: the path is C:\\Users\\x "y"', False),
+    # An apostrophe in a plain answer is not an open quote (Yuzu482).
+    ("answer I don't know", False),
+    ("answer: it's at the top", False),
+    ("Answer I don't know", False),
+    ("answer 'unterminated", False),
+    # A quoted text or a key followed by another command (EricVezzoli, upstream 1764).
+    ('type "hello" press enter', False),
+    ('open "Paint" wait 1500', False),
+    ('open "Paint"wait 1500', False),
+    ('Type "hello" press enter', False),
+    ('type "say "open the door" now"', False),
+    ("type 'a' click 1 2", False),
+    ('type "x\\" click 1 2', False),
+    ("press enter tab", False),
+    ("press command shift t", True),
+    ("press enter (key) tab", False),
+    ("press enter to submit", False),
+    ("press enter a second time", False),
 ]
 
 # Streamed sessions appended when missing: the feeds (a None is a flush; a
 # flush always ends the session), parsed at 1280 x 800 in pixels unless the
 # first item is a dict of LineParser settings.
 EXTRA_SESSIONS: list[list] = [
+    # A reply that starts over after its commands runs once (ANG-Ventures).
+    ['click 10 20\ntype "hello"\n```\nWait, no code fences. Correcting:\nclick 10 20\ntype "hello"\n```\n'],
+    ['click 10 20\ntype "hello"\nLet me do that again.\nclick 10 20\ntype "hello"\n'],
     # Inline thinking (<think> ... </think>) never runs, however it is cut.
     ["<think>\npress enter\ndone\n</think>\nclick 10 20\n"],
     ["<thi", "nk>\npress enter\ndo", 'ne "all saved"\n</th', "ink>\nclick 10 20\n"],

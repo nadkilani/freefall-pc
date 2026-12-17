@@ -621,6 +621,8 @@ class SessionBrain(Brain):
             if assessment:
                 assessment.cancel()
             return
+        if self.refuses_task_switch(cmd, timing, assessment):
+            return  # the running request ends through done and its check, not the list
         if self.refuses_draw(cmd, timing, assessment):
             return  # over a limit or not drawable on this client: no command id, the run goes on
         if self.skips_past_stroke_limit(cmd, timing, assessment):
@@ -629,26 +631,16 @@ class SessionBrain(Brain):
             return  # too long for Windows Drive: no command id, the model splits it next turn
         if not s.local:
             sync_held(self.executor.held, s.state.get("held", []))
-        s.serial += 1
-        s.cmd_id = f"c_{s.serial:012d}"
-        # Where the line will act, so the overlay can fly there while the gate
-        # decides (feedback only: nothing is posted before the gate allows it,
-        # and a denied or stopped line never reaches the client).
-        preview = target(cmd, frame) if cmd.verb in MUTATING and cmd.verb != "copy" and s.mode != "guide" else None
-        cmd_id = s.cmd_id
-        if preview:
-            await s.emit("computer.safety.started", cmd_id=cmd_id, target=preview, frame_seq=frame.seq)
-        else:
-            await s.emit("computer.safety.started", cmd_id=cmd_id)
+        preview = await self._next_cmd_id(cmd, frame)
         try:
             await super()._dispatch(cmd, timing, frame, assessment, plan)
         finally:
-            if preview and s.sent_cmd_id != cmd_id:
+            if preview and s.sent_cmd_id != s.cmd_id:
                 # It showed where it would act but never went out (blocked,
                 # declined, stale target, repeat guard, stopped): the client
                 # takes the overlay back instead of leaving it on that target.
                 with suppress(Exception):
-                    await s.emit("computer.safety.finished", cmd_id=cmd_id, withdrawn=True)
+                    await s.emit("computer.safety.finished", cmd_id=s.cmd_id, withdrawn=True)
         timing.extra["cmd_id"] = s.cmd_id
         await self.report(timing)
         if timing.extra.get("repeat_skipped") or timing.extra.get("skipped"):
@@ -689,6 +681,23 @@ class SessionBrain(Brain):
                     hit = self._hit(cmd.args[x], cmd.args[y])
                 self.recording.acknowledge(cmd, hit)
 
+    async def _next_cmd_id(self, cmd, frame):
+        """A new command id for this line, also when it is sent again after an
+        `ax_focus_failed` fast-path refusal: the client has already answered
+        the first id. Returns the overlay target it showed, if any."""
+        s = self.executor.s
+        s.serial += 1
+        s.cmd_id = f"c_{s.serial:012d}"
+        # Where the line will act, so the overlay can fly there while the gate
+        # decides (feedback only: nothing is posted before the gate allows it,
+        # and a denied or stopped line never reaches the client).
+        preview = target(cmd, frame) if cmd.verb in MUTATING and cmd.verb != "copy" and s.mode != "guide" else None
+        if preview:
+            await s.emit("computer.safety.started", cmd_id=s.cmd_id, target=preview, frame_seq=frame.seq)
+        else:
+            await s.emit("computer.safety.started", cmd_id=s.cmd_id)
+        return preview
+
     def refuses_long_type(self, cmd, timing, assessment) -> bool:
         """A Windows Drive `type` line over WINDOWS_DRIVE_TYPE_CHARS is refused
         before it gets a command id or reaches the gate. The rest of the turn
@@ -719,6 +728,30 @@ class SessionBrain(Brain):
             self.killswitch.trigger(
                 f"type refused: over {WINDOWS_DRIVE_TYPE_CHARS} characters, too long for Windows Drive"
             )
+        return True
+
+    def refuses_task_switch(self, cmd, timing, assessment) -> bool:
+        """`task done ID` on the request that is running, or `task activate`
+        of another item while it runs, is skipped with feedback. Done on the
+        list published the request as done before `done` was checked, and an
+        activation moved the run's later notes to an item no job works on."""
+        current = self.executor.s.current
+        if cmd.verb != "task" or current is None:
+            return False
+        op, task_id = cmd.args["op"], cmd.args.get("id")
+        if op == "done" and task_id == current:
+            hint = 'Finish the running request with done "summary", not task done ID.'
+        elif op == "activate" and task_id != current:
+            hint = "task activate cannot switch away from the running request. Go on with the current one."
+        else:
+            return False
+        if assessment is not None:
+            assessment.cancel()
+        timing.dispatched_t = self.clock.now()
+        timing.extra["verdict"] = "deny"
+        self.confirmed.append(f"{cmd.as_written} (skipped: this request is still running)")
+        self.feedback.append(hint)
+        self._finish_timing(timing)
         return True
 
     async def report(self, timing):

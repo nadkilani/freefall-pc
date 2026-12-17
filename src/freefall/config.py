@@ -433,6 +433,13 @@ def _apply(cfg: Config, data: dict[str, Any]) -> set[str]:
                 cfg.base_urls.update(value)
         elif key == "ollama":
             cfg.ollama.update(_checked_ollama(value))
+        elif key == "key_envs":
+            # A string where a list belongs was read one character at a time.
+            if not isinstance(value, dict) or not all(
+                isinstance(names_, list) and all(isinstance(n, str) for n in names_) for names_ in value.values()
+            ):
+                raise ValueError(f"config 'key_envs' must be a table of lists of strings, got {value!r}")
+            cfg.key_envs = value
         elif key in names:
             setattr(cfg, key, _checked(key, getattr(cfg, key), value))
     return applied
@@ -440,7 +447,14 @@ def _apply(cfg: Config, data: dict[str, Any]) -> set[str]:
 
 def _coerce(current: Any, raw: str, env: str = "") -> Any:
     if isinstance(current, bool):
-        return raw.lower() in {"1", "true", "yes", "on"}
+        # A typo (`ture`) used to read as false, turning a setting off unseen.
+        word = raw.strip().lower()
+        if word in {"1", "true", "yes", "on"}:
+            return True
+        if word in {"0", "false", "no", "off"}:
+            return False
+        name = env or "value"
+        raise ConfigError(f"{name} must be true or false (1/0, yes/no, on/off), got {raw!r}")
     if isinstance(current, int):
         try:
             return int(raw)

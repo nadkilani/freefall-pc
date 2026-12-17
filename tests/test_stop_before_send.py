@@ -523,3 +523,24 @@ def test_the_session_brain_gives_its_sink_the_stop_check():
 
     b = Session(Config(provider="fake", decider="fake")).brain()
     assert b.executor.stopping == b._stopping
+
+
+def test_a_skipped_line_leaves_the_gate_typed_line_as_it_was():
+    # A skipped Return did not clear the field, and a skipped type did not
+    # add to it: the gate's typed line stays what is really on the line.
+    brain, gate, sink, _ = build()
+    dispatch(brain, 'type "su"')
+    assert gate.typed_line == "su"
+    gate.hook = lambda kw: stop_on(brain, "interrupt")
+    t = dispatch(brain, "press return")
+    assert t.extra["skipped"] == "interrupted" and gate.typed_line == "su"
+    brain.interrupted.clear()
+    t = dispatch(brain, 'type "do ls"')
+    assert t.extra["skipped"] == "interrupted" and gate.typed_line == "su"
+
+
+def test_a_fast_line_checked_again_is_on_the_typed_line_once():
+    brain, gate, sink, _ = build()
+    dispatch(brain, 'type #1 "Jev"')
+    assert sink.sent == [('type #1 "Jev"', True), ('type #1 "Jev"', False)]
+    assert gate.typed_line == "Jev"

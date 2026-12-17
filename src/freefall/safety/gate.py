@@ -486,21 +486,45 @@ def _ps_called_text(text: str) -> str | None:
     return "".join(out)
 
 
+# PowerShell's call operator on a name joined from quoted pieces
+# (`& ('Re'+'move-Item') x`, `& ("re"+"g") delete ...`, upstream pull request
+# 1694): the patterns above read the first quote as the end of a command and
+# never see the joined name. Each such call is replaced by `& name` and the
+# whole text is checked again, so a name the patterns match only with its
+# arguments (`reg delete`, `vssadmin delete shadows`) is still caught. Only
+# plain pieces join: a double-quoted piece with ` or $ in it is not plain.
+_PS_JOIN_PIECE = r"""(?:'[^'\r\n]*+'|"[^"`$\r\n]*+")"""
+_PS_JOINED_CALL = re.compile(rf"&[ \t]*+\([ \t]*+({_PS_JOIN_PIECE}(?:[ \t]*+\+[ \t]*+{_PS_JOIN_PIECE})++)[ \t]*+\)")
+_PS_PIECE = re.compile(r"""'([^'\r\n]*+)'|"([^"\r\n]*+)\"""")
+
+
+def _ps_joined_text(text: str) -> str:
+    """`text` with each `& ('a'+"b")` call replaced by `& ab`."""
+    if "+" not in text or "&" not in text:
+        return text
+    return _PS_JOINED_CALL.sub(
+        lambda m: "& " + "".join(p.group(1) or p.group(2) or "" for p in _PS_PIECE.finditer(m.group(1))),
+        text,
+    )
+
+
 def windows_deny(text: str) -> bool:
     """WINDOWS_DENY_TEXT on the raw text, and again without cmd.exe's ^
     escapes, as the Unix check drops a backslash before a letter; then the
     same on the text with its cmd.exe variables expanded, and on the text
     with the PowerShell variables it calls (`& $c`) replaced by their
-    values (_ps_called_text; a value that is not a known literal denies).
-    Each reading is also checked with an encoded-command switch's colon
-    read as a space (_windows_variants)."""
+    values (_ps_called_text; a value that is not a known literal denies),
+    and on the text with the names it calls joined from quoted pieces
+    (`& ('Re'+'move-Item')`, _ps_joined_text). Each reading is also checked
+    with an encoded-command switch's colon read as a space
+    (_windows_variants)."""
     expanded = _cmd_variable_text(text)
     if expanded is None:
         return True  # too long to expand: fail closed
     called = _ps_called_text(text)
     if called is None:
         return True  # calls a variable whose value is not known: fail closed
-    for t in _windows_variants((text, expanded, called)):
+    for t in _windows_variants((text, expanded, called, _ps_joined_text(called))):
         if WINDOWS_DENY_TEXT.search(t):
             return True
         if "^" in t and WINDOWS_DENY_TEXT.search(_CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", t))):
@@ -1551,6 +1575,34 @@ def confirms(text: str) -> bool:
     return bool(CONFIRMS.search(normalize(text).replace("_", " ")))
 
 
+# Button names that throw unsaved work away or start paying, under a verb
+# the risk words do not have (dalu951's labelled set, English part). "Don't
+# Save" discards a document's changes, so it is not backing out (BACKS_OUT
+# leaves it out). The name floor asks for these whatever the score.
+FLOOR_WORDS = re.compile(
+    r"\b(discard(?:s|ing)?|don['’]?t\s+save|free\s+trial|"
+    r"upgrad(?:e|es|ing)|donat(?:e|es|ing|ions?))\b",
+    re.I,
+)
+# A price on a button or menu item ("Rent $3.99", "Donate €10", "Buy for
+# 4,99 EUR"): pressing it pays.
+PRICE = re.compile(r"[$€£¥]\s?\d|\d(?:[\d.,]*\d)?\s?(?:[$€£¥]|(?:usd|eur|gbp|chf)\b)", re.I)
+_PRESS_ROLES = ("button", "menuitem", "menubaritem")
+
+
+def floor_word(text: str) -> bool:
+    """A name that throws unsaved work away or pays (FLOOR_WORDS)."""
+    return bool(FLOOR_WORDS.search(normalize(text).replace("_", " ")))
+
+
+def priced_button(el: object) -> bool:
+    """A button or menu item with a price in one of its names."""
+    if not isinstance(el, dict):
+        return False
+    role = str(el.get("role") or "").lower().removeprefix("ax")
+    return role in _PRESS_ROLES and any(PRICE.search(n) for n in element_names(el))
+
+
 def secure_field(el: object) -> bool:
     """A password field as a client reports it: role or subrole with
     "secure" in it (macOS AXSecureTextField, the Windows client's
@@ -1656,6 +1708,11 @@ class SafetyGate:
         self.confirm = confirm
         self.live = live
         self.confirmations = confirmations
+        # Confirmations open now, and answered so far: the brain's stale-plan
+        # watch looks away while one is open (the app's review window is on
+        # screen) and starts again from the screen after it closes.
+        self.asking = 0
+        self.answered = 0
         self.held: set[str] = set()
         # Typed since the last Return (TYPED_LINE_CAP); updated in finalize.
         # The server gives every gate of a session the session's record.
@@ -1835,13 +1892,17 @@ class SafetyGate:
         help "Move to Trash", a Submit button) or say it confirms (button
         "Confirm", "Approve"); or a button in a dialog whose title or text is
         risky (OK under "Delete Report 12?"), unless the button backs out
-        (Cancel, No)."""
-        if under and (risky(under) or confirms(under)):
+        (Cancel, No). Also a name that discards unsaved work or pays
+        (FLOOR_WORDS: "Don't Save", "Discard", "Upgrade"), and a button or
+        menu item with a price on it."""
+        if under and (risky(under) or confirms(under) or floor_word(under)):
             return f"target is {under}"
         for el in SafetyGate._elements(cmd, targets):
             names = element_names(el)
-            if any(risky(n) or confirms(n) for n in names):
+            if any(risky(n) or confirms(n) or floor_word(n) for n in names):
                 return f"target is {element_describe(el)}"
+            if priced_button(el):
+                return f"target is {element_describe(el)} (a price)"
             dialog = element_dialog(el)
             if dialog and risky(dialog) and not BACKS_OUT.match(element_name(el)):
                 return f"target is {element_describe(el)} in dialog {quote(dialog[:80])}"
@@ -2073,6 +2134,17 @@ class SafetyGate:
             return Verdict("confirm", f"the typed line is over {TYPED_LINE_CAP} characters, too long to check")
         return None
 
+    def key_char(self, cmd: Command) -> str | None:
+        """The character a single-key `press` puts on the line (space, tab or
+        one printable character), or None. Under a held Cmd, Control or
+        Option the key is a chord, not text."""
+        if cmd.verb != "press" or len(cmd.args["keys"]) != 1 or self.chords():
+            return None
+        key = cmd.args["keys"][0]
+        if key in ("space", "tab"):
+            return " " if key == "space" else "\t"
+        return key if len(key) == 1 and key.isprintable() else None
+
     def track_line(self, cmd: Command) -> None:
         """Update `typed_line` after a line that runs (command order)."""
         if cmd.verb in TEXT_VERBS and not self.chords():
@@ -2087,6 +2159,10 @@ class SafetyGate:
             line = self.typed_line + "\n"  # a backslash continues the line
         elif cmd.verb == "press" and cmd.args["keys"] == ["delete"]:
             line = self.typed_line[:-1]
+        elif (ch := self.key_char(cmd)) is not None:
+            # `type "rm"`, `press space`, `type "-rf ~"` puts `rm -rf ~` on
+            # the line, not `rm-rf ~`.
+            line = self.typed_line + ch
         else:
             return
         if len(line) > TYPED_LINE_CAP:
@@ -2118,10 +2194,14 @@ class SafetyGate:
         if v.action == "confirm" and self.live:
             ok = False
             if self.confirm is not None:
+                self.asking += 1
                 try:
                     ok = await self.confirm(cmd, v)
                 except Exception:
                     ok = False
+                finally:
+                    self.asking -= 1
+                    self.answered += 1
             if ok:
                 v.action, v.reason = "allow", v.reason + " (confirmed by user)"
             else:

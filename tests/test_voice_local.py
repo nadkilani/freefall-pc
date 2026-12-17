@@ -799,3 +799,25 @@ def test_cli_flags_exist():
         ["doctor", "--stt", "whisper-local"],
     ):
         assert build_parser().parse_args(argv).stt_language in {"es", "fr", None}
+
+
+def test_a_running_server_that_times_out_is_not_called_missing(offline, monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("FREEFALL_WHISPER_LOCAL_BASE_URL", "http://127.0.0.1:9/v1")
+    cfg = Config(stt="whisper-local")
+    stt = make_stt(cfg.stt, cfg)
+
+    class Slow:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, *a, **kw):
+            raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(stt, "_client", lambda: Slow())
+    with pytest.raises(httpx.ReadTimeout):
+        asyncio.run(stt.transcribe(b"\0\0" * 1600, 16000))
