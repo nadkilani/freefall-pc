@@ -23,12 +23,13 @@ partial class Desktop {
             bottom.Children.Add(buttons);bottom.Children.Add(info);pane.Children.Add(preview);
             var saved=book.FileHistory();
             var restore=Ui.Secondary("Preview restore","Preview restore",null);
+            var recover=Ui.Secondary("Recover changes","Choose earlier lines for a new draft",null);
             var draft=Ui.Plain("Open original as draft","Read the earlier text without touching the file",null);
             Action reload=delegate{
                 saved=book.FileHistory();
                 list.Items.Clear();path.Text=preview.Text="";
                 foreach(var e in saved)list.Items.Add(Ui.Facts(Path.GetFileName(e.Path),DateTime.Parse(e.When).ToLocalTime().ToString("g")));
-                restore.IsEnabled=draft.IsEnabled=saved.Length>0;
+                restore.IsEnabled=recover.IsEnabled=draft.IsEnabled=saved.Length>0;
                 if(saved.Length>0)list.SelectedIndex=0;
                 else path.Text="No file changes yet.";
             };
@@ -69,7 +70,7 @@ partial class Desktop {
                 string identity;
                 var actual=LocalText.Read(item.Path,out identity);
                 if(identity!=item.Identity || !actual.SequenceEqual(item.After)){
-                    info.Text="The file no longer matches this version. Open the original as a draft to recover the earlier text.";return;
+                    info.Text="The file changed. Recover selected changes or open the original as a draft.";return;
                 }
                 review(item.Path,identity,actual,item.Before);
             });};
@@ -77,7 +78,20 @@ partial class Desktop {
                 var item=saved[list.SelectedIndex];
                 filename=Path.GetFileName(item.Path);imported=LocalText.Decode(item.Before);view.Close();
             };
-            buttons.Children.Add(restore);buttons.Children.Add(draft);
+            recover.Click+=delegate{attempt(delegate{
+                var item=saved[list.SelectedIndex];
+                string identity;
+                var actual=LocalText.Read(item.Path,out identity);
+                if(identity!=item.Identity){info.Text="The file was replaced. Open the original as a draft instead.";return;}
+                var result=RecoverDraft(view,item.Path,LocalText.Decode(actual),LocalText.Decode(item.Before));
+                if(result==null)return;
+                var latest=LocalText.Read(item.Path,out identity);
+                if(identity!=item.Identity || !latest.SequenceEqual(actual)){
+                    info.Text="The file changed during review. Choose the changes again.";return;
+                }
+                imported=result;filename=Path.GetFileName(item.Path);view.Close();
+            });};
+            buttons.Children.Add(restore);buttons.Children.Add(recover);buttons.Children.Add(draft);
             buttons.Children.Add(Ui.Plain("Clear file history","Delete file checkpoints",delegate{
                 if(Confirm(view,"Delete all file checkpoints? Files on disk will stay as they are.")){
                     attempt(delegate{book.ClearFiles();reload();info.Text="File history cleared.";});

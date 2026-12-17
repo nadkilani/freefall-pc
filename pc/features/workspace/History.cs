@@ -22,23 +22,29 @@ partial class Desktop {
             return b;
         }
         // Both columns show the complete text, including an empty replacement.
-        bool Compare(string heading,string oldTitle,string before,string newTitle,string after,string commit,Window parent=null){
+        bool Compare(string heading,string oldTitle,string before,string newTitle,string after,string commit,Window parent=null,Recovery picks=null){
             var view=Sheet(heading);
             if(parent!=null)view.Owner=parent;
             var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
             DockTop(pane,Ui.Text(heading,Theme.SayLarge,Token.Ink));
-            var oldBox=ReadBox("Before",before);var newBox=ReadBox("After",after);
-            AddChangeNavigation(view,pane,oldBox,newBox,oldTitle!=newTitle);
+            string left=picks==null?"Before":"Current",rightLabel=picks==null?"After":"Earlier";
+            var oldBox=ReadBox(left,before);var newBox=ReadBox(rightLabel,after);
+            var accept=Ui.Primary(commit,commit,delegate{view.DialogResult=true;});
+            if(picks!=null){
+                accept.IsEnabled=false;
+                DockTop(pane,Ui.FactLine("Choose earlier lines to put in a draft. Unselected changes keep the current text. Nothing is saved."));
+            }
+            AddChangeNavigation(view,pane,oldBox,newBox,oldTitle!=newTitle,picks,accept);
             var bottom=new WrapPanel{Margin=Theme.Above};
             DockPanel.SetDock(bottom,Dock.Bottom);pane.Children.Add(bottom);
-            bottom.Children.Add(Ui.Primary(commit,commit,delegate{view.DialogResult=true;}));
+            bottom.Children.Add(accept);
             var cancel=Ui.Plain("Cancel","Cancel",delegate{view.DialogResult=false;});cancel.IsCancel=true;
             bottom.Children.Add(cancel);
             var split=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};pane.Children.Add(split);
             foreach(bool right in new[]{false,true}){
                 var col=new DockPanel{Margin=right?Theme.Before:Theme.After};
                 string text=right?after:before;
-                string caption=right?"After":"Before";
+                string caption=right?rightLabel:left;
                 DockTop(col,Ui.FactLine(caption,text.Length+" characters"));
                 DockTop(col,Ui.FactLine(right?newTitle:oldTitle));
                 col.Children.Add(right?newBox:oldBox);split.Children.Add(col);
@@ -51,8 +57,9 @@ partial class Desktop {
             int line=box.GetLineIndexFromCharacterIndex(offset);
             if(line>=0)box.ScrollToLine(Math.Max(0,line-1));
         }
-        public static void AddChangeNavigation(Window view,DockPanel pane,TextBox before,TextBox after,bool titleChanged){
-            var changes=ChangeBlock.Between(before.Text,after.Text);
+        public static void AddChangeNavigation(Window view,DockPanel pane,TextBox before,TextBox after,bool titleChanged,
+                                               Recovery picks=null,Button accept=null){
+            var changes=picks==null?ChangeBlock.Between(before.Text,after.Text):picks.Changes;
             if(changes.Count==0){
                 DockTop(pane,Ui.FactLine(titleChanged?"Only the title changed":"No visible text changes"));
                 return;
@@ -63,10 +70,26 @@ partial class Desktop {
             var next=Ui.Plain("Next change","Next change (F7)",null);
             var info=Ui.FactLine();info.VerticalAlignment=VerticalAlignment.Center;
             row.Children.Add(previous);row.Children.Add(next);row.Children.Add(info);
+            Action updatePicks=null;
+            if(picks!=null){
+                var include=Ui.Toggle("Use earlier lines");
+                var count=Ui.FactLine();
+                var options=new WrapPanel();
+                include.Margin=Theme.After;options.Children.Add(include);options.Children.Add(count);
+                DockTop(pane,options);
+                updatePicks=delegate{
+                    include.IsChecked=picks.Includes(changes[index]);
+                    include.Content=changes[index].Added==0?"Remove current lines":"Use earlier lines";
+                    count.Text=Ui.Facts(picks.Count+" selected",picks.Length>32000?"Draft exceeds 32,000 characters":null);
+                    accept.IsEnabled=picks.Ready;
+                };
+                include.Click+=delegate{picks.Toggle(changes[index]);updatePicks();};
+            }
             Action<int> show=i=>{
                 if(i<0 || i>=changes.Count)return;
                 index=i;
                 var change=changes[i];
+                if(updatePicks!=null)updatePicks();
                 previous.IsEnabled=i>0;next.IsEnabled=i+1<changes.Count;
                 info.Text=Ui.Facts("Change "+(i+1)+" of "+changes.Count,
                     change.Removed==0?"Added lines":change.Added==0?"Removed lines":"Replaced lines",
@@ -106,10 +129,24 @@ partial class Desktop {
             };
             list.SelectedIndex=0;
             var restore=Ui.Secondary("Preview restore","Preview restore",delegate{view.DialogResult=true;});
-            restore.Margin=Theme.Above;DockPanel.SetDock(restore,Dock.Bottom);pane.Children.Add(restore);
+            string recovered=null;
+            var buttons=new WrapPanel{Margin=Theme.Above};
+            buttons.Children.Add(restore);
+            buttons.Children.Add(Ui.Secondary("Recover changes","Recover selected changes into the draft",delegate{
+                var revision=original.History[list.SelectedIndex];
+                recovered=RecoverDraft(view,original.Title,original.Body,revision.Body);
+                if(recovered!=null)view.DialogResult=true;
+            }));
+            DockPanel.SetDock(buttons,Dock.Bottom);pane.Children.Add(buttons);
             pane.Children.Add(preview);
             if(view.ShowDialog()!=true)return;
             var old=original.History[list.SelectedIndex];
+            if(recovered!=null){
+                if(active!=original || Dirty()){Tell("The draft changed. Open history again.");return;}
+                editor.SelectAll();editor.SelectedText=recovered;
+                editSource="Recovered from version "+old.Number;
+                Tell("Selected changes are in your draft. Save to create a new version.");return;
+            }
             if(!Compare("Restore version "+old.Number,original.Title,original.Body,old.Title,old.Body,"Restore as new version"))return;
             if(active!=original || Dirty()){Tell("The draft changed. Open history again.");return;}
             try{
