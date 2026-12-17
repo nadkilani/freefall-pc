@@ -1,0 +1,25 @@
+<!-- Live voice, Drive and Whole desktop rules (pc/features/LiveRules.cs) and the audio
+     seam (pc/features/LiveAudio.cs) run on any OS: the same C# 5 source the app
+     compiles, built for .NET 8 with the scripted cases in Program.cs. Pass the path of
+     a PCM WAV file (tests/fixtures/voice/en_open_type.wav) to feed it as the microphone. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>5</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AssemblyName>LiveRules</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../../features/LiveAudio.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../features/LiveRules.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../features/LiveRuleChecks.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../features/MonitorMap.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../features/MarkGeometry.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Program.cs" />
+  </ItemGroup>
+</Project>

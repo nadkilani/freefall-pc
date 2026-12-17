@@ -1,0 +1,180 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+
+// Scripted cases for LiveRules.cs and the audio seam in LiveAudio.cs, with no
+// device and no window. The same cases run in pc/check/live (any OS, .NET 8)
+// and in Check_Live (FreefallPC.exe --check). `expect(ok, what)` counts a
+// failure when ok is false.
+static class LiveRuleChecks {
+    // A WAV file in memory: a tone, `rate` Hz, `channels`, 16 bit, `ms` long.
+    public static byte[] Tone(int rate,int channels,int ms){
+        int frames=rate*ms/1000;
+        var data=new byte[frames*channels*2];
+        for(int i=0;i<frames;i++){
+            short v=(short)(Math.Sin(2*Math.PI*440*i/rate)*8000);
+            for(int c=0;c<channels;c++){int o=(i*channels+c)*2;data[o]=(byte)(v&0xFF);data[o+1]=(byte)((v>>8)&0xFF);}
+        }
+        var s=new MemoryStream();
+        var w=new BinaryWriter(s);
+        w.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));w.Write(36+data.Length);w.Write(System.Text.Encoding.ASCII.GetBytes("WAVE"));
+        w.Write(System.Text.Encoding.ASCII.GetBytes("fmt "));w.Write(16);w.Write((short)1);w.Write((short)channels);
+        w.Write(rate);w.Write(rate*channels*2);w.Write((short)(channels*2));w.Write((short)16);
+        w.Write(System.Text.Encoding.ASCII.GetBytes("data"));w.Write(data.Length);w.Write(data);
+        w.Flush();
+        return s.ToArray();
+    }
+
+    public static void Run(Action<bool,string> expect){
+        Audio(expect);
+        Voice(expect);
+        Requests(expect);
+        Shared(expect);
+        Marker(expect);
+        Keys(expect);
+    }
+
+    // The audio seam: a WAV source becomes 40 ms chunks of 24 kHz mono, the way
+    // the microphone delivers them, and every chunk fits one `audio` line.
+    static void Audio(Action<bool,string> expect){
+        var pcm=LivePcm.FromWav(Tone(16000,2,1000));
+        expect(pcm!=null && Math.Abs(pcm.Length-LivePcm.BytesPerSecond)<=4,"a 1 s 16 kHz stereo WAV is 1 s of 24 kHz mono: "+(pcm==null?-1:pcm.Length));
+        expect(LivePcm.FromWav(new byte[]{1,2,3})==null && LivePcm.FromWav(null)==null,"something that is not a WAV is refused");
+        var same=LivePcm.FromWav(Tone(24000,1,200));
+        expect(same!=null && same.Length==LivePcm.BytesPerSecond/5,"24 kHz mono passes through");
+        var chunks=new List<byte[]>();
+        using(var mic=new WavMicrophone(pcm,false)){
+            mic.Start(c=>chunks.Add(c),why=>expect(false,"the WAV source failed: "+why));
+            expect(chunks.Count==25,"1 s gives 25 chunks of 40 ms: "+chunks.Count);
+            expect(chunks.Take(chunks.Count-1).All(c=>c.Length==LivePcm.ChunkBytes),"every chunk but the last is 40 ms");
+            expect(chunks.All(c=>c.Length<=LivePcm.MaxChunkBytes && c.Length%2==0),"every chunk fits one audio line and holds whole samples");
+            expect(chunks.Sum(c=>c.Length)==pcm.Length,"no audio is lost or added");
+            mic.Stop();
+            expect(!mic.Open,"Stop closes the source");
+        }
+        var chunker=new PcmChunker(LivePcm.ChunkBytes);
+        var got=chunker.Add(new byte[1000],1000);
+        expect(got.Count==0,"less than a chunk waits");
+        got=chunker.Add(new byte[3000],3000);
+        expect(got.Count==2 && got.All(c=>c.Length==1920),"4000 bytes give 2 chunks");
+        var rest=chunker.Flush();
+        expect(rest!=null && rest.Length==160,"the rest is flushed at the end");
+        expect(chunker.Flush()==null,"nothing left after a flush");
+    }
+
+    // The speaker: queued voice plays by the clock; an interrupt drops it at once.
+    static void Voice(Action<bool,string> expect){
+        double now=1000;
+        var sink=new NullSpeaker();
+        var voice=new LiveVoice(sink,()=>now);
+        expect(!voice.Playing,"nothing plays at the start");
+        for(int i=0;i<10;i++)voice.Play(new byte[LivePcm.ChunkBytes]);
+        expect(sink.Chunks==10 && sink.Bytes==10*LivePcm.ChunkBytes,"every voice chunk reaches the speaker");
+        expect(Math.Abs(voice.Clock.Until-1400)<0.01,"10 chunks play for 400 ms: "+voice.Clock.Until);
+        now=1200;
+        expect(voice.Playing,"the reply is playing");
+        voice.Interrupt();
+        expect(sink.Drops==1 && voice.Clock.Queued==0 && voice.Clock.Dropped==10,"an interrupt drops the queued voice");
+        expect(Math.Abs(voice.Clock.Until-1200)<0.01,"after an interrupt nothing is left to play");
+        now=1200+VoiceClock.TailMs+1;
+        expect(!voice.Playing,"the reply is over after the tail");
+        voice.Play(new byte[LivePcm.ChunkBytes]);
+        expect(voice.Playing && Math.Abs(voice.Clock.Until-(now+40))<0.01,"new voice after the interrupt plays from now");
+        voice.Play(null);voice.Play(new byte[1]);
+        expect(sink.Chunks==11,"empty voice is skipped");
+        now+=1000;voice.Interrupt();
+        expect(sink.Drops==2 && voice.Clock.Dropped==10,"an interrupt after the reply ended drops nothing more");
+        voice.Dispose();
+
+        // The microphone while the reply plays.
+        expect(LiveRules.SendMicrophone(false,false,false),"speakers, quiet: the microphone is sent");
+        expect(!LiveRules.SendMicrophone(false,false,true),"speakers, reply playing: the microphone is held back");
+        expect(LiveRules.SendMicrophone(false,true,true),"headphones: the person can talk over the reply");
+        expect(!LiveRules.SendMicrophone(true,true,false) && !LiveRules.SendMicrophone(true,false,false),"muted: nothing is sent");
+        expect(LiveRules.MicState(true,false)=="Live \u00B7 mic on" && LiveRules.MicState(true,true)=="Muted","the companion says when the microphone is open");
+    }
+
+    // Requests: Live, Drive and the whole desktop.
+    static void Requests(Action<bool,string> expect){
+        var keys=new string[12];keys[3]="gem-key";keys[1]="oa-key";
+        expect(LiveRules.KeyFor(0,"",keys)=="gem-key" && LiveRules.KeyFor(1,null,keys)=="gem-key","Gemini live reuses the saved Gemini key");
+        expect(LiveRules.KeyFor(2,"",keys)=="oa-key","OpenAI realtime reuses the saved OpenAI key");
+        expect(LiveRules.KeyFor(2," own ",keys)=="own","a live key of its own comes first");
+        expect(LiveRules.KeyFor(0,"",new string[12])=="","no key without one");
+        expect(LiveRules.KeyFor(9,"",keys)=="gem-key","an unknown saved provider is Gemini live");
+
+        var r=new Dictionary<string,object>{{"task","old text"},{"mode","drive"}};
+        LiveRules.AddLive(r,0,"",true,"gem-key");
+        var live=r["live"] as Dictionary<string,object>;
+        expect(live!=null && (string)live["provider"]=="gemini-live" && (bool)live["speak"] && !live.ContainsKey("model"),"live carries the provider and speak");
+        expect((string)r["live_key"]=="gem-key" && (string)r["task"]=="" && (string)r["mode"]=="drive","a live request has no task and keeps its mode");
+        LiveRules.AddLive(r,2,"gpt-x",false,"k");
+        live=(Dictionary<string,object>)r["live"];
+        expect((string)live["provider"]=="openai-realtime" && (string)live["model"]=="gpt-x" && !(bool)live["speak"],"a chosen model is sent");
+
+        var whole=new Dictionary<string,object>();
+        LiveRules.AddScope(whole,"",false,false);
+        expect(whole.ContainsKey("whole") && (bool)whole["whole"],"the whole desktop sends whole");
+        foreach(var c in new[]{Tuple.Create("1234-5678",false,false),Tuple.Create("display:2:0,0,10,10",false,false),Tuple.Create("",true,false),Tuple.Create("",false,true)}){
+            var other=new Dictionary<string,object>();
+            LiveRules.AddScope(other,c.Item1,c.Item2,c.Item3);
+            expect(!other.ContainsKey("whole"),"no whole for an app, a display, the demo or local commands: "+c);
+        }
+    }
+
+    // What is shared is asked once per service and kind of scope.
+    static void Shared(Action<bool,string> expect){
+        expect(LiveRules.ScopeKind("",MonitorMap.Prefix)==LiveRules.ScopeWhole,"no identity is the whole desktop");
+        expect(LiveRules.ScopeKind("display:2:0,0,1,1",MonitorMap.Prefix)==LiveRules.ScopeDisplay,"a display");
+        expect(LiveRules.ScopeKind("4312-1",MonitorMap.Prefix)==LiveRules.ScopeApp,"an app");
+        string a=LiveRules.SharedKey("OpenAI gpt-4.1-mini",LiveRules.ScopeWhole);
+        string b=LiveRules.SharedKey("OpenAI gpt-4.1-mini",LiveRules.ScopeApp);
+        string c=LiveRules.SharedKey("Anthropic claude",LiveRules.ScopeWhole);
+        string[] seen=null;
+        expect(!LiveRules.Seen(seen,a),"asked the first time");
+        seen=LiveRules.Remember(seen,a);
+        expect(LiveRules.Seen(seen,a),"not asked again for the same service and scope");
+        expect(!LiveRules.Seen(seen,b),"asked again for another kind of scope");
+        expect(!LiveRules.Seen(seen,c),"asked again for another service");
+        seen=LiveRules.Remember(seen,a);
+        expect(seen.Length==1,"remembered once");
+        seen=LiveRules.Remember(seen,c);
+        expect(seen.Length==2 && LiveRules.Seen(seen,c),"a second service is remembered too");
+        expect(LiveRules.SharedKey(" OpenAI X ","whole")==LiveRules.SharedKey("openai x","whole"),"the key ignores case and spaces");
+    }
+
+    // The pointer marker: physical pixels to DIPs on the display under the point.
+    static void Marker(Action<bool,string> expect){
+        var primary=new MonitorArea(new Box(0,0,1920,1080),new Box(0,0,1920,1080),new Box(0,0,1920,1040),1,1,true);
+        var left=new MonitorArea(new Box(-2880,0,2880,1620),new Box(-2880,0,2880,1620),new Box(-2880,0,2880,1580),1.5,1.5,false);
+        var all=new[]{primary,left};
+        var m=LiveRules.MarkerAt(all,960,540,24);
+        expect(m!=null && m.SameAs(new Box(948,528,24,24),0.01),"centred on a point of the primary display: "+m);
+        m=LiveRules.MarkerAt(all,-1440,810,24);
+        expect(m!=null && m.SameAs(new Box(-972,528,24,24),0.01),"a 150% display at a negative origin: "+m);
+        // A per-monitor aware view of a 150% primary: one DIP is 1.5 physical pixels.
+        var scaled=new MonitorArea(new Box(0,0,3000,2000),new Box(0,0,3000,2000),new Box(0,0,3000,1950),1.5,1.5,true);
+        m=LiveRules.MarkerAt(new[]{scaled},1500,1000,20);
+        expect(m!=null && m.SameAs(new Box(990,656.67,20,20),0.01),"150% primary: "+m);
+        expect(LiveRules.MarkerAt(all,5000,5000,24)==null,"no marker off every display");
+        expect(LiveRules.MarkerAt(all,Double.NaN,0,24)==null,"no marker for a bad point");
+    }
+
+    // The stuck-key guard: modifiers and buttons still down are released.
+    static void Keys(Action<bool,string> expect){
+        var down=new HashSet<int>{0xA0,0xA3,0x5B,StuckKeys.LButton,0x41};
+        var keys=StuckKeys.ToRelease(vk=>down.Contains(vk),false);
+        expect(keys.SequenceEqual(new[]{0xA0,0xA3,0x5B,StuckKeys.LButton}),"left Shift, right Ctrl, left Win and the left button, not A: "+String.Join(",",keys));
+        expect(StuckKeys.ToRelease(vk=>false,false).Count==0,"nothing down, nothing sent");
+        keys=StuckKeys.ToRelease(vk=>vk==StuckKeys.LButton,true);
+        expect(keys.SequenceEqual(new[]{StuckKeys.RButton}),"swapped buttons: the physical left is the logical right");
+        keys=StuckKeys.ToRelease(vk=>true,false);
+        expect(keys.Count==StuckKeys.Modifiers.Length+StuckKeys.Buttons.Length,"every modifier and button can be released");
+        expect(StuckKeys.Extended(0xA3) && StuckKeys.Extended(0x5B) && !StuckKeys.Extended(0xA0),"right Ctrl and Win go up as extended keys");
+        int data;
+        expect(StuckKeys.UpFlag(StuckKeys.LButton,out data)==4 && data==0,"left up");
+        expect(StuckKeys.UpFlag(StuckKeys.XButton2,out data)==0x100 && data==2,"X button 2 up");
+        expect(StuckKeys.IsButton(StuckKeys.MButton) && !StuckKeys.IsButton(0xA0),"buttons and keys are told apart");
+    }
+}

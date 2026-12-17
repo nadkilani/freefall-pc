@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+// The decisions behind Live voice, Drive and Whole desktop as plain functions:
+// no window, no device, no Windows call. Live.cs uses them; pc/check/live
+// builds this file with LiveAudio.cs and MonitorMap.cs for .NET 8 and checks
+// them on any OS, and Check_Live runs the same cases in the app.
+static class LiveRules {
+    // ---- Live providers (request field `live.provider`), as Settings lists them
+    public static readonly string[] Providers={"gemini-live","gemini-duplex","openai-realtime"};
+    public static readonly string[] ProviderNames={"Gemini live","Gemini full duplex","OpenAI realtime"};
+    // The model service (App.cs Vendors) whose saved key a provider can reuse: 3 Gemini, 1 OpenAI.
+    public static readonly int[] KeyVendor={3,3,1};
+
+    public static int ProviderIndex(int saved){return saved>=0 && saved<Providers.Length?saved:0;}
+    // The key a Live session sends as `live_key`: its own, else the saved key of
+    // the same company. "" when there is none.
+    public static string KeyFor(int provider,string ownKey,string[] vendorKeys){
+        if(!String.IsNullOrWhiteSpace(ownKey))return ownKey.Trim();
+        int v=KeyVendor[ProviderIndex(provider)];
+        return vendorKeys!=null && v<vendorKeys.Length && !String.IsNullOrWhiteSpace(vendorKeys[v])?vendorKeys[v].Trim():"";
+    }
+
+    // ---- the request
+    // A Live session: no task text, the `live` field and its key. The rest
+    // (mode, scope, model service) is the same request as a typed task.
+    public static void AddLive(Dictionary<string,object> request,int provider,string model,bool speak,string key){
+        var live=new Dictionary<string,object>{{"provider",Providers[ProviderIndex(provider)]},{"speak",speak}};
+        if(!String.IsNullOrWhiteSpace(model))live["model"]=model.Trim();
+        request["live"]=live;
+        request["live_key"]=key??"";
+        request["task"]="";
+    }
+    // The whole desktop is the scope entry with no app and no display (identity
+    // ""): `whole: true`. Not in the offline demo (a simulated screen) and not for
+    // local commands, which read one app.
+    public static void AddScope(Dictionary<string,object> request,string identity,bool demo,bool localCommands){
+        if(demo || localCommands || !String.IsNullOrEmpty(identity))return;
+        request["whole"]=true;
+    }
+
+    // ---- what is shared, asked once
+    // The dialog that says what is shared and with which service is shown once
+    // per model service and kind of scope, and remembered in Settings.
+    public const string ScopeWhole="whole", ScopeDisplay="display", ScopeApp="app";
+    public static string ScopeKind(string identity,string displayPrefix){
+        if(String.IsNullOrEmpty(identity))return ScopeWhole;
+        return identity.StartsWith(displayPrefix,StringComparison.Ordinal)?ScopeDisplay:ScopeApp;
+    }
+    // service: the model service and model ("openai gpt-4.1-mini"), or a Live provider.
+    public static string SharedKey(string service,string scopeKind){return (service??"").Trim().ToLowerInvariant()+"|"+scopeKind;}
+    public static bool Seen(string[] seen,string key){return seen!=null && seen.Contains(key,StringComparer.Ordinal);}
+    public static string[] Remember(string[] seen,string key){
+        var list=(seen??new string[0]).Where(s=>!String.IsNullOrEmpty(s)).ToList();
+        if(!list.Contains(key,StringComparer.Ordinal))list.Add(key);
+        return list.ToArray();
+    }
+
+    // ---- the microphone while the reply plays
+    // Muted: nothing is sent. Headphones: full duplex, the person can talk over
+    // the reply. Otherwise speakers: the microphone would hear the reply, so
+    // nothing is sent while it plays (and for a short tail after it).
+    public static bool SendMicrophone(bool muted,bool headphones,bool replyPlaying){
+        return !muted && (headphones || !replyPlaying);
+    }
+    // What the companion says while a Live session runs.
+    public static string MicState(bool microphoneOpen,bool muted){
+        return muted?"Muted":microphoneOpen?"Live \u00B7 mic on":"Live";
+    }
+
+    // ---- the pointer marker (`cursor {x, y, state}` in physical pixels)
+    // Where the marker window goes, in DIPs: a square of `size` DIPs centred
+    // on the point, through the display that shows the point. Null when no
+    // display shows it.
+    public static Box MarkerAt(MonitorArea[] all,double x,double y,double size){
+        var on=MonitorMap.Holding(all,new Box(x,y,0,0));
+        if(on==null)return null;
+        double cx=MonitorMap.DipX(on,x), cy=MonitorMap.DipY(on,y);
+        return new Box(cx-size/2,cy-size/2,size,size);
+    }
+}
+
+// The stuck-key guard: what to release when a Drive or Live worker ends. The
+// native client releases what it holds on Esc twice, takeover and exit, but a
+// killed process cannot, so the app sends the key-up for any modifier or
+// mouse button Windows still reports down.
+static class StuckKeys {
+    public const int LButton=0x01, RButton=0x02, MButton=0x04, XButton1=0x05, XButton2=0x06;
+    public static readonly int[] Modifiers={0xA0,0xA1,0xA2,0xA3,0xA4,0xA5,0x5B,0x5C};   // L/R Shift, Ctrl, Alt, Win
+    public static readonly int[] Buttons={LButton,RButton,MButton,XButton1,XButton2};
+    // Keys whose up must carry the extended flag: right Ctrl, right Alt, both Win keys.
+    public static bool Extended(int vk){return vk==0xA3 || vk==0xA5 || vk==0x5B || vk==0x5C;}
+
+    // Every modifier and button that `down` reports down, modifiers first.
+    // GetAsyncKeyState reads the physical mouse buttons; with the buttons
+    // swapped in Windows the physical left is the logical right, so the up
+    // sent is for the logical button.
+    public static List<int> ToRelease(Func<int,bool> down,bool swapped){
+        var keys=new List<int>();
+        foreach(int vk in Modifiers)if(down(vk))keys.Add(vk);
+        foreach(int vk in Buttons)if(down(vk))keys.Add(swapped && vk==LButton?RButton:swapped && vk==RButton?LButton:vk);
+        return keys;
+    }
+    public static bool IsButton(int vk){return Buttons.Contains(vk);}
+    // MOUSEEVENTF_*UP for a button, and its mouseData (the X button number).
+    public static int UpFlag(int vk,out int data){
+        data=0;
+        switch(vk){
+            case LButton:return 0x0004;
+            case RButton:return 0x0010;
+            case MButton:return 0x0040;
+            case XButton1:data=1;return 0x0100;
+            case XButton2:data=2;return 0x0100;
+        }
+        return 0;
+    }
+}
