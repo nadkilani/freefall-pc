@@ -193,3 +193,13 @@ def test_stack_uses_free_space_instead_of_clamping_onto_another_answer(geometry)
     near(out[2], [668, 0, 320, 58])
     assert out[3] is None
     near(out[4], first)
+
+
+def test_full_right_column_uses_the_left_before_closing_a_card(geometry):
+    stack = ("stack", 400, 20, 400, 300, 0, 0, 1280, 400, 320, 58, 12)
+    right = [812, 0, 320, 400]
+    out = geometry((*stack, *right), (*stack, *right, 68, 20, 320, 58),
+                   (*stack, *right, 68, 0, 320, 400))
+    near(out[0], [68, 20, 320, 58])
+    near(out[1], [68, 90, 320, 58])
+    assert out[2] is None

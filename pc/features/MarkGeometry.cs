@@ -101,16 +101,26 @@ static class MarkGeometry {
     // Find a free run in the column. Clamping a second card to the bottom
     // can cover an earlier answer. Try space above the anchor before eviction.
     public static Box StackBeside(Box window,Box work,double w,double h,double gap,IEnumerable<Box> occupied){
+        if(work==null)return null;
         var first=Beside(window,work,w,h,work.Y,gap);
         if(first==null || h>work.H || w>work.W)return null;
+        var cards=occupied.ToArray();
+        var place=FreeRow(first,work,gap,cards);
+        if(place!=null)return place;
+        double left=window.X-gap-w;
+        if(first.X<window.Right || left<work.X)return null;
+        return FreeRow(new Box(left,first.Y,w,h),work,gap,cards);
+    }
+
+    static Box FreeRow(Box first,Box work,double gap,Box[] occupied){
         var rows=occupied.Where(r=>r.X<first.Right && first.X<r.Right).OrderBy(r=>r.Y).ToArray();
         foreach(var start in new[]{first.Y,work.Y}){
             double y=start;
             foreach(var row in rows){
-                if(y+h+gap<=row.Y)break;
+                if(y+first.H+gap<=row.Y)break;
                 y=Math.Max(y,row.Bottom+gap);
             }
-            if(y+h<=work.Bottom)return new Box(first.X,y,w,h);
+            if(y+first.H<=work.Bottom)return new Box(first.X,y,first.W,first.H);
         }
         return null;
     }
