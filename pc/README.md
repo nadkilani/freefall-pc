@@ -107,7 +107,9 @@ Choose one app and try **list controls**. Use **find controls save** to narrow t
 
 If you ask for “the Add star button” or mistype “Add tsar”, Jump Master can suggest **Add star**. A close match never clicks or points on its own, even in Drive.
 
-With an empty draft, choose a result to prepare a “Show me” request in Guide. Review it and press Run to look up the name again. If Guide finds a single eligible control, **Review step** lets you approve one action in Background. Search results clear after one minute, on the next task or when you switch apps. The list uses accessibility names, which can include private text. It skips unnamed and ambiguous controls and never reads a field value for the list.
+Choose a name to draft a “Show me” request. For an immediate lookup, choose **Point** or press **Ctrl + 1** through **Ctrl + 5** in the empty task box. Jump Master switches to Guide and finds the control again without clicking. If Guide finds a single eligible control, **Review step** lets you approve one action in Background from the main window or expanded companion.
+
+Search results clear after one minute, on the next task or when you switch apps. The list uses accessibility names, which can include private text. It skips unnamed and ambiguous controls and never reads a field value for the list.
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Jump Master’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.
 

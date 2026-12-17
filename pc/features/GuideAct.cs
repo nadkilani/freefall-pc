@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Threading;
 
 // From a Guide pointer to one confirmed step (issue 9). While a Guide task runs in
@@ -34,16 +35,30 @@ partial class Desktop {
     FrameworkElement guideActCard;
     readonly DispatcherTimer guideActWatch=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(150)};
 
-    void Init_GuideAct(){
-        guideActFacts=Ui.FactLine();
-        var row=new DockPanel();
-        reviewGuideStep=Ui.Secondary("Review step","Review one action before allowing it",async delegate{
+    Button ReviewStepButton(){
+        return Ui.Secondary("Review step","Review one action before allowing it",async delegate{
             if(!String.IsNullOrWhiteSpace(Prompt.Text)){Add("Jump Master","Finish or clear your draft before reviewing the step.");return;}
             await Run(reviewPointer:true);
         });
+    }
+
+    void Init_GuideAct(){
+        guideActFacts=Ui.FactLine();
+        var row=new DockPanel();
+        reviewGuideStep=ReviewStepButton();
         DockPanel.SetDock(reviewGuideStep,Dock.Right);row.Children.Add(reviewGuideStep);row.Children.Add(guideActFacts);
         guideActCard=Ui.Card(row);guideActCard.Visibility=Visibility.Collapsed;
         AddDashboardCard(540,delegate{return guideActCard;});
+        AddCompanionCard(540,delegate{
+            var quick=ReviewStepButton();
+            quick.SetBinding(FrameworkElement.VisibilityProperty,new Binding("Visibility"){Source=reviewGuideStep});
+            var facts=Ui.FactLine();
+            facts.SetBinding(TextBlock.TextProperty,new Binding("Text"){Source=guideActFacts});
+            var compact=new DockPanel();
+            DockPanel.SetDock(quick,Dock.Right);compact.Children.Add(quick);compact.Children.Add(facts);
+            compact.SetBinding(FrameworkElement.VisibilityProperty,new Binding("Visibility"){Source=guideActCard});
+            return compact;
+        });
 
         On("guide_target",e=>{
             if(!Busy || mode!=1 || guideActRun!=null)return;
