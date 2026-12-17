@@ -230,7 +230,7 @@ Less text, fewer boxes:
 
 Honesty:
 
-- A sample looks like a sample. Every row of a demo task carries "Simulated" in its figure slot, and the status line says "Running offline demo".
+- A sample looks like a sample. A demo task is marked "Simulated" once, in the figure slot of its Task row, and the status line says "Running offline demo".
 - Planned steps are `InkSoft`; steps that ran are `Ink`. A time or count appears only when the worker reports one.
 - Unknown is never shown as zero or as done. Leave a value out, or say it is unknown.
 - What is shared is said in words: "Nothing shared" when nothing is.

@@ -152,7 +152,8 @@ These are rules, not style.
   line says "Nothing shared".
 - A plan looks like a plan and a done step looks done. Planned steps are `InkSoft`;
   a step that ran is `Ink` with its time.
-- The practice screen is marked as practice on every line it produces. It never reads
+- A practice run is marked once per task, on the task's own row ("Simulated"), and the
+  fact line names the simulated screen. A fact appears once per screen. It never reads
   as a real app.
 - An estimate looks like one: "about 20 s", never "20 s". Unknown is "not known", never
   0 and never a tick.
@@ -225,8 +226,11 @@ ring, light and dark with the Windows setting.
   moved toward `Ink` until it reads at 4.5 to 1; its fallback is `#4CC2FF` / `#005FB8`.
 - The shared-window edge is not drawn by the desktop app; the status line names the app.
 - The microphone while listening shows a `Line` wash, not a colour: listening is not sharing.
-- Every row of a demo task carries "Simulated" in its figure slot; the worker reports no
-  step times, so no other row has a figure.
+- A demo task is marked "Simulated" once, in the figure slot of its Task row (changed the
+  same day from every row after the first render: a fact appears once per screen). The
+  worker reports no step times, so no other row has a figure.
+- Settings rules: a rule sits only above a row with no border of its own (the check
+  boxes); rows holding a bordered field are separated by space, so no rule sits under a border.
 - Menu items in a radius-8 menu have no radius of their own, so no radius sits inside one.
 
 **17 December 2026. Direction.** Recommended: Checklist (section 1), with an amber

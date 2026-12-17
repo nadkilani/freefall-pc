@@ -68,9 +68,9 @@ partial class Desktop {
 
         Button accept;
         var review=Approval("Find where this document is saved",Ui.Facts("Background","notepad · 4312","OpenAI gpt-4.1-mini"),
-            "OpenAI (gpt-4.1-mini) will receive your task and the visible windows and controls of notepad · 4312.\n\n"+
+            "OpenAI will receive your task and the visible windows and controls of this app.\n\n"+
             "Freefall will click and type in this app for this task only. Steps that need a separate approval are blocked.\n\n"+
-            "To stop, press Esc twice or use Stop. Esc may not work while an administrator window is in front.","Share and act in notepad",out accept);
+            "To stop, press Esc twice or use Stop. Esc may not work over an administrator window.","Share and act in notepad",out accept);
         review.Show();
         await Settle();
         Look("approval",review,0,true);
