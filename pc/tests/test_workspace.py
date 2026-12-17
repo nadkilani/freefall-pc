@@ -204,6 +204,31 @@ def test_refuses_hardlinks_and_unsupported_or_binary_files(tmp_path):
     """)
 
 
+def test_save_copy_writes_utf8_once_and_preserves_a_competing_file(tmp_path):
+    run_checks(tmp_path, r"""
+        var path=Path.Combine(folder,"report.md");
+        var text="First line\r\nR\u00e9sum\u00e9\n"+new string('\u4e2d',10000);
+        LocalText.SaveCopy(path,text);
+        Expect(LocalText.Decode(LocalText.Read(path))==text);
+        Expect(File.ReadAllBytes(path).SequenceEqual(System.Text.Encoding.UTF8.GetBytes(text)));
+        var raced=Path.Combine(folder,"raced.txt");
+        LocalText.ValidatePath(raced,true);
+        File.WriteAllText(raced,"another editor");
+        foreach(var existing in new[]{raced,path}){
+            try{LocalText.SaveCopy(existing,"overwrite");Expect(false);}catch(IOException){}
+        }
+        Expect(File.ReadAllText(raced)=="another editor" && File.ReadAllText(path)==text);
+        var untouched=Path.Combine(folder,"empty.txt");
+        foreach(var bad in new[]{"","  ","a\0b",new string('a',32001)}){
+            try{LocalText.SaveCopy(untouched,bad);Expect(false);}catch(IOException){}
+            Expect(!File.Exists(untouched));
+        }
+        var wrong=Path.Combine(folder,"wrong.exe");
+        try{LocalText.SaveCopy(wrong,"sample");Expect(false);}catch(IOException){}
+        Expect(!File.Exists(wrong));
+    """)
+
+
 def test_disk_failure_blocks_the_write_and_interruption_preserves_recovery_text(tmp_path):
     run_checks(tmp_path, """
         var name=Path.Combine(folder,"report.txt");

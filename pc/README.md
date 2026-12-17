@@ -280,6 +280,8 @@ Saved notes, revisions and recipes share a Windows-account-encrypted file at `%L
 
 Under Workspace, choose **Files**. **Read into draft** reads a selected local UTF-8 .txt or .md file of up to 32,000 characters. To update an existing file, choose **Update from draft**, select the destination, inspect both versions and confirm. No Save note operation writes to a source file.
 
+**Save as copy** creates a new UTF-8 .txt or .md file from the current draft. Review the path and text, then choose **Create file**. This copy is plain text outside the encrypted workspace. It cannot replace an existing file and uses no checkpoint slot. The draft remains open with its previous save status. If writing is interrupted, check the destination for an incomplete file.
+
 The app takes an exclusive handle and checks the bytes against the preview. It stores a Windows-encrypted checkpoint before writing through that same handle. This is an in-place write. A power loss can leave a partial file. Keep separate backups. If the bytes no longer match, use **Open original as draft** to inspect and recover earlier text. **Preview restore** requires an exact match and creates another checkpoint. Recovery of the original is byte for byte. History holds up to 20 changes within the shared storage limit. Each stored change includes the path and both versions. **Clear file history** clears all checkpoints without altering any external files. Removing a note does not clear file history.
 
 Use ordinary files on a fixed local drive. The workspace refuses multiple hard links, reparse points, alternate streams and unsupported formats. A local folder can still sync through other software. Close other editors and check that you trust the destination folder.

@@ -110,6 +110,19 @@ static class LocalText {
     public static byte[] Read(string path,out string id){
         using(var f=Open(path,false)){id=Identity(f,path);var b=Bytes(f);Decode(b);return b;}
     }
+    public static void SaveCopy(string path,string text){
+        if(String.IsNullOrWhiteSpace(text) || text.Length>32000 || text.Contains("\0"))throw new IOException();
+        var bytes=Utf8.GetBytes(text);
+        ValidatePath(path,true);
+        // CreateNew also refuses a file that appeared during the preview.
+        // Verify the opened handle before writing and read back through it.
+        using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
+            Identity(file,path);
+            file.Write(bytes,0,bytes.Length);
+            file.Flush(true);
+            if(!Bytes(file).SequenceEqual(bytes))throw new IOException();
+        }
+    }
     public static string Decode(byte[] data){
         if(data.Length>MaxBytes)throw new IOException();
         int start=data.Take(3).SequenceEqual(Bom)?3:0;
