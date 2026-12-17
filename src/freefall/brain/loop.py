@@ -18,7 +18,7 @@ from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable, Protocol, TextIO
 
 from ..act.events import HeldState, OSEvent
-from ..act.executor import ExecResult
+from ..act.executor import ExecResult, type_refusal
 from ..act.focus import FrontApp, bring_to_front
 from ..act.mapping import Mapping
 from ..clock import ActionTiming, SessionClock
@@ -732,7 +732,13 @@ class Brain:
         Background and Private Drive: True for system shortcuts (and in Private
         Drive, screenshot chords) — including chords formed with held keys —
         and the rest of their turn, but never for the move back and release
-        that let go of held input."""
+        that let go of held input. After a refusal skips the rest of a turn,
+        a release that lets go of something still runs, so a `hold shift`
+        before the refused line is not left down into the next turn. A `type`
+        line longer than the input backend takes is refused too
+        (`_type_too_long`), with the rest of its turn."""
+        if self._refused_turn and not self.cfg.guide and self._lets_go(cmd):
+            return False
         held = self.gate.held_keys()
         if (
             self.cfg.background
@@ -746,7 +752,25 @@ class Brain:
             and (self._refused_turn or private_drive_shortcut(cmd, self.cfg.platform, held=held))
         ):
             return True
+        if not self.cfg.guide and not self._releasing and (self._refused_turn or self._type_too_long(cmd)):
+            return True  # a type line too long for this backend, and the rest of its turn
         return self.cfg.guide and cmd.verb not in GUIDE_VERBS
+
+    def _lets_go(self, cmd: Command) -> bool:
+        """A release that lets go of something: any key, or the mouse while it is held."""
+        if cmd.verb != "release":
+            return False
+        return cmd.args.get("key") != "mouse" or self._held_at is not None or self.gate.mouse_held()
+
+    def _type_too_long(self, cmd: Command) -> str | None:
+        """The refusal for a `type` line longer than the input backend types in
+        one line (the Python Windows backend's `max_type_chars`), else None.
+        Refused here, not by the executor, so the run goes on and the model
+        splits the text."""
+        limit = getattr(getattr(self.executor, "backend", None), "max_type_chars", None)
+        if cmd.verb != "type" or limit is None:
+            return None
+        return type_refusal(len(cmd.args.get("text", "")), limit)
 
     def _not_run(self, cmd: Command) -> None:
         """A line that did not run (refused, skipped, denied or failed) was
@@ -766,6 +790,14 @@ class Brain:
                 self.confirmed.append(f"{cmd.as_written} (skipped: an earlier line was refused)")
             else:
                 self._refused_turn = True
+                if (why := self._type_too_long(cmd)) is not None:
+                    n = len(cmd.args.get("text", ""))
+                    self.confirmed.append(f"type ({n} characters) (refused: too long for one type line)")
+                    self.feedback.append(f"{why} The rest of that turn was skipped.")
+                    self.print(f"  REFUSED type of {n} characters: too long for one type line")
+                    self._log("type_too_long", chars=n)
+                    self._finish_timing(timing)
+                    return
                 if self.cfg.private_drive:
                     self.confirmed.append(f"{cmd.as_written} (refused: private mode)")
                     if resolve_platform(self.cfg.platform) == "macos":
