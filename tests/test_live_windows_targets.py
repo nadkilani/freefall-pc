@@ -63,5 +63,8 @@ def test_ordinals_count_windows_rows_in_reading_order():
 
 
 def test_mac_roles_match_as_before():
-    cands = [dict(role="AXButton", title="Send", x=0, y=0, w=80, h=24), dict(role="AXStaticText", title="Send", x=0, y=40, w=80, h=24)]
+    cands = [
+        dict(role="AXButton", title="Send", x=0, y=0, w=80, h=24),
+        dict(role="AXStaticText", title="Send", x=0, y=40, w=80, h=24),
+    ]
     assert match_ax("send button", cands)[0]["role"] == "AXButton"
