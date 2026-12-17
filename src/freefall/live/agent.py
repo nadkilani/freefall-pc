@@ -33,7 +33,17 @@ from ..decide.base import Question
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from . import resolve
-from .resolve import Found, Resolver, by_role_and_name, centre, confirm, confirm_same, rect_of, role_and_name
+from .resolve import (
+    Found,
+    Resolver,
+    by_role_and_name,
+    centre,
+    confirm,
+    confirm_same,
+    pick_item,
+    rect_of,
+    role_and_name,
+)
 from ..brain.prompt import named
 from ..platforms import resolve_platform
 
@@ -78,7 +88,9 @@ This is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.
 # scrolled out of view.
 OUT_OF_VIEW_LINE = (
     'A list line marked out of view (#57 row "Zebra settings" (below, out of view)) is in the app but scrolled away: '
-    "click it by its number like any other line, and it is scrolled into view first.\n"
+    "click it by its number like any other line, and it is scrolled into view first. "
+    'A file or row the user names that is not in the list can still be clicked or opened by name, click @"name" '
+    'or double @"name": it is looked for in the part of the list that is scrolled away.\n'
 )
 
 # Which link "the link" is. With resolve.LIST_PAGE_MARK on the list says which
@@ -663,6 +675,10 @@ class LiveAgent:
         # Out-of-view entries scrolled into view, and reveals that failed.
         self.reveals = 0
         self.reveals_failed = 0
+        # Targets looked for by name in the app's lists (LIST_OUT_OF_VIEW),
+        # and those found there and scrolled into view.
+        self.item_lookups = 0
+        self.items_found = 0
         # One user utterance counts as one input, however many transcript
         # pieces it arrives in (some arrive after the tool call it caused).
         self._utterance_open = False
@@ -1344,25 +1360,80 @@ class LiveAgent:
         error says so and nothing is clicked."""
         r = self.resolver
         side = c.get("side", "")
-        if getattr(self.s, "mode", None) not in ("drive", "background"):
+        if not self._scrolls():
             return None, f"{label} is out of view ({side}) and nothing scrolls in this mode; nothing was clicked"
-        before = self.s.ring.newest()
-        seq = before.seq if before is not None else -1
+        seq = self._frame_seq()
         answer = await r.reveal(c)
+        f, why = await self._scrolled_to(answer, label, "list+reveal", t0, seq)
+        if f is None:
+            self.reveals_failed += 1
+            return None, f"{label} is out of view ({side}) and could not be scrolled into view: {why}"
+        self.reveals += 1
+        self._timed(f)
+        return f, None
+
+    def _scrolls(self) -> bool:
+        """Whether this mode may scroll the app to show an element."""
+        return getattr(self.s, "mode", None) in ("drive", "background")
+
+    def _frame_seq(self) -> int:
+        before = self.s.ring.newest()
+        return before.seq if before is not None else -1
+
+    async def _scrolled_to(self, answer, label: str, via: str, t0: float, seq: int) -> tuple[Found | None, str]:
+        """Where an element the client scrolled into view is (its answer's
+        `revealed`), on a frame of the screen after the scroll; else None
+        and why not (its `reveal_error`)."""
         shown = getattr(answer, "revealed", None) if answer is not None else None
         rect = rect_of(shown) if isinstance(shown, dict) else None
         if rect is None:
-            why = getattr(answer, "reveal_error", None) or "the app did not answer"
-            self.reveals_failed += 1
-            return None, f"{label} is out of view ({side}) and could not be scrolled into view: {why}"
+            return None, getattr(answer, "reveal_error", None) or "the app did not answer"
         # The click is placed on a frame of the screen after the scroll.
         await self.s.ring.wait_for(lambda f: f.seq > seq, REVEAL_FRAME_WAIT_S)
         x, y = centre(shown)
-        r.stats["list"] += 1
-        self.reveals += 1
-        f = Found(x, y, label, "list+reveal", (time.perf_counter() - t0) * 1000, 1.0, shown.get("role", ""), rect)
-        self._timed(f)
-        return f, None
+        self.resolver.stats["list"] += 1
+        return Found(x, y, label, via, (time.perf_counter() - t0) * 1000, 1.0, shown.get("role", ""), rect), ""
+
+    async def _in_lists(self, target: str, weak: dict | None) -> Found | None:
+        """Look for `target`, a row the screen does not hold (or holds only
+        in part: `weak`), in the app's lists that make their rows only when
+        scrolled to (LIST_OUT_OF_VIEW, a click). The client asks them for
+        the exact name first; when none has it, it answers the names of
+        their items, the one the target means is chosen here (pick_item),
+        and asked for by that name. Found and scrolled into view: where it
+        is now. Found and not shown: a Found with `error` (nothing is
+        clicked). Not there, or a client that does not know the question:
+        None, and the resolver goes on as without it."""
+        r = self.resolver
+        t0 = time.perf_counter()
+        rn = role_and_name(target)
+        name = (rn[1] if rn else target).strip()
+        if not name:
+            return None
+        self.item_lookups += 1
+        seq = self._frame_seq()
+        answer = await r.find_item(name)
+        if answer is not None and answer.revealed is None and answer.item_names is not None:
+            names = [n for n in answer.item_names if n != name]
+            chosen = pick_item(name, names)
+            if chosen is None and weak is not None and element_name(weak) in names:
+                # The row that shows is one of many in its list that fit as
+                # well: clicking it would be a guess.
+                why = f"could not find {target!r} on screen or in the app's list"
+                return Found(-1, -1, name, "list+find", (time.perf_counter() - t0) * 1000, error=why)
+            if chosen is None or (weak is not None and element_name(weak) == chosen):
+                return None  # no row fits better than what shows
+            name = chosen
+            answer = await r.find_item(name)
+        if answer is None or (answer.revealed is None and (answer.item_names is not None or not answer.reveal_error)):
+            return None
+        label = f"row {quote(name[:60])}"
+        f, why = await self._scrolled_to(answer, label, "list+find", t0, seq)
+        if f is None:
+            why = f"{label} could not be brought into view from the app's list: {why}"
+            return Found(-1, -1, label, "list+find", (time.perf_counter() - t0) * 1000, error=why)
+        self.items_found += 1
+        return f
 
     async def _described(self, desc: str, reveal: bool = False) -> tuple[Found | None, str | None]:
         """@"description": a list number written in quotes, an exact role and
@@ -1391,9 +1462,14 @@ class LiveAgent:
                 self._timed(f)
                 return f, None
         t0 = time.perf_counter()
-        f = await r.find(desc)
+        # A click on a row that is not on screen nor listed out of view is
+        # also looked for in the part of the app's lists scrolled away.
+        virtual = self._in_lists if reveal and r.finds_items and self._scrolls() else None
+        f = await r.find(desc, virtual=virtual)
         if f is None:
             return None, f"could not find {desc!r} on screen"
+        if f.error is not None:
+            return None, f.error
         if f.hidden is not None:
             return await self._hidden_target(f.hidden, f.label, reveal, t0)
         self._timed(f)

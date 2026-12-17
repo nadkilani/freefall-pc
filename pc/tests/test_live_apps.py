@@ -561,3 +561,49 @@ def test_the_off_pass_check_and_the_list_times_against_it(monkeypatch):
     rows = {r[0]: r[4] for r in report.rows if r[1] == "list_ms_vs_off"}
     assert rows == {"chrome_oov": "page_in_list on=1100 off=900; click_seen on=350 off=300",
                     "explorer_oov": "files_listed on=700 off=n/a"}
+
+
+def test_a_named_click_reports_found_and_whether_the_row_shows_selected_never_failing(tmp_path):
+    files = [dict(role="row", title=f"jm-file-{i:03d}.txt", x=0, y=30 * i, w=90, h=24) for i in range(130, 150)]
+    status = dict(role="text", title="1 item selected", x=0, y=800, w=90, h=20)
+
+    class Explorer(FakeWorker):
+        def __init__(self, ok):
+            super().__init__()
+            self.ok, self.acts, self.lists = ok, [], [listed(files[:3])]
+
+        def act(self, lines, wait_s=10.0, result_s=20.0):
+            self.acts.append(lines)
+            if not self.ok:
+                return dict(ok=False, lines=lines, ms=1600, index=1, result_t=None,
+                            reason="could not find 'jm-file-140.txt' on screen")
+            self.lists.append(listed([*files, status]))
+            return dict(ok=True, lines=lines, ms=900, index=1, result_t=time.monotonic(), result="done", reason="")
+
+        def wait_list(self, test, after=0, timeout=10.0):
+            for text in self.lists[after:]:
+                if test(text):
+                    return len(self.lists) - 1, time.monotonic(), text
+            return None
+
+        def newest_list(self, after=0):
+            return self.lists[-1]
+
+    report = lat.Report(lambda _: None)
+    worker = Explorer(ok=True)
+    case = lat.Case("explorer_oov", report, worker, timeout=60, lists_dir=tmp_path)
+    lat.named_click(case, "named_click", "jm-file-140.txt", "jm-file-140.txt")
+    assert worker.acts == [['click @"jm-file-140.txt"']]
+    assert [r[1:4] for r in report.rows] == [("named_click", True, 900), ("named_click_seen", True, report.rows[1][3])]
+    assert "found=yes" in report.rows[0][4] and "in view and selected" in report.rows[1][4]
+
+    report = lat.Report(lambda _: None)
+    case = lat.Case("explorer_oov", report, Explorer(ok=False), timeout=60, lists_dir=tmp_path)
+    lat.named_click(case, "partial_name_click", "file 075", "jm-file-075.txt")
+    assert [(r[1], r[2]) for r in report.rows] == [("partial_name_click", True)]
+    assert "found=no" in report.rows[0][4] and "could not find" in report.rows[0][4]
+
+    report = lat.Report(lambda _: None)
+    case = lat.Case("explorer_oov", report, Explorer(ok=True), timeout=5, lists_dir=tmp_path)
+    lat.named_click(case, "named_click", "x", "x")
+    assert report.rows[-1][1:3] == ("named_click", True) and "skipped" in report.rows[-1][4]

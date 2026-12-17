@@ -291,6 +291,8 @@ pub struct AxResult {
     pub revealed: Option<Box<AxElement>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reveal_error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_names: Option<Vec<String>>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

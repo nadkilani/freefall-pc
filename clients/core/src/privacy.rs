@@ -320,39 +320,71 @@ const OUT_OF_VIEW_ROLES: [&str; 10] = [
 /// size, never numbered and never a value: they are listed for a click by
 /// name, which scrolls them into view first. At most [`MAX_OUT_OF_VIEW`].
 pub fn out_of_view_table(found: &[crate::backend::OutOfView], binding: TargetBinding) -> Vec<AxElement> {
-    let named = |s: &Option<String>| s.as_deref().is_some_and(|t| !t.trim().is_empty());
     found
         .iter()
-        .filter(|o| {
-            let n = &o.node;
-            !n.secure
-                && n.owner == Some(binding)
-                && OUT_OF_VIEW_ROLES.contains(&n.role.as_str())
-                && n.rect[2] > 0
-                && n.rect[3] > 0
-                && (named(&n.title) || named(&n.label))
-        })
+        .filter(|o| o.node.rect[2] > 0 && o.node.rect[3] > 0 && listable(&o.node, binding))
         .take(MAX_OUT_OF_VIEW)
-        .map(|o| {
-            let n = &o.node;
-            AxElement {
-                n: None,
-                role: n.role.clone(),
-                title: n.title.clone(),
-                label: n.label.clone(),
-                placeholder: n.placeholder.clone(),
-                id: n.id.clone(),
-                value: None,
-                enabled: (!n.enabled).then_some(false),
-                layer: None,
-                dialog: None,
-                side: Some(o.side.to_string()),
-                x: n.rect[0],
-                y: n.rect[1],
-                w: n.rect[2],
-                h: n.rect[3],
-            }
-        })
+        .map(|o| unlisted(&o.node, Some(o.side)))
+        .collect()
+}
+
+/// A named control of `binding` a click may scroll to: never a secure
+/// field, never another process's.
+fn listable(n: &AxNode, binding: TargetBinding) -> bool {
+    let named = |s: &Option<String>| s.as_deref().is_some_and(|t| !t.trim().is_empty());
+    !n.secure
+        && n.owner == Some(binding)
+        && OUT_OF_VIEW_ROLES.contains(&n.role.as_str())
+        && (named(&n.title) || named(&n.label))
+}
+
+/// A node as an unnumbered element with no value.
+fn unlisted(n: &AxNode, side: Option<&str>) -> AxElement {
+    AxElement {
+        n: None,
+        role: n.role.clone(),
+        title: n.title.clone(),
+        label: n.label.clone(),
+        placeholder: n.placeholder.clone(),
+        id: n.id.clone(),
+        value: None,
+        enabled: (!n.enabled).then_some(false),
+        layer: None,
+        dialog: None,
+        side: side.map(str::to_string),
+        x: n.rect[0],
+        y: n.rect[1],
+        w: n.rect[2],
+        h: n.rect[3],
+    }
+}
+
+/// Most item names an `ax.result` gives for `find_item`, and the longest
+/// name given: a longer one is left out, never cut, so a name the brain
+/// asks for again is always the item's whole name.
+pub const MAX_ITEM_NAMES: usize = 2000;
+pub const MAX_ITEM_NAME_CHARS: usize = 200;
+
+/// The item an `ax.query` `find_item` found in a list, as the element a
+/// reveal scrolls to, with the rules of [`out_of_view_table`]: only
+/// `binding`'s, never a secure field, only a named control. Its rectangle
+/// may still be empty or off the frame: the reveal reads it again.
+pub fn found_item(n: &AxNode, binding: TargetBinding) -> Option<AxElement> {
+    listable(n, binding).then(|| unlisted(n, None))
+}
+
+/// The `item_names` of an `ax.result`: names the backend walked in the
+/// app's own lists (it reads no password item and no other process's),
+/// trimmed, each once, in list order, none longer than
+/// [`MAX_ITEM_NAME_CHARS`], at most [`MAX_ITEM_NAMES`].
+pub fn item_names(walked: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    walked
+        .into_iter()
+        .map(|n| n.trim().to_string())
+        .filter(|n| !n.is_empty() && n.chars().count() <= MAX_ITEM_NAME_CHARS && !n.chars().any(char::is_control))
+        .filter(|n| seen.insert(n.clone()))
+        .take(MAX_ITEM_NAMES)
         .collect()
 }
 

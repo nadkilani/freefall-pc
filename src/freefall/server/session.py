@@ -40,7 +40,7 @@ from ..safety import egress
 from ..safety.gate import TypedLine
 from ..tasks import TaskStore
 from ..tasks.routines import Recording
-from ..elements import ElementStore, ax_answer
+from ..elements import MAX_ITEM_NAMES, ElementStore, ax_answer
 from ..types import Frame
 from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
 from . import routines
@@ -241,6 +241,10 @@ LIVE_TOOL_STOP_WAIT_S = 2.0
 # An ax.query that scrolls an element into view: two reads of the app and a
 # few scroll steps the client waits on (its REVEAL_TRIES and REVEAL_SETTLE).
 REVEAL_WAIT_S = 4.0
+# An ax.query that looks for an item by name in the app's virtualized lists:
+# a reveal, after a walk of the lists' item names the client stops at about
+# 1.5 s (its ITEM_WALK_TIME) when no item has the name.
+FIND_ITEM_WAIT_S = 6.0
 
 # Longest push to talk transcribed (24 kHz PCM16 in the buffer); also DeepSeek's cap.
 MAX_TALK_S = 120
@@ -1481,6 +1485,7 @@ class Session:
                     # Asked only with LIST_OUT_OF_VIEW on (live/resolve.py).
                     ax_out_of_view=functools.partial(self.ax_query, out_of_view=True) if ax else None,
                     ax_reveal=self.ax_reveal if ax else None,
+                    ax_find_item=self.ax_find_item if ax else None,
                 )
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak)
                 await agent.start()
@@ -1554,6 +1559,27 @@ class Session:
         answer.revealed = revealed if isinstance(revealed, dict) else None
         why = reply.get("reveal_error")
         answer.reveal_error = why if isinstance(why, str) else (None if answer.revealed else "no answer")
+        return answer
+
+    async def ax_find_item(self, name: str):
+        """Have the client look for an item named exactly `name` in the app's
+        lists that make their items only when scrolled to (ax.query
+        `find_item`), and scroll it into view. The answer as ax_reveal gives
+        it; `item_names` set (the names of the lists' items) when no list
+        has that name, None when the item was found or the client does not
+        know the question. None when the client did not answer in time."""
+        key = "ax_" + uuid.uuid4().hex
+        reply = await self.request(key, "ax.query", FIND_ITEM_WAIT_S, query_id=key, out_of_view=True, find_item=name)
+        answer = self._ax_reply(reply)
+        if answer is None:
+            return None
+        revealed = reply.get("revealed")
+        answer.revealed = revealed if isinstance(revealed, dict) else None
+        why = reply.get("reveal_error")
+        answer.reveal_error = why if isinstance(why, str) else None
+        names = reply.get("item_names")
+        if isinstance(names, list):
+            answer.item_names = tuple(n for n in names[:MAX_ITEM_NAMES] if isinstance(n, str) and n.strip())
         return answer
 
     def _ax_reply(self, reply):

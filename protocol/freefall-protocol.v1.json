@@ -358,13 +358,16 @@
                         "type": "array", "maxItems": 60, "items": {"$ref": "#/$defs/AXElement"}},
         "revealed": {"description": "Only for an `ax.query` with `reveal`: the element, scrolled into view and settled, with its rectangle read again after the scroll. `elements` and `out_of_view` are read after the scroll too.",
                      "$ref": "#/$defs/AXElement"},
-        "reveal_error": {"description": "Only for an `ax.query` with `reveal`, when the element could not be brought into view (gone, nothing scrolls it, a mode that never acts, or the user's own input or Esc twice stopped it): why, in plain words. Nothing is clicked.",
-                         "type": "string"}
+        "reveal_error": {"description": "Only for an `ax.query` with `reveal` or `find_item`, when the element could not be brought into view (gone, nothing scrolls it, no item of that name, a mode that never acts, or the user's own input or Esc twice stopped it): why, in plain words. Nothing is clicked.",
+                         "type": "string"},
+        "item_names": {"description": "Only for an `ax.query` with `find_item`, when no list has an item of exactly that name: the names of the items the client walked in the same app's lists (the window in front on the whole desktop), on screen or not, in list order, at most 2000 and as many as it read in about 1.5 s. The same privacy rules as `elements`: never a password field's, never another process's; each is the name the list shows once the item is scrolled to. Empty when the app has no such list. Without it, a `reveal_error` means the item was found and could not be shown. A client that does not know the question leaves it out.",
+                       "type": "array", "maxItems": 2000, "items": {"type": "string", "maxLength": 200}}
       },
       "examples": [{"query_id": "ax_1", "app": "FixtureApp", "elements": [{"role": "button", "title": "Search", "x": 700, "y": 130, "w": 68, "h": 28}], "frame": [1280, 800]},
                    {"query_id": "ax_2", "app": null, "elements": [{"role": "row", "title": "Apple settings", "x": 20, "y": 200, "w": 300, "h": 24}], "out_of_view": [{"role": "row", "title": "Zebra settings", "side": "below", "x": 20, "y": 1460, "w": 300, "h": 24}], "frame": [1280, 800]},
                    {"query_id": "ax_3", "app": null, "elements": [{"role": "row", "title": "Zebra settings", "x": 20, "y": 420, "w": 300, "h": 24}], "revealed": {"role": "row", "title": "Zebra settings", "x": 20, "y": 420, "w": 300, "h": 24}, "frame": [1280, 800]},
-                   {"query_id": "ax_4", "app": null, "elements": [], "reveal_error": "not in view after 8 tries", "frame": [1280, 800]}]
+                   {"query_id": "ax_4", "app": null, "elements": [], "reveal_error": "not in view after 8 tries", "frame": [1280, 800]},
+                   {"query_id": "ax_5", "app": null, "elements": [{"role": "row", "title": "jm-file-000.txt", "x": 20, "y": 200, "w": 300, "h": 24}], "reveal_error": "no item named that in the app's lists: nothing was clicked", "item_names": ["jm-file-000.txt", "jm-file-001.txt", "jm-file-141.txt"], "frame": [1280, 800]}]
     },
     "AXElements": {
       "x-events": ["ax.elements"], "x-direction": "client-to-brain", "x-swift": "AXElements",
@@ -550,9 +553,12 @@
         "out_of_view": {"description": "Also answer, in `out_of_view`, what is scrolled out of view. Only sent when the brain lists out-of-view elements; a client that does not know it ignores it.",
                         "type": "boolean"},
         "reveal": {"description": "Before answering, scroll this element (one of an earlier answer's `out_of_view`, matched by role, names and nearest rectangle) into view: ScrollItemPattern, else the scroll pattern of the list or page around it, a few tries at most, stopped by Esc twice or the user's own input. Never in Dry run or Guide. The answer says how it went in `revealed` or `reveal_error`.",
-                   "$ref": "#/$defs/AXElement"}
+                   "$ref": "#/$defs/AXElement"},
+        "find_item": {"description": "Before answering, look for an item named exactly this in the same app's lists that make their items only when scrolled to (a virtualized list, as File Explorer's: UI Automation's ItemContainerPattern), and when one has it, make it, scroll it into view and wait until it holds still, as for `reveal`; the answer has it in `revealed`, or why not in `reveal_error`. When none has it, the answer's `item_names` lists the names of the items there, so the brain can choose one and ask for that exact name. Only sent with the brain's out-of-view switch on, for a click on a named target that is neither on screen nor in `out_of_view`. Never in Dry run or Guide; Esc twice or the user's own input stops the walk and the scroll. A client that does not know it ignores it.",
+                      "type": "string", "minLength": 1, "maxLength": 200}
       },
-      "examples": [{"query_id": "ax_1"}, {"query_id": "ax_2", "out_of_view": true}, {"query_id": "ax_3", "out_of_view": true, "reveal": {"role": "row", "title": "Zebra settings", "side": "below", "x": 20, "y": 1460, "w": 300, "h": 24}}]
+      "examples": [{"query_id": "ax_1"}, {"query_id": "ax_2", "out_of_view": true}, {"query_id": "ax_3", "out_of_view": true, "reveal": {"role": "row", "title": "Zebra settings", "side": "below", "x": 20, "y": 1460, "w": 300, "h": 24}},
+                   {"query_id": "ax_4", "out_of_view": true, "find_item": "jm-file-140.txt"}]
     }
   }
 }

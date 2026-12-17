@@ -598,6 +598,67 @@ fn walk<E: Cached>(
 /// pattern.
 pub const REVEAL_DEPTH: usize = 16;
 
+/// Lists of one app looked in for an item by name (`find_item`), at most.
+pub const MAX_ITEM_LISTS: usize = 8;
+
+/// A list that makes its items only when they are scrolled to (a
+/// virtualized list: UI Automation's ItemContainerPattern), so what is
+/// scrolled away is not in the tree to read.
+pub trait ItemList {
+    type Item: Clone;
+    /// The item after `after`, or the first for None, named or not
+    /// (FindItemByProperty with no property). None at the end, or when the
+    /// list cannot say.
+    fn next_item(&self, after: Option<&Self::Item>) -> Option<Self::Item>;
+    /// Its name as the list shows it once scrolled to; None for an
+    /// unnamed item, a password field or another process's, which are
+    /// never named to the brain.
+    fn item_name(&self, item: &Self::Item) -> Option<String>;
+}
+
+/// The items of an app's lists, walked one list after the other a step at
+/// a time, so the session can ask the user monitor between steps and stop
+/// the walk at its caps.
+pub struct ItemWalk<L: ItemList> {
+    lists: Vec<L>,
+    list: usize,
+    after: Option<L::Item>,
+}
+
+impl<L: ItemList> ItemWalk<L> {
+    pub fn new(lists: Vec<L>) -> Self {
+        ItemWalk {
+            lists,
+            list: 0,
+            after: None,
+        }
+    }
+
+    /// The names of the next `max` items at most, in list order, the
+    /// unnamed ones left out; None once every item was walked.
+    pub fn step(&mut self, max: usize) -> Option<Vec<String>> {
+        if self.list >= self.lists.len() {
+            return None;
+        }
+        let (mut names, mut walked) = (Vec::new(), 0);
+        while walked < max && self.list < self.lists.len() {
+            let list = &self.lists[self.list];
+            match list.next_item(self.after.as_ref()) {
+                Some(item) => {
+                    walked += 1;
+                    names.extend(list.item_name(&item).filter(|n| !n.trim().is_empty()));
+                    self.after = Some(item);
+                }
+                None => {
+                    self.list += 1;
+                    self.after = None;
+                }
+            }
+        }
+        Some(names)
+    }
+}
+
 /// Whether an element being revealed shows now: UI Automation no longer
 /// calls it offscreen, it has a size, and its centre is on the frame.
 pub fn revealed(offscreen: bool, rect: [i64; 4], frame: [u32; 2]) -> bool {
@@ -2476,5 +2537,35 @@ mod tests {
         assert_eq!(side_of([-50, 200, 10, 20], view), Some((Side::Left, 45)));
         assert_eq!(side_of([500, 200, 10, 20], view), Some((Side::Right, 106)));
         assert_eq!(side_of([10, 200, 10, 20], view), None);
+    }
+
+    /// A list of names; "secret" stands for a password field.
+    struct Names(Vec<&'static str>);
+
+    impl ItemList for Names {
+        type Item = usize;
+        fn next_item(&self, after: Option<&usize>) -> Option<usize> {
+            let i = after.map_or(0, |a| a + 1);
+            (i < self.0.len()).then_some(i)
+        }
+        fn item_name(&self, item: &usize) -> Option<String> {
+            let n = self.0[*item];
+            (n != "secret").then(|| n.to_string())
+        }
+    }
+
+    #[test]
+    fn a_walk_names_the_items_of_each_list_in_turn_a_step_at_a_time() {
+        let mut walk = ItemWalk::new(vec![
+            Names(vec!["Desktop", "Downloads"]),
+            Names(vec![]),
+            Names(vec!["a.txt", "secret", "", "b.txt", "c.txt"]),
+        ]);
+        assert_eq!(walk.step(3).unwrap(), ["Desktop", "Downloads", "a.txt"]);
+        // An unnamed or password item counts as walked and is never named.
+        assert_eq!(walk.step(3).unwrap(), ["b.txt"]);
+        assert_eq!(walk.step(3).unwrap(), ["c.txt"]);
+        assert_eq!(walk.step(3), None);
+        assert_eq!(ItemWalk::<Names>::new(Vec::new()).step(5), None);
     }
 }

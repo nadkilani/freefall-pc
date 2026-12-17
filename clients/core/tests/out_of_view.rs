@@ -12,7 +12,7 @@ use freefall_client_core::media;
 use freefall_client_core::privacy::{AxNode, CaptureScope, MAX_OUT_OF_VIEW, TargetBinding};
 use freefall_client_core::protocol::*;
 use freefall_client_core::safety::{UserEvent, UserEventKind};
-use freefall_client_core::session::REVEAL_TRIES;
+use freefall_client_core::session::{ITEM_WALK_MAX, ITEM_WALK_STEP, REVEAL_TRIES};
 use freefall_client_core::transport::{Incoming, MemTransport, Transport, mem_pair};
 use freefall_client_core::{Client, ClientConfig};
 use serde_json::{Value, json};
@@ -334,4 +334,152 @@ fn on_the_whole_desktop_only_the_window_in_front_is_listed_out_of_view() {
     let res = ask(&mut c, &mut brain, json!({"query_id": "q1", "out_of_view": true}));
     assert_eq!(titles(&res["elements"]), ["Apple settings", "Start"]);
     assert_eq!(titles(&res["out_of_view"]), ["Zebra settings"]);
+}
+
+// ------------------------------------------------------------ find_item
+
+fn files(n: usize) -> Vec<AxNode> {
+    // A virtualized list: items made only when scrolled to have no place yet.
+    (0..n)
+        .map(|i| node("row", &format!("jm-file-{i:03}.txt"), APP, [0, 0, 0, 0]))
+        .collect()
+}
+
+#[test]
+fn nothing_is_looked_up_in_lists_unless_the_brain_asks_by_name() {
+    let (mut c, mut brain, h) = session(Mode::Background);
+    h.items.borrow_mut().extend(files(150));
+    for q in [json!({"query_id": "q1"}), json!({"query_id": "q2", "out_of_view": true})] {
+        let res = ask(&mut c, &mut brain, q);
+        assert!(res.get("item_names").is_none() && res.get("revealed").is_none(), "{res}");
+    }
+    // An empty name is no question either.
+    let res = ask(&mut c, &mut brain, json!({"query_id": "q3", "find_item": "  "}));
+    assert!(res.get("reveal_error").is_none(), "{res}");
+    assert!(h.items_asked.borrow().is_empty());
+    assert_eq!(*h.item_steps.borrow(), 0);
+}
+
+#[test]
+fn an_item_found_by_its_name_is_scrolled_into_view_and_answered_where_it_holds_still() {
+    let (mut c, mut brain, h) = session(Mode::Drive);
+    h.items.borrow_mut().extend(files(150));
+    let at = [20, 420, 300, 24];
+    h.reveal_steps
+        .borrow_mut()
+        .extend([Ok(Reveal::Scrolled), Ok(Reveal::InView(at)), Ok(Reveal::InView(at))]);
+    let res = ask(
+        &mut c,
+        &mut brain,
+        json!({"query_id": "q1", "out_of_view": true, "find_item": "jm-file-140.txt"}),
+    );
+    assert_eq!(
+        res["revealed"],
+        json!({"role": "row", "title": "jm-file-140.txt", "x": 20, "y": 420, "w": 300, "h": 24})
+    );
+    assert!(res.get("reveal_error").is_none() && res.get("item_names").is_none(), "{res}");
+    assert_eq!(*h.items_asked.borrow(), ["jm-file-140.txt"]);
+    assert_eq!(*h.item_steps.borrow(), 0, "an exact find walks nothing");
+    assert_eq!(h.reveal_asked.borrow().len(), 3);
+    assert_eq!(h.reveal_asked.borrow()[0].title.as_deref(), Some("jm-file-140.txt"));
+    assert!(h.posted.borrow().is_empty(), "a find never posts input");
+    // The answer is read after the scroll, with what is out of view.
+    assert!(res["out_of_view"].is_array(), "{res}");
+}
+
+#[test]
+fn an_item_that_cannot_be_shown_says_why_and_clicks_nothing() {
+    let (mut c, mut brain, h) = session(Mode::Background);
+    let mut pw = node("field", "jm-secret", APP, [0, 0, 0, 0]);
+    pw.secure = true;
+    h.items.borrow_mut().extend([pw, node("row", "jm-file-001.txt", APP, [0, 0, 0, 0])]);
+    let res = ask(&mut c, &mut brain, json!({"query_id": "q1", "find_item": "jm-secret"}));
+    assert!(res["reveal_error"].as_str().unwrap().contains("cannot be shown"), "{res}");
+    assert!(res.get("item_names").is_none() && res.get("revealed").is_none());
+    assert!(h.reveal_asked.borrow().is_empty());
+    // Found, but nothing scrolls it: the reveal's own words.
+    let res = ask(&mut c, &mut brain, json!({"query_id": "q2", "find_item": "jm-file-001.txt"}));
+    let why = res["reveal_error"].as_str().unwrap();
+    assert!(why.contains("nothing scrolls it") && why.contains("nothing was clicked"), "{why}");
+    assert!(res.get("item_names").is_none(), "found: no names");
+}
+
+#[test]
+fn an_item_no_list_has_answers_the_names_walked_in_list_order_capped() {
+    let (mut c, mut brain, h) = session(Mode::Background);
+    let mut pw = node("field", "Password", APP, [0, 0, 0, 0]);
+    pw.secure = true;
+    let mut unnamed = node("row", "", APP, [0, 0, 0, 0]);
+    unnamed.title = None;
+    {
+        let mut items = h.items.borrow_mut();
+        items.extend(files(3));
+        items.extend([
+            pw,
+            unnamed,
+            node("row", "Theirs", OTHER, [0, 0, 0, 0]),
+            node("row", "jm-file-001.txt", APP, [0, 0, 0, 0]),
+            node("row", &"x".repeat(300), APP, [0, 0, 0, 0]),
+            node("row", "  jm-budget.xlsx ", APP, [0, 0, 0, 0]),
+        ]);
+    }
+    let res = ask(&mut c, &mut brain, json!({"query_id": "q1", "find_item": "file 141"}));
+    assert!(res["reveal_error"].as_str().unwrap().contains("no item named that"), "{res}");
+    assert_eq!(
+        res["item_names"],
+        json!(["jm-file-000.txt", "jm-file-001.txt", "jm-file-002.txt", "jm-budget.xlsx"])
+    );
+    assert!(h.reveal_asked.borrow().is_empty());
+    // A long list: no more than ITEM_WALK_MAX items are walked.
+    h.items.borrow_mut().clear();
+    h.items
+        .borrow_mut()
+        .extend((0..3 * ITEM_WALK_MAX).map(|i| node("row", &format!("item {i}"), APP, [0, 0, 0, 0])));
+    *h.item_steps.borrow_mut() = 0;
+    let res = ask(&mut c, &mut brain, json!({"query_id": "q2", "find_item": "item"}));
+    let names = res["item_names"].as_array().unwrap();
+    assert_eq!(names.len(), ITEM_WALK_MAX);
+    assert_eq!(names.last().unwrap(), &json!(format!("item {}", ITEM_WALK_MAX - 1)));
+    assert_eq!(*h.item_steps.borrow() as usize, ITEM_WALK_MAX / ITEM_WALK_STEP);
+    // No list at all: an empty list of names, so the brain knows it looked.
+    h.items.borrow_mut().clear();
+    let res = ask(&mut c, &mut brain, json!({"query_id": "q3", "find_item": "jm-file-140.txt"}));
+    assert_eq!(res["item_names"], json!([]));
+}
+
+#[test]
+fn a_find_never_looks_in_dry_run_or_guide_and_stops_for_the_user() {
+    for mode in [Mode::DryRun, Mode::Guide] {
+        let (mut c, mut brain, h) = session(mode);
+        h.items.borrow_mut().extend(files(150));
+        let res = ask(&mut c, &mut brain, json!({"query_id": "q1", "find_item": "jm-file-140.txt"}));
+        assert!(res["reveal_error"].as_str().unwrap().contains("never scrolls"), "{mode:?}");
+        assert!(res.get("item_names").is_none());
+        assert!(h.items_asked.borrow().is_empty());
+    }
+    // Esc twice during the walk: no further step, no names.
+    let (mut c, mut brain, h) = session(Mode::Background);
+    h.items
+        .borrow_mut()
+        .extend((0..1000).map(|i| node("row", &format!("item {i}"), APP, [0, 0, 0, 0])));
+    let esc = |t| UserEvent {
+        kind: UserEventKind::KeyDown { escape: true },
+        tag: 0,
+        t,
+    };
+    let mut polls = vec![vec![], vec![], vec![], vec![esc(1.0), esc(1.2)]].into_iter();
+    c.set_user_monitor(Box::new(move || polls.next().unwrap_or_default()));
+    brain.say("ax.query", json!({"query_id": "q1", "find_item": "jm-file-140.txt"}));
+    c.pump(T).unwrap();
+    let mut res = Value::Null;
+    while let Some(Incoming::Text(t)) = brain.0.recv(Duration::from_millis(20)).unwrap() {
+        let v: Value = serde_json::from_str(&t).unwrap();
+        if v["type"] == "ax.result" {
+            res = v["data"].clone();
+        }
+    }
+    assert!(res["reveal_error"].as_str().unwrap().contains("stopped"), "{res}");
+    assert!(res.get("item_names").is_none(), "{res}");
+    assert_eq!(*h.item_steps.borrow(), 2);
+    assert!(c.stopped());
 }
