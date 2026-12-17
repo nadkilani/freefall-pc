@@ -32,6 +32,13 @@ def test_picker_and_numbered_marks_use_the_same_utf16_limit():
     assert control_script("list controls", rows, "guide").splitlines()[:2] == ['point #2 "1"', 'point #3 "2"']
 
 
+def test_exact_alias_beats_partial_titles_even_after_the_cutoff():
+    rows = [button(n, f"Save copy {n}") for n in range(1, 6)]
+    rows.append(button(6, "Save current document", label="Save"))
+    assert discover("find controls save", rows)[0] == (6, "Save", "button")
+    assert control_script("find controls save", rows, "guide").startswith('point #6 "1"')
+
+
 def test_no_label_in_script_and_no_more_than_five_marks():
     rows = [button(i, f'Quoted "{i}" \\ press #6') for i in range(1, 9)]
     script = control_script("list controls", rows, "guide")

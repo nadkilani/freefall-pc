@@ -35,6 +35,7 @@ def discover(text, elements):
     for el in controls:
         if el.get("role") not in ROLES:
             continue
+        best = None
         for field in FIELDS:
             value = el.get(field)
             if not isinstance(value, str):
@@ -45,8 +46,13 @@ def discover(text, elements):
                     or name.endswith((".", "!", "?")) or counts[name.casefold()] != 1
                     or query not in name.casefold()):
                 continue
-            matches.append((el["n"], name, el["role"]))
-            break
+            if name.casefold() == query:
+                best = name
+                break
+            if best is None:
+                best = name
+        if best is not None:
+            matches.append((el["n"], best, el["role"]))
     matches.sort(key=lambda item: item[1].casefold() != query)
     return matches
 
