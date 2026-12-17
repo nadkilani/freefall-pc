@@ -1,0 +1,67 @@
+"""Read-only search of the selected app's current accessibility table."""
+from collections import Counter
+import re
+
+FIELDS = ("label", "title", "placeholder")
+ROLES = {"button", "link", "tab", "menuitem", "checkbox", "radio", "combobox", "slider", "field"}
+LIMIT = 5
+
+
+def available(el):
+    return (el.get("enabled", True) is True and not el.get("secure")
+            and type(el.get("n")) is int and el["n"] > 0
+            and el.get("role") not in {"text", "password", "secure", "image"})
+
+
+def names(el):
+    return {v.strip().casefold() for field in FIELDS
+            if isinstance(v := el.get(field), str) and v.strip()}
+
+
+def discover(text, elements):
+    command = text.strip().rstrip(".!?")
+    if not command.isprintable() or len(command) > 200:
+        return None
+    match = re.fullmatch(r"(?:list controls|find controls (.+))", command, re.I)
+    if not match:
+        return None
+    query = (match[1] or "").strip().casefold()
+    controls = [el for el in elements if available(el)]
+    # Uniqueness has to hold across all aliases, even on roles we don't list.
+    counts = Counter(name for el in controls for name in names(el))
+    matches = []
+    for el in controls:
+        if el.get("role") not in ROLES:
+            continue
+        # A field's title can contain the current edit. Never enumerate it,
+        # values, document content, rows, descriptions or automation ids.
+        fields = ("label", "placeholder") if el["role"] == "field" else FIELDS
+        for field in fields:
+            value = el.get(field)
+            if not isinstance(value, str):
+                continue
+            name = value.strip()
+            if (not name or len(name) > 48 or not name.isprintable()
+                    or name.endswith((".", "!", "?")) or counts[name.casefold()] != 1
+                    or query not in name.casefold()):
+                continue
+            matches.append((el["n"], name, el["role"]))
+            break
+    matches.sort(key=lambda item: item[1].casefold() != query)
+    return matches
+
+
+def guide_script(matches, mode):
+    # Control names are untrusted. Only integer table references and our
+    # own captions cross the command parser. The picker gets labels as data.
+    lines = []
+    if mode == "guide":
+        for i, (n, _, _) in enumerate(matches[:LIMIT], 1):
+            lines.append(f'point #{n} "{i}"')
+    if not matches:
+        lines.append('say "No unique controls matched. Try list controls."')
+    elif len(matches) > LIMIT:
+        lines.append('say "Showing five matches. Try find controls followed by part of a name."')
+    else:
+        lines.append('say "Use show me followed by a name from the list."')
+    return "\n".join(lines) + '\ndone "Control search finished"\n'

@@ -34,6 +34,7 @@ Add a row when you add an op or a kind.
 |---|---|---|---|---|
 | UI to worker | `stop` | | Stop gracefully: the brain stops the task, the client ends, then `stopped`. The UI kills the worker if it has not exited 1.5 s later | core |
 | worker to UI | `step` | `text` | A planned or performed command line | core |
+| worker to UI | `control_list` | `items` (up to five name and role pairs), `total` | Local command search results for the current task. Display only, never executable command text. | ControlList |
 | worker to UI | `summary` | `text` | The task's last note when it is done | core |
 | worker to UI | `reply` | `text` | What the assistant said | core |
 | worker to UI | `point` | `text`, `x`, `y` | A pointer in physical screen pixels: display 1, or any display for a frame with a `region` (a shared app, a chosen display; issue 23) | core |
