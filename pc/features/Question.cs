@@ -77,6 +77,9 @@ partial class Desktop {
         box.AcceptsReturn=true;box.TextWrapping=TextWrapping.Wrap;
         box.MaxHeight=Theme.DraftMax;box.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
         var field=box;
+        field.TextChanged+=delegate{
+            if(questionId!=null)ShowQuestionFacts(AnswerTooLong(field.Text.Trim()));
+        };
         box.PreviewKeyDown+=(s,e)=>{
             if(e.Key==Key.Enter){e.Handled=true;if(!e.IsRepeat)AnswerQuestion(field.Text);}
         };
@@ -107,9 +110,13 @@ partial class Desktop {
         ClearState("question");
         ShowQuestion(false);
     }
-    void ShowQuestion(bool on){
+    void ShowQuestionFacts(bool tooLong){
         string goal=questionGoal.Length>80?questionGoal.Substring(0,79)+"…":questionGoal;
-        foreach(var facts in new[]{questionFacts,questionBarFacts})if(facts!=null)facts.Text=Ui.Facts("Waiting for your answer","Task: "+goal);
+        string hint=tooLong?"Shorten your answer to 500 characters or fewer.":"Waiting for your answer";
+        foreach(var facts in new[]{questionFacts,questionBarFacts})if(facts!=null)facts.Text=Ui.Facts(hint,"Task: "+goal);
+    }
+    void ShowQuestion(bool on){
+        ShowQuestionFacts(false);
         if(questionCard!=null)questionCard.Visibility=Show(on);
         if(questionBarCard!=null)questionBarCard.Visibility=Show(on);
         ShowQuestionTime();
@@ -156,8 +163,12 @@ partial class Desktop {
             // Keep the question and its timer alive. A spoken reply can be
             // edited here too, but must never overwrite an existing draft.
             var field=Floating && answerBar!=null?answerBar:answerBox;
-            if(field.Text.Length==0)field.Text=text;
-            Add("Issue","Nothing sent. Shorten your answer to 500 characters or fewer.");
+            if(field.Text.Length==0){field.Text=text;field.CaretIndex=field.Text.Length;}
+            // A global issue focuses the task box (Enter there can stop the
+            // task) and masks subsequent replies. Keep this on the question.
+            ShowQuestionFacts(true);
+            if(Floating && !expanded)Expand(true);
+            if(field.IsVisible && !field.IsKeyboardFocusWithin)field.Focus();
             return true;
         }
         string id=questionId;
@@ -189,6 +200,14 @@ partial class Desktop {
         string edge=new string('x',499)+"\U0001F680";
         if(answerBox.MaxLength!=0 || !answerBox.AcceptsReturn || AnswerTooLong(edge) || !AnswerTooLong(edge+"!"))
             throw new Exception("The answer field can lose part of a reply");
+        var priorError=lastError;
+        answerBox.Text=edge+"!";
+        if(!questionFacts.Text.Contains("500") || lastError!=priorError)
+            throw new Exception("Answer length needs a warning on the question only");
+        answerBox.Text=edge;
+        if(!questionFacts.Text.StartsWith("Waiting for your answer") || lastError!=priorError)
+            throw new Exception("Shortening the answer left a stale warning");
+        answerBox.Clear();
         int filled=FindAll<Button>(win).Count(b=>b.IsVisible && Ui.Filled(b));
         if(filled!=1)throw new Exception("Question: "+filled+" filled buttons in view, want 1");
         // A late or unknown end leaves it; its own end closes it.
