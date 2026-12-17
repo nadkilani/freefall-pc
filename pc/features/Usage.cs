@@ -246,7 +246,8 @@ partial class Desktop {
         int saved=cfg.UsageRequests;
         try{
             cfg.UsageRequests=1;UsageReset();
-            Prompt.Text="scroll down";await Run();
+            // The demo's own example asks its model once; "scroll down" is answered on this PC with no request.
+            Prompt.Text="";await Run();
             if(!finished || usage.Requests!=1)
                 throw new Exception("The first task under the limit failed: finished "+finished+", "+usage.Requests+" requests, paused "+usage.Paused+", issue "+lastError+", reply "+response);
             int started=0;
