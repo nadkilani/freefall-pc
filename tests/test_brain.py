@@ -227,8 +227,9 @@ def test_no_commands_feedback_names_the_first_ignored_line():
     assert "Reply with commands only. 'chmod u+x ~/scripts/run.sh' is not one of the listed commands." in second
     assert "'~/scripts/run.sh' is not" not in second
     assert repr(long[:160]) in third and long[:161] not in third
-    # A rejected line is not prose: the sentence stays as it was.
-    assert "Reply with commands only." in fourth and "listed commands" not in fourth
+    # A rejected line is not prose: its rejection is the feedback, not this sentence.
+    assert "rejected 'click 10'" in fourth and "listed commands" not in fourth
+    assert "no valid command lines" not in fourth
 
 
 def test_note_and_task_commands_update_store():
