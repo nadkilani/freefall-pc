@@ -21,6 +21,7 @@ partial class Desktop {
             var nav=new WrapPanel{Visibility=Visibility.Collapsed};
             nav.Children.Add(Ui.Plain("Previous","Previous match in this draft (Shift + F3)",delegate{FindInDraft(true);}));
             nav.Children.Add(Ui.Plain("Next","Next match in this draft (F3)",delegate{FindInDraft(false);}));
+            nav.Children.Add(Ui.Plain("Past versions","Search earlier versions of all saved notes",SearchPast));
             DockTop(sidebar,nav);
             foreach(var field in new[]{search,title,editor})field.TextChanged+=delegate{
                 noteHits.Clear();noteCursor=-1;
@@ -36,10 +37,59 @@ partial class Desktop {
                     if(!e.IsRepeat && !String.IsNullOrWhiteSpace(search.Text)){
                         var first=book.Find(search.Text).FirstOrDefault();
                         if(first!=null)OpenSearchResult(first);
-                        else Tell("No saved note matches. Use F3 to search the open draft.");
+                        else Tell("No current note matches. Try past versions or use F3 to search the open draft.");
                     }
                 }
             };
+        }
+        void SearchPast(){
+            const int limit=50;
+            var hits=book.FindPast(search.Text).Take(limit+1).ToArray();
+            if(hits.Length==0){Tell("No earlier versions match these words.");return;}
+            var view=Sheet("Past versions");
+            var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
+            DockTop(pane,Ui.Text("Past versions",Theme.SayLarge,Token.Ink));
+            DockTop(pane,Ui.Note(hits.Length>limit?"Showing the newest 50 matches. Add more search words to narrow the list.":
+                "Open a separate draft to keep earlier text. The saved versions stay unchanged."));
+            var list=Ui.Choice("Matching versions",hits.Take(limit).Select(m=>Ui.Facts(m.Earlier.Title,
+                "Version "+m.Earlier.Number,DateTime.Parse(m.Earlier.Updated).ToLocalTime().ToString("g"))));
+            DockTop(pane,list);
+            var detail=Ui.FactLine();DockTop(pane,detail);
+            var buttons=new WrapPanel{Margin=Theme.Above};
+            var copy=Ui.Primary("Open as copy","Open this version in a new draft",delegate{view.DialogResult=true;});
+            var cancel=Ui.Plain("Cancel","Cancel",null);cancel.IsCancel=true;
+            buttons.Children.Add(copy);buttons.Children.Add(cancel);
+            DockPanel.SetDock(buttons,Dock.Bottom);pane.Children.Add(buttons);
+            var split=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};pane.Children.Add(split);
+            var current=ReadBox("Current saved text","");
+            var earlier=ReadBox("Earlier text","");
+            earlier.IsInactiveSelectionHighlightEnabled=true;
+            var terms=search.Text.Split((char[])null,StringSplitOptions.RemoveEmptyEntries);
+            foreach(var box in new[]{current,earlier}){
+                var col=new DockPanel{Margin=box==current?Theme.After:Theme.Before};
+                DockTop(col,Ui.FactLine(box==current?"Current saved text":"Earlier text"));
+                col.Children.Add(box);split.Children.Add(col);
+            }
+            Action preview=delegate{
+                copy.IsEnabled=list.SelectedIndex>=0;
+                if(!copy.IsEnabled)return;
+                var hit=hits[list.SelectedIndex];
+                detail.Text=Ui.Facts("Current title",hit.Current.Title,hit.Earlier.Source);
+                current.Text=hit.Current.Body;earlier.Text=hit.Earlier.Body;
+                current.ScrollToHome();earlier.ScrollToHome();
+                var first=terms.Select(term=>new{Start=earlier.Text.IndexOf(term,StringComparison.OrdinalIgnoreCase),Length=term.Length})
+                    .Where(m=>m.Start>=0).OrderBy(m=>m.Start).ThenByDescending(m=>m.Length).FirstOrDefault();
+                if(first!=null){
+                    earlier.Select(first.Start,first.Length);
+                    int line=earlier.GetLineIndexFromCharacterIndex(first.Start);
+                    if(line>=0)earlier.ScrollToLine(Math.Max(0,line-1));
+                }
+            };
+            list.SelectionChanged+=delegate{preview();};
+            view.Loaded+=delegate{list.SelectedIndex=0;list.Focus();};
+            if(view.ShowDialog()!=true || list.SelectedIndex<0)return;
+            var old=hits[list.SelectedIndex].Earlier;
+            Draft(old.Title.Length<=92?"Copy of "+old.Title:old.Title,old.Body);
         }
         void OpenSearchResult(Notebook.Note note){
             if(String.IsNullOrWhiteSpace(search.Text)){OpenNote(note);return;}
@@ -94,6 +144,27 @@ partial class Desktop {
                 FindInDraft(false);
                 if(editor.SelectedText!="MAYA")throw new Exception("Wrong edited match");
             }finally{editor.Text=note.Body;}
+            var latest=book.Save(note,"Revised plan","Budget approved");
+            OpenNote(latest);
+            search.Text="REPORT maya";
+            if(book.Find(search.Text).Any() || book.FindPast(search.Text).Single().Earlier.Body!=note.Body ||
+                book.FindPast("revised maya").Any() || book.FindPast(" ").Any())
+                throw new Exception("Earlier versions must match all terms independently");
+            Dispatcher.BeginInvoke(new Action(delegate{
+                var sheet=OwnedWindows.Cast<Window>().Single();
+                try{
+                    var items=((DockPanel)sheet.Content).Children.Cast<UIElement>();
+                    var buttons=items.OfType<WrapPanel>().Single();
+                    ((Button)buttons.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }finally{if(sheet.IsVisible)sheet.Close();}
+            }),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+            try{
+                SearchPast();
+                if(active!=null || editor.Text!=note.Body || !Dirty() || book.Find("").Single().Body!=latest.Body)
+                    throw new Exception("Opening a past match must create a separate unsaved draft");
+                book.Remove(latest);
+                if(book.FindPast(search.Text).Any())throw new Exception("Deleted versions still searchable");
+            }finally{active=null;title.Clear();editor.Clear();}
         }
     }
 

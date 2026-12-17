@@ -264,6 +264,8 @@ Open **Workspace** at the top of the window while no task is running. The previe
 4. Select **Teach**. Add a line at the end of the example such as “Prepared for {{input}}”. Capture that step. Review the captured text and name the recipe. Use **Recipes** to supply a client name, rehearse and apply to a draft. For replacements, the original line or group of lines must match exactly once. Up to twelve steps can run together. A failed step leaves the editor untouched.
 5. Close the workspace and reopen it. Press **Ctrl + F** to search saved notes. Every word must occur somewhere in the title or text. Press **Enter** to open the first result. **F3** and **Shift + F3** move between matching words in the open draft, including unsaved edits. Use **Last answer** after a completed desktop task to bring its latest reply into a new draft. Nothing is imported automatically.
 
+Choose **Past versions** after entering search words to find text removed from saved notes, including notes you renamed. Every word must match the same earlier version. Review up to 50 recent matches beside the current saved text. **Open as copy** creates an unsaved draft and leaves the original note and its history unchanged. Deleted notes are excluded.
+
 ### Parallel model tasks
 
 To use your own server, first choose Ollama or LM Studio in Settings and enter the model name. Team supports HTTP on 127.0.0.1 or localhost with a /v1 base path. It shows the destination port before you approve. Choose the server in Team, check the input and edit the three instructions. Each worker sends the brief and its own instruction. A server can forward text or process requests sequentially. Check how yours is configured. The app sends no screen images, history or keys in this mode.
