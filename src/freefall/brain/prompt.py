@@ -143,6 +143,16 @@ BACKGROUND_HINT = (
     'Mission Control) do nothing: open or switch apps with open "Name", and click inside a window before '
     "typing or pressing keys there."
 )
+# The Windows background client refuses every key with a modifier and never
+# focuses an element (clients/windows/src/background.rs, uia.rs): without
+# this a model that writes ctrl+l stops the task with bad_command.
+BACKGROUND_HINT_WINDOWS = (
+    "Mode: background. You act inside one app's windows while the user keeps their own pointer and keyboard focus. "
+    "Shortcuts with ctrl, alt, shift or win (ctrl+l, ctrl+s, alt+tab, win) are refused in this mode, and so is "
+    "opening Start: use press #N on a button and type #N on a field where the turn lists elements, otherwise "
+    "click the control and type. Plain keys (return, tab, arrows, backspace) still work."
+)
+BACKGROUND_HINTS = {"macos": BACKGROUND_HINT, "windows": BACKGROUND_HINT_WINDOWS}
 
 GRID_NOTE = "coordinates are on a 0-1000 grid over the attached screenshot: 0 0 is top-left, 1000 1000 bottom-right"
 
