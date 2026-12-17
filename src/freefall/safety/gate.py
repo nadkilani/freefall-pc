@@ -234,6 +234,8 @@ DENY_TEXT = re.compile(
 # names the dangerous use, not the tool: `msiexec /i setup.msi` and
 # `certutil -hashfile` pass. A scan stops at the next of its tools, which
 # gets its own, so a text full of them stays linear.
+# The call operator runs a command looked up or built at run time: `&
+# (gcm Remove-Item) x`, `& ('Remove-'+'Item') x`.
 # Invoke-Expression may take its argument in parentheses (`iex(iwr x)`,
 # `IEX(New-Object Net.WebClient).DownloadString(x)`) or follow an assignment
 # (`$x = iex (irm x)`), and a script block made from text runs it
@@ -324,6 +326,10 @@ WINDOWS_DENY_TEXT = re.compile(
           | kill\b(?:\.exe)?(?=\s++(?:-\w|\d|\$\w))
           | (?:invoke-expression|iex)\s*+\(
           | \[scriptblock\]::create\s*+\(
+          | &\s*+\(?\s*+(?:get-command|gcm)\b[^;&|)\r\n]*?\b(?:remove-item|ri|rm|del|erase|rd|rmdir|stop-process
+              |stop-computer|restart-computer|clear-disk|initialize-disk|format-volume|remove-partition|remove-volume
+              |invoke-expression|iex|format|shutdown|taskkill|bcdedit|diskpart|vssadmin|wmic|reg|sc)\b
+          | &\s*+\([^)&;|\r\n]*?['"](?:remove|stop|clear|format|initialize|restart|invoke|set|add)-?['"]
           | format(?:\.com|\.exe)?\s+(?:[a-z]:|/)
           | sc(?:\.exe)?\s+delete\b
           | reg(?:\.exe)?\s+(?:delete|import|restore)\b
