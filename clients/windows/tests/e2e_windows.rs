@@ -411,7 +411,7 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
     assert!(b.input.held().is_empty());
 
     // Private mode drive: a point far outside the fixture's window is refused
-    // before anything is sent (the fixture sits at 120,120, 440x200).
+    // before anything is sent (the fixture sits at 120,120, 440x340).
     let away = [
         PlannedEvent::MouseMove { x: 5.0, y: 5.0 },
         PlannedEvent::MouseDown {
@@ -425,4 +425,123 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
             .contains("off_target_window")
     );
     assert!(b.input.held().is_empty(), "nothing went down");
+}
+
+/// The bound instance of fixture `fx` (its pid), once its window is up.
+fn target_of(fx: &Fixture) -> TargetBinding {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(t) = win::find_target("freefall-fixture")
+            && t.pid == fx.pid
+        {
+            return t;
+        }
+        assert!(Instant::now() < deadline, "fixture pid={} not found", fx.pid);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The fixture's list box (its only one running), its center in physical
+/// pixels.
+fn fixture_list() -> (windows::Win32::Foundation::HWND, (f64, f64)) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetDlgItem, GetWindowRect};
+    use windows::core::w;
+    // SAFETY: plain lookups of another process's windows; the rect is an out value.
+    unsafe {
+        let top = FindWindowW(w!("FreefallFixture"), None).expect("the fixture window");
+        let list = GetDlgItem(Some(top), 4).expect("the fixture's list");
+        let mut r = RECT::default();
+        GetWindowRect(list, &mut r).unwrap();
+        (list, (((r.left + r.right) / 2) as f64, ((r.top + r.bottom) / 2) as f64))
+    }
+}
+
+fn top_row(list: windows::Win32::Foundation::HWND) -> isize {
+    use windows::Win32::UI::WindowsAndMessaging::{LB_GETTOPINDEX, SendMessageW};
+    // SAFETY: a message with no pointers to a list box.
+    unsafe { SendMessageW(list, LB_GETTOPINDEX, None, None) }.0
+}
+
+/// Text lines one wheel notch scrolls (3 unless the runner changed it).
+fn lines_per_notch() -> isize {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    let mut n = 3u32;
+    // SAFETY: a u32 out value, as SPI_GETWHEELSCROLLLINES documents.
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETWHEELSCROLLLINES,
+            0,
+            Some(&mut n as *mut u32 as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+    }
+    n as isize
+}
+
+/// `scroll X Y 0 DY` through the real line parser and planner, with a
+/// one-pixel frame over the list's center: DY is screenshot pixels, DY > 0
+/// is down.
+fn scroll_events(at: (f64, f64), dy: i64) -> Vec<freefall_client_core::plan::PlannedEvent> {
+    use freefall_client_core::lines::parse;
+    use freefall_client_core::plan::{Mapping, plan};
+    let map = Mapping {
+        region: [at.0.floor(), at.1.floor(), 1.0, 1.0],
+        frame: [1, 1],
+    };
+    plan(&parse(&format!("scroll 0 0 0 {dy}")).unwrap(), &map).unwrap()
+}
+
+/// Scroll distances are screenshot pixels with DY > 0 down (the brain's
+/// grammar): 120 px is one wheel notch, so the list moves down by one
+/// notch of rows, in Background (posted WM_MOUSEWHEEL) and in drive mode
+/// (SendInput). Before the fix this scrolled up, 120 notches, and anything
+/// over 273 px was refused.
+#[test]
+fn scroll_moves_the_fixture_list_by_the_pixels_asked_in_both_paths() {
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    let fx = fixture();
+    let target = target_of(&fx);
+    let mut b = win::backends(Some(target), true).unwrap();
+    let (list, center) = fixture_list();
+    let notch = lines_per_notch();
+    assert!(notch > 0, "wheel scrolling is set to pages on this desktop");
+    let settle = |want: isize| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while top_row(list) != want && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        top_row(list)
+    };
+    assert_eq!(top_row(list), 0);
+
+    // Background: down one notch, then down two more (240 px), then up all three.
+    let post = |b: &mut freefall_client_core::backend::Backends, dy: i64, mode: Mode| {
+        b.input.post(&scroll_events(center, dy), mode, Some(target)).unwrap()
+    };
+    assert_eq!(post(&mut b, 120, Mode::Background), "pid-events");
+    assert_eq!(settle(notch), notch, "120 px down is one notch down");
+    post(&mut b, 240, Mode::Background);
+    assert_eq!(settle(3 * notch), 3 * notch);
+    post(&mut b, -360, Mode::Background);
+    assert_eq!(settle(0), 0, "back to the top");
+    // A page-sized scroll (over 273 px) is no longer refused.
+    post(&mut b, 600, Mode::Background);
+    assert_eq!(settle(5 * notch), 5 * notch);
+    post(&mut b, -600, Mode::Background);
+    assert_eq!(settle(0), 0);
+
+    // Drive mode (SendInput, the pointer moves): the same units and direction.
+    assert_eq!(
+        b.input.post(&scroll_events(center, 120), Mode::Drive, None).unwrap(),
+        "hid-events"
+    );
+    assert_eq!(settle(notch), notch, "drive: 120 px down is one notch down");
+    b.input.post(&scroll_events(center, -120), Mode::Drive, None).unwrap();
+    assert_eq!(settle(0), 0);
 }
