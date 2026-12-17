@@ -185,9 +185,38 @@ _RETRY_ERRORS = (
 )
 
 
+# A busy server's Retry-After is honoured up to this many seconds. A longer
+# wait is not slept through mid-task: the request fails at once with its error.
+RETRY_AFTER_MAX_S = 10.0
+
+
+def retry_after_s(value: str | None, now: float | None = None) -> float | None:
+    """Seconds a Retry-After header asks for (delta-seconds or an HTTP date),
+    or None when it is missing or unreadable."""
+    if not value or not value.strip():
+        return None
+    value = value.strip()
+    try:
+        seconds = float(value)
+    except ValueError:
+        from email.utils import parsedate_to_datetime
+
+        try:
+            when = parsedate_to_datetime(value)
+        except (TypeError, ValueError, IndexError):
+            return None
+        if when is None or when.tzinfo is None:
+            return None
+        seconds = when.timestamp() - (time.time() if now is None else now)
+    if seconds != seconds or seconds in (float("inf"), float("-inf")):
+        return None
+    return max(0.0, seconds)
+
+
 class _Retry(Exception):
-    def __init__(self, error: ProviderError):
+    def __init__(self, error: ProviderError, after: float | None = None):
         self.error = error
+        self.after = after  # the server's Retry-After, in seconds, when it sent one
 
 
 async def sse_json(
@@ -209,8 +238,11 @@ async def sse_json(
                 yield event
             return
         except _Retry as exc:
-            if last:
+            if last or (exc.after is not None and exc.after > RETRY_AFTER_MAX_S):
                 raise exc.error from None
+            delay = RETRY_DELAYS_S[attempt] if exc.after is None else max(exc.after, RETRY_DELAYS_S[attempt])
+            await asyncio.sleep(delay)
+            continue
         except _RETRY_ERRORS:
             if yielded or last:
                 raise
@@ -233,7 +265,7 @@ async def _sse_once(
             body = await resp.aread()
             error = ProviderError(f"HTTP {resp.status_code} from {httpx.URL(url).host}: {_safe_error_text(body)}")
             if resp.status_code in RETRY_STATUSES:
-                raise _Retry(error)
+                raise _Retry(error, retry_after_s(resp.headers.get("retry-after")))
             raise error
         pending: list[str] = []
         async for data in _sse_data(resp):

@@ -183,16 +183,20 @@ def _ping_specs(cfg: Config) -> list[str]:
 async def _ping(spec: str, cfg: Config) -> tuple[bool, str]:
     from .providers import get_provider
     from .providers.base import Message
+    from .providers.cutoff import ReplyCutOff
 
     try:
         p = get_provider(spec, cfg)
         t0 = time.perf_counter()
         first = None
         text = ""
-        async for chunk in p.stream([Message("user", "Reply with the single word: ok")], max_tokens=20):
-            if first is None:
-                first = (time.perf_counter() - t0) * 1000
-            text += chunk
+        try:
+            async for chunk in p.stream([Message("user", "Reply with the single word: ok")], max_tokens=20):
+                if first is None:
+                    first = (time.perf_counter() - t0) * 1000
+                text += chunk
+        except ReplyCutOff:
+            pass  # the model answered and reached the 20-token ping limit: text decides below
         total = (time.perf_counter() - t0) * 1000
         if not text.strip():
             return False, "FAIL no text returned within the 20-token ping limit"
