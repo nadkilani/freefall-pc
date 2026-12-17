@@ -74,6 +74,7 @@ partial class Desktop {
         readonly TextBox search=Ui.TextField("Search notes",160), title=Ui.TextField("Note title",100),
             editor=Ui.TextArea("Note text",32000);
         readonly StackPanel results=new StackPanel(), extras=new StackPanel();
+        readonly ScrollViewer noteBrowser;
         readonly WrapPanel actions=new WrapPanel();
         readonly TextBlock status=Ui.Note("");
         readonly TextBlock unsaved=Ui.FactLine("Unsaved edits");
@@ -96,14 +97,20 @@ partial class Desktop {
             DockTop(sidebar,Ui.Text("Project memory",Theme.SayLarge,Token.Ink));
             DockTop(sidebar,Ui.Note("Saved on this PC and encrypted for your Windows account."));
             DockTop(sidebar,Ui.Field("Search notes",search));
-            InitNoteSearch(sidebar);
-            DockTop(sidebar,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
-            DockTop(sidebar,Link(Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief)));
-            DockTop(sidebar,Ui.Secondary("Files","Import, update or restore a file",OpenFiles));
-            DockTop(sidebar,Ui.Secondary("Project recall","Search selected files",Recall));
-            var clear=Link(Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);}));
-            DockPanel.SetDock(clear,Dock.Bottom);sidebar.Children.Add(clear);
-            sidebar.Children.Add(ScrollArea(results));
+            // Keep search reachable while the list and its actions scroll
+            // together. A separate results viewport can shrink to zero.
+            var browser=new DockPanel();
+            InitNoteSearch(browser);
+            var commands=new DockPanel{LastChildFill=false};
+            DockTop(commands,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
+            DockTop(commands,Link(Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief)));
+            DockTop(commands,Ui.Secondary("Files","Import, update or restore a file",OpenFiles));
+            DockTop(commands,Ui.Secondary("Project recall","Search selected files",Recall));
+            var rows=new StackPanel();rows.Children.Add(commands);rows.Children.Add(results);
+            rows.Children.Add(Link(Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);})));
+            browser.Children.Add(rows);
+            noteBrowser=ScrollArea(browser);
+            sidebar.Children.Add(noteBrowser);
             var main=new DockPanel{Margin=Theme.Before};root.Children.Add(main);
             DockTop(main,Ui.Text("Workspace",Theme.SayLarge,Token.Ink));
             DockTop(main,actions);
@@ -125,7 +132,17 @@ partial class Desktop {
                 if(String.IsNullOrWhiteSpace(lastReply)){Tell("No answer to bring in yet.");return;}
                 Draft("Last answer",lastReply);
             });
-            search.TextChanged+=delegate{RefreshNotes();};
+            search.TextChanged+=delegate{
+                // Show matches first while filtering. Keep tab order aligned
+                // with the visible rows and reset a previous scroll position.
+                int index=String.IsNullOrWhiteSpace(search.Text)?1:0;
+                if(rows.Children[index]!=results){
+                    rows.Children.Remove(results);
+                    rows.Children.Insert(index,results);
+                }
+                RefreshNotes();
+                noteBrowser.ScrollToTop();
+            };
             PreviewKeyDown+=(s,e)=>{
                 if(Keyboard.Modifiers!=ModifierKeys.Control || (e.Key!=Key.S && e.Key!=Key.N))return;
                 e.Handled=true;

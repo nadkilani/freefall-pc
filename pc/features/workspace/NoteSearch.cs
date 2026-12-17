@@ -115,7 +115,7 @@ partial class Desktop {
                             pos++;
                         }
                     }
-                    for(int i=0;i<lengths.Length;i+=Math.Max(1,lengths[i]))
+                    for(int i=0;i<lengths.Length;i++)
                         if(lengths[i]>0)noteHits.Add(new NoteHit{Field=field,Start=i,Length=lengths[i]});
                 }
             }
@@ -130,7 +130,16 @@ partial class Desktop {
         }
         public void CheckNoteSearch(){
             var note=book.Save(null,"Budget report","Start\r\nMaya reviews the budget");
+            search.Text="budget";
+            UpdateLayout();
+            noteBrowser.ScrollToBottom();
+            UpdateLayout();
             search.Text="bud budget MAYA maya";
+            UpdateLayout();
+            var first=(Button)results.Children[0];
+            var top=first.TranslatePoint(new Point(0,0),noteBrowser).Y;
+            if(first.ActualHeight<=0 || top<0 || top+first.ActualHeight>noteBrowser.ViewportHeight+1)
+                throw new Exception("First saved match is clipped at minimum height");
             OpenSearchResult(book.Find(search.Text).Single());
             if(title.SelectedText!="Budget" || noteHits.Count!=3)throw new Exception("Title or duplicate match");
             FindInDraft(false);
@@ -143,6 +152,13 @@ partial class Desktop {
                 if(!Dirty() || noteHits.Count!=2)throw new Exception("Search replaced an edit or kept stale matches");
                 FindInDraft(false);
                 if(editor.SelectedText!="MAYA")throw new Exception("Wrong edited match");
+                editor.Text="banana";search.Text="ana";
+                FindInDraft(false);
+                if(editor.SelectionStart!=1 || noteHits.Count!=2)throw new Exception("Overlapping match missing");
+                FindInDraft(false);
+                if(editor.SelectionStart!=3)throw new Exception("Second overlapping match skipped");
+                FindInDraft(true);
+                if(editor.SelectionStart!=1 || !Dirty())throw new Exception("Previous match changed the draft");
             }finally{editor.Text=note.Body;}
             var latest=book.Save(note,"Revised plan","Budget approved");
             OpenNote(latest);
@@ -173,7 +189,7 @@ partial class Desktop {
         try{
             using(var book=new Notebook(folder)){
                 var room=new Workspace(this,book,null,true){ShowActivated=false};
-                try{room.Show();room.UpdateLayout();room.CheckNoteSearch();}
+                try{room.Height=room.MinHeight;room.Show();room.UpdateLayout();room.CheckNoteSearch();}
                 finally{room.Close();}
             }
         }finally{
