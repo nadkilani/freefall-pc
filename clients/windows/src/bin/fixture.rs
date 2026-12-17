@@ -3,7 +3,8 @@
 //! a Name field, a Password field holding a known secret, a button and a
 //! list of 60 rows to scroll.
 //! It prints `ready pid=N` once shown, `pressed name=TEXT` on every press of
-//! the button, and exits by itself after two minutes.
+//! the button, `double-click` on a double click on its own background (its
+//! class has CS_DBLCLKS), and exits by itself after two minutes.
 
 #[cfg(not(windows))]
 fn main() {
@@ -27,11 +28,11 @@ mod app {
     use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        BN_CLICKED, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_AUTOHSCROLL, ES_PASSWORD,
-        GetDlgItem, GetMessageW, GetWindowTextW, HMENU, IDC_ARROW, KillTimer, LB_ADDSTRING, LBS_NOINTEGRALHEIGHT,
-        LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW, SetTimer, ShowWindow,
-        TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_DESTROY, WM_TIMER, WNDCLASSW, WS_BORDER,
-        WS_CHILD, WS_POPUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+        BN_CLICKED, BS_PUSHBUTTON, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_AUTOHSCROLL,
+        ES_PASSWORD, GetDlgItem, GetMessageW, GetWindowTextW, HMENU, IDC_ARROW, KillTimer, LB_ADDSTRING,
+        LBS_NOINTEGRALHEIGHT, LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW, SetTimer,
+        ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK,
+        WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_POPUP, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
     };
     use windows::core::{PCWSTR, w};
 
@@ -63,6 +64,11 @@ mod app {
                 if (wparam.0 & 0xFFFF) as i32 == BUTTON_ID && ((wparam.0 >> 16) & 0xFFFF) as u32 == BN_CLICKED =>
             {
                 println!("pressed name={}", text(hwnd, NAME_ID));
+                let _ = std::io::stdout().flush();
+                LRESULT(0)
+            }
+            WM_LBUTTONDBLCLK => {
+                println!("double-click");
                 let _ = std::io::stdout().flush();
                 LRESULT(0)
             }
@@ -117,6 +123,7 @@ mod app {
             let instance = GetModuleHandleW(None)?;
             let class = w!("FreefallFixture");
             let wc = WNDCLASSW {
+                style: CS_DBLCLKS,
                 lpfnWndProc: Some(wndproc),
                 hInstance: instance.into(),
                 lpszClassName: class,

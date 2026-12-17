@@ -545,3 +545,55 @@ fn scroll_moves_the_fixture_list_by_the_pixels_asked_in_both_paths() {
     b.input.post(&scroll_events(center, -120), Mode::Drive, None).unwrap();
     assert_eq!(settle(0), 0);
 }
+
+/// PostMessage never makes a double click by itself: a Background `double`
+/// must post WM_LBUTTONDBLCLK as its second down to a window whose class
+/// takes double clicks (the fixture's, CS_DBLCLKS).
+#[test]
+fn background_double_click_reaches_the_window_as_a_double_click() {
+    if !enabled() {
+        return;
+    }
+    use freefall_client_core::lines::Button;
+    use freefall_client_core::plan::PlannedEvent;
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowRect};
+    use windows::core::w;
+
+    win::init().unwrap();
+    let fx = fixture();
+    let target = target_of(&fx);
+    let mut b = win::backends(Some(target), true).unwrap();
+    // A point on the fixture's own background, right of the Name field.
+    let mut r = RECT::default();
+    // SAFETY: plain lookups of the fixture's window; the rect is an out value.
+    unsafe {
+        let top = FindWindowW(w!("FreefallFixture"), None).expect("the fixture window");
+        GetWindowRect(top, &mut r).unwrap();
+    }
+    let (x, y) = ((r.right - 12) as f64, (r.top + 20) as f64);
+    let double = [
+        PlannedEvent::MouseMove { x, y },
+        PlannedEvent::MouseDown { button: Button::Left },
+        PlannedEvent::MouseUp { button: Button::Left },
+        PlannedEvent::MouseDown { button: Button::Left },
+        PlannedEvent::MouseUp { button: Button::Left },
+    ];
+    assert_eq!(
+        b.input.post(&double, Mode::Background, Some(target)).unwrap(),
+        "pid-events"
+    );
+    let seen = fx
+        .out
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the fixture saw no double click");
+    assert_eq!(seen, "double-click");
+    // Two separate clicks are two single clicks.
+    let single = &double[..3];
+    b.input.post(single, Mode::Background, Some(target)).unwrap();
+    b.input.post(single, Mode::Background, Some(target)).unwrap();
+    assert!(
+        fx.out.recv_timeout(Duration::from_millis(500)).is_err(),
+        "separate clicks are not a double click"
+    );
+}
