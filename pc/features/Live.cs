@@ -135,6 +135,7 @@ partial class Desktop {
     }
 
     async void StartOrEndLive(){
+        if(WorkspaceHolds(StartOrEndLive))return;   // features/workspace/Workspace.cs
         try{await StartLiveVoice();}catch(Exception e){Add("Issue",e.Message);}
     }
     // Start a Live session, or end the one running. A press while one is

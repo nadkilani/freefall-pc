@@ -1,0 +1,99 @@
+using System;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+
+partial class Desktop {
+    sealed partial class Workspace {
+        partial void InitTeaching(){
+            ActionButton("Teach",TeachEdits);
+            ActionButton("Recipes",UseRecipe);
+        }
+        void TeachEdits(){
+            var view=Sheet("Teach an edit");
+            var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
+            DockTop(pane,Ui.Text("Teach an edit",Theme.SayLarge,Token.Ink));
+            DockTop(pane,Ui.FactLine("Edit a copy of your note, then capture each change. Use {{input}} for a value to fill in later."));
+            var name=Ui.TextField("Recipe name",60);DockTop(pane,Ui.Field("Recipe name",name));
+            var sample=Ui.TextArea("Example text",32000);sample.Height=Double.NaN;
+            string initial=editor.Text,previous=initial;sample.Text=initial;
+            var lesson=new Notebook.Lesson();
+            var rules=ReadBox("Captured changes","");
+            var info=Ui.Note("Only the captured rules will be saved. Remove sensitive text before saving.");
+            var lower=new StackPanel();DockPanel.SetDock(lower,Dock.Bottom);pane.Children.Add(lower);
+            var buttons=new WrapPanel{Margin=Theme.Above};lower.Children.Add(buttons);lower.Children.Add(info);
+            buttons.Children.Add(Ui.Secondary("Capture step","Capture step",delegate{
+                try{
+                    if(lesson.Steps.Count==12)throw new ArgumentException("This recipe has reached twelve steps.");
+                    var step=Notebook.Step.Learn(previous,sample.Text);
+                    lesson.Steps.Add(step);previous=sample.Text;
+                    rules.Text=lesson.Describe();rules.ScrollToEnd();
+                    info.Text="Check the captured text before saving. Make another edit to add a step.";
+                }catch(ArgumentException ex){info.Text=ex.Message;}
+            }));
+            buttons.Children.Add(Ui.Plain("Start over","Reset sample and rules",delegate{
+                lesson.Steps.Clear();rules.Clear();sample.Text=previous=initial;
+                info.Text="The sample has been reset.";
+            }));
+            buttons.Children.Add(Ui.Primary("Save recipe","Save recipe",delegate{
+                try{
+                    if(sample.Text!=previous){info.Text="Capture the last edit first.";return;}
+                    lesson.Name=name.Text.Trim();
+                    if(lesson.Rehearse(initial,"{{input}}")!=sample.Text){info.Text="The example did not replay. Try again.";return;}
+                    book.RememberLesson(lesson);view.DialogResult=true;
+                }catch(ArgumentException ex){info.Text=ex.Message;}
+                catch(Exception){info.Text="Could not save the recipe. Check storage.";}
+            }));
+            var grid=new System.Windows.Controls.Primitives.UniformGrid{Columns=2};
+            var left=new DockPanel{Margin=Theme.After};DockTop(left,Ui.FieldLabel("Example"));left.Children.Add(sample);
+            var right=new DockPanel{Margin=Theme.Before};DockTop(right,Ui.FieldLabel("Captured rules"));right.Children.Add(rules);
+            grid.Children.Add(left);grid.Children.Add(right);pane.Children.Add(grid);
+            if(view.ShowDialog()==true)Tell("Recipe saved. Open recipes to rehearse it.");
+        }
+        void UseRecipe(){
+            var recipes=book.Recipes();
+            var view=Sheet("Recipes");
+            var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
+            if(recipes.Length==0){
+                var empty=Ui.Note("Use teach to record an edit or import a recipe from a text file.");
+                DockTop(pane,Ui.Text("Recipes",Theme.SayLarge,Token.Ink));
+                DockTop(pane,empty);
+                DockTop(pane,Ui.Secondary("Import","Import recipe",delegate{ImportRecipe(view,empty);}));
+                view.ShowDialog();return;
+            }
+            var names=Ui.Choice("Choose a recipe",recipes.Select(r=>r.Name));
+            DockTop(pane,Ui.Text("Recipes",Theme.SayLarge,Token.Ink));DockTop(pane,names);
+            var value=Ui.TextField("Replacement value",500);
+            DockTop(pane,Ui.Field("Value for {{input}}",value));
+            var steps=ReadBox("Steps","");
+            names.SelectionChanged+=delegate{if(names.SelectedIndex>=0)steps.Text=recipes[names.SelectedIndex].Describe();};
+            names.SelectedIndex=0;
+            var info=Ui.Note("Preview all changes before applying them to this draft.");
+            var bottom=new StackPanel();DockPanel.SetDock(bottom,Dock.Bottom);pane.Children.Add(bottom);
+            var buttons=new WrapPanel{Margin=Theme.Above};bottom.Children.Add(buttons);bottom.Children.Add(info);
+            buttons.Children.Add(Ui.Primary("Rehearse","Rehearse",delegate{
+                var recipe=recipes[names.SelectedIndex];
+                string before=editor.Text;
+                try{
+                    var after=recipe.Rehearse(before,value.Text);
+                    if(after==before){info.Text="This recipe makes no changes.";return;}
+                    if(Compare("Review recipe",title.Text,before,title.Text,after,"Apply to draft",view) && editor.Text==before){
+                        view.Close();
+                        editor.SelectAll();editor.SelectedText=after;editSource="Recipe";
+                        Tell("Applied to the draft. Save to keep this version.");
+                    }
+                }catch(ArgumentException ex){info.Text=ex.Message;}
+            }));
+            buttons.Children.Add(Ui.Plain("Delete recipe","Delete recipe",delegate{
+                if(MessageBox.Show(view,"Delete this recipe?",Title,MessageBoxButton.YesNo,MessageBoxImage.Question,
+                    MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                try{book.ForgetLesson(recipes[names.SelectedIndex].Name);view.Close();Tell("Recipe deleted.");}
+                catch(Exception){info.Text="Could not delete the recipe.";}
+            }));
+            buttons.Children.Add(Ui.Plain("Import","Import recipe",delegate{ImportRecipe(view,info);}));
+            buttons.Children.Add(Ui.Plain("Export","Export recipe",delegate{ExportRecipe(view,recipes[names.SelectedIndex],info);}));
+            pane.Children.Add(steps);
+            view.ShowDialog();
+        }
+    }
+}

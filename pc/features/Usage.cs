@@ -142,7 +142,7 @@ partial class Desktop {
         if(usage==null)return;
         bool listening=live && !muted && stream!=null;
         if(listening)usageListening.Start();else usageListening.Stop();
-        if(Busy || listening)usageActive.Start();else usageActive.Stop();
+        if(Busy || listening || workspaceCalls>0)usageActive.Start();else usageActive.Stop();
         usage.ListeningSeconds=usageListeningBase+usageListening.Elapsed.TotalSeconds;
         usage.ActiveSeconds=usageActiveBase+usageActive.Elapsed.TotalSeconds;
         if(usage.Paused==null && usage.MinuteLimit>0 && usage.SecondsLeft<=0 && usage.Check()!=null){
