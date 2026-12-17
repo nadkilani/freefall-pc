@@ -53,6 +53,11 @@ static class Driver {
                 case "screen": r=MarkGeometry.FrameToScreen(n[0],n[1],B(n,2),B(n,6)); break;
                 case "anchor": r=MarkGeometry.Anchor(n[0],n[1],B(n,2),B(n,6),B(n,10)); break;
                 case "beside": r=MarkGeometry.Beside(B(n,0),B(n,4),n[8],n[9],n[10],n[11]); break;
+                case "stack":
+                    var boxes=new System.Collections.Generic.List<Box>();
+                    for(int i=11;i<n.Length;i+=4)boxes.Add(B(n,i));
+                    r=MarkGeometry.StackBeside(B(n,0),B(n,4),n[8],n[9],n[10],boxes);
+                    break;
             }
             Console.WriteLine(r==null?"none":r.ToString());
         }
@@ -64,14 +69,22 @@ static class Driver {
 
 @pytest.fixture(scope="module")
 def geometry(tmp_path_factory):
-    if not Path(DOTNET).exists() and not shutil.which(DOTNET):
+    csc = Path(os.environ.get("WINDIR", "C:/Windows")) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    windows = os.name == "nt" and csc.is_file()
+    if not windows and not Path(DOTNET).exists() and not shutil.which(DOTNET):
         pytest.skip("no .NET SDK")
     work = tmp_path_factory.mktemp("geometry")
     (work / "geometry.csproj").write_text(PROJECT.format(geometry=PC / "features" / "MarkGeometry.cs"), encoding="utf-8")
     (work / "Driver.cs").write_text(DRIVER, encoding="utf-8")
     env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1")
-    build = subprocess.run([DOTNET, "build", str(work / "geometry.csproj"), "-v", "q", "-o", str(work / "out")],
-                           capture_output=True, text=True, env=env, timeout=600)
+    if windows:
+        command = [str(work / "geometry.exe")]
+        compile_args = [str(csc), "/nologo", "/out:" + command[0],
+                        str(PC / "features" / "MarkGeometry.cs"), str(work / "Driver.cs")]
+    else:
+        command = [DOTNET, str(work / "out" / "geometry.dll")]
+        compile_args = [DOTNET, "build", str(work / "geometry.csproj"), "-v", "q", "-o", str(work / "out")]
+    build = subprocess.run(compile_args, capture_output=True, text=True, env=env, timeout=600)
     assert build.returncode == 0, build.stdout + build.stderr
 
     def run(*cases):
@@ -79,7 +92,7 @@ def geometry(tmp_path_factory):
             v = float(v)
             return "NaN" if v != v else "Infinity" if v == float("inf") else "-Infinity" if v == -float("inf") else repr(v)
         lines = "\n".join(" ".join([c[0]] + [num(v) for v in c[1:]]) for c in cases)
-        out = subprocess.run([DOTNET, str(work / "out" / "geometry.dll")], input=lines + "\n",
+        out = subprocess.run(command, input=lines + "\n",
                              capture_output=True, text=True, env=env, timeout=60)
         assert out.returncode == 0, out.stderr
         return [None if s == "none" else [float(v) for v in s.split()] for s in out.stdout.split("\n") if s]
@@ -164,3 +177,29 @@ def test_a_pinned_answer_goes_beside_the_window_in_the_work_area(geometry):
     near(out[2], [1588, 0, 320, 200])
     near(out[3], [912, 400, 320, 200])
     near(out[4], [912, 840, 320, 200])
+
+
+def test_stack_uses_free_space_instead_of_clamping_onto_another_answer(geometry):
+    stack = ("stack", 96, 96, 560, 320, 0, 0, 1280, 400, 320, 58, 12)
+    first = [668, 96, 320, 58]
+    last = [668, 236, 320, 164]
+    out = geometry((*stack, *first),
+                   (*stack, *last, *first),
+                   (*stack, 668, 96, 320, 304),
+                   (*stack, 668, 0, 320, 400),
+                   (*stack, 10, 96, 320, 304))
+    near(out[0], [668, 166, 320, 58])
+    near(out[1], [668, 166, 320, 58])
+    near(out[2], [668, 0, 320, 58])
+    assert out[3] is None
+    near(out[4], first)
+
+
+def test_full_right_column_uses_the_left_before_closing_a_card(geometry):
+    stack = ("stack", 400, 20, 400, 300, 0, 0, 1280, 400, 320, 58, 12)
+    right = [812, 0, 320, 400]
+    out = geometry((*stack, *right), (*stack, *right, 68, 20, 320, 58),
+                   (*stack, *right, 68, 0, 320, 400))
+    near(out[0], [68, 20, 320, 58])
+    near(out[1], [68, 90, 320, 58])
+    assert out[2] is None

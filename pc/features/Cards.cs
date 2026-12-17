@@ -96,16 +96,19 @@ partial class Desktop {
         if(window==null || work==null){Add("Issue","Could not find where to pin the answer. Bring the app to the front and try again.");return;}
         var card=new PinnedCard{Text=text,Hwnd=anchor.Item1,Pid=anchor.Item2};
         BuildCard(card);
-        card.Surface.Measure(new Size(Theme.CardWidth,Double.PositiveInfinity));
-        double height=Math.Min(card.Surface.DesiredSize.Height,Theme.CardMaxHeight+Theme.S8*2);
+        double height=CardHeight(card);
+        if(height>work.H || Theme.CardWidth>work.W){
+            card.View.Close();
+            Add("Issue","There is too little room to pin an answer on this display.");
+            return;
+        }
         // Below the cards already beside this app. Only when the screen has no room left is the
         // oldest card beside it closed to make room.
         Box place=null;
         while(true){
-            double below=work.Y;
-            foreach(var other in pinned.Where(c=>c.Hwnd==card.Hwnd))
-                below=Math.Max(below,window.Y+other.Dy+other.Surface.ActualHeight+Theme.S3);
-            place=MarkGeometry.Beside(window,work,Theme.CardWidth,height,below,Theme.S3);
+            var occupied=pinned.Where(c=>c.Hwnd==card.Hwnd).Select(c=>new Box(
+                (c.FromRight?window.Right:window.X)+c.Dx,window.Y+c.Dy,Theme.CardWidth,CardHeight(c)));
+            place=MarkGeometry.StackBeside(window,work,Theme.CardWidth,height,Theme.S3,occupied);
             var oldest=pinned.FirstOrDefault(c=>c.Hwnd==card.Hwnd);
             if(place!=null || oldest==null)break;
             ClosePinned(oldest);
@@ -117,6 +120,13 @@ partial class Desktop {
         overlayTimer.Start();
         TrackOverlays();
         RefreshCardLists();
+    }
+
+    static double CardHeight(PinnedCard card){
+        // A second answer can arrive before WPF arranges the first one.
+        // ActualHeight is then zero. Measure with the same width as the window.
+        card.Surface.Measure(new Size(Theme.CardWidth,Double.PositiveInfinity));
+        return Math.Ceiling(Math.Max(card.Surface.DesiredSize.Height,card.Surface.ActualHeight));
     }
 
     void BuildCard(PinnedCard c){
@@ -233,7 +243,8 @@ partial class Desktop {
             var app=new Rect(practice.Left,practice.Top,practice.ActualWidth,practice.ActualHeight);
             var a=new Rect(pinned[0].View.Left,pinned[0].View.Top,pinned[0].View.ActualWidth,pinned[0].View.ActualHeight);
             var b=new Rect(pinned[1].View.Left,pinned[1].View.Top,pinned[1].View.ActualWidth,pinned[1].View.ActualHeight);
-            Expect(!a.IntersectsWith(app) && !b.IntersectsWith(app) && !a.IntersectsWith(b),"pinned answers cover the app or each other");
+            Expect(!a.IntersectsWith(app) && !b.IntersectsWith(app) && !a.IntersectsWith(b),
+                "pinned answers overlap. App "+app+", first "+a+", second "+b);
             foreach(var c in pinned){
                 var h=new WindowInteropHelper(c.View).Handle;
                 int ex=Overlay.GetWindowLong(h,-20);
