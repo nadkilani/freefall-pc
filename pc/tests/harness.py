@@ -36,7 +36,23 @@ def build_client():
                             "-p", "freefall-windows", "--bin", "freefall-windows"], check=True)
     path = REPO / "clients/target/debug" / ("freefall-windows" + EXE)
     assert path.exists(), path
-    return path
+    return compatible(path)
+
+
+def compatible(path):
+    """The worker always passes `--ui-pid N` (the desktop app's own windows are
+    never a takeover). A client built before it knew that flag refuses it; on
+    POSIX, a stand-in script then drops it and runs that client, so the rest of
+    the worker is still tested against the real native client."""
+    if b"--ui-pid" in Path(path).read_bytes() or sys.platform == "win32":
+        return path
+    shim = Path(path).with_name("freefall-windows-no-ui-pid")
+    shim.write_text(
+        "#!" + sys.executable + " -I\nimport os, sys\nargs = sys.argv[1:]\n"
+        "while '--ui-pid' in args:\n    i = args.index('--ui-pid')\n    del args[i:i + 2]\n"
+        f"os.execv({str(path)!r}, [{str(path)!r}] + args)\n", encoding="utf-8")
+    shim.chmod(0o755)
+    return shim
 
 
 def request(**fields):
@@ -172,7 +188,8 @@ class Bridge:
         self.tmp = Path(tmp)
         self.workers = []
 
-    def start(self, scripts=None, client=None, env=None, features=None, control=(), raw_request=None, **fields):
+    def start(self, scripts=None, client=None, env=None, features=None, control=(), raw_request=None,
+              live_scripts=None, **fields):
         """Start bridge.py with a request (see `request()` for defaults; keyword
         fields override). `scripts`: fake provider replies by model ("demo" for
         the offline demo), a string or a list (one per turn, the last repeats).
@@ -180,9 +197,11 @@ class Bridge:
         `features`: extra feature files (paths) loaded after pc/freefall_pc/features.
         `control`: control messages (dicts) written right after the request, so the
         worker reads them before the task starts. `raw_request`: send this first
-        line instead of a request."""
+        line instead of a request. `live_scripts`: scripts for the fake Live
+        backend by name (Live spec fake:<name>)."""
         trace = self.tmp / f"trace-{len(self.workers)}.jsonl"
         settings = dict(client=str(client or self.client), scripts=scripts or {}, trace=str(trace),
+                        live_scripts=live_scripts or {},
                         features=[str(Path(f).resolve()) for f in features or []])
         child_env = dict(os.environ)
         child_env.update(env or {})

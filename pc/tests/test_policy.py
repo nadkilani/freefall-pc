@@ -47,11 +47,9 @@ class DesktopPolicy(Isolated):
         self.reject(approved=1)
 
     def test_actions(self):
-        self.reject(mode="drive")
-        self.reject(mode="background", gesture=42, desktop=True, app="notepad", identity="123-456")
-        self.reject(mode="background", gesture=42, app="freefall-fixture", identity="123-456")
         self.reject(mode="background")
         self.reject(mode="background",app="notepad")
+        self.reject(mode="other")
         cfg=configure(self.req | dict(mode="background",app="notepad",identity="123-456"))
         self.assertTrue(cfg.confirmations)
         self.assertFalse(cfg.drive_allowed)
@@ -59,16 +57,23 @@ class DesktopPolicy(Isolated):
         for mode in ("dry-run", "guide"):
             self.assertTrue(configure(self.req | dict(mode=mode)).dry_run)
 
-    def test_gestures_only_for_the_fixture_with_a_local_model(self):
-        fixture = dict(mode="background", desktop=True, app="freefall-fixture", identity="123-456")
-        configure(self.req | fixture | dict(gesture=42))  # a local model, the fixture, the desktop
-        configure(self.req | dict(gesture=0))             # every desktop request sends 0
-        self.reject(**fixture, gesture=42, vendor="openai", key="k")
-        self.reject(**fixture | dict(mode="guide"), gesture=42)
-        self.reject(**fixture | dict(desktop="yes"), gesture=42)
-        self.reject(**fixture, gesture=True)
-        self.reject(**fixture, gesture="42")
-        self.reject(**fixture, gesture=-1)
+    def test_drive_is_an_ordinary_mode(self):
+        # The original's Drive: the real mouse and keyboard, on the whole screen or in one app.
+        for scope in ({}, dict(app="notepad", identity="123-456")):
+            cfg = configure(self.req | dict(mode="drive") | scope)
+            self.assertFalse(cfg.dry_run)
+            self.assertTrue(cfg.confirmations)
+            self.assertFalse(cfg.drive_allowed)  # the app's own client gives consent, not the config
+
+    def test_the_gesture_field_is_gone(self):
+        self.reject(gesture=0)
+        self.reject(mode="drive", gesture=42, app="freefall-fixture", identity="123-456")
+
+    def test_tasks_of_any_length_the_wire_carries(self):
+        configure(self.req | dict(task="x" * 20000))
+        self.reject(task="x" * 40000)
+        self.reject(task="a\0b")
+        self.reject(task="")
 
     def test_demo(self):
         self.reject(vendor="fake",app="notepad")

@@ -1,0 +1,203 @@
+"""Live mode through the worker (features/live.py): the request, the client
+flags, audio from the desktop app to the brain, the model's voice and words
+back to the app, an action reaching the client, and every way Live ends.
+
+End to end through bridge.py with the brain's scripted Live backend
+(fake:<name>, no network) and a stand-in for `freefall-windows --live`
+(live_client.py), because the Rust client gets `--live` in another branch.
+The microphone is a recorded request (tests/fixtures/voice/en_open_type.wav,
+16 kHz, resampled to 24 kHz) sent as `audio` lines, as the app sends it."""
+import base64
+import json
+from pathlib import Path
+import sys
+import time
+import wave
+
+import pytest
+
+from freefall.live.base import resample_pcm16
+from freefall_pc import hooks, request
+
+from harness import script_client
+
+posix = pytest.mark.skipif(sys.platform == "win32", reason="stand-in clients are POSIX scripts")
+REPO = Path(__file__).resolve().parents[2]
+STANDIN = Path(__file__).resolve().parent / "live_client.py"
+SCRIPT = [[["audio_out", {"seconds": 0.3}], ["transcript_out", {"text": "Pressing Enter."}],
+           ["act", {"lines": ["press enter"]}], ["interrupted", {}]]]
+
+
+def live_request(**fields):
+    req = dict(vendor="fake", model="demo", key="", task="", mode="dry-run", app="", identity="",
+               live={"provider": "fake", "model": "worker", "speak": True})
+    req.update(fields)
+    return req
+
+
+def standin(tmp_path):
+    log = tmp_path / "client.jsonl"
+    client = script_client(tmp_path, f"import runpy\nrunpy.run_path({str(STANDIN)!r}, run_name='__main__')\n")
+    return client, log
+
+
+def seen(log):
+    return [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+
+
+def speech():
+    """The recorded request as 24 kHz PCM16, then 0.8 s of quiet so the model hears the end."""
+    with wave.open(str(REPO / "tests/fixtures/voice/en_open_type.wav")) as w:
+        pcm = w.readframes(w.getnframes())
+        rate = w.getframerate()
+    return resample_pcm16(pcm, rate, 24000) + b"\0" * (24000 * 2 * 8 // 10)
+
+
+def talk(w, pcm, chunk_ms=100):
+    step = 24000 * 2 * chunk_ms // 1000
+    for n, i in enumerate(range(0, len(pcm), step)):
+        try:
+            w.send("audio", pcm=base64.b64encode(pcm[i:i + step]).decode(), seq=n)
+        except BrokenPipeError:
+            return  # the session already ended (Esc twice while the person still talks)
+        time.sleep(chunk_ms / 4000)  # faster than real time, still in order
+
+
+def start(bridge, tmp_path, env=None, **fields):
+    client, log = standin(tmp_path)
+    w = bridge.start(client=client, live_scripts={"worker": SCRIPT},
+                     env=dict(env or {}, STANDIN_LOG=str(log)), **live_request(**fields))
+    return w, log
+
+
+@posix
+def test_a_spoken_request_acts_speaks_and_ends_on_live_stop(bridge, tmp_path):
+    w, log = start(bridge, tmp_path)
+    on = w.wait_for(lambda e: e["kind"] == "live_state" and e["on"], timeout=30)
+    assert on["provider"] == "fake:worker" and on["error"] is None
+    talk(w, speech())
+    # The model's voice reaches the app as `voice` lines (24 kHz PCM16), its words as `live_text`.
+    voice = w.wait_kind("voice", timeout=30)
+    assert len(base64.b64decode(voice["pcm"])) == 2 * 7200
+    w.wait_for(lambda e: e["kind"] == "live_text" and e["role"] == "agent" and "Pressing Enter." in e["text"])
+    w.wait_for(lambda e: e["kind"] == "live_activity" and e["interrupted"] is True)
+    w.wait_for(lambda e: e["kind"] == "live_activity" and e["who"] == "user" and e["active"] is True)
+    # The scripted act reached the client side and was answered.
+    w.wait_for(lambda e: e["kind"] == "step" and e["text"] == "press enter", timeout=30)
+    w.send("live_stop")
+    assert w.finish(timeout=30) == 0, (w.events, w.stderr)
+    assert [e["on"] for e in w.events if e["kind"] == "live_state"] == [True, False]
+    client = seen(log)
+    argv = client[0]["argv"]
+    assert "--live" in argv and "--seconds" not in argv and argv[argv.index("--ui-pid") + 1].isdigit()
+    assert any(c.get("type") == "computer.commands" and c["data"]["cmds"][0]["line"] == "press enter" for c in client)
+    # The voice never goes to the native client.
+    assert all(c.get("binary") != 3 for c in client)
+    assert any(c.get("ended") for c in client)
+    # What the session used: audio heard, frames, a cost estimate.
+    used = [e for e in w.events if e["kind"] == "usage" and e.get("phase") == "live"]
+    assert used and used[-1]["audio_seconds"] > 1 and used[-1]["frames"] >= 1 and "cost_usd" in used[-1]
+
+
+@posix
+def test_stop_ends_live(bridge, tmp_path):
+    w, log = start(bridge, tmp_path)
+    w.wait_for(lambda e: e["kind"] == "live_state" and e["on"], timeout=30)
+    w.send("stop")
+    assert w.finish(timeout=30) == 0
+    assert "stopped" in w.kinds()
+    assert any(c.get("type") == "live.state" and c["data"]["on"] is False for c in seen(log))
+
+
+@posix
+def test_esc_twice_ends_live_and_the_worker_exits_normally(bridge, tmp_path):
+    w, log = start(bridge, tmp_path, env={"STANDIN_ESC": "1"})
+    w.wait_for(lambda e: e["kind"] == "live_state" and e["on"], timeout=30)
+    talk(w, speech())
+    assert w.finish(timeout=40) == 0, (w.events, w.stderr)
+    assert [e["on"] for e in w.events if e["kind"] == "live_state"] == [True, False]
+    assert w.kinds()[-1] == "stopped" and "Esc" in w.texts("stopped")[-1]
+
+
+@posix
+def test_audio_before_live_is_on_and_bad_audio_go_nowhere(bridge, tmp_path):
+    client, log = standin(tmp_path)
+    loud = base64.b64encode(b"\x10\x20" * 2400).decode()
+    early = [dict(op="audio", pcm=loud, seq=0)]  # read before the brain even started
+    w = bridge.start(client=client, live_scripts={"worker": SCRIPT}, env=dict(STANDIN_LOG=str(log)),
+                     control=early, **live_request())
+    w.wait_for(lambda e: e["kind"] == "live_state" and e["on"], timeout=30)
+    for bad in (dict(pcm="not base64!"), dict(pcm=base64.b64encode(b"\x01" * 3).decode()),
+                dict(pcm=base64.b64encode(b"\0" * 20000).decode()), dict(pcm=loud, seq="1")):
+        w.send("audio", **bad)
+    time.sleep(0.5)
+    w.send("live_stop")
+    assert w.finish(timeout=30) == 0
+    assert "voice" not in w.kinds()  # nothing was heard, so the model never answered
+    assert "error" not in w.kinds()
+
+
+@posix
+def test_no_time_limit_ends_a_live_session(bridge, tmp_path):
+    # The per-task limit (here 1 s) never applies to Live: the session runs until it is turned off.
+    w, log = start(bridge, tmp_path, time_limit=1)
+    w.wait_for(lambda e: e["kind"] == "live_state" and e["on"], timeout=30)
+    time.sleep(3)
+    assert w.proc.poll() is None and "time_left" not in w.kinds()
+    w.send("live_stop")
+    assert w.finish(timeout=30) == 0
+
+
+# ------------------------------------------------------------------ policy
+def configure(**fields):
+    """The desktop request for Live on the whole desktop; a field set to None is left out."""
+    req = dict(vendor="openai", model="gpt-4.1-mini", key="sk", task="", context="", instructions="",
+               desktop=True, mode="background", app="", identity="", approved=True, whole=True,
+               live={"provider": "gemini-live", "speak": True}, live_key="g-key")
+    req.update(fields)
+    hooks.load_features()
+    return request.configure({k: v for k, v in req.items() if v is not None})
+
+
+def test_live_needs_no_task_and_names_the_model():
+    assert configure().live_provider == "gemini-live:gemini-live-1"
+    assert configure(live={"provider": "gemini-duplex"}).live_provider == "gemini-duplex:gemini-live-duplex-1"
+    cfg = configure(live={"provider": "openai-realtime", "model": "gpt-realtime-2.1-mini"}, live_key="o")
+    assert cfg.live_provider == "openai-realtime:gpt-realtime-2.1-mini"
+    with pytest.raises(ValueError, match="Enter a task"):
+        configure(live=None, live_key=None)
+
+
+@pytest.mark.parametrize("mode", ["dry-run", "guide", "background", "drive"])
+@pytest.mark.parametrize("scope", [dict(), dict(whole=None, display={"number": 2, "bounds": [0, 0, 10, 10]}),
+                                   dict(whole=None, app="notepad", identity="12-34")])
+def test_live_in_every_mode_and_scope(mode, scope):
+    cfg = configure(mode=mode, **scope)
+    assert cfg.dry_run is (mode in ("dry-run", "guide"))
+
+
+def test_drive_needs_no_scope_and_background_needs_one():
+    assert configure(mode="drive", whole=None).dry_run is False  # the primary display
+    with pytest.raises(ValueError, match="Background"):
+        configure(mode="background", whole=None)
+
+
+@pytest.mark.parametrize("fields, words", [
+    (dict(live={"provider": "qwen"}), "Live model"),
+    (dict(live={"provider": "fake"}), "Live model"),  # only the offline demo uses the scripted backend
+    (dict(live={"provider": "gemini-live", "model": "bad model"}), "model name"),
+    (dict(live={"provider": "gemini-live", "speak": "yes"}), "speaks"),
+    (dict(live={"provider": "gemini-live", "extra": 1}), "Live model"),
+    (dict(live="gemini-live"), "Live model"),
+    (dict(live_key=None), "key for Live"),
+    (dict(live=None, task="t"), "Live key was sent"),
+    (dict(desktop=False), "Jump Master app"),
+])
+def test_a_live_request_that_cannot_run_is_refused(fields, words):
+    with pytest.raises(ValueError, match=words):
+        configure(**fields)
+
+
+def test_the_tasks_own_key_serves_live_on_the_same_service():
+    cfg = configure(vendor="gemini", model="gemini-3.1-flash-lite", key="g-task", live_key=None)
+    assert cfg.live_provider.startswith("gemini-live:")

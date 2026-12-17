@@ -1,6 +1,6 @@
 """The 0.4.0 worker features: single-use review (issue 1), pause on takeover
-(issue 2), no summary after a stale step (issue 6) and the gesture preview
-(issue 10). The hooks are called directly with a stand-in brain session; the
+(issue 2), no summary after a stale step (issue 6) and the Drive cursor (which
+replaced the issue 10 gesture preview). The hooks are called directly with a stand-in brain session; the
 native side is tested in clients/core (session.rs) and on Windows by
 pc/review_test.py (verify.ps1 -Fixture)."""
 import asyncio
@@ -14,7 +14,7 @@ from freefall_pc.context import TaskContext
 
 hooks.load_features()  # into the real registry, before any test swaps it
 
-from freefall_pc.features import gesture, pause, review  # noqa: E402
+from freefall_pc.features import pause, review  # noqa: E402
 
 DESKTOP = dict(task="Click Send", vendor="controls", model="controls", desktop=True, mode="background",
                app="freefall-fixture", identity="1-2", approved=True)
@@ -185,18 +185,37 @@ def test_no_summary_after_a_stale_step(emitted):
     assert [e["kind"] for e in emitted] == ["summary"]
 
 
-def test_the_gesture_preview(emitted, monkeypatch):
-    slept = []
+class Socket:
+    request = close = None
 
-    async def sleep(s):
-        slept.append(s)
-    monkeypatch.setattr(gesture.asyncio, "sleep", sleep)
-    cmds = {"type": "computer.commands", "data": {"cmds": [{"cmd_id": "1", "line": "click 10 10"},
-                                                           {"cmd_id": "2", "line": 'type "x"'}]}}
-    assert asyncio.run(gesture.preview(make_ctx(DESKTOP | {"gesture": 0}), cmds)) is None
-    assert emitted == [] and slept == []
-    assert asyncio.run(gesture.preview(make_ctx(DESKTOP | {"gesture": 42}), cmds)) is None
-    assert [(e["kind"], e["text"]) for e in emitted] == [("preview", "click 10 10")] and slept == [.8]
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, msg):
+        self.sent.append(msg)
+
+
+@pytest.mark.parametrize("mode, shown", [("drive", True), ("background", False), ("dry-run", False)])
+def test_drive_shows_the_cursor_just_before_each_pointer_step(emitted, mode, shown):
+    """Drive moves the real pointer: the UI is told where, in physical pixels, before the client gets the step."""
+    ws = Socket()
+    activity = Activity(ws, make_ctx(DESKTOP | {"mode": mode}))
+    activity.frames = {7: {"seq": 7, "width": 880, "height": 400, "region": REGION},
+                       8: {"seq": 8, "width": 1920, "height": 1080, "scale": 1.0, "display": 1}}
+    cmds = {"type": "computer.commands", "data": {"cmds": [
+        {"cmd_id": "1", "line": "click 10 10", "frame_seq": 7, "target": {"x": 439, "y": 199}},
+        {"cmd_id": "2", "line": 'type "x"', "frame_seq": 7},
+        {"cmd_id": "3", "line": "drag 1 2 3 4", "frame_seq": 8, "target": {"x": 100, "y": 50}},
+        {"cmd_id": "4", "line": "move 5 5", "frame_seq": 99, "target": {"x": 1, "y": 1}}]}}
+
+    asyncio.run(activity.send(json.dumps(cmds)))
+    cursors = [e for e in emitted if e["kind"] == "cursor"]
+    if not shown:
+        assert cursors == []
+        return
+    # Frame 7 is 880x400 px over a 440x200 region at (110, 120): pixel 439 maps to 110 + 439.5 / 2.
+    assert [(c["x"], c["y"], c["state"]) for c in cursors] == [(330, 220, "click"), (100, 50, "drag")]
+    assert len(ws.sent) == 1
 
 
 # ---- Every path through the review fails closed, and the review is shown even

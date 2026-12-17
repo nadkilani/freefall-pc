@@ -40,6 +40,41 @@ def test_the_chosen_display_reaches_the_client_and_binds_no_app(bridge, tmp_path
 
 
 @posix
+@pytest.mark.parametrize("mode", ["background", "drive"])
+def test_a_display_in_the_acting_modes_reaches_the_client(bridge, tmp_path, mode):
+    # The original shares the whole screen in every mode.
+    client, seen = argv_client(tmp_path)
+    w = bridge.start(client=client, display=SECOND, **screen(mode=mode))
+    assert w.finish() == 0, w.events
+    argv = json.loads(seen.read_text())
+    assert argv[argv.index("--display") + 1] == "2" and "--private" not in argv
+    assert argv[argv.index("--mode") + 1] == mode
+
+
+@posix
+@pytest.mark.parametrize("mode", ["dry-run", "guide", "background", "drive"])
+def test_the_whole_desktop_reaches_the_client(bridge, tmp_path, mode):
+    client, seen = argv_client(tmp_path)
+    w = bridge.start(client=client, whole=True, **screen(mode=mode))
+    assert w.finish() == 0, w.events
+    argv = json.loads(seen.read_text())
+    assert "--desktop" in argv and "--display" not in argv and "--private" not in argv
+    assert argv[argv.index("--ui-pid") + 1].isdigit()
+
+
+@pytest.mark.parametrize("fields, words", [
+    (dict(whole=False), "whole desktop again"),
+    (dict(whole=True, app="notepad", identity="4312-1"), "not both"),
+    (dict(whole=True, display=SECOND), "not both"),
+    (dict(whole=True, vendor="fake", model="demo", key="", mode="dry-run"), "model service"),
+])
+def test_the_whole_desktop_is_one_choice(bridge, fields, words):
+    w = bridge.start(**screen(**fields))
+    assert w.finish() == 1
+    assert words in w.texts("error")[0], w.texts("error")
+
+
+@posix
 def test_without_a_choice_the_primary_screen_is_shared_as_before(bridge, tmp_path):
     client, seen = argv_client(tmp_path)
     w = bridge.start(client=client, **screen())
@@ -75,7 +110,6 @@ def test_a_malformed_display_is_refused(bridge, value):
 @pytest.mark.parametrize("fields, words", [
     (dict(app="notepad", identity="4312-133700000000000000"), "one app or one display"),
     (dict(mode="background", app="notepad", identity="4312-133700000000000000"), "one app or one display"),
-    (dict(mode="background"), "single app"),
     (dict(vendor="fake", model="demo", key="", mode="dry-run"), "offline demo"),
     (dict(vendor="controls", model="local", key=""), "one app"),
 ])

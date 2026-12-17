@@ -15,8 +15,8 @@ PC = Path(__file__).resolve().parents[1]
 
 # Words that keep their capital inside a sentence. Keep this short and say why.
 PROPER = {
-    # The product and the platform
-    "Freefall", "PC", "Windows",
+    # The product (its new name, Jump Master) and the platform
+    "Freefall", "Jump", "Master", "PC", "Windows",
     # Model services (Names in App.cs) and the model the approval example names
     "OpenAI", "Anthropic", "Google", "Gemini", "OpenRouter", "Ollama", "LM", "Studio",
     # Model services added with #38 and #19, the Claude model family and the Dexter pointer server (#20)
@@ -26,6 +26,8 @@ PROPER = {
     # Names of things on screen that a sentence refers to: the Stop button, the Settings page,
     # and the three mode names (kept until Nad picks new ones, DESIGN.md section 9)
     "Stop", "Settings", "Guide", "Background",
+    # Live mode and Drive mode, the original's names
+    "Live", "Drive",
     "I",
     # A language: hands-free needs Windows English speech recognition (HandsFree.cs)
     "English",

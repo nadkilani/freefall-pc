@@ -8,6 +8,7 @@ so each works as a decorator:
     @hooks.on_op("pause")                               # fn(ctx, msg), sync or async
     @hooks.on_client_message("ax.elements")             # fn(ctx, event) -> see below
     @hooks.on_brain_message("computer.commands")
+    @hooks.on_brain_media                               # fn(ctx, data) -> None or DROP
     @hooks.memory_lines                                 # fn(ctx) -> str, list of str or None
     @hooks.on_start                                     # fn(ctx), before the client starts
     @hooks.on_end                                       # fn(ctx, outcome)
@@ -21,7 +22,8 @@ A message hook gets the decoded event (`{"type": ..., "data": {...}}`) and retur
 - a list of dicts: send these instead, in order (inject before or after).
 Hooks run in registration order (module name order, then order in the module);
 each later hook sees what the earlier ones returned. Binary frames are never
-shown to hooks. The first message of a connection (session.create) is not
+shown to message hooks; on_brain_media sees the brain's binary frames (13-byte
+header `>BdI`: kind, ts, seq; then the payload) and may drop them. The first message of a connection (session.create) is not
 hooked: it carries the owner proof.
 """
 import importlib
@@ -33,13 +35,15 @@ DROP = object()
 # Fields the desktop app sends today. A feature declares any other field with
 # request_field(); anything else is refused (Registry.refuse_unknown).
 CORE_FIELDS = frozenset({"vendor", "model", "key", "task", "context", "instructions", "desktop",
-                         "mode", "app", "identity", "approved", "gesture"})
+                         "mode", "app", "identity", "approved"})
 
 # Control ops the worker handles itself (control.BUILTIN).
 RESERVED_OPS = frozenset({"stop"})
 
 # Flags a client_args hook may add to the native client's command line.
-CLIENT_FLAGS = frozenset({"--marks", "--pace-slow", "--open", "--routines"})
+# `--live` keeps the client serving a Live session (features/live.py);
+# `--desktop` shares the display that holds the front window (features/displays.py).
+CLIENT_FLAGS = frozenset({"--marks", "--pace-slow", "--open", "--routines", "--live", "--desktop"})
 
 # Lifecycle outcomes passed to on_end hooks.
 OUTCOMES = ("done", "stopped", "error")
@@ -58,6 +62,7 @@ class Registry:
         self.ops = {}             # op -> fn(ctx, msg)
         self.client_messages = []  # (types or None, fn)
         self.brain_messages = []
+        self.brain_media = []     # fn(ctx, data) for binary frames from the brain
         self.memory = []          # fn(ctx)
         self.start = []           # fn(ctx)
         self.end = []             # fn(ctx, outcome)
@@ -139,6 +144,13 @@ def on_client_message(types=None):
 def on_brain_message(types=None):
     """Hook messages from the brain to the native client, optionally only these types."""
     return _message_hook(_registry.brain_messages, types)
+
+
+def on_brain_media(fn):
+    """`fn(ctx, data)` sees each binary frame from the brain to the client
+    (header `>BdI` then the payload); returning DROP keeps it from the client."""
+    _registry.brain_media.append(fn)
+    return fn
 
 
 def memory_lines(fn):

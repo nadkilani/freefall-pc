@@ -3,19 +3,22 @@
 Before, the worker started the native client with a fixed 125 s and ended it
 at 140 s, and the brain's own limit was 120 s. Now:
 
-- The request field `time_limit` (seconds: 120, 300, 600, 900 or 1800; 120
-  when absent) is the task's allowance. The worker tells the UI the time
-  left (`time_left`), warns WARN_S before the end, and at the end holds the
-  next step for up to GRACE_S (inside the brain's 30 s wait for a step) for
-  Continue. Continue (control op `time_continue`) adds the allowance again,
-  never past CEILING_S from the start. No answer: the held step is dropped
-  and the task stops cleanly, between steps, so no text is half typed; the
-  client lets go of held input as it ends. The UI is told what ran.
-- The brain agrees: its per-task time is the ceiling (the worker stops the
-  task first) and its turn budget is 3 turns per minute of allowance (6 for
-  2 minutes, the old default), raised by the same amount on Continue.
-- The native client's own limit (`--seconds`) is the ceiling plus the grace,
-  and the worker's last-resort kill comes after that. Both are absolute.
+- The request field `time_limit` (seconds, any whole number; 120 when
+  absent, as the original's default; 0 for no limit) is the task's
+  allowance. The worker tells the UI the time left (`time_left`), warns
+  WARN_S before the end, and at the end holds the next step for up to
+  GRACE_S (inside the brain's 30 s wait for a step) for Continue. Continue
+  (control op `time_continue`) adds the allowance again, as often as the
+  person likes. No answer: the held step is dropped and the task stops
+  cleanly, between steps, so no text is half typed; the client lets go of
+  held input as it ends. The UI is told what ran.
+- The brain agrees: this worker is the task's clock (the brain's own is
+  out of the way) and its turn budget is 3 turns per minute of allowance (6
+  for 2 minutes, the old default), raised by the same amount on Continue.
+- The native client gets no limit of its own (`--seconds` NO_LIMIT_S).
+- A Live session (features/live.py) has no time limit, as in the original:
+  this feature leaves it alone. A task Live hands to the planner keeps the
+  allowance as the brain's own per-task limit.
 
 Everything else that ends a task ends it at once as before: Stop, Esc twice,
 a closed UI, a lost approval, a takeover. The UI also stops the task when
@@ -33,8 +36,7 @@ import time
 from freefall_pc import events, hooks
 
 DEFAULT_S = 120
-CHOICES = (120, 300, 600, 900, 1800)
-CEILING_S = 1800     # no task runs longer, Continue included
+NO_LIMIT_S = 10 * 365 * 24 * 3600  # "no limit" for clocks that need a number
 WARN_S = 30          # the warning comes this long before the end
 GRACE_S = 20         # at the end, the next step waits this long for Continue
 TURNS_PER_MINUTE = 3
@@ -42,8 +44,8 @@ MAX_STEPS = 20       # step lines listed when the time runs out
 
 
 def check(value, req):
-    if type(value) is not int or value not in CHOICES:
-        raise ValueError("Choose a time limit of 2, 5, 10, 15 or 30 minutes.")
+    if type(value) is not int or not 0 <= value <= NO_LIMIT_S:
+        raise ValueError("Choose a time limit in Settings.")
 
 
 hooks.request_field("time_limit", validate=check)
@@ -57,11 +59,19 @@ def turns(seconds):
     return max(1, math.ceil(seconds / 60 * TURNS_PER_MINUTE))
 
 
+def live(req):
+    return isinstance(req.get("live"), dict)
+
+
 @hooks.on_config
 def limits(cfg, req):
-    # The worker ends the task; the brain's own clock is only a backstop.
-    cfg.max_seconds = float(CEILING_S + GRACE_S)
-    cfg.max_turns = max(cfg.turns_for(req.get("mode", "")), turns(allowance(req)))
+    seconds = allowance(req)
+    if live(req):
+        # Tasks Live hands to the planner: the brain's own per-task limit.
+        cfg.max_seconds = float(seconds or NO_LIMIT_S)
+    else:
+        cfg.max_seconds = float(NO_LIMIT_S)  # the worker ends the task
+    cfg.max_turns = max(cfg.turns_for(req.get("mode", "")), turns(seconds) if seconds else 0)
 
 
 def _state(ctx):
@@ -73,7 +83,7 @@ def now():
 
 
 def can_continue(s):
-    return s["deadline"] + 1 < s["start"] + CEILING_S
+    return True
 
 
 def _report(ctx, state, **extra):
@@ -86,11 +96,13 @@ def _report(ctx, state, **extra):
 
 @hooks.on_start
 def start(ctx):
+    if live(ctx.request):
+        return  # features/live.py: no session limit
     s = _state(ctx)
     s.update(allowance=allowance(ctx.request), warned=False, holding=False, held=[],
              actions={}, ran=[], ended=False, watch=None)
-    ctx.client_seconds = math.ceil(CEILING_S + GRACE_S + 5)
-    ctx.worker_seconds = math.ceil(CEILING_S + GRACE_S + 20)
+    ctx.client_seconds = NO_LIMIT_S
+    ctx.worker_seconds = None  # this feature's clock stops the task
     ctx.on_stop(lambda: s["watch"] is not None and s["watch"].cancel())
 
 
@@ -98,7 +110,7 @@ def start(ctx):
 def connected(ctx, event):
     """The clock starts with the client's first message: from then on the app is shared."""
     s = _state(ctx)
-    if s.get("watch") is None and "allowance" in s and not ctx.stopping:
+    if s.get("watch") is None and s.get("allowance") and not ctx.stopping:
         s["start"] = now()
         s["deadline"] = s["start"] + s["allowance"]
         _report(ctx, "running")
@@ -146,9 +158,9 @@ def _time_up(ctx):
 @hooks.on_op("time_continue")
 async def extend(ctx, msg):
     s = _state(ctx)
-    if s.get("ended") or ctx.stopping or s.get("watch") is None or not can_continue(s):
+    if s.get("ended") or ctx.stopping or s.get("watch") is None:
         return
-    s["deadline"] = min(s["deadline"] + s["allowance"], s["start"] + CEILING_S)
+    s["deadline"] += s["allowance"]
     s["warned"] = s["holding"] = False
     _more_turns(ctx, turns(s["allowance"]))
     _report(ctx, "running")
@@ -173,6 +185,8 @@ def _more_turns(ctx, n):
 
 @hooks.on_brain_message("computer.commands")
 def hold(ctx, event):
+    if live(ctx.request):
+        return None
     s = _state(ctx)
     for cmd in event["data"].get("cmds") or []:
         line = cmd.get("line", "")
@@ -189,6 +203,8 @@ def hold(ctx, event):
 
 @hooks.on_client_message("computer.command.results")
 def ran(ctx, event):
+    if live(ctx.request):
+        return None
     s = _state(ctx)
     for result in event["data"].get("results") or []:
         line = s.get("actions", {}).pop(result.get("cmd_id"), None)

@@ -14,6 +14,16 @@ LOCAL = {"ollama", "lmstudio"}
 CUSTOM = {"openai-compatible"}
 # The user's ChatGPT plan through their own Codex CLI (features/chatgpt_plan.py): no key.
 PLAN = {"chatgpt"}
+MODES = ("dry-run", "guide", "background", "drive")
+# Modes that act on the desktop: Background posts to one app, Drive uses the
+# real mouse and keyboard (the original's Drive). The others post nothing.
+ACTING = ("background", "drive")
+# The longest task: the worker hands it to the client in an environment
+# variable, and Windows holds at most 32,767 characters in one.
+MAX_TASK = 32000
+# Live providers the desktop app offers -> the vendor whose key they use
+# (features/live.py). Qwen's host is not offered, as in the original app.
+LIVE_PROVIDERS = {"gemini-live": "gemini", "gemini-duplex": "gemini", "openai-realtime": "openai"}
 
 # Config fields a feature's on_config hook may not change (or, for dry_run,
 # may only turn on). Checked after every hook.
@@ -47,14 +57,7 @@ def control_script(text, elements, mode):
 def core_config(req):
     vendor, mode = req["vendor"], req["mode"]
     demo = vendor == "fake"
-    # Foreground gestures (issue 10): only a fixture-only development build asks,
-    # only for the disposable fixture window and a local model (worker.session
-    # checks the window itself). 0 or absent: no gestures.
-    if req.get("gesture"):
-        if (req.get("desktop") is not True or mode != "background" or req.get("app") != "freefall-fixture"
-                or vendor not in LOCAL or type(req["gesture"]) is not int or req["gesture"] <= 0):
-            raise ValueError("Gesture tests require the disposable fixture and a local provider.")
-    if vendor not in CLOUD | LOCAL | CUSTOM | PLAN | {"fake","controls"} or mode not in ("dry-run", "guide", "background"):
+    if vendor not in CLOUD | LOCAL | CUSTOM | PLAN | {"fake","controls"} or mode not in MODES:
         raise ValueError("Choose a supported model service and mode.")
     scope = req.get("app", "")
     if vendor == "controls" and not scope:
@@ -63,8 +66,8 @@ def core_config(req):
         raise ValueError("The offline demo only runs a dry run on the simulated screen.")
     if not demo and req.get("approved") is not True:
         raise ValueError("Confirm the model and what is shared first.")
-    if mode == "background" and not scope:
-        raise ValueError("Choose a single app for Background.")
+    if mode == "background" and not (scope or req.get("display") or req.get("whole") is True):
+        raise ValueError("Choose an app, a display or the whole desktop for Background.")
     if scope and (not re.fullmatch(r"\d+-\d+", req.get("identity", "")) or
                   not re.fullmatch(r'[^\\/:*?"<>|\x00-\x1f]{1,200}', scope)):
         raise ValueError("Select a running app again.")
@@ -73,11 +76,14 @@ def core_config(req):
         raise ValueError("Enter the model name in Settings.")
     if vendor in CLOUD and not req.get("key", "").strip():
         raise ValueError("Add your key in Settings.")
-    if not req["task"].strip() or len(req["task"]) > 3000 or "\0" in req["task"]:
-        raise ValueError("Enter a task of up to 3,000 characters.")
+    task = req["task"]
+    if not isinstance(task, str) or len(task) > MAX_TASK or "\0" in task:
+        raise ValueError("Enter a shorter task.")
+    if not task.strip() and not req.get("live"):
+        raise ValueError("Enter a task.")
     provider = "fake:controls" if vendor == "controls" else vendor + ":" + model
     return Config(provider=provider, decider="local", grounder="", app_notes=False,
-                  log_sessions=False, confirmations=True, dry_run=mode != "background")
+                  log_sessions=False, confirmations=True, dry_run=mode not in ACTING)
 
 
 def configure(req):
@@ -110,12 +116,25 @@ def configure(req):
     return cfg
 
 
+def carried_key(req, vendor):
+    """The key for `vendor` this request carries, or None: the task's own key
+    when the task uses that vendor, else the Live key when Live uses it."""
+    if req.get("vendor") == vendor and isinstance(req.get("key"), str) and req["key"].strip():
+        return req["key"].strip()
+    live = req.get("live")
+    if isinstance(live, dict) and LIVE_PROVIDERS.get(live.get("provider")) == vendor:
+        key = req.get("live_key")
+        if isinstance(key, str) and key.strip():
+            return key.strip()
+    return None
+
+
 def check_display(value, req):
     """The request field `display` (issue 23): the one whole display the person
-    chose and approved, `{"number": n, "bounds": [x, y, w, h]}` in physical
-    pixels, where it was when they chose it. The client refuses the run when
-    display n is not there any more. Never with a shared app, never in the
-    offline demo, and so never in Background or for local commands."""
+    chose, `{"number": n, "bounds": [x, y, w, h]}` in physical pixels, where it
+    was when they chose it. The client refuses the run when display n is not
+    there any more. Any mode; never with a shared app or the whole desktop,
+    never in the offline demo, never for local commands (they need one app)."""
     if not isinstance(value, dict) or set(value) != {"number", "bounds"}:
         raise ValueError("Choose the display to share again.")
     number, bounds = value["number"], value["bounds"]
@@ -127,5 +146,7 @@ def check_display(value, req):
         raise ValueError("Choose the display to share again.")
     if req.get("app"):
         raise ValueError("Share one app or one display, not both.")
+    if req.get("whole") is not None:
+        raise ValueError("Share one display or the whole desktop, not both.")
     if req.get("vendor") == "fake":
         raise ValueError("The offline demo only runs a dry run on the simulated screen.")

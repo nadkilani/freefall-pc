@@ -1,0 +1,82 @@
+"""A stand-in for `freefall-windows --live` (POSIX tests only): speaks the
+brain protocol the way the native client does in Live, so the worker's Live
+path is tested before the Rust client has the flag.
+
+It sends session.create with the owner proof, a frame every 0.3 s, answers
+every command as done, and ends when the brain turns Live off (as `--live`
+does). Everything it sees goes to the JSON lines file STANDIN_LOG.
+STANDIN_ESC=1: press Esc twice after the first command.
+"""
+import io
+import json
+import os
+import struct
+import sys
+import time
+
+from PIL import Image
+from websockets.sync.client import connect
+
+HEADER = struct.Struct(">BdI")
+args = sys.argv[1:]
+log = open(os.environ["STANDIN_LOG"], "a", encoding="utf-8", buffering=1)
+
+
+def note(**item):
+    log.write(json.dumps(item) + "\n")
+
+
+def flag(name):
+    return args[args.index(name) + 1] if name in args else None
+
+
+def jpeg(n):
+    out = io.BytesIO()
+    Image.new("RGB", (64, 40), (n * 37 % 256, 80, 120)).save(out, "JPEG")
+    return out.getvalue()
+
+
+def send(ws, kind, **data):
+    ws.send(json.dumps({"type": kind, "data": data}))
+
+
+note(argv=args)
+nonce, proof, _ = json.loads(os.environ["FREEFALL_PC_PROOFS"])
+with connect(flag("--brain"), max_size=8 << 20, proxy=None) as ws:
+    send(ws, "session.create", client="stand-in", displays=[{"id": 1, "width": 64, "height": 40, "scale": 1.0}],
+         modes=["dry-run", "guide", "background", "drive"], mode=flag("--mode"), input_backend="dry-run",
+         capabilities=[], platform="windows", drive_consent=flag("--mode") == "drive",
+         owner_nonce=nonce, owner_proof=proof)
+    seq, last_frame, was_on, escaped = 0, 0.0, False, False
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        if time.monotonic() - last_frame > 0.3:
+            seq += 1
+            ws.send(HEADER.pack(1, time.time(), seq) + jpeg(seq))
+            send(ws, "media.frame.meta", seq=seq, display=1, scale=1.0)
+            last_frame = time.monotonic()
+        try:
+            msg = ws.recv(timeout=0.1)
+        except TimeoutError:
+            continue
+        if isinstance(msg, bytes):
+            note(binary=msg[0], size=len(msg))
+            continue
+        event = json.loads(msg)
+        kind, data = event["type"], event["data"]
+        note(type=kind, data=data if kind in ("live.state", "computer.commands", "session.created") else None)
+        if kind == "computer.commands":
+            send(ws, "computer.command.results",
+                 results=[{"cmd_id": c["cmd_id"], "ok": True} for c in data["cmds"]])
+            if os.environ.get("STANDIN_ESC") == "1" and not escaped:
+                escaped = True
+                send(ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])
+                print("stopped: Esc twice", flush=True)
+        elif kind == "live.state":
+            if data.get("on"):
+                was_on = True
+            elif was_on or data.get("error"):
+                note(ended=True)
+                sys.exit(0)
+    note(timeout=True)
+    sys.exit(3)

@@ -31,9 +31,27 @@ def configure(**fields):
 
 
 # ------------------------------------------------------------------ policy
-def test_the_default_is_the_offline_check():
-    assert configure().decider == "local"
+def test_the_default_follows_the_original_on_the_keys_the_task_already_carries():
+    # The original's defaults: OpenAI Decisions checks steps, Gemini grounds `find`.
+    assert configure().decider == "floored:openai:gpt-6-luna"  # the task's OpenAI key
+    assert configure().grounder == ""
+    gemini = configure(vendor="gemini", model="gemini-3.1-flash-lite", key="g")
+    assert gemini.decider == "local"
+    assert gemini.grounder == "gemini-computer-use:gemini-3.5-flash-lite"
+    # Live's key counts the same way: Gemini Live gives the grounder, OpenAI Realtime the decider.
+    live = configure(vendor="ollama", model="m", key="", live={"provider": "gemini-live"}, live_key="g", task="")
+    assert (live.decider, live.grounder) == ("local", "gemini-computer-use:gemini-3.5-flash-lite")
+    live = configure(vendor="ollama", model="m", key="", live={"provider": "openai-realtime"}, live_key="o", task="")
+    assert (live.decider, live.grounder) == ("floored:openai:gpt-6-luna", "")
+    # No key for either service: the offline check, no grounder.
+    local = configure(vendor="ollama", model="m", key="")
+    assert (local.decider, local.grounder) == ("local", "")
+
+
+def test_the_persons_choice_wins():
     assert configure(decider="local").decider == "local"
+    assert configure(decider="structured:openai:gpt-4.1-mini").decider == "floored:structured:openai:gpt-4.1-mini"
+    assert configure(vendor="fake", model="demo", key="", approved=False).decider == "local"
 
 
 @pytest.mark.parametrize("spec", ["structured:openai:gpt-4.1-mini", "openai:gpt-6-luna",
@@ -113,6 +131,8 @@ def test_receivers_name_every_extra_host():
                app="notepad")
     assert decisions.receivers(req) == ["api.anthropic.com", "p.example.com"]
     assert decisions.receivers(dict(vendor="openai", decider="local")) == []
+    assert decisions.receivers(dict(vendor="openai", key="k")) == ["api.openai.com"]  # the default decider
+    assert decisions.receivers(dict(vendor="gemini", key="k")) == ["generativelanguage.googleapis.com"]
 
 
 def test_the_decision_key_goes_to_the_brain_only():

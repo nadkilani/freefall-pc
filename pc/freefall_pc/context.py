@@ -1,6 +1,7 @@
 """The per-task object every hook gets."""
 import asyncio
 import json
+import struct
 import time
 import uuid
 
@@ -27,8 +28,10 @@ class TaskContext:
         self.outcome = None
         self.activity = None  # the Activity of the client's connection, once it connected
         self.hub = None       # the brain (freefall.server.Hub) of this task, once it started
-        self.client_seconds = 125  # the native client's --seconds (features/time_limit.py sets it)
-        self.worker_seconds = 140  # then the worker ends the client
+        # The native client's --seconds (features/time_limit.py sets it); None: no
+        # --seconds (a Live session runs until it is turned off).
+        self.client_seconds = 125
+        self.worker_seconds = 140  # then the worker ends the client; None: never
         self._stop_handlers = []
         self._pending = []    # messages for the brain sent before the client connected
 
@@ -43,6 +46,14 @@ class TaskContext:
             self._pending.append(msg)
         else:
             self.activity.inject(msg)
+
+    def send_media_to_brain(self, kind, payload, seq=0):
+        """A binary client-to-brain frame (kind 2: microphone PCM16 24 kHz mono),
+        as if the native client had sent it. Dropped before the client connected."""
+        if self.activity is None:
+            return False
+        self.activity.inject(struct.pack(">BdI", kind, time.time(), seq & 0xFFFFFFFF) + payload)
+        return True
 
     def send_to_client(self, kind, data=None):
         """Send a brain-to-client event to the native client. Not hooked; projected
