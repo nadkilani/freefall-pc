@@ -72,6 +72,68 @@ static class LiveRules {
         return muted?"Muted":microphoneOpen?"Listening":"Live";
     }
 
+    // What the home screen's heading and the companion bar say during Live:
+    // Muted, Speaking (the reply plays), Working (a step or pointer move in the
+    // last moment), Listening (the microphone is open), else Starting.
+    public static string LiveWord(bool microphoneOpen,bool muted,bool speaking,bool working){
+        if(muted)return "Muted";
+        if(speaking)return "Speaking";
+        if(working)return "Working";
+        return microphoneOpen?"Listening":"Starting";
+    }
+
+    // ---- the level meter
+    // A microphone chunk's level (PCM16 RMS) as a bar height from 0 to 1, on a
+    // decibel scale: -54 dBFS and below is 0, -6 dBFS and above is 1.
+    public const double MeterFloorDb=-54, MeterTopDb=-6;
+    public static double MeterFraction(double rms){
+        if(Double.IsNaN(rms) || rms<=0)return 0;
+        double db=20*Math.Log10(rms/32768.0);
+        return Math.Max(0,Math.Min(1,(db-MeterFloorDb)/(MeterTopDb-MeterFloorDb)));
+    }
+    // A bar's height for a fraction: at least `min`, at most `max`.
+    public static double BarHeight(double fraction,double min,double max){
+        if(Double.IsNaN(fraction))fraction=0;
+        return min+(max-min)*Math.Max(0,Math.Min(1,fraction));
+    }
+    // The meter keeps the newest levels, oldest first: push one, the oldest goes.
+    public static void Push(double[] history,double value){
+        if(history==null || history.Length==0)return;
+        Array.Copy(history,1,history,0,history.Length-1);
+        history[history.Length-1]=value;
+    }
+
+    // ---- words
+    // The end of a long line, from a word start, after an ellipsis: the
+    // companion bar shows the request being done this way ("…write a shopping list").
+    public static string Tail(string text,int max){
+        text=String.Join(" ",(text??"").Split((char[])null,StringSplitOptions.RemoveEmptyEntries));
+        if(max<2 || text.Length<=max)return text;
+        string cut=text.Substring(text.Length-(max-1));
+        int space=cut.IndexOf(' ');
+        if(space>=0 && space<cut.Length-1)cut=cut.Substring(space+1);
+        return "\u2026"+cut;
+    }
+    // The label beside the Drive pointer, from the step's verb (a `cursor` state
+    // or a `step` line's first word) and the app it lands in: "Clicking in
+    // Notepad", "Typing in Notepad". Null for a verb it does not name. The worker
+    // sends no name for the control a click lands on, so a label never says "Clicking Save".
+    public static string PointerLabel(string verb,string app){
+        string what;
+        switch((verb??"").Trim().ToLowerInvariant()){
+            case "click": case "el_press": what="Clicking"; break;
+            case "double": what="Double-clicking"; break;
+            case "drag": what="Dragging"; break;
+            case "scroll": what="Scrolling"; break;
+            case "move": what="Moving"; break;
+            case "type": case "el_type": what="Typing"; break;
+            case "press": case "hold": return "Pressing keys";
+            default: return null;
+        }
+        app=(app??"").Trim();
+        return app.Length==0?what:what+" in "+app;
+    }
+
     // ---- starting and ending
     public const int Start=0, End=1;
     // What the Live control, the talk shortcut, End and Esc twice do now. While

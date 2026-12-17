@@ -1269,6 +1269,36 @@ fn focus_is_reported_only_some_time_after_the_last_command_and_names_it() {
 }
 
 #[test]
+fn the_report_after_a_command_leaves_early_once_the_focus_has_settled() {
+    // The brain holds a typed sentence or a Return until this report, so it
+    // does not sit out the whole lag when the focus stopped moving.
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    c.state_lag = Duration::from_secs(30);
+    c.state_settle = Duration::from_millis(60);
+    *h.pointer.borrow_mut() = Some(Point { x: 1.0, y: 2.0 });
+    *h.focus.borrow_mut() = focus("button", "Compose", "");
+    command(&mut brain, &mut c, json!([{"cmd_id": "c_3", "line": "press tab"}]));
+    c.pump(TICK).unwrap();
+    assert!(brain.idle(), "not before the settle time");
+    std::thread::sleep(Duration::from_millis(70));
+    c.pump(TICK).unwrap();
+    assert!(brain.idle(), "one read is not settled");
+    // The app moves focus late: the wait starts again from this read.
+    *h.focus.borrow_mut() = focus("field", "Message", "");
+    std::thread::sleep(Duration::from_millis(100));
+    c.pump(TICK).unwrap();
+    assert!(brain.idle(), "the focus changed between the two reads");
+    std::thread::sleep(Duration::from_millis(100));
+    c.pump(TICK).unwrap();
+    assert_eq!(
+        brain.expect("client.state")["ax_focus"],
+        json!({"role": "field", "title": "Message", "after_cmd": "c_3"})
+    );
+    c.pump(TICK).unwrap();
+    assert!(brain.idle(), "once per command");
+}
+
+#[test]
 fn each_command_gets_one_report_after_the_lag_even_when_nothing_changed() {
     // No focus to name (focus in another process): after a command the
     // report is the same as before, but the brain waits for one after a

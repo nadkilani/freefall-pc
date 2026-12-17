@@ -4,20 +4,25 @@
 
 Jump Master (formerly Freefall PC) is an open-source alternative to OpenAI Skydive for Windows 11 x64. OpenAI's Skydive runs on the Mac inside ChatGPT Pro. Jump Master runs on Windows with your own Gemini or OpenAI key. This independent Windows edition builds on [Freefall](https://github.com/walidboulanouar/freefall/tree/4ddb9ab5ba59b7576f63ae4d8a7423344bd25bee). It has no affiliation with OpenAI.
 
-## Download for Windows 11 x64
-
-**The latest published preview is Freefall PC v0.4.0.** It still uses the original name. Jump Master v0.5.0 is available as source code only. Its Live voice and Drive features are absent from the downloads below.
-
-[**Windows installer · MSI**](https://github.com/nadkilani/jump-master/releases/download/v0.4.0/FreefallPC-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.4.0/FreefallPC-Portable-x64.zip) · [Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.4.0/SHA256SUMS.txt) · [Release notes](https://github.com/nadkilani/jump-master/releases/tag/v0.4.0) · [v0.4.0 guide](https://github.com/nadkilani/jump-master/blob/v0.4.0/pc/README.md)
+[**Windows installer · MSI**](https://github.com/nadkilani/jump-master/releases/download/v0.5.0/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.0/JumpMaster-Portable-x64.zip) · [Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.0/SHA256SUMS.txt) · [Release notes](https://github.com/nadkilani/jump-master/releases/tag/v0.5.0)
 
 > [!WARNING]
-> The v0.4.0 packages are unsigned. Keep Windows protections enabled. Check the file against the published checksum before opening it.
+> **Version 0.5.0 is a pre-release and it is not signed.** Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first. Use it on work you can afford to redo.
+
+![Jump Master companion in Offline demo, showing its task field, microphone and simulated screen](pc/screenshots/companion.png)
+
+[Set up in five minutes](#set-up-in-five-minutes) · [What you can ask](#what-you-can-ask) · [How fast it is](#how-fast-it-is) · [Compared with OpenAI Skydive](#how-it-compares-with-openai-skydive) · [Full guide](pc/README.md) · [Build from source](pc/README.md#developer-rebuild) · [MIT license](LICENSE)
 
 ## Set up in five minutes
 
-1. **Choose one package.** Run `FreefallPC-Setup-x64.msi` and open **Freefall PC** from Start. For a portable copy, use **Extract All** on `FreefallPC-Portable-x64.zip`, then open `FreefallPC.exe` inside the extracted `FreefallPC` folder.
-2. **Try the demo.** Click **Run demo** to try a simulated task without a key or network connection.
-3. **Try a local task.** Choose **Local commands**, select an app with no sensitive information and start in **Dry run**. See the [v0.4.0 guide](https://github.com/nadkilani/jump-master/blob/v0.4.0/pc/README.md) for the controls and privacy settings in this build.
+You need a PC with Windows 11 (64-bit) and a microphone. Live voice needs a Gemini or OpenAI API key. Everything else can be tried with no key and no account.
+
+1. **Download it.** Open the [v0.5.0 release](https://github.com/nadkilani/jump-master/releases/tag/v0.5.0) and download `JumpMaster-Setup-x64.msi`. Open the file, then open **Jump Master** from the Start menu. If you had Freefall PC, the installer upgrades it and keeps your settings and keys. If you would rather not install anything, download `JumpMaster-Portable-x64.zip`, right-click it, choose **Extract All**, and open `JumpMaster.exe` in the new folder.
+2. **Get past the Windows warning.** The pre-release is not signed, so Windows may show a blue box that says "Windows protected your PC". Choose **More info**, then **Run anyway**. Do this only for a file you downloaded from the link above.
+3. **Run the demo.** Click **Run demo**. It plays a practice task on a pretend screen. It does not look at your screen and it does not use the internet.
+4. **Add a key for Live voice.** Create a Gemini API key in [Google AI Studio](https://aistudio.google.com/apikey), or an OpenAI API key. Click the gear, open **Live voice** and paste the key. Jump Master stores it encrypted on your PC. A ChatGPT Plus or Pro subscription does not include an API key.
+5. **Click Live and talk.** Say "open Notepad and write a shopping list for pancakes". Jump Master tells you once what it will share and with which service, then it starts. It keeps listening until you click **End**.
+6. **Stop whenever you like.** Press **Esc** twice, or click the square Stop button. Moving your own mouse or typing stops the step that is running.
 
 <details>
 <summary>Check the downloaded file before opening it</summary>
@@ -25,21 +30,13 @@ Jump Master (formerly Freefall PC) is an open-source alternative to OpenAI Skydi
 Save the installer or archive and `SHA256SUMS.txt` from the same release in one folder. Open PowerShell there and run the matching command.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\FreefallPC-Setup-x64.msi
-Get-FileHash -Algorithm SHA256 .\FreefallPC-Portable-x64.zip
+Get-FileHash -Algorithm SHA256 .\JumpMaster-Setup-x64.msi
+Get-FileHash -Algorithm SHA256 .\JumpMaster-Portable-x64.zip
 ```
 
 Compare the full hash with the entry for that filename. Stop if they differ. A matching checksum checks the downloaded bytes. It does not authenticate the publisher.
 
 </details>
-
-## Jump Master v0.5.0 development build
-
-The rest of this page describes the current source code. To try Live voice or Drive, [build Jump Master from source](pc/README.md#developer-rebuild) and follow the [development guide](pc/README.md). Live voice requires a microphone and a Gemini or OpenAI API key. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) tracks hands-on testing.
-
-![Jump Master companion in Offline demo, showing its task field, microphone and simulated screen](pc/screenshots/companion.png)
-
-[What you can ask](#what-you-can-ask) · [How fast it is](#how-fast-it-is) · [Compared with OpenAI Skydive](#how-it-compares-with-openai-skydive) · [MIT license](LICENSE)
 
 ## What you can ask
 
@@ -87,7 +84,19 @@ Jump Master sends the model a short numbered list of what is on screen alongside
 
 Starting is quick too. On GitHub's Windows test machine, with a stand-in for the Live service, Live was on 30 milliseconds after the press and the first picture of the screen reached the model at 82 milliseconds (medians of 5 runs, 17 December 2026). Jump Master keeps a worker loaded in the background to get that. Without it the same start took 375 and 428 milliseconds. Connecting to the real Gemini service added about 0.35 seconds in our cloud test.
 
-The click timings have not been repeated on a real Windows PC. The driver and the raw results are on the [`bench/live`](https://github.com/nadkilani/jump-master/tree/bench/live) branch.
+We also ran Live's acting path against real apps on GitHub's Windows test machine on 17 December 2026. A script stood in for the model, and everything after the model was real: the screen list, the pointer and the keyboard.
+
+| App | What it did | Time |
+|---|---|---|
+| Microsoft Edge, a local web page | Clicked a button on the page after the model asked | 23 milliseconds |
+| Microsoft Edge | The screen list showed the result of that click | 0.16 seconds later |
+| Notepad | Opened it by name | 0.45 seconds |
+| File Explorer | Clicked a file in a folder | 34 milliseconds |
+| Run dialog | Typed a path into the box | 0.22 seconds |
+
+The web page's button, text box, tick box and link all appeared in the screen list, so the model can press them by number. Each row is one run.
+
+Nobody has timed the whole chain, from a voice to a click, on a real Windows PC yet. The driver and the raw results for the Gemini test are on the [`bench/live`](https://github.com/nadkilani/jump-master/tree/bench/live) branch.
 
 ## How it compares with OpenAI Skydive
 

@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::backend::{AxAction, Backends};
+use crate::backend::{AxAction, Backends, FrontFocus};
 use crate::geometry::{self, Placement};
 use crate::lines::{self, Line};
 use crate::media::{self, MediaKind};
@@ -77,11 +77,20 @@ pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 // model saw, and a thinking model can take longer than 16 s, so keep a
 // minute's worth like the macOS app (64). A mapping is a few numbers.
 const KEEP_FRAMES: usize = 64;
-/// How long after a command ran before `client.state` goes out again. The
-/// brain only trusts a focus report that arrives this long after a line that
-/// may have moved focus (its FOCUS_REPORT_LAG_S), and the app needs the time
-/// to move focus anyway.
+/// The longest `client.state` is held back after a command ran. The app
+/// needs time to move focus, and the brain waits for this report before a
+/// Space, a Return or a sentence goes out, so it leaves as soon as the focus
+/// has settled: see [`STATE_SETTLE`].
 pub const STATE_LAG: Duration = Duration::from_millis(1200);
+/// The report after a command goes out early, once this long has passed
+/// since the command ran and two reads of the focus [`SETTLE_GAP`] apart say
+/// the same. The brain trusts a report from this long after a line that may
+/// have moved focus (its FOCUS_REPORT_LAG_S, a little less). Most clicks
+/// settle at once, so the wait before the next typed sentence is about a
+/// third of a second instead of 1.2 s; an app still moving focus gets the
+/// whole [`STATE_LAG`].
+pub const STATE_SETTLE: Duration = Duration::from_millis(250);
+pub const SETTLE_GAP: Duration = Duration::from_millis(90);
 /// `ax_focus.id` is at most this many characters.
 const FOCUS_ID_LIMIT: usize = 200;
 /// The pointer is compared this coarsely, to keep traffic low (as on macOS).
@@ -208,6 +217,13 @@ pub struct Client<T: Transport> {
     reported_after: Option<String>,
     /// See [`STATE_LAG`]; tests shorten it.
     pub state_lag: Duration,
+    /// See [`STATE_SETTLE`]; tests shorten it.
+    pub state_settle: Duration,
+    /// The focus last read while waiting for it to settle after `last_ran`,
+    /// and when it was first read that way.
+    settling: Option<(FrontFocus, Instant)>,
+    /// The command whose report went out early: nothing more to wait for.
+    settled_for: Option<String>,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     /// Local hints for the terminal. Drained after each pump.
@@ -269,6 +285,9 @@ impl<T: Transport> Client<T> {
             last_state: None,
             reported_after: None,
             state_lag: STATE_LAG,
+            state_settle: STATE_SETTLE,
+            settling: None,
+            settled_for: None,
             log: Vec::new(),
             ink_hints: Vec::new(),
             said: Vec::new(),
@@ -1460,25 +1479,44 @@ impl<T: Transport> Client<T> {
         if self.session.is_none() || self.stopped || !self.queue.is_empty() {
             return Ok(());
         }
-        if self
-            .last_ran
+        // After a command: nothing before STATE_SETTLE, then as soon as the
+        // focus reads the same twice, and at STATE_LAG whatever it reads.
+        let ran = self.last_ran.as_ref().map(|(id, at)| (id.clone(), at.elapsed()));
+        let waiting = ran
             .as_ref()
-            .is_some_and(|(_, at)| at.elapsed() < self.state_lag)
-        {
+            .is_some_and(|(id, waited)| *waited < self.state_lag && self.settled_for.as_ref() != Some(id));
+        if waiting && ran.as_ref().is_some_and(|(_, waited)| *waited < self.state_settle.min(self.state_lag)) {
+            self.settling = None;
             return Ok(());
         }
         let Some(pointer) = self.b.input.pointer() else {
             return Ok(());
         };
-        let after_cmd = self.last_ran.as_ref().map(|(id, _)| id.clone());
-        let (front_app, focus) = match self.binding() {
-            Some(target) => (None, self.b.ax.focus(target)),
-            None if self.desktop_elements() && self.cfg.mode != Mode::Background => {
-                let front = self.b.ax.front_focus();
-                (front.app, front.focus)
-            }
-            None => (None, None),
+        let after_cmd = ran.map(|(id, _)| id);
+        let front = match self.binding() {
+            Some(target) => FrontFocus {
+                app: None,
+                focus: self.b.ax.focus(target),
+            },
+            None if self.desktop_elements() && self.cfg.mode != Mode::Background => self.b.ax.front_focus(),
+            None => FrontFocus::default(),
         };
+        if waiting {
+            match &self.settling {
+                Some((seen, since)) if *seen == front => {
+                    if since.elapsed() < SETTLE_GAP {
+                        return Ok(());
+                    }
+                }
+                _ => {
+                    self.settling = Some((front, Instant::now()));
+                    return Ok(());
+                }
+            }
+            self.settled_for = after_cmd.clone();
+        }
+        self.settling = None;
+        let (front_app, focus) = (front.app, front.focus);
         let ax_focus = focus.filter(|f| !f.role.is_empty()).map(|f| {
             let secret = f.role == "securefield";
             let id: String = f.id.trim().chars().take(FOCUS_ID_LIMIT).collect();

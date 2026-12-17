@@ -279,6 +279,9 @@ class Session:
         # Tasks whose last run ended on a question to the user: MCP reports
         # them as needing input, not completed (describe_mcp).
         self.asked = set()
+        # Local consumers can distinguish an unchecked completion without
+        # changing task.updated or putting diagnostic text into the history.
+        self.unchecked = set()
         self.state = {}
         self.state_t = 0.0  # monotonic time of the last client.state
         # When and after which command a line last moved keyboard focus
@@ -1117,6 +1120,7 @@ class Session:
             self.user_tasks.add(t.id)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
+        self.unchecked.discard(t.id)
         self.current = t.id
         if not routine and user and self.private_capture and "routines" in self.capabilities and not b.cfg.guide:
             b.recording = Recording(t.title, self.target_app)
@@ -1245,6 +1249,7 @@ class Session:
             # line); the user answers with a new request. Not a failure.
             if result.status == "unverified" and getattr(result, "unchecked", False):
                 # Finished, and nothing could check it: not a failure.
+                self.unchecked.add(t.id)
                 self.tasks.note(unchecked_note(result.summary), t.id)
                 log(f"task {t.id} unverified: {result.error}")
             elif result.status in ("done", "asked"):
@@ -1310,6 +1315,7 @@ class Session:
             self.telemetry.event("task_start", task_id=t.id, mode=self.mode, instant=intent.kind)
         self.stopped.discard(t.id)
         self.asked.discard(t.id)
+        self.unchecked.discard(t.id)
         self.current = t.id
         self.job = asyncio.create_task(self.run_instant(t, intent, decider))
         return self.describe(t)

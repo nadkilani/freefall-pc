@@ -52,11 +52,11 @@ partial class Desktop {
             Add("Paused",response);
         }
         if(!Busy){
-            Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=!paused;
-            // Paused: Go stays Stop (it discards the paused task) in the signal colour.
-            Ui.Role(Go,paused?Ui.RoleLive:Ui.RolePrimary);
+            Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=SendTask.IsEnabled=!paused;
             if(!paused)SetMode(mode);
         }
+        // Paused: Go stays Stop (it discards the paused task) in the signal colour (App.cs ShowHome).
+        ShowHome();
         UpdateFloat();
     }
     Window actionReview;

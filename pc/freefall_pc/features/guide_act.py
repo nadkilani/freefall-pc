@@ -100,7 +100,7 @@ def act_text(spec):
 
 def guiding(ctx):
     req = ctx.request
-    return req.get("mode") == "guide" and bool(req.get("app")) and req.get("vendor") not in ("fake", "controls")
+    return req.get("mode") == "guide" and bool(req.get("app")) and req.get("vendor") != "fake"
 
 
 def _num(v):

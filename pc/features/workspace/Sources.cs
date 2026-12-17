@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Threading;
 
 sealed partial class Notebook {
     public sealed partial class Data {
@@ -35,17 +36,20 @@ sealed class SourceLine {
     public string Caption {get{return Label+"  ·  "+Line;}}
     static readonly Regex FollowUp=new Regex(@"\b(pending|owner|due|blocked|action|meeting|deadline|follow up|todo|waiting|will)\b|\[ \]|\?",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
-    public static SourceLine[] Search(IEnumerable<string> paths,string words,bool agenda,out int missed){
+    public static SourceLine[] Search(IEnumerable<string> paths,string words,bool agenda,out int missed,
+                                      CancellationToken stop=default(CancellationToken)){
         var terms=words.Split((char[])null,StringSplitOptions.RemoveEmptyEntries)
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if(terms.Length>12 || (!agenda && terms.Length==0))throw new ArgumentException();
         var hits=new List<SourceLine>();missed=0;
         var selected=paths.Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToArray();
         foreach(string path in selected){
-            string[] rows;
-            try{rows=LocalText.Decode(LocalText.Read(path)).Replace("\r\n","\n").Replace('\r','\n').Split('\n');}
+            stop.ThrowIfCancellationRequested();
+            string content;
+            try{using(var input=LocalText.Open(path,false))content=LocalText.Decode(LocalText.Bytes(input));}
             catch(Exception){missed++;continue;}
             var label=Path.GetFileName(path);
+            var inName=terms.Select(t=>label.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
             int number=0,occurrences=0;
             foreach(var candidate in selected){
                 if(!String.Equals(Path.GetFileName(candidate),label,StringComparison.OrdinalIgnoreCase))continue;
@@ -53,16 +57,31 @@ sealed class SourceLine {
                 if(candidate==path)number=occurrences;
             }
             if(occurrences>1)label+=" ("+number+")";
-            var local=new List<SourceLine>();
-            for(int i=0;i<rows.Length;i++){
-                string line=rows[i].Trim();
-                if(line.Length==0 || (agenda && !FollowUp.IsMatch(line)))continue;
-                string haystack=Path.GetFileName(path)+" "+line;
-                if(!terms.All(t=>haystack.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0))continue;
-                local.Add(new SourceLine{File=path,Label=label,Line=i+1,Text=line,
-                    Score=terms.Count(t=>line.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0)});
+            // Equal scores keep line order. Only a full bucket of perfect
+            // matches guarantees that a later line cannot beat the top 20.
+            const int limit=20;
+            var buckets=new List<SourceLine>[terms.Length+1];
+            using(var rows=new StringReader(content)){
+                string raw;
+                int lineNumber=0;
+                while((raw=rows.ReadLine())!=null){
+                    stop.ThrowIfCancellationRequested();
+                    lineNumber++;
+                    string line=raw.Trim();
+                    if(line.Length==0)continue;
+                    int score=0;
+                    for(int i=0;i<terms.Length;i++){
+                        if(line.IndexOf(terms[i],StringComparison.OrdinalIgnoreCase)>=0)score++;
+                        else if(!inName[i]){score=-1;break;}
+                    }
+                    if(score<0 || (agenda && !FollowUp.IsMatch(line)))continue;
+                    var bucket=buckets[score] ?? (buckets[score]=new List<SourceLine>());
+                    if(bucket.Count==limit)continue;
+                    bucket.Add(new SourceLine{File=path,Label=label,Line=lineNumber,Text=line,Score=score});
+                    if(score==terms.Length && bucket.Count==limit)break;
+                }
             }
-            hits.AddRange(local.OrderByDescending(h=>h.Score).Take(20));
+            hits.AddRange(buckets.Reverse().Where(b=>b!=null).SelectMany(b=>b).Take(limit));
         }
         return hits.OrderByDescending(h=>h.Score).ThenBy(h=>h.File,StringComparer.OrdinalIgnoreCase)
             .ThenBy(h=>h.Line).Take(60).ToArray();

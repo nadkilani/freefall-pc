@@ -1,0 +1,73 @@
+# Publishes a GitHub release from a build the windows workflow already made
+# and verified. Started by hand only (Actions tab, "publish release", Run
+# workflow), so only people who can write to the repository can publish.
+#
+# It takes the newest green windows run for the commit it runs on, checks the
+# packages against that run's SHA256SUMS.txt, and attaches them unchanged to
+# release v<pc/VERSION> with pc/RELEASE_NOTES.md as the text. Nothing is built
+# or signed here.
+name: publish release
+
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Mark it as a pre-release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: publish the verified build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only this job may write, and only to create the release.
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PRERELEASE: ${{ inputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Find the green Windows build of this commit
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/windows.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
+          if [ -z "$run" ]; then
+            echo "::error::No green windows run for $GITHUB_SHA. Run this on a commit whose Windows run passed."
+            exit 1
+          fi
+          echo "RUN=$run" >> "$GITHUB_ENV"
+      - name: Download its packages and check them
+        run: |
+          set -euo pipefail
+          gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name jump-master --dir art
+          cd art/dist
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < pc/VERSION)
+          tag="v$version"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $tag exists already. Raise pc/VERSION for a new one."
+            exit 1
+          fi
+          flags=()
+          title="Jump Master $version"
+          if [ "$PRERELEASE" = "true" ]; then
+            flags+=(--prerelease)
+            title="$title (pre-release)"
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" \
+            --notes-file pc/RELEASE_NOTES.md "${flags[@]}" \
+            art/dist/JumpMaster-Setup-x64.msi art/dist/JumpMaster-Portable-x64.zip art/dist/SHA256SUMS.txt
+          echo "Published $tag from windows run $RUN" >> "$GITHUB_STEP_SUMMARY"

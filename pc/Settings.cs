@@ -31,7 +31,7 @@ partial class Desktop {
         },delegate{
             return Vendor.SelectedIndex!=0 && String.IsNullOrWhiteSpace(Model.Text)?"Enter the model name.":null;
         });
-        AddSettingsSection("Shortcut to talk",200,delegate{
+        if(!DesktopPreview)AddSettingsSection("Shortcut to talk",200,delegate{
             return Shortcut=Ui.Choice("Shortcut to talk",new[]{"Ctrl + Alt + Space","Ctrl + Alt + V","Ctrl + Alt + F","Microphone button only"});
         },delegate(Profile p){Shortcut.SelectedIndex=p.Shortcut;},delegate(Profile p){p.Shortcut=Shortcut.SelectedIndex;},null);
         AddSettingsSection("Custom instructions",300,delegate{
@@ -45,7 +45,7 @@ partial class Desktop {
         AddSettingsSection(null,410,delegate{return Marks=Ui.Toggle("Show where Jump Master points, on the primary screen");},
             delegate(Profile p){Marks.IsChecked=p.Marks;},delegate(Profile p){p.Marks=Marks.IsChecked==true;},null);
         // Not part of the profile: a Startup folder shortcut, written after the settings (Store).
-        AddSettingsSection(null,420,delegate{return Startup=Ui.Toggle("Start in the system tray when I sign in");},
+        if(!DesktopPreview)AddSettingsSection(null,420,delegate{return Startup=Ui.Toggle("Start in the system tray when I sign in");},
             delegate(Profile p){Startup.IsChecked=!testing && File.Exists(LoginLink);},null,null);
     }
     // Write the profile as it is now: the remembered mode and scope, and what was already
@@ -62,7 +62,7 @@ partial class Desktop {
         EndVoice(); Silence();
         Home.Visibility=Visibility.Collapsed; Prefs.Visibility=Visibility.Visible;
         LoadSettings(cfg);
-        OpenBar.IsEnabled=Provider.IsEnabled=false;
+        Provider.IsEnabled=false;
     }
     void SelectVendor(){
         int v=Vendor.SelectedIndex; if(v<0)return;
@@ -78,14 +78,17 @@ partial class Desktop {
             SaveSettings(next);
             Directory.CreateDirectory(Folder);
             File.WriteAllBytes(FileName,ProtectedData.Protect(Encoding.UTF8.GetBytes(json.Serialize(next)),null,DataProtectionScope.CurrentUser));
-            if(Startup.IsChecked==true){
-                dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-                dynamic link=shell.CreateShortcut(LoginLink);
-                link.TargetPath=Forms.Application.ExecutablePath;
-                link.Arguments="--tray";link.WorkingDirectory=Root;link.Save();
-            }else if(File.Exists(LoginLink))File.Delete(LoginLink);
+            if(!DesktopPreview)SaveStartup();
             cfg=next; ReturnHome(); RegisterTalk();
             Raise(SettingsSaved);
         }catch(Exception e){ MessageBox.Show(win,e.Message,"Settings"); }
+    }
+    void SaveStartup(){
+        if(Startup.IsChecked==true){
+            dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            dynamic link=shell.CreateShortcut(LoginLink);
+            link.TargetPath=Forms.Application.ExecutablePath;
+            link.Arguments="--tray";link.WorkingDirectory=Root;link.Save();
+        }else if(File.Exists(LoginLink))File.Delete(LoginLink);
     }
 }

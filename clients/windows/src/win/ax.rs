@@ -473,9 +473,15 @@ impl Accessibility for WinAx {
     fn desktop(&mut self, region: [f64; 4], frame: [u32; 2]) -> Result<DesktopTree, String> {
         self.store.clear();
         self.last.clear();
-        let raws = probe::raw_windows();
+        let mut raws = probe::raw_windows();
         // SAFETY: no arguments; a null handle when no window is in front.
         let front = unsafe { GetForegroundWindow() }.0 as isize;
+        // Start and Search are in front without being in the list (on the
+        // Windows runner the screen list was empty while Start was open):
+        // read the window in front all the same, as the topmost one.
+        if front != 0 && !raws.iter().any(|w| w.hwnd == front) {
+            raws.insert(0, probe::raw_window_of(front));
+        }
         let images = std::cell::RefCell::new(std::collections::HashMap::new());
         let image = |pid: u32| {
             images

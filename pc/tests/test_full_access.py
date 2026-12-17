@@ -50,7 +50,8 @@ def test_main_hands_over_before_the_single_instance():
     app = (PC / "App.cs").read_text(encoding="utf-8")
     hand = app.index("FullAccessStart(args,out handed)")
     assert app.index("bool test = ") < hand < app.index("unique=new Mutex(")
-    assert "if(!test && FullAccessStart(args,out handed))return handed;" in app
+    # The side-by-side preview build (DESKTOP_PREVIEW) never hands over to the installed copy.
+    assert "if(!test && !DesktopPreview && FullAccessStart(args,out handed))return handed;" in app
 
 
 def test_instance_names_match_app():
