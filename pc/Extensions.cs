@@ -98,9 +98,13 @@ partial class Desktop {
     void BuildSettings(){
         sectionsBuilt=true;
         bool first=true;
+        StackPanel previous=null;
         foreach(var s in sections.OrderBy(x=>x.Order)){
-            Sections.Children.Add(Ui.Section(s.Title,first,s.Build()));
-            first=false;
+            var built=Ui.Section(s.Title,first,s.Build());
+            // Even gaps between sections: one that ends with a check box gets the rest of the gap.
+            if(previous!=null && !String.IsNullOrEmpty(s.Title) && Ui.EndsWithToggle(previous))previous.Margin=Theme.SectionTail;
+            Sections.Children.Add(built);
+            previous=built;first=false;
         }
     }
     void LoadSettings(Profile p){foreach(var s in sections.OrderBy(x=>x.Order))if(s.Load!=null)s.Load(p);}

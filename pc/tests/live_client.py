@@ -6,6 +6,11 @@ It sends session.create with the owner proof, a frame every 0.3 s, answers
 every command as done, and ends when the brain turns Live off (as `--live`
 does). Everything it sees goes to the JSON lines file STANDIN_LOG.
 STANDIN_ESC=1: press Esc twice after the first command.
+STANDIN_FAIL=1: after the first command, print the exit lines of a failed
+client (a failed command, a capture note) and exit 1 the way `--live` does
+when the connection is lost.
+STANDIN_ELEMENTS: a JSON list of elements (n, role, title, x, y, w, h in the
+64 x 40 frame) pushed as an `ax.elements` table with every frame.
 """
 import io
 import json
@@ -20,6 +25,7 @@ from websockets.sync.client import connect
 HEADER = struct.Struct(">BdI")
 args = sys.argv[1:]
 log = open(os.environ["STANDIN_LOG"], "a", encoding="utf-8", buffering=1)
+elements = json.loads(os.environ.get("STANDIN_ELEMENTS") or "null")
 
 
 def note(**item):
@@ -53,7 +59,9 @@ with connect(flag("--brain"), max_size=8 << 20, proxy=None) as ws:
         if time.monotonic() - last_frame > 0.3:
             seq += 1
             ws.send(HEADER.pack(1, time.time(), seq) + jpeg(seq))
-            send(ws, "media.frame.meta", seq=seq, display=1, scale=1.0)
+            send(ws, "media.frame.meta", seq=seq, display=1, scale=1.0, width=64, height=40)
+            if elements is not None:  # the window in front's elements, as --desktop pushes them
+                send(ws, "ax.elements", table="stand-in", frame_seq=seq, frame=[64, 40], elements=elements)
             last_frame = time.monotonic()
         try:
             msg = ws.recv(timeout=0.1)
@@ -68,6 +76,12 @@ with connect(flag("--brain"), max_size=8 << 20, proxy=None) as ws:
         if kind == "computer.commands":
             send(ws, "computer.command.results",
                  results=[{"cmd_id": c["cmd_id"], "ok": True} for c in data["cmds"]])
+            if os.environ.get("STANDIN_FAIL") == "1":
+                print("press enter ok=false element_not_found", flush=True)
+                print("capture: the window in front is on display 2", flush=True)
+                print("error: Live mode ended: connection closed (1006)", file=sys.stderr, flush=True)
+                note(failed=True)
+                sys.exit(1)
             if os.environ.get("STANDIN_ESC") == "1" and not escaped:
                 escaped = True
                 send(ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])

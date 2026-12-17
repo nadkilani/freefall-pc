@@ -163,6 +163,8 @@ fn client_payloads_fit_the_spec() {
                 title: "OK".into(),
                 context: Some("Delete report?".into()),
                 after_cmd: Some("c_1".into()),
+                id: Some("SearchTextBox".into()),
+                multiline: Some(false),
             }),
             drive_consent: Some(false),
             frames_held: Some("frame held: a password field could not be checked".into()),

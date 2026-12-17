@@ -81,7 +81,9 @@ partial class Desktop {
             object call;e.Data.TryGetValue("call",out call);
             string id=call as string;
             if((string)e.Data["phase"]=="start")usage.Start(id,(int)Math.Min(1000,UsageInt(e.Data,"images")??0));
-            else usage.End(id,UsageInt(e.Data,"input_tokens"),UsageInt(e.Data,"output_tokens"));
+            else if((string)e.Data["phase"]=="live")usage.Live(id,UsageInt(e.Data,"input_tokens"),UsageInt(e.Data,"output_tokens"),(int)Math.Min(1000000,UsageInt(e.Data,"frames")??0));
+            else usage.End(id,UsageInt(e.Data,"input_tokens"),UsageInt(e.Data,"output_tokens"),
+                UsageMeter.Lite(cfg.Vendor,cfg.Models[cfg.Vendor]) && !liveOn);
             if(e.Data.ContainsKey("checks_uncounted"))usage.ChecksUncounted=true;
             UsageShow();
         });
@@ -183,6 +185,7 @@ partial class Desktop {
         if(cfg.Vendor==7)return "Local commands, no model";
         string model=cfg.Models[cfg.Vendor];
         string name=Current+(String.IsNullOrEmpty(model)?"":" "+model);
+        if(UsageMeter.Lite(cfg.Vendor,model) && !liveOn)return name;
         return cfg.Vendor==5 || cfg.Vendor==6?name+" on this PC":name+", price not known";
     }
     // The person's click: one more limit, then the interrupted task again, through its approval.

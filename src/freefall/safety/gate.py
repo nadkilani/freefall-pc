@@ -1254,13 +1254,64 @@ def search_or_address_field(el: dict) -> bool:
     return any(n.lower() in ADDRESS_BAR_NAMES for n in element_names(el))
 
 
+# Windows (UI Automation through the Rust client): there is no search role, so
+# a single-line field is a search box by what it calls itself. Its name or
+# automation id starts the field as a search: Start and taskbar search
+# ("Search box", "Type here to search", id SearchTextBox), File Explorer's
+# ("Search Downloads", id SearchEditBox), Settings' ("Search box, Find a
+# setting"), an app's "Search". A name or id with a risk word in it (send,
+# post, reply, pay, password...) never counts. "Address" alone is a form
+# field anywhere but File Explorer, whose address bar is named "Address"
+# (an Edit with automation id 41477 on Windows 10 and 11).
+WINDOWS_SEARCH_NAME = re.compile(r"(?i)^(search\b.*|type here to search\b.*)$")
+WINDOWS_SEARCH_ID = re.compile(r"(?i)search")
+WINDOWS_FILE_MANAGERS = frozenset({"explorer"})
+WINDOWS_ADDRESS_NAME = re.compile(r"(?i)^address( bar)?(:.*)?$")
+WINDOWS_ADDRESS_IDS = frozenset({"41477"})
+
+
+def windows_app(app: str | None) -> str:
+    """The process name a Windows client reports for the app in front
+    (`frontmost_bundle`), as the lists here spell it: lowercase, without a
+    folder or ".exe" ("C:\\Windows\\notepad.exe" and "Notepad.exe" are notepad)."""
+    name = (app or "").strip().replace("/", "\\").rsplit("\\", 1)[-1].lower()
+    return name[:-4] if name.endswith(".exe") else name
+
+
+def windows_single_line(el: dict) -> bool:
+    """A field or combo box the client did not report as multi-line."""
+    return str(el.get("role") or "") in ("field", "combobox") and el.get("multiline") is not True
+
+
+def windows_search_field(el: dict, app: str | None = None) -> bool:
+    """A Windows single-line search box or address bar: Return there searches,
+    opens the address or starts the app the Start menu found. A browser's
+    address bar is matched by search_or_address_field already."""
+    if not isinstance(el, dict) or not windows_single_line(el):
+        return False
+    if search_or_address_field(el):
+        return True
+    ident = el.get("id")
+    ident = ident.strip() if isinstance(ident, str) else ""
+    names = [n for n in element_names(el) if n != ident]
+    # An id's words may run together (sendSearchQuery): split them first.
+    if any(risky(n) for n in names) or (ident and risky(re.sub(r"(?<=[a-z0-9])(?=[A-Z])|[-.]", " ", ident))):
+        return False
+    if any(WINDOWS_SEARCH_NAME.match(n) for n in names) or (ident and WINDOWS_SEARCH_ID.search(ident)):
+        return True
+    if windows_app(app) in WINDOWS_FILE_MANAGERS:
+        return ident in WINDOWS_ADDRESS_IDS or any(WINDOWS_ADDRESS_NAME.match(n) for n in names)
+    return False
+
+
 # Document and editor apps (macOS bundle ids, lowercase), where Return in a
 # multi-line text area or document starts a new line: how people type in
 # Notes or an editor. Exact ids, never a prefix: a vendor also ships chat apps.
 # Browsers, mail and chat apps are never here; Return in their text areas may
 # send. Terminal apps are left out: Return runs the line, and the gate's
-# terminal rules see only the part the agent typed. Windows and Linux report
-# no app the gate can trust, so nothing there is exempt.
+# terminal rules see only the part the agent typed. Windows has its own lists
+# by process name (WINDOWS_EDITOR_APPS); Linux reports no app the gate can
+# trust, so nothing there is exempt.
 #
 # Document apps: any text area or document, unless it or what is around it
 # reads like a chat or a terminal.
@@ -1300,11 +1351,50 @@ CODE_EDITOR_APPS = frozenset(
     }
 )
 EDITOR_APPS = DOCUMENT_APPS | CODE_EDITOR_APPS
+# The same on Windows, by process name (windows_app: lowercase, no ".exe"),
+# as the Windows client reports the app in front. Mail (outlook, thunderbird),
+# chat (teams, slack, discord, whatsapp), browsers and shells (cmd,
+# powershell, pwsh, windowsterminal, conhost, wsl) are never here: Return in a
+# shell runs the line, as in Terminal on a Mac, and asks.
+WINDOWS_DOCUMENT_APPS = frozenset(
+    {
+        "notepad",
+        "wordpad",
+        "write",
+        "winword",
+        "excel",
+        "powerpnt",
+        "onenote",
+        "notepad++",
+    }
+)
+WINDOWS_CODE_EDITOR_APPS = frozenset(
+    {
+        "code",
+        "code - insiders",
+        "cursor",
+        "devenv",  # Visual Studio
+        "sublime_text",
+        "idea64",
+        "pycharm64",
+        "webstorm64",
+        "goland64",
+        "clion64",
+        "rider64",
+        "rubymine64",
+        "phpstorm64",
+        "datagrip64",
+        "rustrover64",
+    }
+)
+WINDOWS_EDITOR_APPS = WINDOWS_DOCUMENT_APPS | WINDOWS_CODE_EDITOR_APPS
 MULTILINE_ROLES = {"AXTextArea", "document"}
 # How a code editor's own text area names itself: Xcode's "Source Editor",
 # VS Code's and Cursor's "Editor content; ...", JetBrains' "Editor for
 # <file>". At the start of its name; anything else is unsure, and asks.
 CODE_EDITOR_AREA = re.compile(r"(?i)^(source editor|editor content|editor for)\b")
+# Windows adds Visual Studio's and Notepad's "Text Editor".
+WINDOWS_CODE_EDITOR_AREA = re.compile(r"(?i)^(source editor|editor content|editor for|text editor)\b")
 # A chat or prompt box (an AI chat panel, a comment thread): Return sends.
 CHAT_LIKE = re.compile(
     r"(?i)\b(chat|message|reply|comment|ask|prompt|agent|composer|copilot|assistant|send|question|post|write|input)"
@@ -1325,31 +1415,51 @@ def element_surroundings(el: dict) -> list[str]:
     return out
 
 
-def editor_text_area(el: dict, app: str | None) -> bool:
+def editor_text_area(el: dict, app: str | None, platform: str | None = None) -> bool:
     """A multi-line text area or document where Return starts a new line:
-    in a document app (`app` is its bundle id), any one; in a code editor,
-    only the editor itself, named as one. Never one that, or whose
-    surroundings, read like a chat, a prompt or a terminal."""
-    app = (app or "").lower()
-    if app not in EDITOR_APPS or str(el.get("role") or "") not in MULTILINE_ROLES:
+    in a document app (`app` is its bundle id, on Windows its process name),
+    any one; in a code editor, only the editor itself, named as one. Never
+    one that, or whose surroundings, read like a chat, a prompt or a
+    terminal. On Windows a multi-line area is a document, or a field the
+    client reports as multi-line; a code editor's own area may also be a
+    field named as one (VS Code's "Editor content" is a Chromium text box)."""
+    role = str(el.get("role") or "")
+    if platform == "windows":
+        app = windows_app(app)
+        if app not in WINDOWS_EDITOR_APPS:
+            return False
+        code = app in WINDOWS_CODE_EDITOR_APPS
+        named = any(WINDOWS_CODE_EDITOR_AREA.search(n) for n in element_names(el))
+        multiline = role == "document" or (role == "field" and (el.get("multiline") is True or (code and named)))
+    else:
+        app = (app or "").lower()
+        if app not in EDITOR_APPS:
+            return False
+        code = app in CODE_EDITOR_APPS
+        named = any(CODE_EDITOR_AREA.search(n) for n in element_names(el))
+        multiline = role in MULTILINE_ROLES
+    if not multiline:
         return False
     around = [n.replace("_", " ") for n in element_surroundings(el)]  # "terminal_output" is a terminal
     if any(CHAT_LIKE.search(n) or TERMINAL_LIKE.search(n) for n in around):
         return False
-    if app in CODE_EDITOR_APPS:
-        return any(CODE_EDITOR_AREA.search(n) for n in element_names(el))
-    return True
+    return named if code else True
 
 
-def return_may_send(el: object, app: str | None = None) -> bool:
+def return_may_send(el: object, app: str | None = None, platform: str | None = None) -> bool:
     """A text input whose Return can send or submit: every text input but a
     single-line search or address field and, with `app` (the bundle id of the
-    app it is in), a text area or document in an editor app."""
+    app it is in; on Windows its process name), a text area or document in an
+    editor app. `platform` "windows" reads Windows search boxes and editor
+    apps (windows_search_field, WINDOWS_EDITOR_APPS); anything else reads
+    them as on macOS."""
     if not isinstance(el, dict):
         return False
     if str(el.get("role") or "") not in TEXT_INPUT_ROLES or search_or_address_field(el):
         return False
-    return not editor_text_area(el, app)
+    if platform == "windows" and windows_search_field(el, app):
+        return False
+    return not editor_text_area(el, app, platform)
 
 
 def is_focus_key(cmd: Command) -> bool:
@@ -2031,7 +2141,10 @@ class SafetyGate:
         the gate cannot tell a search field from a Send button. `app`: the
         bundle id of the app the line goes to, when the brain knows it is
         still in front (None: unknown); only an editor app in EDITOR_APPS
-        lets Return in a text area run without asking."""
+        lets Return in a text area run without asking. On Windows `app` is
+        the process name of the app in front (WINDOWS_EDITOR_APPS), and a
+        search box or File Explorer's address bar takes Return without
+        asking (windows_search_field)."""
         v = self.rule_check(cmd, held)
         if v is not None and v.action == "deny":
             return v
@@ -2051,8 +2164,19 @@ class SafetyGate:
                 # plain Return (Shift at most) in a document or text area of
                 # an editor app the client named.
                 plain = self.keys_down(cmd, held) <= {"return", "shift"}
-                editor = app if plain and self.platform == "macos" else None
-                field = next((el for el in self._elements(cmd, targets) if return_may_send(el, editor)), None)
+                pc = self.platform == "windows"
+                editor = app if plain and self.platform in ("macos", "windows") else None
+                field = next(
+                    (
+                        el
+                        for el in self._elements(cmd, targets)
+                        if return_may_send(el, editor, self.platform)
+                        # A Windows search box is read with the app even for a
+                        # chord: File Explorer's address bar needs it.
+                        and not (pc and windows_search_field(el, app))
+                    ),
+                    None,
+                )
                 if field is not None:
                     # Worded so the confirmation names it (dispatch.ask).
                     floor = f"the focused element is {element_describe(field)}, where Return may send"

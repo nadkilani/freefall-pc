@@ -34,7 +34,7 @@ def el(role, title, x, y, w=80, h=24, **more):
 SEND = el("button", "Send", 900, 620)  # centre 940 632
 CANCEL = el("button", "Cancel", 800, 620)  # centre 840 632
 TO = el("field", "To", 40, 60, value="jev@example.com")  # centre 80 72
-BODY = el("document", "Message body", 40, 140, 600, 400)  # not a control: never listed
+BODY = el("document", "Message body", 40, 140, 600, 400)  # one line: a place to click into and type
 
 
 def _jpeg(w=1280, h=831):
@@ -95,10 +95,11 @@ def test_the_list_is_numbered_plain_and_has_no_coordinates():
         '#2 button "Archive" (disabled)',
         '#3 menuitem "Save as draft" (in open menu)',
         '#4 field "To" = "jev@example.com"',
-        '#5 link "' + "x" * 60 + '"',
+        '#5 document "Message body"',
+        '#6 link "' + "x" * 60 + '"',
     ]
     assert "@" not in text.replace("jev@example.com", "") and "940" not in text
-    assert sorted(entries) == [1, 2, 3, 4, 5]
+    assert sorted(entries) == [1, 2, 3, 4, 5, 6]
 
 
 def test_the_list_is_capped_in_lines_and_characters():

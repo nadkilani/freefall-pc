@@ -53,6 +53,13 @@ if ($Fixture) {
     # A real Live voice session against the real service, timed. It runs only
     # when LIVE_TEST_GEMINI_KEY is set (it says so when skipped) and never fails the build.
     & $runtime -I -B -u pc/live_real_test.py
+    # Live on the app's defaults (whole desktop, Drive) and on one app in Background, with a
+    # scripted Live service (no key): screen list, click #N on the fixture. Never fails the build.
+    & $runtime -I -B -u pc/live_desktop_test.py
+    # The same on real apps (Edge on a local page, Notepad, Explorer, Run, Start, Settings): one
+    # RESULT line per step, a job-summary table, lists in shots\lists. It stops itself after
+    # six minutes and never fails the build; a failure to start is only a warning.
+    try { & $runtime -I -B -u pc/live_apps_test.py } catch { Write-Host "::warning title=live apps::$($_.Exception.Message)" }
     # How long Live takes to start here, cold and on a pre-started worker, with the demo
     # Live service (no key, no network). It prints a table and never fails the build.
     & $runtime -I -B -u pc/live_start_bench.py

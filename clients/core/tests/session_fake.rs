@@ -1191,6 +1191,7 @@ fn focus(role: &str, title: &str, context: &str) -> Option<Focus> {
         role: role.into(),
         title: title.into(),
         context: context.into(),
+        ..Default::default()
     })
 }
 
@@ -1264,6 +1265,118 @@ fn focus_is_reported_only_some_time_after_the_last_command_and_names_it() {
     assert_eq!(
         brain.expect("client.state")["ax_focus"],
         json!({"role": "field", "title": "Search", "after_cmd": "c_7"})
+    );
+}
+
+#[test]
+fn the_report_after_a_command_leaves_early_once_the_focus_has_settled() {
+    // The brain holds a typed sentence or a Return until this report, so it
+    // does not sit out the whole lag when the focus stopped moving.
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    c.state_lag = Duration::from_secs(30);
+    c.state_settle = Duration::from_millis(60);
+    *h.pointer.borrow_mut() = Some(Point { x: 1.0, y: 2.0 });
+    *h.focus.borrow_mut() = focus("button", "Compose", "");
+    command(&mut brain, &mut c, json!([{"cmd_id": "c_3", "line": "press tab"}]));
+    c.pump(TICK).unwrap();
+    assert!(brain.idle(), "not before the settle time");
+    std::thread::sleep(Duration::from_millis(70));
+    c.pump(TICK).unwrap();
+    assert!(brain.idle(), "one read is not settled");
+    // The app moves focus late: the wait starts again from this read.
+    *h.focus.borrow_mut() = focus("field", "Message", "");
+    std::thread::sleep(Duration::from_millis(100));
+    c.pump(TICK).unwrap();
+    assert!(brain.idle(), "the focus changed between the two reads");
+    std::thread::sleep(Duration::from_millis(100));
+    c.pump(TICK).unwrap();
+    assert_eq!(
+        brain.expect("client.state")["ax_focus"],
+        json!({"role": "field", "title": "Message", "after_cmd": "c_3"})
+    );
+    c.pump(TICK).unwrap();
+    assert!(brain.idle(), "once per command");
+}
+
+#[test]
+fn each_command_gets_one_report_after_the_lag_even_when_nothing_changed() {
+    // No focus to name (focus in another process): after a command the
+    // report is the same as before, but the brain waits for one after a
+    // line that may have moved focus, so it goes out once anyway.
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    c.state_lag = Duration::from_millis(100);
+    *h.pointer.borrow_mut() = Some(Point { x: 1.0, y: 2.0 });
+    c.pump(TICK).unwrap();
+    let first = brain.expect("client.state");
+    assert!(first.get("ax_focus").is_none(), "{first}");
+    c.pump(TICK).unwrap();
+    assert!(brain.idle(), "unchanged and no command since: nothing");
+    for id in ["c_1", "c_2"] {
+        command(&mut brain, &mut c, json!([{"cmd_id": id, "line": "press tab"}]));
+        c.pump(TICK).unwrap();
+        assert!(brain.idle(), "not before the lag");
+        std::thread::sleep(Duration::from_millis(110));
+        c.pump(TICK).unwrap();
+        assert_eq!(brain.expect("client.state"), first, "the same report, once more");
+        c.pump(TICK).unwrap();
+        assert!(brain.idle(), "once per command");
+    }
+    // With a focus, its after_cmd names the command; a change still goes
+    // out at once, without a command.
+    *h.focus.borrow_mut() = focus("field", "Search", "");
+    c.pump(TICK).unwrap();
+    assert_eq!(
+        brain.expect("client.state")["ax_focus"],
+        json!({"role": "field", "title": "Search", "after_cmd": "c_2"})
+    );
+}
+
+#[test]
+fn the_focus_report_carries_its_id_and_whether_it_is_multi_line_never_for_a_password_field() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    *h.pointer.borrow_mut() = Some(Point { x: 1.0, y: 2.0 });
+    *h.focus.borrow_mut() = Some(Focus {
+        role: "field".into(),
+        title: "Search".into(),
+        id: format!("  {}  ", "S".repeat(300)),
+        multiline: Some(false),
+        ..Default::default()
+    });
+    c.pump(TICK).unwrap();
+    let f = brain.expect("client.state")["ax_focus"].clone();
+    assert_eq!(f["id"].as_str().unwrap(), "S".repeat(200), "trimmed and cut");
+    assert_eq!(f["multiline"], json!(false));
+    // A text area that says so; an id of spaces is no id; unknown is absent.
+    *h.focus.borrow_mut() = Some(Focus {
+        role: "document".into(),
+        title: "Text editor".into(),
+        id: "  ".into(),
+        multiline: Some(true),
+        ..Default::default()
+    });
+    c.pump(TICK).unwrap();
+    assert_eq!(
+        brain.expect("client.state")["ax_focus"],
+        json!({"role": "document", "title": "Text editor", "multiline": true})
+    );
+    *h.focus.borrow_mut() = focus("field", "Name", "");
+    c.pump(TICK).unwrap();
+    assert_eq!(
+        brain.expect("client.state")["ax_focus"],
+        json!({"role": "field", "title": "Name"})
+    );
+    // A password field: its role and label only.
+    *h.focus.borrow_mut() = Some(Focus {
+        role: "securefield".into(),
+        title: "Password".into(),
+        id: "PasswordBox".into(),
+        multiline: Some(false),
+        ..Default::default()
+    });
+    c.pump(TICK).unwrap();
+    assert_eq!(
+        brain.expect("client.state")["ax_focus"],
+        json!({"role": "securefield", "title": "Password"})
     );
 }
 

@@ -354,3 +354,113 @@ def test_a_model_line_cannot_answer_a_review(emitted):
         review.ANSWER_S = original
     (session,) = ctx.hub.sessions
     assert session.resolved == [("k1", False)]
+
+
+# ---- Drive and Live: the review is shown instead of a silent decline, also on
+# the whole desktop, where no table may come and the client cannot recheck.
+
+WHOLE = {k: v for k, v in DESKTOP.items() if k not in ("app", "identity")} | {"whole": True}
+LIVE = {"provider": "gemini-live"}
+
+
+@pytest.mark.parametrize("req", [
+    DESKTOP | {"mode": "drive"},
+    DESKTOP | {"mode": "background", "live": LIVE, "task": ""},
+    DESKTOP | {"mode": "drive", "live": LIVE, "task": ""},
+    WHOLE | {"mode": "drive"},
+    WHOLE | {"mode": "drive", "live": LIVE, "task": ""},
+    WHOLE | {"mode": "background"},
+], ids=["drive-app", "live-background", "live-drive", "drive-whole", "live-drive-whole", "background-whole"])
+def test_every_acting_mode_asks_the_person(emitted, req):
+    ctx = make_ctx(req)
+
+    async def go():
+        return await answer_when_asked(ctx, emitted, lambda token: review.reply({"id": token, "approve": True}))
+    assert asyncio.run(go()) is hooks.DROP
+    (session,) = ctx.hub.sessions
+    assert session.resolved == [("k1", True)]
+    assert any(e["kind"] == "review" for e in emitted)
+
+
+@pytest.mark.parametrize("mode", ["dry-run", "guide"])
+@pytest.mark.parametrize("base", [DESKTOP, WHOLE], ids=["app", "whole"])
+def test_modes_that_do_not_act_leave_it_to_the_client(emitted, mode, base):
+    assert asyncio.run(review.review(make_ctx(base | {"mode": mode}), confirm())) is None
+
+
+def test_on_the_whole_desktop_with_no_table_the_review_is_still_asked(emitted, monkeypatch):
+    monkeypatch.setattr(review, "FRESH_WHOLE_S", 0.05)
+    ctx = make_ctx(WHOLE | {"mode": "drive"})
+    # An older table's values are never shown: they may be of another screen.
+    review.observe(ctx, table(elements=[{"n": 1, "role": "field", "label": "To", "value": "old@example.test"}]))
+
+    async def go():
+        task = asyncio.ensure_future(review.review(ctx, confirm()))
+        for _ in range(200):
+            asked = [e for e in emitted if e["kind"] == "review"]
+            if asked:
+                break
+            await asyncio.sleep(0.01)
+        review.reply({"id": asked[0]["id"], "approve": True})
+        return await task
+    assert asyncio.run(go()) is hooks.DROP
+    asked = next(e for e in emitted if e["kind"] == "review")
+    assert asked["region"] is None and asked["destination"] is None
+    assert "old@example.test" not in asked["text"] and asked["text"].startswith("press #2")
+    (session,) = ctx.hub.sessions
+    assert session.resolved == [("k1", True)]
+    assert not any(e["kind"] == "error" for e in emitted)
+    # It comes back alone with the same id; with no app to re-read it goes
+    # without reviewed_seq (the client refuses one without an app).
+    bound = review.bind(ctx, {"type": "computer.commands", "data": {"cmds": [{"cmd_id": "c1", "line": "press return"}]}})
+    assert bound is not None and "reviewed_seq" not in bound["data"]["cmds"][0]
+    assert review.bind(ctx, {"type": "computer.commands", "data": {"cmds": [{"cmd_id": "c2", "line": "x"}]}}) is None
+
+
+def test_on_the_whole_desktop_a_fresh_table_shows_its_fields(emitted):
+    ctx = make_ctx(WHOLE | {"mode": "drive"})
+    fields = [{"n": 1, "role": "field", "label": "To", "value": "bob@example.test"},
+              {"n": 2, "role": "field", "label": "Password", "value": "hunter2", "secure": True}]
+
+    async def go():
+        return await answer_when_asked(ctx, emitted, lambda token: review.reply({"id": token, "approve": True}), fields)
+    assert asyncio.run(go()) is hooks.DROP
+    asked = next(e for e in emitted if e["kind"] == "review")
+    assert "bob@example.test" in asked["text"] and "hunter2" not in asked["text"]
+    assert asked["destination"] == "To · bob@example.test" and asked["region"] is None
+    # Still the same rule: anything but the one approved command stops the task.
+    batch = {"type": "computer.commands", "data": {"cmds": [{"cmd_id": "c1", "line": "press return"},
+                                                            {"cmd_id": "c2", "line": "press return"}]}}
+    assert review.bind(ctx, batch) is hooks.DROP and ctx.stopping
+
+
+def test_on_the_whole_desktop_a_decline_is_still_a_decline(emitted, monkeypatch):
+    monkeypatch.setattr(review, "FRESH_WHOLE_S", 0.05)
+    monkeypatch.setattr(review, "ANSWER_S", 0.2)
+    ctx = make_ctx(WHOLE | {"mode": "drive"})
+    assert asyncio.run(review.review(ctx, confirm())) is hooks.DROP  # nobody answers
+    (session,) = ctx.hub.sessions
+    assert session.resolved == [("k1", False)]
+    assert [e["text"] for e in emitted if e["kind"] == "error"] == ["Review cancelled or expired. The action was declined."]
+
+
+def test_drive_in_one_app_still_needs_a_fresh_table(emitted, monkeypatch):
+    """With a shared app the client rechecks the reviewed screen, so the review needs its table."""
+    monkeypatch.setattr(review, "FRESH_S", 0.05)
+    ctx = make_ctx(DESKTOP | {"mode": "drive"})
+    assert asyncio.run(review.review(ctx, confirm())) is hooks.DROP
+    (session,) = ctx.hub.sessions
+    assert session.resolved == [("k1", False)]
+    assert not any(e["kind"] == "review" for e in emitted)
+
+
+def test_in_live_a_decline_is_a_not_done_row_and_never_an_error(emitted, monkeypatch):
+    monkeypatch.setattr(review, "FRESH_WHOLE_S", 0.05)
+    monkeypatch.setattr(review, "ANSWER_S", 0.2)
+    ctx = make_ctx(WHOLE | {"mode": "drive", "live": LIVE, "task": ""})
+    assert asyncio.run(review.review(ctx, confirm())) is hooks.DROP  # nobody answers
+    (session,) = ctx.hub.sessions
+    assert session.resolved == [("k1", False)]
+    assert not [e for e in emitted if e["kind"] == "error"]
+    (row,) = [e["text"] for e in emitted if e["kind"] == "declined"]
+    assert row.endswith("(declined, or the review ran out of time)") and not ctx.stopping

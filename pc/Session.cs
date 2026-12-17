@@ -9,7 +9,7 @@ partial class Desktop {
     void Init_Session(){
         Ui.Role(PauseTask,Ui.RoleSecondary);
         On("completed",e=>{completed=(e.Text+"\n"+completed);completed=completed.Substring(0,Math.Min(750,completed.Length));});
-        On("paused",e=>{paused=true;StopWorker();});
+        On("paused",e=>{if(liveOn)return;paused=true;StopWorker();});   // Live goes on; Mute and End are its controls
         On("review",e=>ReviewAction(runScope,e.Text,(string)e.Data["id"],(System.Collections.IList)e.Data["region"],ReviewDestination(e.Data)));
         On("dismiss",e=>{if(challenge==(string)e.Data["id"])DismissReview();});
         PauseTask.Click+=delegate{PauseOrResume();};
@@ -27,7 +27,7 @@ partial class Desktop {
             }
             Prompt.Text=currentTask;
             ResumeTask();
-        }else if(Busy && !cancelled){
+        }else if(Busy && !cancelled && !liveOn && !liveRunActive){
             paused=true;StopWorker();
         }
     }
@@ -37,7 +37,7 @@ partial class Desktop {
     void PauseState(){
         string label=paused?"Resume":"Pause";
         PauseTask.Content=label;
-        PauseTask.Visibility=Show((paused || Busy) && Acting(mode));
+        PauseTask.Visibility=Show((paused || Busy) && Acting(mode) && !liveOn && !liveRunActive);
         PauseTask.IsEnabled=!paused || !Busy;
         if(barPause!=null){
             barPause.Content=label;
@@ -52,11 +52,11 @@ partial class Desktop {
             Add("Paused",response);
         }
         if(!Busy){
-            Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=!paused;
-            // Paused: Go stays Stop (it discards the paused task) in the signal colour.
-            Ui.Role(Go,paused?Ui.RoleLive:Ui.RolePrimary);
+            Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=SendTask.IsEnabled=!paused;
             if(!paused)SetMode(mode);
         }
+        // Paused: Go stays Stop (it discards the paused task) in the signal colour (App.cs ShowHome).
+        ShowHome();
         UpdateFloat();
     }
     Window actionReview;

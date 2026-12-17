@@ -259,6 +259,7 @@ partial class Desktop {
 
     // ---- the page
     void Init_FullAccess(){
+        if(DesktopPreview)return;
         AddSettingsSection("Full access",440,delegate{
             accessAll=Ui.Secondary("Turn everything on","Turn everything on",delegate{TurnEverythingOn();});
             accessAll.HorizontalAlignment=HorizontalAlignment.Left;

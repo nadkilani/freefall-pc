@@ -248,6 +248,107 @@ def test_no_time_limit_ends_a_live_session(bridge, tmp_path):
     assert w.finish(timeout=30) == 0
 
 
+@posix
+def test_typed_text_goes_to_live_and_barge_ins_are_counted(bridge, tmp_path):
+    client, log = standin(tmp_path)
+    loud = base64.b64encode(b"\x10\x20" * 2400).decode()
+    # Typed while Live connects: kept until the session is up.
+    early = [dict(op="live_text", text="open the file menu")]
+    w = bridge.start(client=client, live_scripts={"worker": SCRIPT}, env=dict(STANDIN_LOG=str(log)),
+                     control=early, **live_request())
+    w.wait_for(lambda e: e["kind"] == "live_state" and e["on"], timeout=30)
+    w.wait_for(lambda e: e["kind"] == "live_text" and e["role"] == "agent" and e["text"] == "ok", timeout=30)
+    count = sum(1 for e in w.events if e["kind"] == "live_text" and e["text"] == "ok")
+    w.send("live_text", text="and close it")
+    w.wait_for(lambda e: sum(1 for x in w.events if x["kind"] == "live_text" and x["text"] == "ok") > count,
+               timeout=30)
+    for bad in ("", "  ", "x" * 2001, "a\0b", 5):
+        w.send("live_text", text=bad)
+    w.send("audio", pcm=loud, seq=0, barge=True)
+    w.send("audio", pcm=loud, seq=1)
+    time.sleep(0.5)
+    w.send("live_stop")
+    assert w.finish(timeout=30) == 0, (w.events, w.stderr)
+    assert sum(1 for e in w.events if e["kind"] == "live_text" and e["text"] == "ok" and e["final"]) == 2
+    assert "error" not in w.kinds()
+    used = [e for e in w.events if e["kind"] == "usage" and e.get("phase") == "live"]
+    assert used[-1]["barge_ins"] == 1
+    assert len({e["call"] for e in used}) == 1  # one call id: the app keeps the newest totals
+
+
+@posix
+def test_live_that_ends_by_itself_is_one_plain_line(bridge, tmp_path):
+    w, log = start(bridge, tmp_path, env={"STANDIN_FAIL": "1"})
+    w.wait_for(lambda e: e["kind"] == "live_state" and e["on"], timeout=30)
+    talk(w, speech())  # the first command, then the client fails
+    w.finish(timeout=40)
+    assert any(c.get("failed") for c in seen(log))
+    errors = w.texts("error")
+    assert errors == ["Live ended: the connection to the Live service was lost. Press Live to start again."], \
+        (w.events, w.stderr)
+    # The client's own lines (a failed command, the display note) go to the log only.
+    assert "ok=false" in w.stderr and "window in front is on display 2" in w.stderr
+
+
+class Stub:
+    def __init__(self, live=True):
+        self.request = {"live": {"provider": "gemini-live"}} if live else {}
+        self.state, self.stopping, self.said = {}, False, []
+
+    def emit(self, kind, text="", **attrs):
+        self.said.append((kind, text))
+
+
+def test_steps_not_done_during_live_are_shown_when_they_happen():
+    from freefall_pc.features import live
+    ctx = Stub()
+    live.lines(ctx, {"data": {"cmds": [{"cmd_id": "c1", "line": "open https://example.org"},
+                                       {"cmd_id": "c2", "line": "click Save"},
+                                       {"cmd_id": "c3", "line": "click Help"}]}})
+    live.refused(ctx, {"data": {"cmd_id": "c9", "outcome": "block", "reason": "delete every file"}})
+    live.refused(ctx, {"data": {"cmd_id": "c8", "outcome": "block", "reason": "x", "withdrawn": True}})
+    live.refused(ctx, {"data": {"cmd_id": "c7", "outcome": "allow"}})
+    live.asked(ctx, {"data": {"confirm_id": "k1", "cmd_id": "c4", "summary": "press enter"}})
+    live.asked(ctx, {"data": {"confirm_id": "k2", "cmd_id": "c5", "summary": "type the address"}})
+    live.answered(ctx, {"data": {"confirm_id": "k1", "approved": False}})
+    live.answered(ctx, {"data": {"confirm_id": "k2", "approved": True}})
+    live.answered(ctx, {"data": {"confirm_id": "k1", "approved": False}})  # answered once only
+    live.not_run(ctx, {"data": {"results": [
+        {"cmd_id": "c1", "ok": False, "error": "open_refused: not allowed"},
+        {"cmd_id": "c2", "ok": False, "error": "element_not_found"},  # a failure: the model's to handle
+        {"cmd_id": "c3", "ok": True}]}})
+    assert ctx.said == [("declined", "delete every file (the safety check refused it)"),
+                        ("declined", "press enter (needs your approval)"),
+                        ("declined", "open https://example.org (opening it was refused)")]
+    # Not Live: nothing is said here (the task's own end reports it).
+    other = Stub(live=False)
+    live.refused(other, {"data": {"outcome": "block", "reason": "r"}})
+    live.asked(other, {"data": {"confirm_id": "k", "summary": "s"}})
+    live.answered(other, {"data": {"confirm_id": "k", "approved": False}})
+    assert other.said == []
+
+
+@pytest.mark.parametrize("error, started, words", [
+    ("API key not valid. Please pass a valid API key.", True, "Google Gemini did not accept the key"),
+    ("429 RESOURCE_EXHAUSTED", True, "reached its usage limit"),
+    ("models/x is not found for API version", False, "Live could not start: Google Gemini does not offer"),
+    ("received 1011 (internal error); then sent 1011; connection closed", True, "connection to Google Gemini was lost"),
+    ("getaddrinfo failed", False, "could not reach Google Gemini"),
+    ("something odd", True, "Live ended: Google Gemini reported a problem"),
+])
+def test_why_live_ended_is_said_plainly(error, started, words):
+    from freefall_pc.features.live import plain_end
+    line = plain_end("gemini-live", error, started=started)
+    assert words in line and "\n" not in line and "!" not in line and "\u2014" not in line
+    assert error not in line
+
+
+def test_the_display_note_is_not_an_error():
+    from freefall_pc.worker import not_a_problem
+    assert not_a_problem("capture: the window in front is on display 2")
+    assert not not_a_problem("capture: the screen could not be read")
+
+
 # ------------------------------------------------------------------ policy
 def configure(**fields):
     """The desktop request for Live on the whole desktop; a field set to None is left out."""

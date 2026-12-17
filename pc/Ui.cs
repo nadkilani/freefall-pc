@@ -58,6 +58,12 @@ static class Ui {
     public static Button Glyph(string glyph,string name,Action click){
         return AsGlyph(Plain(glyph,name,click),name);
     }
+    // A large button (the home screen's Start Live, End, Stop, Mute and Pause): 54 high, 17 semibold, radius 8.
+    public static Button Large(Button b){
+        b.Height=Theme.LargeHeight;b.FontSize=Theme.SizeLarge;b.Padding=Theme.LargeTextPad;
+        b.Resources["RadiusControl"]=Theme.RadiusSurface;   // the shared button template reads this
+        return b;
+    }
     public static Button AsGlyph(Button b,string name){
         b.FontFamily=Theme.Glyphs;b.FontSize=Theme.SizeGlyph;b.Padding=Theme.GlyphPad;b.MinWidth=Theme.ControlHeight;
         b.ToolTip=name;AutomationProperties.SetName(b,name);
@@ -138,11 +144,42 @@ static class Ui {
     }
     // A settings row. A row with no border of its own (a check box) gets a rule above it;
     // a row holding a bordered field gets space only, so no rule sits under a border.
+    // A row whose control is collapsed (or a panel whose controls all are) collapses too,
+    // so a hidden row leaves no gap.
     static Border SettingsRow(UIElement e){
-        if(!(e is CheckBox))return new Border{Child=e,Padding=Theme.FieldRowPad};
-        var b=new Border{Child=e,BorderThickness=Theme.RuleAbove,Padding=Theme.RowPad};
-        Paint(b,Border.BorderBrushProperty,Token.Line);
+        Border b;
+        if(!(e is CheckBox))b=new Border{Child=e,Padding=Theme.FieldRowPad};
+        else{
+            b=new Border{Child=e,BorderThickness=Theme.RuleAbove,Padding=Theme.RowPad};
+            Paint(b,Border.BorderBrushProperty,Token.Line);
+        }
+        FollowVisibility(b,e);
         return b;
+    }
+    static void FollowVisibility(Border row,UIElement e){
+        var visibility=System.ComponentModel.DependencyPropertyDescriptor.FromProperty(UIElement.VisibilityProperty,typeof(UIElement));
+        EventHandler sync=delegate{row.Visibility=Shows(e)?Visibility.Visible:Visibility.Collapsed;};
+        visibility.AddValueChanged(e,sync);
+        var panel=e as Panel;
+        if(panel!=null)foreach(UIElement c in panel.Children)visibility.AddValueChanged(c,sync);
+        sync(null,EventArgs.Empty);
+    }
+    static bool Shows(UIElement e){
+        if(e.Visibility!=Visibility.Visible)return false;
+        var panel=e as Panel;
+        if(panel==null || panel.Children.Count==0)return true;
+        foreach(UIElement c in panel.Children)if(c.Visibility==Visibility.Visible)return true;
+        return false;
+    }
+    // Does this settings section end with a check box row? Its 6 px tail then gets
+    // SectionTail, so the gap to the next heading is the same as after a field row.
+    public static bool EndsWithToggle(Panel section){
+        if(section.Children.Count==0)return false;
+        var last=section.Children[section.Children.Count-1];
+        var rows=last as RuledRows;
+        if(rows!=null)last=rows.Children.Count==0?null:rows.Children[rows.Children.Count-1];
+        var row=last as Border;
+        return row!=null && row.Child is CheckBox;
     }
     // A group of settings: a heading and ruled rows, no box. No title: no heading,
     // and the rows continue the section above.

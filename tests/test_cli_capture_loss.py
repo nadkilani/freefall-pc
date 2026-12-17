@@ -24,7 +24,7 @@ def test_capture_loss(monkeypatch, tmp_path, capsys, when):
     turns = []
     held = threading.Event()
     retried = threading.Event()
-    attempts = failures = 0
+    attempts = failures = captured = 0
 
     class Recorder(DryRunBackend):
         def post(self, event):
@@ -35,7 +35,7 @@ def test_capture_loss(monkeypatch, tmp_path, capsys, when):
     recorder = Recorder()
 
     def grab(*_):
-        nonlocal attempts, failures
+        nonlocal attempts, failures, captured
         attempts += 1
         if when == "startup" and attempts == 1:
             raise OSError("starting")
@@ -44,10 +44,12 @@ def test_capture_loss(monkeypatch, tmp_path, capsys, when):
             if failures > 1:
                 retried.set()
             raise OSError("display lost")
-        return Image.new("RGB", (64, 48))
+        image = Image.new("RGB", (64, 48))
+        captured += 1
+        return image
 
     async def stream(*args, images, **kwargs):
-        turns.append(images[-1].seq)
+        turns.append((images[-1].seq, captured))
         if len(turns) == 1 and when != "startup":
             yield "hold shift\n"
             # If capture blindly retries, let the model try the stale click.
@@ -68,9 +70,11 @@ def test_capture_loss(monkeypatch, tmp_path, capsys, when):
     monkeypatch.setattr(cli, "load_config", lambda *_: cfg)
     rc = cli.main(["run", "--text", "test", "--no-tap"])
     output = capsys.readouterr().out
-    # One turn. Its frame is the first one unless a slow machine let the
-    # 100 fps capture thread take another before the turn began.
-    assert len(turns) == 1 and turns[0] in (1, 2), turns
+    # A 100 fps capture thread can finish several frames before the event
+    # loop starts the first turn. Only successful grabs can supply a frame.
+    assert len(turns) == 1, turns
+    sequence, available = turns[0]
+    assert 1 <= sequence <= available, turns
     if when == "startup":
         assert rc == 0 and "result: done" in output
         assert any(e.kind == "mouse_down" for e in recorder.posted)

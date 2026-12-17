@@ -15,12 +15,17 @@ The native client starts with `--live` and keeps capturing frames and
 running commands until the brain turns Live off, Esc twice, or the brain
 closes. There is no session time limit (the original has none).
 
-UI to worker  `audio`  {"pcm": base64 PCM16 LE 24 kHz mono, up to 200 ms, "seq": n}
+UI to worker  `audio`  {"pcm": base64 PCM16 LE 24 kHz mono, up to 200 ms, "seq": n,
+                       "barge": true on the first line after the person talked
+                       over the reply on speakers (counted: `barge_ins`)}
                        goes to the brain as a binary kind-2 frame. Mute is the
                        UI not sending audio. Audio that comes before the Live
                        session is up is kept in order (the newest 15 s,
                        EarlyAudio) and sent the moment it is: nothing the
                        person says while it connects is lost.
+              `live_text` {"text"}: typed in the companion while Live is on. It
+                       goes to the Live model as a typed request (the agent's
+                       request_text), kept until the session is up.
               `live_stop` turns Live off; the session then ends. `stop` does too.
 worker to UI  `voice`  {"pcm", "seq"}: the model's voice (kind-3 frames from the
                        brain), only with speak; never sent to the native client.
@@ -30,8 +35,16 @@ worker to UI  `voice`  {"pcm", "seq"}: the model's voice (kind-3 frames from the
                        the UI drops the voice it has queued.
               `usage` phase "live": what the session used so far (seconds of
                        audio heard, frames sent, tokens, an estimated cost,
-                       screen lists sent, median request timings in ms and
-                       the newest plain timing lines).
+                       screen lists sent, barge-ins, median request timings in
+                       ms and the newest plain timing lines). The same `call`
+                       each time: the app takes the newest totals.
+              `declined` text: a step that was not done, when it happens: the
+                       safety check refused it, or a step that needs approval
+                       was declined. Command failures are the model's to handle
+                       and are not reported as errors at the end.
+              At the end, a session that ended by itself (the connection was
+              lost, the service refused the key) is one `error` line in plain
+              words (`ending`, worker.py); the client's own exit lines are not.
               `live_timing` {"stage", "ms"}: how far the start has come, in
                        ms since the worker read the request (each once):
                        worker_ready (from now the worker takes `audio`; the
@@ -188,7 +201,8 @@ def _state(ctx):
     return ctx.state.setdefault("live", {"on": False, "seen_on": False, "agent": None, "usage": None,
                                          "id": secrets.token_hex(6), "started": None, "ending": None,
                                          "early": EarlyAudio(), "seq": 0, "marks": {}, "failed": False,
-                                         "framed": False, "flowing": False, "wait": None})
+                                         "framed": False, "flowing": False, "wait": None, "why": None,
+                                         "typed": [], "lines": {}, "asks": {}, "barge_ins": 0})
 
 
 def preload(providers=None):
@@ -273,6 +287,8 @@ def audio(ctx, msg):
     if not active(ctx) or ctx.stopping or s["failed"]:
         return
     pcm, seq = msg.get("pcm"), msg.get("seq", 0)
+    if msg.get("barge") is True:
+        s["barge_ins"] += 1
     if not isinstance(pcm, str) or type(seq) is not int:
         events.log("live: an audio line could not be read")
         return
@@ -319,6 +335,39 @@ def _replay(ctx):
         _send_audio(ctx, chunk)
 
 
+MAX_TYPED = 2000
+
+
+@hooks.on_op("live_text")
+def typed(ctx, msg):
+    """Typed in the companion while Live is on: a typed request to the Live model."""
+    s = _state(ctx)
+    text = msg.get("text")
+    if not active(ctx) or ctx.stopping or s["failed"]:
+        return
+    if not isinstance(text, str) or not text.strip() or len(text) > MAX_TYPED or "\0" in text:
+        events.log("live: a typed line could not be read")
+        return
+    if s["on"] and s["agent"] is not None:
+        return _type(s["agent"], text.strip())
+    s["typed"].append(text.strip())
+
+
+async def _type(agent, text):
+    try:
+        await agent.request_text(text)
+    except Exception as exc:  # noqa: BLE001 - the session goes on; the person can say it
+        events.log("live: a typed request failed: " + type(exc).__name__)
+
+
+def _flush_typed(ctx):
+    s = _state(ctx)
+    pending, s["typed"] = s["typed"], []
+    for text in pending:
+        if s["agent"] is not None:
+            asyncio.ensure_future(_type(s["agent"], text))
+
+
 @hooks.on_op("live_stop")
 def live_stop(ctx, msg):
     if active(ctx):
@@ -353,6 +402,7 @@ def state(ctx, event):
         else:
             s["wait"] = asyncio.get_running_loop().call_later(FRAME_WAIT_S, _replay, ctx)
         s["agent"] = _agent(ctx)
+        _flush_typed(ctx)
         if s["usage"] is None:
             s["usage"] = asyncio.ensure_future(_report_usage(ctx))
     elif not on:
@@ -360,6 +410,10 @@ def state(ctx, event):
         if not was_on:
             s["failed"] = True  # Live did not start: what was heard goes nowhere
         s["early"].clear()
+        s["typed"].clear()
+        if error and s["why"] is None and not ctx.stopping:
+            events.log("live ended: " + str(error)[:300])
+            s["why"] = plain_end(ctx.request["live"].get("provider"), str(error), started=was_on)
         if was_on or error:
             _usage(ctx)
             if s["usage"] is not None:
@@ -434,7 +488,7 @@ def _usage(ctx):
                  audio_seconds=summary.get("audio_s"), frames=summary.get("frames_sent"),
                  input_tokens=sum(usage.get(k, 0) for k in ("in_text", "in_audio", "in_image")) or None,
                  output_tokens=sum(usage.get(k, 0) for k in ("out_text", "out_audio")) or None,
-                 cost_usd=summary.get("cost_usd"), tool_calls=summary.get("tool_calls"),
+                 cost_usd=summary.get("cost_usd"), tool_calls=summary.get("tool_calls"), barge_ins=s["barge_ins"],
                  lists=summary.get("lists_sent"), timing=timings.get("median_ms"),
                  timing_lines=(timings.get("lines") or [])[-5:],
                  seconds=round(time.monotonic() - s["started"], 1) if s["started"] else None)
@@ -458,3 +512,118 @@ def end(ctx, outcome):
         if s[name] is not None:
             s[name].cancel()
     s["early"].clear()
+    if active(ctx):
+        events.log(f"live: {s['barge_ins']} barge-ins")
+
+
+# ---------------------------------------------------------------- how it ended
+SERVICES = {"gemini-live": "Google Gemini", "gemini-duplex": "Google Gemini", "openai-realtime": "OpenAI"}
+
+
+def plain_end(provider, error, started=True):
+    """Why Live ended (or never started), in one plain line, from the brain's
+    error. The raw error goes to the log only."""
+    service = SERVICES.get(provider, "the Live service")
+    e = (error or "").lower()
+    lead = "Live ended: " if started else "Live could not start: "
+    if any(w in e for w in ("api key", "api_key", "401", "403", "unauthori", "permission", "key not valid",
+                            "invalid key", "no key", "missing key")):
+        return lead + service + " did not accept the key. Check the Live key in Settings."
+    if any(w in e for w in ("quota", "429", "rate limit", "resource_exhausted", "resource exhausted", "billing")):
+        return lead + service + " says this key has reached its usage limit. Try again later."
+    if any(w in e for w in ("not found", "404", "not supported", "unsupported", "does not exist")):
+        return lead + service + " does not offer this Live model to your key. Choose another in Settings."
+    if "voice stays on" in e:
+        return lead + "voice is set to stay on this PC, and Live sends it to the model."
+    if "frame guard" in e:
+        return lead + "the screen could not be checked before sharing it, so Jump Master stopped."
+    if any(w in e for w in ("closed", "connect", "timed out", "timeout", "network", "unreachable", "eof",
+                            "reset", "socket", "ssl", "dns", "getaddrinfo")):
+        if started:
+            return "Live ended: the connection to " + service + " was lost. Press Live to start again."
+        return "Live could not start: Jump Master could not reach " + service + ". Check the internet connection."
+    return lead + service + " reported a problem. Press Live to try again."
+
+
+def ending(ctx):
+    """The one line that says why this Live session ended by itself, or None
+    (it was ended by the person, or it ended without a problem)."""
+    s = ctx.state.get("live")
+    return s["why"] if s else None
+
+
+# ------------------------------------------------- steps that were not done
+@hooks.on_brain_message("computer.commands")
+def lines(ctx, event):
+    """Live: what each command id is, for a refusal that comes back by id."""
+    if active(ctx):
+        known = _state(ctx)["lines"]
+        for cmd in (event.get("data") or {}).get("cmds") or []:
+            if isinstance(cmd, dict) and isinstance(cmd.get("line"), str):
+                known[cmd.get("cmd_id")] = cmd["line"]
+                if len(known) > 64:
+                    del known[next(iter(known))]
+    return None
+
+
+def _short(text, limit=160):
+    text = " ".join(str(text).split())
+    return text if len(text) <= limit else text[:limit - 1] + "\u2026"
+
+
+@hooks.on_brain_message("computer.safety.finished")
+def refused(ctx, event):
+    """Live: the safety check refused a step; it never reaches the app."""
+    data = event.get("data") or {}
+    if active(ctx) and data.get("outcome") == "block" and not data.get("withdrawn"):
+        reason = data.get("reason")
+        what = _short(reason) if isinstance(reason, str) and reason.strip() else "a step"
+        ctx.emit("declined", what + " (the safety check refused it)")
+    return None
+
+
+@hooks.on_brain_message("confirm.request")
+def asked(ctx, event):
+    """Live: a step that needs the person's approval; remembered until answered."""
+    data = event.get("data") or {}
+    if active(ctx) and isinstance(data.get("confirm_id"), str):
+        asks = _state(ctx)["asks"]
+        asks[data["confirm_id"]] = data.get("summary") if isinstance(data.get("summary"), str) else ""
+        if len(asks) > 16:
+            del asks[next(iter(asks))]
+    return None
+
+
+@hooks.on_client_message("confirm.reply")
+def answered(ctx, event):
+    """Live: a step that needed approval and did not get it."""
+    data = event.get("data") or {}
+    if active(ctx):
+        summary = _state(ctx)["asks"].pop(data.get("confirm_id"), None)
+        if summary is not None and data.get("approved") is not True:
+            ctx.emit("declined", _short(summary or "a step") + " (needs your approval)")
+    return None
+
+
+@hooks.on_client_message("computer.command.results")
+def not_run(ctx, event):
+    """Live: a step the app or the client refused to run."""
+    if not active(ctx):
+        return None
+    known = _state(ctx)["lines"]
+    for r in (event.get("data") or {}).get("results") or []:
+        if not isinstance(r, dict) or r.get("ok") is not False:
+            continue
+        error = r.get("error")
+        line = known.pop(r.get("cmd_id"), None)
+        code = error.split(":", 1)[0].strip() if isinstance(error, str) else ""
+        if line and code in REFUSALS:
+            ctx.emit("declined", _short(line) + " (" + REFUSALS[code] + ")")
+    return None
+
+
+# Client errors that mean the step was refused, not that it failed (failures
+# are the model's to handle): in plain words.
+REFUSALS = {"open_refused": "opening it was refused", "off_target_app": "outside the shared app",
+            "off_target_window": "outside the shared app", "off_target_element": "outside the shared app",
+            "no_target_app": "no app is shared"}

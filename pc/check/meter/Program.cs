@@ -14,6 +14,19 @@ static class Program {
     static string Line(UsageMeter m){return String.Join(" · ",m.Facts("OpenAI gpt-4.1-mini").Where(f=>!String.IsNullOrEmpty(f)));}
 
     static int Main(){
+        var lite=new UsageMeter(0,0);
+        Expect(UsageMeter.Lite(3,"models/gemini-3.5-flash-lite") && !UsageMeter.Lite(4,UsageMeter.LiteModel),"only direct Gemini");
+        lite.End("other",1000000,1000000);
+        Expect(lite.Estimate()==null,"no estimate for another model");
+        lite.End("small",2515,34,true);
+        lite.End("small",2515,34,true);
+        Expect(lite.Estimate()=="Flash-Lite estimate $0.0008 USD for 1 of 2 requests","only known rates once");
+        lite.Reset(0,0);
+        lite.End("missing",1000,null,true);
+        Expect(lite.Estimate()==null,"partial count stays unknown");
+        lite.Reset(0,0);
+        lite.End("tiny",1,1,true);
+        Expect(lite.Estimate().Contains("under $0.0001"),"tiny amount is not zero");
         // Nothing to show before anything happened.
         var m=new UsageMeter(0,0);
         Expect(!m.Shown && m.Budget()==null && m.Check()==null && m.Warning()==null,"empty meter shows nothing and has no limit");
@@ -45,6 +58,19 @@ static class Program {
         Expect(late.Tokens()=="113 tokens by the model's count" && late.Requests==2,late.Tokens());
         late.End("c-3",1,1);late.Start("c-3",1);
         Expect(late.Requests==3,"an end without its start counts once: "+late.Requests);
+
+        // A Live session reports its running totals again and again under one id: the newest count.
+        var lv=new UsageMeter(0,0);
+        Expect(lv.Live("l-live",null,null,3) && lv.Requests==1 && lv.Images==3 && lv.Tokens()=="tokens not known","the first Live report: one request, frames, tokens not known yet: "+lv.Tokens());
+        Expect(lv.Live("l-live",1000,200,12) && lv.Requests==1 && lv.InputTokens==1000 && lv.Images==12,"a later report updates the totals");
+        Expect(lv.Live("l-live",5000,900,40) && lv.InputTokens==5000 && lv.OutputTokens==900 && lv.Images==40 && lv.Requests==1,"and again, never added twice: "+lv.InputTokens);
+        Expect(!lv.Live("l-live",5000,900,40),"the same totals change nothing");
+        Expect(!lv.Live("l-live",null,null,40) && lv.InputTokens==5000,"tokens no longer reported keep their last count");
+        Expect(lv.Tokens()=="5,900 tokens by the model's count",lv.Tokens());
+        lv.Start("l-1",1);lv.End("l-1",10,2);
+        Expect(lv.Requests==2 && lv.InputTokens==5010 && lv.Images==41,"a task's request beside the Live session");
+        lv.Reset(0,0);
+        Expect(lv.Live("l-live",1,1,1) && lv.Requests==1 && lv.InputTokens==1,"a reset forgets the Live totals");
 
         // A request limit: warning before, pause at, nothing past it until the person allows more.
         var r=new UsageMeter(5,0);

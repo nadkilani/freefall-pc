@@ -110,6 +110,13 @@ pub fn raw_windows() -> Vec<RawWindow> {
     hwnds.into_iter().map(raw_window).collect()
 }
 
+/// One window by handle, for a foreground window [`raw_windows`] does not
+/// list: Start, Search and other shell surfaces are not "desktop app"
+/// windows, and EnumWindows leaves those out.
+pub fn raw_window_of(h: isize) -> RawWindow {
+    raw_window(hwnd(h))
+}
+
 pub fn class_name(h: HWND) -> String {
     let mut buf = [0u16; 256];
     // SAFETY: buf is a valid out buffer; a stale handle yields 0 characters.

@@ -45,6 +45,7 @@ partial class Desktop {
     bool McpOpen{get{return mcpHost!=null;}}
 
     void Init_Mcp(){
+        if(DesktopPreview)return;
         AddSettingsSection("Local MCP client",670,delegate{
             mcpToggle=Ui.Toggle("Allow a local MCP client to ask for tasks");
             mcpCommand=Ui.TextField("Command for your MCP client",1000);

@@ -16,6 +16,10 @@ outputs, so tests reach every path without a microphone or a key:
 `("audio_out", {"seconds": 0.2})` speaks a tone (PCM16 24 kHz mono),
 `("transcript_out", {"text": ...})` is the agent's words, `("interrupted", {})`
 is the server's barge-in (the client drops queued voice).
+
+A turn may also be an async callable `turn(backend) -> steps`, called when
+the utterance ends: a script that reacts to what it was sent, as a model
+does (`await backend.wait_context(test)` for a screen list, then `click #N`).
 """
 
 from __future__ import annotations
@@ -63,6 +67,7 @@ class FakeLiveBackend:
         self.reconnects = 0
         self.results: list[tuple[str, dict]] = []
         self.contexts: list[str] = []  # send_context texts, in order
+        self._context_added = asyncio.Event()
         self.takes_context = True  # False: a backend with no context input
         self.system = ""
         self.tools: list[str] = []
@@ -97,6 +102,8 @@ class FakeLiveBackend:
     async def _respond(self, calls) -> None:
         if self.think_s:
             await asyncio.sleep(self.think_s)
+        if callable(calls):
+            calls = await calls(self)
         for name, args in calls:
             if name in OUTPUTS:
                 await self.q.put(self._output(name, args))
@@ -125,7 +132,27 @@ class FakeLiveBackend:
         if not self.takes_context:
             return False
         self.contexts.append(text)
+        self._context_added.set()
         return True
+
+    async def wait_context(self, test=None, timeout: float = 10.0) -> str | None:
+        """The newest context text sent that passes `test` (any, without one),
+        waiting up to `timeout` seconds for one; None when none came."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + timeout
+        while True:
+            self._context_added.clear()
+            for text in reversed(self.contexts):
+                if test is None or test(text):
+                    return text
+            left = end - loop.time()
+            if left <= 0:
+                return None
+            try:
+                async with asyncio.timeout(left):
+                    await self._context_added.wait()
+            except TimeoutError:
+                pass
 
     async def send_tool_result(self, call_id: str, name: str, result: dict) -> None:
         self.results.append((name, result))

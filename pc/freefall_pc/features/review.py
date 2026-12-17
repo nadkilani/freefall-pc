@@ -1,8 +1,10 @@
 """Single-use desktop review of one sensitive action (issue 1).
 
-When the safety gate asks to confirm a step in Background, this worker does not
-pass `confirm.request` to the native client (which declines every one). It
-waits for the next accessibility table (at most 4 s), sends the UI a `review`
+When the safety gate asks to confirm a step in a mode that acts (Background or
+Drive, with or without Live), this worker does not pass `confirm.request` to
+the native client (which declines every one). It waits for the next
+accessibility table (at most 4 s with a shared app, 1 s on a display or the
+whole desktop), sends the UI a `review`
 event with the step, up to five visible non-secret field values and the
 screen region (none when the app is minimized, off screen or on another
 display: the UI then shows the review by its own window) and the destination
@@ -17,6 +19,13 @@ come back alone, with the same id, and is sent to the client with
 `reviewed_seq`. The client re-reads that screen before acting and refuses
 the step (`stale_target`) if the layout, a form value or the process changed.
 Anything else stops the task: the step is never sent unbound.
+
+On a display or the whole desktop (no shared app) the client has no app to
+re-read, so it cannot recheck a reviewed screen (it refuses `reviewed_seq`
+without an app). There the review is asked with what is known: the step, and
+the visible fields only when a fresh table arrived in time. An approved step
+still has to come back alone with the same id, and goes out without
+`reviewed_seq`.
 """
 import asyncio
 import re
@@ -26,6 +35,7 @@ from freefall_pc import events, hooks
 
 ANSWER_S = 45   # the UI shows "expires in 45 seconds"
 FRESH_S = 4     # wait for a table of the screen as it is now
+FRESH_WHOLE_S = 1  # the same on a display or the whole desktop, where a table may never come
 
 # Open challenges of this worker: token -> future. One task per worker.
 _pending = {}
@@ -116,9 +126,21 @@ def _region(frame):
     return None
 
 
+# Modes where a step acts on the desktop (request.ACTING), so a confirmation
+# needs the person's answer. Dry run and Guide never ask.
+ACTING = ("background", "drive")
+
+
 def _enabled(ctx):
-    """The desktop app in Background: the only place a person can answer."""
-    return ctx.request.get("desktop") is True and ctx.request.get("mode") == "background"
+    """The desktop app in a mode that acts (Background or Drive, Live or not):
+    the person answers in the app's review window. Anywhere else the client
+    declines the confirmation."""
+    return ctx.request.get("desktop") is True and ctx.request.get("mode") in ACTING
+
+
+def _bound(ctx):
+    """Whether the client can recheck a reviewed screen: only with a shared app."""
+    return bool(ctx.request.get("app"))
 
 
 @hooks.on_client_message("ax.elements")
@@ -145,30 +167,51 @@ async def review(ctx, event):
             ctx.stop()
             return hooks.DROP
         s = _state(ctx)
+        bound = _bound(ctx)
         approved = unreadable = False
         try:
             s["fresh"].clear()
-            await asyncio.wait_for(s["fresh"].wait(), FRESH_S)
-            seq = s["latest"]
             frames = ctx.activity.frames if ctx.activity is not None else {}
-            # No region (minimized, off screen, another display): the UI shows the
-            # review by its own window instead. Same token, expiry and recheck.
-            region = _region(frames.get(seq))
-            fields = [str(el["value"])[:140] for el in s["elements"] if _shown(el)]
+            try:
+                await asyncio.wait_for(s["fresh"].wait(), FRESH_S if bound else FRESH_WHOLE_S)
+                seq, elements = s["latest"], s["elements"]
+            except asyncio.TimeoutError:
+                if bound:
+                    raise
+                # No app to re-read: ask with what is known, never with an
+                # older table's field values (they may show another screen).
+                seq, elements = None, []
+            # No region (minimized, off screen, another display, or no app to
+            # sit beside): the UI shows the review by its own window instead.
+            # Same token and expiry.
+            region = _region(frames.get(seq)) if bound else None
+            fields = [str(el["value"])[:140] for el in elements if _shown(el)]
             summary = data["summary"]
             if fields:
                 summary += "\n\nVisible fields\n" + "\n".join(fields[:5])
             if len(summary) <= 4000 and data.get("cmd_id"):
-                approved = await ask(ctx, summary, region, destination(s["elements"], data["summary"]))
+                approved = await ask(ctx, summary, region, destination(elements, data["summary"]))
                 if approved:
-                    s["reviewed"][data["cmd_id"]] = seq
+                    # None: comes back alone with this id, sent without reviewed_seq.
+                    s["reviewed"][data["cmd_id"]] = seq if bound else None
         except asyncio.TimeoutError:
             unreadable = True
         session.resolve(key, approved)
+        # A Live session goes on after a step is declined: the app shows a
+        # "Not done" row (kind `declined`, as features/live.py does) and the
+        # model is told. A task shows it as its error.
+        live = isinstance(ctx.request.get("live"), dict)
+        step = " ".join(str(data.get("summary") or "A step").split())[:120]
         if unreadable:
-            ctx.emit("error", "Jump Master could not read the app to show this step for review, so the step was declined.")
+            if live:
+                ctx.emit("declined", step + " (Jump Master could not read the app to show it for review)")
+            else:
+                ctx.emit("error", "Jump Master could not read the app to show this step for review, so the step was declined.")
         elif not approved:
-            ctx.emit("error", "Review cancelled or expired. The action was declined.")
+            if live:
+                ctx.emit("declined", step + " (declined, or the review ran out of time)")
+            else:
+                ctx.emit("error", "Review cancelled or expired. The action was declined.")
         return hooks.DROP
     except Exception as exc:  # noqa: BLE001 - a safety hook never passes the request on by failing
         events.log("review failed: " + repr(exc)[:300])
@@ -188,5 +231,7 @@ def bind(ctx, event):
         reviewed.clear()
         ctx.stop()
         return hooks.DROP
-    cmds[0]["reviewed_seq"] = reviewed.pop(cmds[0]["cmd_id"])
+    seq = reviewed.pop(cmds[0]["cmd_id"])
+    if seq is not None:
+        cmds[0]["reviewed_seq"] = seq
     return event

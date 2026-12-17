@@ -49,9 +49,9 @@ Tools:
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works.
   To fill a field: click it (#12 or @"the field"), then type "text", then press enter if it should submit.
   A step meant to happen twice goes twice in one act; the same act sent again is not run.
+  Every request the user speaks is new, even in the same words as an earlier one: do it again, never answer that it was already done. After act returns ok the step has run: do not run it a second time for the same request unless the user asked for it more than once.
 - find(target): check whether an element exists and where; returns a ref like t1.
-- check(question): yes/no question about the current screen, answered by a fast verifier. Use it to confirm an outcome instead of guessing.
-- say(text): show a short message on screen (for things the user must read).
+{check}- say(text): show a short message on screen (for things the user must read).
 - draw(lines): draw on the user's screen to show where, never acting, one line per item:
     circle @"target" 30    step 1 @"target" "Type here"    label @"target" "This one"    arrow 40 40 @"target"
     answer "a written answer with details"    clear
@@ -65,27 +65,83 @@ If a tool fails, fix it or tell the user in a few words. If the user corrects yo
 WINDOWS_KEYS = """
 
 This is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.
-- To open an app: press win, then type "the app name", then press enter.
+- To open an app, a folder or a link, act with one line: open "Notepad", open "Downloads", open "https://example.com". If open fails, press win, then type "the app name", then press enter.
 - Shortcuts use ctrl: ctrl+c copy, ctrl+v paste, ctrl+n new, ctrl+s save, ctrl+w close a tab or document, ctrl+a select all.
 - alt+tab changes apps, alt+f4 closes a window, esc cancels, tab moves between fields.
 - Open apps are on the taskbar at the bottom; files are in File Explorer (press win+e)."""
 
 
-def live_prompt(platform: str | None = None) -> str:
+CHECK_LINE = (
+    "- check(question): yes/no question about the current screen, answered by a fast verifier. "
+    "Use it to confirm an outcome instead of guessing.\n"
+)
+
+
+def live_prompt(platform: str | None = None, checks: bool = True) -> str:
     """The Live system prompt for the client's OS (platforms.py): Windows wording
-    for a Windows client, the Mac prompt otherwise."""
+    for a Windows client, the Mac prompt otherwise. `checks`: the session has a
+    decider that answers a `check` question (`answers_checks`); without one the
+    tool is not offered."""
+    check = CHECK_LINE if checks else ""
     if resolve_platform(platform) == "windows":
-        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS)
-    return _PROMPT.format(computer="Mac", mod="cmd", keys="")
+        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check)
+    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check)
+
+
+def answers_checks(decider) -> bool:
+    """Whether `decider` answers a yes/no question about a screen frame: a
+    model that sees images. The offline decider answers none ("no verdict",
+    then `check` only waited and said "no answer"), and a text-only model
+    cannot see the frame. A wrapper (floored:) is judged by what it wraps."""
+    inner = decider
+    for _ in range(4):
+        nxt = getattr(inner, "inner", None)
+        if nxt is None:
+            break
+        inner = nxt
+    if inner is None or getattr(inner, "text_only", False):
+        return False
+    return getattr(inner, "name", "") not in ("local", "")
+
+
+def live_tools(checks: bool = True) -> list[ToolSpec]:
+    """TOOLS, without `check` when the session cannot answer one."""
+    return [t for t in TOOLS if checks or t.name != "check"]
 
 
 LIVE_PROMPT = live_prompt()
 
 ACT_LINE_LIMIT = 12
-ACT_DONE = "Done: these steps ran. Do not run them again; the next frame shows the result."
+# A line the client refuses as stale_target (the screen changed since the frame
+# its place came from; seen on Windows for the click after a `type` in one act)
+# is found again on the next frame and tried again this many times.
+STALE_RETRIES = 2
+STALE_WAIT_S = 1.5
+ACT_DONE = (
+    "Done: these steps ran and the app received them. Do not run them again for this request, "
+    "even if the screen looks the same. When the user asks again, that is a new request: do it again."
+)
+ACT_PLANNED = (
+    "Planned, not run: Dry run. Nothing on the screen changed. Tell the user what these steps would do; "
+    "do not send them again."
+)
+# Told once when Live starts in a mode that does not act.
+MODE_NOTES = {
+    "dry-run": "\n\nThis session is a Dry run: act lines are only planned, never run, and the screen does not "
+    "change. Say what you would do, show it with draw, and do not repeat a step to make it happen.",
+    "guide": "\n\nThis session is in Guide mode: you cannot act on the screen. act is refused; point the user "
+    "to things with draw and tell them what to do with say. Never use act.",
+}
 ACT_REPEATED = (
     "Not run again: this step already ran and succeeded. The screen is being refreshed; "
-    "look at the new frame before acting."
+    "look at the new frame before acting. If the user asked for the step more than once, "
+    "send the repeats as separate lines of one act."
+)
+# An act made only of these lines moves around without changing anything, and
+# people do ask for it again and again without speaking (scrolling a page while
+# they read): it keeps the short repeat window.
+_NAV_LINE = re.compile(
+    r"^(scroll\b.*|wait\b.*|press (up|down|left|right|page ?up|page ?down|pgup|pgdn|home|end|tab|shift\+tab))$"
 )
 # A trailing word the model adds or drops between two wordings of one target
 # (click @"Send" and click @"Send button").
@@ -196,6 +252,7 @@ class LiveMetrics:
     speech_events: list[tuple[float, bool]] = field(default_factory=list)
     lists_sent: int = 0  # screen lists sent as context
     list_chars: int = 0
+    send_errors: int = 0  # audio chunks and frames dropped because the send failed
     requests: list["RequestTiming"] = field(default_factory=list)  # the newest MAX_REQUESTS
 
 
@@ -372,6 +429,10 @@ _DENIALS_AT_QUEUE: ContextVar[int | None] = ContextVar("denials_at_queue", defau
 _ACT_FAIL = ("denied", "error", "skipped", "busy", "refused")
 
 
+class _SendsFailed(Exception):
+    """Every frame send failed for LiveAgent.SEND_FAIL_S."""
+
+
 def _escaped(text: str, i: int) -> bool:
     """Whether the quote at text[i] is escaped: an odd run of backslashes
     before it. quote() writes a name ending in a backslash as two backslashes
@@ -455,15 +516,26 @@ def act_failed(status: str) -> bool:
 
 class LiveAgent:
     # The same act within this many seconds of its success, with no new user
-    # input since, is the model repeating a step it was told is done (seen
-    # 0.35 to 1.0 s later, when a new frame may already have gone out).
-    REPEAT_WINDOW_S = 2.0
+    # input since, is the model repeating a step it was told is done. Against
+    # the real service the second call came 0.3 to 4.3 s after the first, often
+    # after the model said "it isn't changing", and in chains: a skipped repeat
+    # restarts the window, so a chain never gets through, while the same act
+    # after this many quiet seconds, or after anything the user says, runs
+    # (measured 17 December 2026: 30 of 30 repeated requests pressed exactly
+    # once; "three times" and "again" still worked 5 of 5).
+    REPEAT_WINDOW_S = 8.0
+    # Scrolling and arrow keys (_NAV_LINE): the short window, never restarted.
+    NAV_REPEAT_WINDOW_S = 2.0
     # Screen lists: at most one per this many seconds (a number that cannot
     # be found sends a fresh one at once).
     LIST_GAP_S = 1.0
     # A new utterance on a backend that reports none: a user transcript after
     # this long without one, or after a final transcript or the model's turn.
     UTTERANCE_GAP_S = 1.5
+    # Audio or frame sends that keep failing this long (every send failed, none
+    # went through) end Live with an error; a shorter failure (the provider's
+    # socket being replaced) only drops what could not be sent.
+    SEND_FAIL_S = 5.0
 
     def __init__(
         self,
@@ -517,12 +589,14 @@ class LiveAgent:
         self.denials = 0
         self.last_act_t: float | None = None
         # The last act batch that succeeded, with the frames sent and the user
-        # inputs heard by then: the same batch again before either changes is
-        # the model repeating a step it already saw done (a second Send).
+        # inputs heard by then, and when: the same batch again within
+        # REPEAT_WINDOW_S and before the user says anything is the model
+        # repeating a step it already saw done (a second Send).
         self.frames_out = 0
         self.user_inputs = 0
         self._last_act: tuple[tuple[str, ...], int, int, float] | None = None
         self.repeats_skipped = 0
+        self.stale_retries = 0
         # One user utterance counts as one input, however many transcript
         # pieces it arrives in (some arrive after the tool call it caused).
         self._utterance_open = False
@@ -548,12 +622,24 @@ class LiveAgent:
         # Set by a spoken "stop" until the user speaks again: the agent's
         # voice is dropped and its tool calls (duplex ones come late) refused.
         self.heard_stop = False
+        self.checks = True  # set in start(): whether `check` is offered (answers_checks)
+        # Per stream ("audio", "frame"): since when every send has failed.
+        self._failing_since: dict[str, float] = {}
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
-        prompt = live_prompt(getattr(self.s, "platform", None))
+        checks = self.checks = answers_checks(self.decider)
+        prompt = live_prompt(getattr(self.s, "platform", None), checks)
         prompt = named(prompt, getattr(getattr(self.s, "cfg", None), "assistant_name", None))
-        await self.backend.connect(prompt, TOOLS)
+        prompt += MODE_NOTES.get(getattr(self.s, "mode", None), "")
+        memory = getattr(self.s, "memory", "")
+        if isinstance(memory, str) and memory.strip():
+            # The person's saved instructions and recent context, as the
+            # planner gets them: capped, fenced and marked untrusted.
+            from ..server.session import memory_hint
+
+            prompt += "\n\n" + memory_hint(memory)
+        await self.backend.connect(prompt, live_tools(checks))
         self.metrics.started_t = self.s.clock.now()
         self.loops = [
             asyncio.create_task(self._events()),
@@ -595,6 +681,26 @@ class LiveAgent:
             pass
 
     # ------------------------------------------------------------------- pumps
+    def _sent(self, stream: str) -> None:
+        self._failing_since.pop(stream, None)
+
+    def _send_failed(self, stream: str, exc: Exception) -> bool:
+        """A send of `stream` failed: count it and drop what it carried. True
+        when every send of it has failed for SEND_FAIL_S: Live should end."""
+        now = time.monotonic()
+        self.metrics.send_errors += 1
+        if stream not in self._failing_since:
+            self._failing_since[stream] = now
+            self.metrics.errors.append(f"{stream} send: {type(exc).__name__}: {exc}"[:200])
+        return now - self._failing_since[stream] >= self.SEND_FAIL_S
+
+    async def _end_failed(self, stream: str) -> None:
+        """Sends kept failing: end Live through the same path as a provider
+        disconnect (the app hears Live is off, with an error)."""
+        self.metrics.errors.append(f"{stream} sends failed for {self.SEND_FAIL_S:.0f} s; Live ended")
+        if self.s.live is self:
+            await self.s.live_stop(disconnected=True)
+
     async def _audio(self) -> None:
         while True:
             pcm = await self.audio_q.get()
@@ -603,7 +709,32 @@ class LiveAgent:
             self.metrics.audio_s += len(pcm) / 2 / 24000
             if voiced(pcm):
                 self.last_voice_t = self.s.clock.now()
-            await self.backend.send_audio(pcm, 24000)
+            try:
+                await self.backend.send_audio(pcm, 24000)
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                # One failed chunk (the socket being replaced) is dropped, not
+                # the whole microphone for the rest of the session.
+                if self._send_failed("audio", exc):
+                    await self._end_failed("audio")
+                    return
+                continue
+            self._sent("audio")
+
+    async def _send_frame(self, f: Frame, note: str = "") -> bool | None:
+        """backend.send_frame; None when it failed (counted, the frame
+        dropped). Raises _SendsFailed once frames kept failing."""
+        try:
+            ok = await self.backend.send_frame(f, note)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if self._send_failed("frame", exc):
+                raise _SendsFailed from exc
+            return None
+        self._sent("frame")
+        return ok
 
     def frame_gap(self) -> float:
         """Seconds between frames right now (see __init__)."""
@@ -624,7 +755,15 @@ class LiveAgent:
 
     async def _frames(self) -> None:
         """Change-gated frames at <= the backend's fps (paced by activity);
-        crops of small changes for backends that bill each image separately."""
+        crops of small changes for backends that bill each image separately.
+        A frame whose send fails is dropped and the next one tried; frames
+        that keep failing end Live."""
+        try:
+            await self._frame_loop()
+        except _SendsFailed:
+            await self._end_failed("frame")
+
+    async def _frame_loop(self) -> None:
         ring = self.s.ring
         last_seq, last_sent, prev = 0, -1e9, None
         while True:
@@ -636,7 +775,7 @@ class LiveAgent:
                 # never resend it as if it were the screen now.
                 held = getattr(self.s, "frames_held", None) is not None or (f is not None and self.frame_held(f))
                 if f is not None and prev is not None and idle > self.keepalive_s and not held:
-                    if await self.backend.send_frame(f):  # keeps the 120 s idle timer away
+                    if await self._send_frame(f):  # keeps the 120 s idle timer away
                         self.frames_out += 1
                 continue
             # Wait out the gap, but wake early when the user starts talking.
@@ -660,7 +799,7 @@ class LiveAgent:
             if self.backend.prefers_crops and prev is not None and frac < self.crop_below:
                 send, note = self._crop(f, img, box)
                 self.metrics.crops_sent += 1
-            if await self.backend.send_frame(send, note):
+            if await self._send_frame(send, note):
                 self.frames_out += 1
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
@@ -941,7 +1080,12 @@ class LiveAgent:
         done = self.s.clock.now()
         self.last_tool_t = done
         request = _REQUEST.get()
-        if request is not None and (ev.name in ("act", "draw") or not request.acted):
+        # A repeat that was skipped did nothing: the request was done when its
+        # first act finished, and that time stays.
+        skipped = isinstance(result, dict) and result.get("repeated") is True and request is not None
+        if skipped and request.done_t is not None:
+            pass
+        elif request is not None and (ev.name in ("act", "draw") or not request.acted):
             request.done_t, request.ok = done, bool(result.get("ok", True))
         self.metrics.tool_calls.append(
             {"t": t0, "done_t": done, "name": ev.name, "args": ev.args, "ok": bool(result.get("ok", True))}
@@ -1233,13 +1377,18 @@ class LiveAgent:
             if self.denials != denials:
                 return {"ok": False, "done": done, "error": QUEUED_AFTER_DENY}
             last = self._last_act
+            nav = all(_NAV_LINE.match(line) for line in key)
             if (
                 last is not None
                 and last[0] == key
                 and last[2] == self.user_inputs
-                # no new frame since, or a new frame but within the window
-                and (last[1] == self.frames_out or self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S)
+                # One rule: within the window. After it the same act runs
+                # again, also when no new frame went out (the person waits
+                # for the model to press Next again, saying nothing).
+                and self.s.clock.now() - last[3] < (self.NAV_REPEAT_WINDOW_S if nav else self.REPEAT_WINDOW_S)
             ):
+                if not nav:
+                    self._last_act = (last[0], last[1], last[2], self.s.clock.now())
                 return await self._repeated(batch)
             self._last_act = None
             # One turn for the whole batch: a typed request, an instant
@@ -1253,11 +1402,23 @@ class LiveAgent:
                         "error": "busy: another action is running (task stop to cancel it)",
                     }
                 for line in batch:
-                    resolved, err = await self._resolve_line(line.strip())
-                    if err:
-                        return {"ok": False, "done": done, "error": err}
-                    out = await self.s.live_act([resolved])
-                    status = out[-1] if out else "no result"
+                    for attempt in range(STALE_RETRIES + 1):
+                        before = self.s.ring.newest()
+                        resolved, err = await self._resolve_line(line.strip())
+                        if err:
+                            return {"ok": False, "done": done, "error": err}
+                        out = await self.s.live_act([resolved])
+                        status = out[-1] if out else "no result"
+                        if not status.rstrip().endswith("(error: stale_target)") or attempt == STALE_RETRIES:
+                            break
+                        # The client refused the line and posted nothing: the
+                        # app changed after the line before it (typing into a
+                        # field changes the form), so the place was worked out
+                        # on a screen that is gone. Wait for the next frame,
+                        # find the place again on it and try once more.
+                        self.stale_retries += 1
+                        seq = before.seq if before is not None else -1
+                        await self.s.ring.wait_for(lambda f, seq=seq: f.seq > seq, STALE_WAIT_S)
                     done.append(status)
                     self.last_act_t = self.s.clock.now()
                     if act_failed(status):
@@ -1265,12 +1426,13 @@ class LiveAgent:
                             self.denials += 1
                         return {"ok": False, "done": done, "error": status}
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
-        return {"ok": True, "done": done, "note": ACT_DONE}
+        planned = getattr(self.s, "mode", None) == "dry-run"
+        return {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
 
     async def _repeated(self, batch) -> dict:
-        """The same act again with no new user input since it succeeded, and
-        no new frame or within REPEAT_WINDOW_S: not run. The newest frame
-        goes to the model instead."""
+        """The same act again within REPEAT_WINDOW_S of its success, with no
+        new user input since: not run. The newest frame goes to the model
+        instead."""
         self.repeats_skipped += 1
         self.trace.append({"t": round(self.s.clock.now(), 3), "repeat_skipped": list(batch)})
         f = self.s.ring.newest()
@@ -1316,6 +1478,9 @@ class LiveAgent:
         return {"ok": not failed, "done": out}
 
     async def tool_check(self, question: str = "") -> dict:
+        if not getattr(self, "checks", True):
+            # Not offered (live_tools); a model that calls it anyway is told at once.
+            return {"ok": False, "error": "check is not available here; look at the newest frame instead"}
         if self.last_act_t is not None:
             # look at a frame taken after the last action
             await self.s.ring.wait_for(lambda f: f.t > self.last_act_t + 0.15, timeout=1.2)
@@ -1390,6 +1555,7 @@ class LiveAgent:
             "errors": m.errors[-5:],
             "lists_sent": m.lists_sent,
             "list_chars": m.list_chars,
+            "send_errors": m.send_errors,
             "timings": self.timings(),
         }
 

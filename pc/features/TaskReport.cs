@@ -28,6 +28,8 @@ partial class Desktop {
         AddDashboardCard(450,delegate{return reportCard;});
 
         On("task_report",e=>{
+            object uncheckedFlag;
+            reportUnchecked=e.Data.TryGetValue("result_unchecked",out uncheckedFlag) && true.Equals(uncheckedFlag);
             reportText=Text(e.Data,"report");reportDetailed=Text(e.Data,"detailed");
             reportFacts.Text=Ui.Facts("Screen to model "+Millis(e.Data,"screen_ms"),"model to first step "+Millis(e.Data,"model_ms"),
                 "app response "+Millis(e.Data,"app_ms"));

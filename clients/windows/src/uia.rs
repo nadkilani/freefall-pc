@@ -569,6 +569,37 @@ pub struct FocusNode {
     /// UIA_IsTextPatternAvailablePropertyId: the element holds text a
     /// caret moves through, whatever its control type says.
     pub has_text_pattern: bool,
+    /// UIA_AutomationIdPropertyId (read for the focused element only).
+    pub automation_id: String,
+    /// [`multiline`], for the focused element only.
+    pub multiline: Option<bool>,
+}
+
+/// The classic edit controls whose ES_MULTILINE style says whether they
+/// take several lines: Win32's Edit and RichEdit, and Windows Forms' wrappers
+/// of them. Any case.
+pub fn is_edit_class(class: &str) -> bool {
+    let c = class.to_ascii_lowercase();
+    c == "edit"
+        || c.starts_with("richedit")
+        || c.starts_with("windowsforms10.edit.")
+        || c.starts_with("windowsforms10.richedit")
+}
+
+/// ES_MULTILINE, the same bit for Edit and RichEdit controls.
+pub const ES_MULTILINE: u32 = 0x0004;
+
+/// Whether the focused element is a multi-line text area, when UI
+/// Automation tells cheaply: a Document control is one; an Edit control
+/// that is a classic edit window (`window_class`, with its window `style`)
+/// is one when it has ES_MULTILINE. Anything else (a WinUI, WPF or web text
+/// box, which UI Automation does not tell): None.
+pub fn multiline(control_type: i32, window_class: Option<&str>, style: Option<u32>) -> Option<bool> {
+    match (control_type, window_class, style) {
+        (control::DOCUMENT, _, _) => Some(true),
+        (control::EDIT, Some(class), Some(style)) if is_edit_class(class) => Some(style & ES_MULTILINE != 0),
+        _ => None,
+    }
 }
 
 /// The dialog around the focused element: the nearest window above it that
@@ -649,6 +680,13 @@ pub fn focus_report(focused: &FocusNode, ancestors: &[FocusNode], dialog_texts: 
         context: dialog_around(ancestors)
             .map(|i| dialog_text(&ancestors[i].name, dialog_texts))
             .unwrap_or_default(),
+        // A password field: its role and label only.
+        id: if focused.is_password {
+            String::new()
+        } else {
+            focused.automation_id.trim().to_string()
+        },
+        multiline: focused.multiline.filter(|_| !focused.is_password),
     }
 }
 
@@ -812,6 +850,48 @@ mod tests {
             ..node(control::TEXT, "PIN")
         };
         assert_eq!(focus_report(&secret, &[], &[]).role, "securefield");
+    }
+
+    #[test]
+    fn the_report_names_the_automation_id_and_a_multi_line_area_never_for_a_password_field() {
+        let search = FocusNode {
+            automation_id: " SearchTextBox ".into(),
+            multiline: Some(false),
+            ..node(control::EDIT, "Search")
+        };
+        let f = focus_report(&search, &[], &[]);
+        assert_eq!((f.id.as_str(), f.multiline), ("SearchTextBox", Some(false)));
+        let secret = FocusNode {
+            is_password: true,
+            automation_id: "PasswordBox".into(),
+            multiline: Some(false),
+            ..node(control::EDIT, "Password")
+        };
+        let f = focus_report(&secret, &[], &[]);
+        assert_eq!((f.role.as_str(), f.id.as_str(), f.multiline), ("securefield", "", None));
+        assert_eq!(focus_report(&node(control::EDIT, "Name"), &[], &[]).multiline, None);
+    }
+
+    #[test]
+    fn a_document_or_a_classic_multi_line_edit_is_multi_line_and_anything_else_unknown() {
+        assert_eq!(multiline(control::DOCUMENT, None, None), Some(true));
+        // Classic Notepad's text area, a RichEdit and a Windows Forms box.
+        assert_eq!(multiline(control::EDIT, Some("Edit"), Some(0x5021_0144)), Some(true));
+        assert_eq!(
+            multiline(control::EDIT, Some("RICHEDIT50W"), Some(ES_MULTILINE)),
+            Some(true)
+        );
+        assert_eq!(
+            multiline(control::EDIT, Some("WindowsForms10.EDIT.app.0.141b42a_r6_ad1"), Some(0)),
+            Some(false)
+        );
+        // A single-line box: the Run dialog's, a combo box's edit.
+        assert_eq!(multiline(control::EDIT, Some("Edit"), Some(0x5001_0080)), Some(false));
+        // Not a classic edit window, or its style unknown: cannot tell.
+        assert_eq!(multiline(control::EDIT, Some("TextBox"), Some(ES_MULTILINE)), None);
+        assert_eq!(multiline(control::EDIT, None, None), None);
+        assert_eq!(multiline(control::EDIT, Some("Edit"), None), None);
+        assert_eq!(multiline(control::BUTTON, Some("Button"), Some(ES_MULTILINE)), None);
     }
 
     #[test]
