@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Speech.Recognition;
 using System.Threading.Tasks;
 using System.Windows;
@@ -10,7 +11,19 @@ using Microsoft.Win32;
 
 partial class Desktop {
     SpeechRecognitionEngine stream;
-    bool live, muted, disconnected;
+    bool live, muted, disconnected, overlap;
+    Playback outputMeter;
+    DateTime quietAfter;
+    readonly DispatcherTimer audioGuard=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
+    void CheckPlayback(){
+        try{
+            if((speaker!=null && speaker.State==System.Speech.Synthesis.SynthesizerState.Speaking) ||
+               (outputMeter!=null && outputMeter.Active())){
+                quietAfter=DateTime.UtcNow.AddMilliseconds(700);
+                overlap=true;
+            }
+        }catch{Disconnect("Playback monitor unavailable. Use push-to-talk.");}
+    }
     string bound="";
     DateTime expires;
     Button connect, mute;
@@ -32,6 +45,7 @@ partial class Desktop {
         mute=Tool("Mute","Mute or unmute local recognition",ToggleMute,false);
         connect.Padding=mute.Padding=new Thickness(5,2,5,2);
         cap.Children.Add(mute);cap.Children.Add(connect);
+        audioGuard.Tick+=delegate{CheckPlayback();};
         health.Tick+=delegate{if(live && !ScopeAlive())Disconnect("App unavailable or session expired.");};
         if(!testing){
             SystemEvents.SessionSwitch+=OnSession;
@@ -96,6 +110,8 @@ partial class Desktop {
         UpdateFloat();
     }
     void CloseStream(){
+        audioGuard.Stop();
+        if(outputMeter!=null){outputMeter.Dispose();outputMeter=null;}
         var old=stream;stream=null;
         if(old==null)return;
         try{old.RecognizeAsyncCancel();}catch{}
@@ -105,6 +121,7 @@ partial class Desktop {
         if(!live || muted || stream!=null)return;
         if(!ScopeAlive()){Disconnect("Select the app again.");return;}
         try{
+            if(!testing){outputMeter=new Playback();audioGuard.Start();}
             var info=SpeechRecognitionEngine.InstalledRecognizers().FirstOrDefault(r=>r.Culture.TwoLetterISOLanguageName=="en");
             if(info==null)throw new Exception("Install Windows English speech recognition.");
             var engine=stream=new SpeechRecognitionEngine(info);
@@ -114,6 +131,9 @@ partial class Desktop {
                 engine.SetInputToWaveStream(audio);
             }else engine.SetInputToDefaultAudioDevice();
             engine.AudioLevelUpdated+=(s,e)=>{if(s==stream)audioLevel=e.AudioLevel;};
+            engine.SpeechDetected+=(s,e)=>win.Dispatcher.BeginInvoke(new Action(delegate{
+                if(stream==s){overlap=DateTime.UtcNow<quietAfter;CheckPlayback();}
+            }));
             engine.SpeechRecognized+=(s,e)=>win.Dispatcher.BeginInvoke(new Action(async delegate{
                 if(stream==s && live && !muted)await Hear(e.Result.Text,e.Result.Confidence);
             }));
@@ -123,13 +143,79 @@ partial class Desktop {
             engine.RecognizeAsync(RecognizeMode.Multiple);
         }catch(Exception e){Disconnect(e.Message);}
     }
+    async Task CheckLive(){
+        Compact();live=true;UpdateFloat();Snapshot("live",bubble);
+        int missed=0, falseStarts=0;
+        var clips=new[]{
+            Tuple.Create("Free fall scroll down.",false,true),
+            Tuple.Create("Free fall scroll up.",false,true),
+            Tuple.Create("Please delete that draft.",false,false),
+            Tuple.Create("She said free fall scroll down.",false,false),
+            Tuple.Create("Free fall scroll down.",true,false)
+        };
+        using(var synth=new System.Speech.Synthesis.SpeechSynthesizer())
+        using(var engine=new SpeechRecognitionEngine(SpeechRecognitionEngine.InstalledRecognizers().First(r=>r.Culture.TwoLetterISOLanguageName=="en"))){
+            engine.LoadGrammar(new DictationGrammar());
+            foreach(var clip in clips){
+                using(var audio=new System.IO.MemoryStream()){
+                    synth.SetOutputToWaveStream(audio);synth.Speak(clip.Item1);synth.SetOutputToNull();audio.Position=0;
+                    engine.SetInputToWaveStream(audio);
+                    var result=engine.Recognize();
+                    string body;
+                    bool accepted=result!=null && Classify(result.Text,result.Confidence,clip.Item2,out body)==Address.Directed;
+                    if(accepted && !clip.Item3)falseStarts++;
+                    if(!accepted && clip.Item3)missed++;
+                    if(accepted && clip.Item3){
+                        await Hear(result.Text,result.Confidence);
+                        if(!finished || failed || !live)throw new Exception("Hands-free task failed.");
+                    }
+                }
+            }
+        }
+        string ignored;
+        if(Classify("Freefall approve",1,false,out ignored)!=Address.Uncertain ||
+           Classify("Freefall stop",1,true,out ignored)!=Address.Stop ||
+           Classify("Freefall mute",1,true,out ignored)!=Address.Mute)throw new Exception("Control routing failed.");
+        await Hear("Freefall mute",1);
+        if(!muted || stream!=null)throw new Exception("Mute failed.");
+        await Hear("Freefall scroll up",1);
+        if(Busy || Prompt.Text!="")throw new Exception("Muted work accepted.");
+        Prompt.Text="scroll down";await Run();
+        if(!muted || !finished || failed)throw new Exception("Muted typed request failed.");
+        muted=false;
+        await Hear("Freefall stop",1);
+        if(live || stream!=null)throw new Exception("End failed.");
+        System.IO.File.WriteAllText("live-check.txt","Missed "+missed+" of 2, false activations "+falseStarts+" of 3");
+        if(missed+falseStarts!=0)throw new Exception("Speech regression. See live-check.txt.");
+    }
+    enum Address { Unrelated, Uncertain, Directed, Mute, Stop }
+    static Address Classify(string words,float confidence,bool playback,out string request){
+        request="";
+        var match=Regex.Match(words.Trim(),@"^free\s?fall\b[\s,.:!?-]*(.*)$",RegexOptions.IgnoreCase);
+        if(!match.Success)return Address.Unrelated;
+        string body=match.Groups[1].Value.Trim().TrimEnd('.','!','?');
+        if(confidence>=.5f && body.Equals("mute",StringComparison.OrdinalIgnoreCase))return Address.Mute;
+        if(confidence>=.5f && body.Equals("stop",StringComparison.OrdinalIgnoreCase))return Address.Stop;
+        if(playback)return Address.Unrelated;
+        if(confidence<.55f || body.Length==0 || body.Length>3000 ||
+           Regex.IsMatch(body,@"^(approve|allow|confirm|yes|okay|send it|go ahead|said|says|told|quote)\b|[""“”]",RegexOptions.IgnoreCase))
+            return Address.Uncertain;
+        request=body;
+        return Address.Directed;
+    }
     async Task Hear(string words,float confidence){
         if(!live || muted || !ScopeAlive())return;
-        if(!words.StartsWith("Freefall ",StringComparison.OrdinalIgnoreCase) || confidence<.65f)return;
-        string request=words.Substring(9).Trim();
-        if(request.Equals("mute",StringComparison.OrdinalIgnoreCase)){ToggleMute();return;}
-        if(request.Equals("stop",StringComparison.OrdinalIgnoreCase)){Disconnect("");return;}
-        if(Busy || reviewing || Prompt.Text.Length>0 || request.Length==0)return;
+        CheckPlayback();
+        if(!live)return;
+        string request;
+        var intent=Classify(words,confidence,overlap || DateTime.UtcNow<quietAfter,out request);
+        if(intent==Address.Mute){ToggleMute();return;}
+        if(intent==Address.Stop){Disconnect("");return;}
+        if(Busy || reviewing || Prompt.Text.Length>0 || intent==Address.Unrelated)return;
+        if(intent==Address.Uncertain){
+            response="Please repeat your request after “Freefall”, or type it here.";
+            Expand(true);return;
+        }
         Prompt.Text=request;
         await Run();
     }

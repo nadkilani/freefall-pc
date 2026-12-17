@@ -54,7 +54,7 @@ partial class Desktop {
     string Current { get {return Names[cfg.Vendor];} }
 
     [STAThread] static int Main(string[] args) {
-        bool test = args.Contains("--check") || args.Contains("--check-voice");
+        bool test = args.Contains("--check-live") || args.Contains("--check") || args.Contains("--check-voice");
         try {
             if(!test) {
                 bool first;
@@ -70,6 +70,9 @@ partial class Desktop {
             if (test) {
                 d.win.Dispatcher.BeginInvoke(new Action(async delegate {
                     try {
+                        if(args.Contains("--check-live")){
+                            await d.CheckLive();app.Shutdown(0);return;
+                        }
                         if(args.Contains("--check-voice")){
                             await d.CheckVoice();
                             app.Shutdown(0);return;
