@@ -65,7 +65,7 @@ If a tool fails, fix it or tell the user in a few words. If the user corrects yo
 WINDOWS_KEYS = """
 
 This is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.
-- To open an app: press win, then type "the app name", then press enter.
+- To open an app, a folder or a link, act with one line: open "Notepad", open "Downloads", open "https://example.com". If open fails, press win, then type "the app name", then press enter.
 - Shortcuts use ctrl: ctrl+c copy, ctrl+v paste, ctrl+n new, ctrl+s save, ctrl+w close a tab or document, ctrl+a select all.
 - alt+tab changes apps, alt+f4 closes a window, esc cancels, tab moves between fields.
 - Open apps are on the taskbar at the bottom; files are in File Explorer (press win+e)."""
