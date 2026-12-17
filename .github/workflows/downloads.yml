@@ -1,11 +1,17 @@
 name: Windows download links
 
+# README links name the next version before it is published (green Windows
+# run, then the release, then main), so this runs on main and after a release
+# is published, never on a pull request.
 on:
-  pull_request:
+  push:
+    branches: [main]
     paths:
       - README.md
       - pc/check_downloads.py
       - .github/workflows/downloads.yml
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
