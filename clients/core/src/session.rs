@@ -755,7 +755,11 @@ impl<T: Transport> Client<T> {
     /// in every mode. Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
         let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
-        let busy = self.scoped_takeover || (interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty()));
+        // Background hooks deliver Escape from unrelated windows too.
+        // Keep the worker alive to observe the second tap.
+        let escape = matches!(e.kind, safety::UserEventKind::KeyDown { escape: true });
+        let busy = (self.scoped_takeover && !(escape && self.cfg.mode == Mode::Background))
+            || (interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty()));
         let d = self.arbiter.observe(e, busy);
         let scope = match d {
             Decision::Ignore => return Ok(d),
@@ -858,6 +862,22 @@ mod tests {
         assert!(c.mapping_for(1).is_none());
         assert_eq!(c.recheck(1).unwrap_err(), "stale_target");
         c.recheck(42).unwrap();
+    }
+
+    #[test]
+    fn background_escape_needs_two_taps() {
+        let (transport, _peer) = crate::transport::mem_pair();
+        let (b, _) = crate::fakes::backends(Some(crate::runner::FAKE_TARGET));
+        let mut cfg = ClientConfig::new("windows");
+        cfg.mode = Mode::Background;
+        let mut c = Client::new(cfg, transport, b);
+        c.scoped_takeover();
+        let mut esc = UserEvent { kind: safety::UserEventKind::KeyDown { escape: true }, tag: 0, t: 1.0 };
+        assert_eq!(c.on_user_event(esc).unwrap(), Decision::Ignore);
+        assert!(!c.stopped());
+        esc.t = 1.9;
+        assert_eq!(c.on_user_event(esc).unwrap(), Decision::KillAll);
+        assert!(c.stopped());
     }
 
     #[test]

@@ -13,7 +13,7 @@ This is a local Windows build based on Freefall 4ddb9ab. It is unsigned. Use the
 
 ## The floating companion
 
-Click **Open companion** or press **Ctrl + Space** to bring up the orb. Hover over the button to see the active shortcut. If another program has claimed it, Freefall tries Ctrl + Shift + Space and then Alt + Shift + Space. The tray menu works even if all three are in use.
+Click **Open companion** or press **Ctrl + Space** to bring up the orb. Hover over the button to see the active shortcut. If another program has claimed it, Freefall tries Ctrl + Shift + Space and then Alt + Shift + Space. In Settings, choose **Open companion** to reserve a specific shortcut or leave all three available to other apps with **Tray and button only**. Automatic keeps the fallback order. A single Escape leaves a nonempty draft visible while editing. Two Escape presses within one second stop a running task.
 
 - Drag the orb toward a top corner to dock it. Click it or the chevron to collapse and expand. Use the square to stop, X to minimize when idle and the pop-out icon to return to the main window.
 - Press Enter to submit. Ctrl + D or the microphone button toggles local dictation. The microphone stops after 45 seconds at most. Review the draft before submitting.

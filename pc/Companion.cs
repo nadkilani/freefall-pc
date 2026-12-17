@@ -128,8 +128,8 @@ partial class Desktop {
             if(e.Key==Key.D && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;if(!e.IsRepeat)ToggleTalk();}
             if(e.Key==Key.Enter && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}
             if(e.Key==Key.Escape){
-                e.Handled=true;ClearMark();Silence();
-                if(live)Disconnect("");else if(recording)EndVoice();else if(expanded)Expand(false);else if(!Busy)HideCompanion();
+                e.Handled=true;
+                if(!e.IsRepeat)EscapeCompanion(draft.IsKeyboardFocusWithin);
             }
         };
         bubble.Closing+=(s,e)=>{if(!closing){e.Cancel=true;HideCompanion();}};
@@ -180,6 +180,15 @@ partial class Desktop {
             item.Click+=delegate{Scope.SelectedIndex=i;UpdateFloat();};menu.Items.Add(item);
         }
         menu.PlacementTarget=target;menu.IsOpen=true;
+    }
+    void EscapeCompanion(bool editing){
+        ClearMark();Silence();
+        if(EscapeTask())return;
+        if(recording){EndVoice();return;}
+        if(editing && draft.Text.Length>0)return;
+        if(live)Disconnect("");
+        else if(expanded)Expand(false);
+        else HideCompanion();
     }
     void ToggleTalk(){
         if(live || paused)return;

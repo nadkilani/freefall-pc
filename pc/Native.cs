@@ -29,14 +29,21 @@ partial class Desktop {
     readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(60)};
     readonly DispatcherTimer hide=new DispatcherTimer{Interval=TimeSpan.FromSeconds(3)};
     readonly DispatcherTimer pausedKeys=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(35)};
-    DateTime lastEsc;
+    DateTime lastEsc,localEsc;
+    bool EscapeTask(){
+        if(!Busy && !paused)return false;
+        var now=DateTime.UtcNow;
+        if((now-localEsc).TotalMilliseconds<=1000){localEsc=DateTime.MinValue;Stop();}
+        else localEsc=now;
+        return true;
+    }
     bool escDown;
     void NativeSetup(){
         pausedKeys.Tick+=delegate{
             if(!paused){pausedKeys.Stop();return;}
             bool down=GetAsyncKeyState(27)<0;
             if(down && !escDown){
-                if((DateTime.UtcNow-lastEsc).TotalMilliseconds<650)Stop();
+                if((DateTime.UtcNow-lastEsc).TotalMilliseconds<=1000)Stop();
                 lastEsc=DateTime.UtcNow;
             }
             escDown=down;
@@ -56,6 +63,21 @@ partial class Desktop {
         Mic.LostMouseCapture+=delegate{if(!viaKey)EndVoice();};
         RegisterTalk();
     }
+    static readonly string[] OpenKeys={"Automatic","Ctrl + Space","Ctrl + Shift + Space","Alt + Shift + Space","Tray and button only"};
+    static readonly uint[] OpenModifiers={0,2,6,5};
+    System.Windows.Forms.ToolStripItem companionItem;
+    bool ShortcutAvailable(int index){
+        if(index<1 || index>3 || testing || summon==OpenKeys[index])return true;
+        if(!RegisterHotKey(handle,104,0x4000|OpenModifiers[index],32))return false;
+        UnregisterHotKey(handle,104);
+        return true;
+    }
+    void ShowShortcutNote(){
+        int index=CompanionKey.SelectedIndex;
+        ShortcutNote.Text=!ShortcutAvailable(index)?OpenKeys[index]+" is unavailable in Windows.":
+            index==0?"Automatic tries Ctrl + Space, Ctrl + Shift + Space and Alt + Shift + Space.":
+            index==4?"Freefall will leave these shortcuts available for other apps.":"Press again when idle to hide the companion.";
+    }
     void RegisterTalk(){
         UnregisterHotKey(handle,102);
         hot=new[]{32,86,70,0}[cfg.Shortcut];
@@ -66,12 +88,16 @@ partial class Desktop {
         string talk=ok?"Hold Ctrl + Alt + "+(hot==32?"Space":((char)hot).ToString()):"Hold mic";
         UnregisterHotKey(handle,103);
         string open="";
-        foreach(var combo in new[]{Tuple.Create(2,"Ctrl + Space"),Tuple.Create(6,"Ctrl + Shift + Space"),Tuple.Create(5,"Alt + Shift + Space")}){
-            if(testing || RegisterHotKey(handle,103,(uint)(0x4000+combo.Item1),32)){open=combo.Item2;break;}
+        for(int i=1;i<=3;i++){
+            if(cfg.OpenShortcut!=0 && cfg.OpenShortcut!=i)continue;
+            if(testing || RegisterHotKey(handle,103,0x4000|OpenModifiers[i],32)){open=OpenKeys[i];break;}
         }
+        if(companionItem!=null)companionItem.Text=open==""?"Floating assistant":"Floating assistant    "+open;
         Hotkey.Text=talk+" to talk";
         OpenBar.ToolTip=open==""?"Open floating assistant":"Open floating assistant  •  "+open;
         Sub.ToolTip=OpenBar.ToolTip;
+        if(open=="" && cfg.OpenShortcut>0 && cfg.OpenShortcut<4)
+            Hotkey.Text=OpenKeys[cfg.OpenShortcut]+" unavailable";
         summon=open;
         if(launcher!=null)launcher.Text=open==""?"Use tray to open":"Open with "+open;
     }

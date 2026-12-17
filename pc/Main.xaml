@@ -103,6 +103,9 @@
     <TextBlock Text="Vision model ID" Margin="0,12,0,6"/><TextBox Name="Model" MaxLength="160"/>
     <TextBlock Text="API key" Margin="0,12,0,6"/><PasswordBox Name="Secret" Background="#1C222A" BorderBrush="#37404C" Foreground="White" Padding="9,7" MaxLength="1024"/>
     <TextBlock Name="Privacy" Foreground="#B2BFC8" TextWrapping="Wrap" Margin="0,8,0,10" MinHeight="38"/>
+    <TextBlock Text="Open companion" Margin="0,0,0,6"/>
+    <ComboBox Name="CompanionKey" Height="36" AutomationProperties.Name="Open companion shortcut"/>
+    <TextBlock Name="ShortcutNote" Foreground="#B2BFC8" Margin="0,5,0,10" TextWrapping="Wrap"/>
     <TextBlock Text="Hold to dictate" Margin="0,0,0,6"/><ComboBox Name="Shortcut" Height="36"/>
     <TextBlock Text="Custom instructions" Margin="0,12,0,6"/>
     <TextBox Name="Instructions" TextWrapping="Wrap" AcceptsReturn="True" Height="60" MaxLength="500" VerticalScrollBarVisibility="Auto" ToolTip="Optional preferences included with model requests. Leave out secrets."/>

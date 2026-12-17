@@ -34,7 +34,7 @@ partial class Desktop {
     static EventWaitHandle wake;
     static Mutex unique;
     public class Profile {
-        public int Vendor, Shortcut;
+        public int Vendor, Shortcut, OpenShortcut;
         public string Instructions="";
         public bool Speak, Marks=true;
         public string[] Models=(string[])Desktop.Models.Clone(), Keys=new string[Vendors.Length];
@@ -94,6 +94,14 @@ partial class Desktop {
                         if(!d.Model.IsEnabled || d.Secret.IsEnabled)throw new Exception("Local settings failed");
                         d.Back();
                         d.Compact();d.Snapshot("companion",d.bubble);
+                        d.draft.Text="sample draft";
+                        d.EscapeCompanion(true);
+                        if(!d.expanded || d.draft.Text!="sample draft")throw new Exception("Escape hid the draft.");
+                        d.cfg.OpenShortcut=4;d.RegisterTalk();
+                        if(d.summon!="")throw new Exception("Button-only preference ignored.");
+                        d.cfg.OpenShortcut=2;d.RegisterTalk();
+                        if(d.summon!="Ctrl + Shift + Space")throw new Exception("Shortcut selection failed.");
+                        d.cfg.OpenShortcut=0;d.RegisterTalk();
                         d.draft.Text="scroll down";
                         await d.SubmitBar();
                         if(!d.finished || d.failed || !d.response.Contains("Would scroll down."))throw new Exception("Companion submission failed: "+d.response);
@@ -102,7 +110,9 @@ partial class Desktop {
                         await d.Run();
                         d.Snapshot("result");
                         if(!d.finished || d.failed)throw new Exception("Demo failed");
-                        var pending=d.Run();d.Stop();await pending;
+                        var pending=d.Run();d.EscapeTask();
+                        if(d.cancelled)throw new Exception("Single Escape stopped task.");
+                        d.EscapeTask();await pending;
                         if(!d.cancelled || d.Busy)throw new Exception("Stop failed");
                         await d.Run();
                         app.Shutdown(d.finished && !d.failed ? 0 : 1);
@@ -143,11 +153,15 @@ partial class Desktop {
             var profile=json.Deserialize<Profile>(Encoding.UTF8.GetString(data));
             if(profile.Vendor>=0 && profile.Vendor<Vendors.Length && profile.Models.Length>=7 && profile.Keys.Length>=7){
                 Array.Resize(ref profile.Models,Vendors.Length);Array.Resize(ref profile.Keys,Vendors.Length);
+                if(profile.Shortcut<0 || profile.Shortcut>3)profile.Shortcut=0;
+                if(profile.OpenShortcut<0 || profile.OpenShortcut>=OpenKeys.Length)profile.OpenShortcut=0;
                 profile.Models[7]="controls";cfg=profile;
             }
         } catch {MessageBox.Show("Could not unlock the saved settings. Starting in demo mode.","Freefall PC");}
         foreach(var name in Names) Vendor.Items.Add(name);
         foreach(var name in new[]{"Ctrl + Alt + Space","Ctrl + Alt + V","Ctrl + Alt + F","Button only"}) Shortcut.Items.Add(name);
+        foreach(var item in OpenKeys)CompanionKey.Items.Add(item);
+        CompanionKey.SelectionChanged+=delegate{ShowShortcutNote();};
         Vendor.SelectionChanged += delegate { SelectVendor(); };
         Settings.Click += delegate { if(Home.IsVisible) Edit(); else Back(); };
         Provider.Click += delegate {Edit();};
@@ -162,7 +176,7 @@ partial class Desktop {
             if(e.Key==System.Windows.Input.Key.Enter && System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control && !Busy && Home.IsVisible){
                 e.Handled=true; await Run();
             }
-            if(e.Key==System.Windows.Input.Key.Escape) { if(Prefs.IsVisible) Back(); ClearMark(); Silence(); }
+            if(e.Key==System.Windows.Input.Key.Escape) { if(!e.IsRepeat && !EscapeTask() && Prefs.IsVisible) Back(); ClearMark(); Silence(); }
         };
         Dry.Click += delegate { SetMode(0); }; Guide.Click += delegate { SetMode(1); }; Background.Click += delegate { SetMode(2); };
         Refresh.Click += delegate { Apps(); };
@@ -178,7 +192,7 @@ partial class Desktop {
             tray.DoubleClick+=delegate{Restore();};
             var menu=new Forms.ContextMenuStrip();
             menu.Items.Add("Open Freefall",null,delegate{Restore();});
-            menu.Items.Add("Floating assistant",null,delegate{Compact();});
+            companionItem=menu.Items.Add("Floating assistant",null,delegate{Compact();});
             menu.Items.Add("Stop task",null,delegate{Stop();});
             menu.Items.Add("Exit",null,delegate{win.Close();});
             tray.ContextMenuStrip=menu;
@@ -206,7 +220,7 @@ partial class Desktop {
         if(Busy || paused)return;
         EndVoice(); Silence();
         Home.Visibility=Visibility.Collapsed; Prefs.Visibility=Visibility.Visible;
-        Vendor.SelectedIndex=cfg.Vendor; SelectVendor(); Shortcut.SelectedIndex=cfg.Shortcut;
+        Vendor.SelectedIndex=cfg.Vendor; SelectVendor(); Shortcut.SelectedIndex=cfg.Shortcut;CompanionKey.SelectedIndex=cfg.OpenShortcut;ShowShortcutNote();
         Instructions.Text=cfg.Instructions; Speak.IsChecked=cfg.Speak; Marks.IsChecked=cfg.Marks;
         Startup.IsChecked=!testing && File.Exists(LoginLink);
         OpenBar.IsEnabled=Provider.IsEnabled=false;
@@ -225,6 +239,8 @@ partial class Desktop {
             if(v!=0 && String.IsNullOrWhiteSpace(Model.Text))throw new Exception("Enter a vision model ID.");
             var next=json.Deserialize<Profile>(json.Serialize(cfg));
             next.Vendor=v; next.Shortcut=Shortcut.SelectedIndex;
+            next.OpenShortcut=CompanionKey.SelectedIndex;
+            if(!ShortcutAvailable(next.OpenShortcut))throw new Exception(OpenKeys[next.OpenShortcut]+" is unavailable. Choose another shortcut or use the tray.");
             next.Models[v]=Model.Text.Trim(); next.Keys[v]=Secret.Password.Trim();
             next.Instructions=Instructions.Text.Trim(); next.Marks=Marks.IsChecked==true; next.Speak=Speak.IsChecked==true;
             Directory.CreateDirectory(Folder);
@@ -401,6 +417,7 @@ partial class Desktop {
                 }
             }catch(Exception ex){Add("Issue",ex.Message);return;}
         }
+        localEsc=lastEsc=DateTime.MinValue;
         paused=false;
         if(!resume)completed="";
         int runEpoch=epoch;
