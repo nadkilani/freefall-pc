@@ -84,6 +84,8 @@ partial class Desktop {
     }
 
     // ---- the helper process
+    string speechErrors="";
+    readonly object speechErrorLock=new object();
     bool StartSpeechHelper(){
         if(speechHelper!=null)return true;
         string python=Path.Combine(Root,"runtime","python.exe");
@@ -94,7 +96,14 @@ partial class Desktop {
         try{
             var p=Process.Start(start);
             speechHelper=p;speechProblem="";
-            p.StandardError.ReadToEndAsync();   // diagnostics only, never shown; read so the pipe never fills
+            // Diagnostics only, never shown to the person; read so the pipe never fills. The
+            // self-test quotes the last of it when the helper does not answer.
+            speechErrors="";
+            p.ErrorDataReceived+=(o,e)=>{
+                if(e.Data==null)return;
+                lock(speechErrorLock){string all=speechErrors+e.Data+" | ";speechErrors=all.Length>600?all.Substring(all.Length-600):all;}
+            };
+            p.BeginErrorReadLine();
             ReadSpeechHelper(p);
             return true;
         }catch(Exception e){speechProblem="Offline speech could not start: "+e.Message;return false;}
@@ -292,7 +301,11 @@ partial class Desktop {
         for(int i=0;speechStatus==null && i<300;i++)await Task.Delay(100);
         string state=SpeechState();
         CheckLog("offline speech: "+state+" "+SpeechText("text"));
-        if(state!="missing")throw new Exception("Offline speech runtime: "+state+" "+SpeechText("text")+speechProblem);
+        if(state!="missing"){
+            string helper=speechHelper==null?"helper ended":"helper running";
+            string errors;lock(speechErrorLock){errors=speechErrors;}
+            throw new Exception("Offline speech runtime: "+state+" "+SpeechText("text")+speechProblem+" ("+helper+") "+errors);
+        }
         speechChoice.SelectedIndex=1;
         string words=(speechDownload.Content as string)??"";
         if(ValidateSettings()==null || !words.Contains(" MB from huggingface.co") || speechDownload.Visibility!=Visibility.Visible)

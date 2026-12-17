@@ -1,5 +1,6 @@
 """One authenticated desktop request. Only this process gets the selected API key."""
 import asyncio
+import atexit
 import json
 import os
 from pathlib import Path
@@ -240,9 +241,34 @@ def parent_gone():
     os._exit(1)
 
 
-def main():
+def leave(code, guard):
+    """End the worker with `code`.
+
+    On Windows the worker sits in its own kill-on-close job (job_guard). If
+    the job handle is released while Python shuts down, Windows ends this
+    process on the spot and the UI reads status 0, whatever sys.exit was given:
+    a failed or declined task looked like a finished one. So with a guard, run
+    the exit handlers, flush and leave while the handle is still held. The
+    kernel closes it afterwards, which ends any child still running."""
+    if guard is None:
+        sys.exit(code)
     try:
-        guard = job_guard() if sys.platform == "win32" else None  # noqa: F841 - held for the process lifetime
+        atexit._run_exitfuncs()
+    except Exception:  # noqa: BLE001 - an exit handler never changes the status
+        pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except (OSError, ValueError):
+            pass
+    os._exit(code)
+
+
+def main():
+    guard = None
+    code = 1
+    try:
+        guard = job_guard() if sys.platform == "win32" else None
         stdin = LineReader(0)
         request = json.loads(stdin.readline().decode("utf-8-sig"))
         control = None
@@ -250,11 +276,11 @@ def main():
             # An anonymous pipe stays open until the desktop app exits. Later
             # lines are control messages; end of input means the UI is gone.
             control = ControlChannel(stdin, parent_gone).start()
-        sys.exit(asyncio.run(run(request, control)))
+        code = asyncio.run(run(request, control))
     except (KeyError, ValueError) as exc:
         report("error", str(exc))
     except TimeoutError:
         report("error", "The task timed out.")
     except Exception as exc:
         report("error", "Could not start the task (" + type(exc).__name__ + "). Check the installed files.")
-    sys.exit(1)
+    leave(code, guard)

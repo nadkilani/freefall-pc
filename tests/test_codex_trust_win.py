@@ -165,9 +165,10 @@ def test_the_whole_path_is_checked_up_to_the_root(tmp_path):
     sds = {str(p): profile() for p in [exe, *exe.parents]}
     read = sds.__getitem__
     assert w.path_issue(exe, read, USER) is None
-    sds["/c/Users"] = descriptor(w.SYSTEM, [allow(FULL, w.SYSTEM), allow(w.FILE_DELETE_CHILD, USERS)])
-    assert "/c/Users" in w.path_issue(exe, read, USER)
-    sds["/c/Users"] = profile(w.SYSTEM)
+    users = str(Path("/c/Users"))  # as this OS writes it: the keys above are str(Path)
+    sds[users] = descriptor(w.SYSTEM, [allow(FULL, w.SYSTEM), allow(w.FILE_DELETE_CHILD, USERS)])
+    assert users in w.path_issue(exe, read, USER)
+    sds[users] = profile(w.SYSTEM)
     sds[str(exe.parent)] = descriptor(USER, [allow(FULL, USER), allow(w.FILE_WRITE_DATA, AUTH_USERS)])
     assert w.path_issue(exe, read, USER) is not None  # a DLL next to codex.exe would load first
     sds[str(exe.parent)] = profile()
