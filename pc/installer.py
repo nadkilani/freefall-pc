@@ -1,0 +1,48 @@
+"""Generate stable per-user MSI components for the staged portable tree."""
+from hashlib import sha256
+from pathlib import Path
+from uuid import UUID, uuid5
+from xml.etree.ElementTree import Element, SubElement as add, ElementTree
+
+root = Path(__file__).resolve().parent.parent
+stage = root / "dist/FreefallPC"
+upgrade = UUID("c2145f4b-62b7-4632-a697-0ede65f0ece5")
+def identifier(path, prefix):
+    return prefix + sha256(str(path.relative_to(stage)).lower().encode()).hexdigest()[:28]
+
+wix = Element("Wix", xmlns="http://schemas.microsoft.com/wix/2006/wi")
+product = add(wix,"Product",Id="*",Name="Freefall PC",Language="1033",Version="0.3.0",
+              Manufacturer="Freefall PC local build",UpgradeCode=str(upgrade))
+add(product,"Package", InstallerVersion="500", Compressed="yes", InstallScope="perUser", InstallPrivileges="limited",Platform="x64")
+add(product,"MajorUpgrade",DowngradeErrorMessage="A newer Freefall PC is installed.")
+add(product,"MediaTemplate",EmbedCab="yes",CompressionLevel="medium")
+
+add(product,"Icon",Id="MainIcon.exe",SourceFile=str(stage/"FreefallPC.exe"))
+add(product,"Property",Id="ARPPRODUCTICON",Value="MainIcon.exe")
+target=add(product,"Directory",Id="TARGETDIR",Name="SourceDir")
+local=add(target,"Directory",Id="LocalAppDataFolder")
+install=add(local,"Directory",Id="INSTALLDIR",Name="Freefall PC")
+add(target,"Directory",Id="ProgramMenuFolder")
+add(target,"Directory",Id="StartupFolder")
+feature=add(product,"Feature",Id="App",Title="Freefall PC",Level="1")
+def directory(node, folder):
+    cid=identifier(folder,"C")
+    comp=add(node,"Component",Id=cid,Guid=str(uuid5(upgrade,cid)),Win64="yes")
+    add(feature,"ComponentRef",Id=cid)
+    add(comp,"RegistryValue",Root="HKCU",Key=r"Software\FreefallPC\Components",Name=cid,Type="integer",Value="1",KeyPath="yes")
+    add(comp,"RemoveFolder",Id="R"+cid,On="uninstall")
+    if folder==stage:
+        add(comp,"Shortcut",Id="FreefallPCStart",Name="Freefall PC",Directory="ProgramMenuFolder",
+            Target="[INSTALLDIR]FreefallPC.exe",WorkingDirectory="INSTALLDIR",Icon="MainIcon.exe",IconIndex="0")
+        add(comp,"RemoveFile",Id="RemoveAutostart",Directory="StartupFolder",Name="Freefall PC.lnk",On="uninstall")
+    for path in sorted(folder.iterdir()):
+        if path.is_dir():
+            directory(add(node,"Directory",Id=identifier(path,"D"),Name=path.name),path)
+        else:
+            add(comp,"File",Id=identifier(path,"F"),Name=path.name,Source=str(path))
+directory(install,stage)
+add(product,"UIRef",Id="WixUI_Minimal")
+add(product,"WixVariable",Id="WixUILicenseRtf",Value=str(root/".tools/license.rtf"))
+license_text=(root/"LICENSE").read_text(encoding="utf-8").replace("\n","\\par\n")
+(root/".tools/license.rtf").write_text(r"{\rtf1\ansi\fs20 "+license_text+"}", encoding="ascii",errors="replace")
+ElementTree(wix).write(root/".tools/pc.wxs",encoding="utf-8",xml_declaration=True)

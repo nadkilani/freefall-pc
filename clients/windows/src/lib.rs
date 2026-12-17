@@ -59,7 +59,10 @@ pub fn disclosure(a: &Args) -> String {
 /// The binary: `--fake` runs the fake backends on any OS; otherwise the real
 /// Windows backends (Windows only).
 pub fn main() -> i32 {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    if let Ok(task) = std::env::var("FREEFALL_PC_TASK") {
+        args.extend(["--text".to_string(), task]);
+    }
     let a = match runner::parse_args(&args) {
         Ok(a) => a,
         Err(e) => {
@@ -115,6 +118,12 @@ pub fn explain(error: String) -> String {
 fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
     win::init()?;
     let target = a.private.as_deref().map(win::find_target).transpose()?;
+    if let Ok(expected) = std::env::var("FREEFALL_PC_TARGET") {
+        let actual = target.map(|t| format!("{}-{}", t.pid, t.start_time));
+        if actual.as_deref() != Some(expected.as_str()) {
+            return Err("The selected app changed. Bring it to the front and select it again.".into());
+        }
+    }
     let backends = win::backends(target, a.mode == freefall_client_core::protocol::Mode::Background)?;
     let monitor = win::monitor::Monitor::start()?;
     let hooks = RunHooks {
