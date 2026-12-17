@@ -5,7 +5,7 @@ using System.Windows.Threading;
 // A worker started ahead of the next request, so pressing Live does not wait for
 // Python to start and load the brain (pc/freefall_pc/worker.py main, --warm).
 //
-// Only with a Live key saved, and never in the offline demo. It starts when the
+// In Local commands or with a Live key saved, never in the offline demo. It starts when the
 // app starts, when the companion opens, after settings are saved and after each
 // run. It loads the features and the brain's Live modules and then waits on its
 // stdin for a request: until then it holds no key, no microphone and no screen,
@@ -13,8 +13,8 @@ using System.Windows.Threading;
 // (App.cs Run, TakeSpare); then the next one starts after that run.
 //
 // It ends with the app: closing the app kills it, and if the app goes away any
-// other way its stdin closes and it exits without a word. Removing the Live key
-// ends it too.
+// other way its stdin closes and it exits without a word. Changing settings
+// to a mode that no longer needs the spare ends it too.
 partial class Desktop {
     Process spare;
 
@@ -24,10 +24,13 @@ partial class Desktop {
         SettingsSaved+=delegate{WarmSoon();};
         if(!testing)win.Dispatcher.BeginInvoke(new Action(WarmSoon),DispatcherPriority.ApplicationIdle);
     }
-    // Start one if Live could use it and none is waiting.
+    static bool NeedsSpare(int vendor,bool ready){
+        return vendor!=0 && (vendor==7 || ready);
+    }
+    // A local task and Live share the same one-shot worker.
     void WarmSoon(){
         if(testing || closing)return;
-        if(!LiveReady){DropSpare();return;}
+        if(!NeedsSpare(cfg.Vendor,LiveReady)){DropSpare();return;}
         if(Busy || SpareAlive)return;
         DropSpare();
         try{spare=Process.Start(WorkerStart(true));}
@@ -48,5 +51,10 @@ partial class Desktop {
         if(p==null)return;
         try{if(!p.HasExited)p.Kill();}catch(Exception){}
         p.Dispose();
+    }
+    System.Threading.Tasks.Task Check_WarmWorker(){
+        if(!NeedsSpare(7,false) || !NeedsSpare(3,true) || NeedsSpare(0,true) || NeedsSpare(3,false))
+            throw new Exception("Unexpected preloading policy");
+        return System.Threading.Tasks.Task.FromResult(0);
     }
 }

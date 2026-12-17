@@ -105,6 +105,8 @@ Guide pointers, marks and pinned answers appear on whichever display shows the s
 
 ## Local commands
 
+While Local commands is selected, Jump Master keeps one worker ready for the next request. It uses memory while waiting. It starts no screen capture, client or microphone until a request arrives. Each worker handles one task and exits. The normal sharing and review prompts still apply.
+
 Choose one app and try **list controls**. Use **find controls save** to narrow the list to names containing “save”. The desktop and expanded companion list up to five unique, enabled controls. Guide also points to them by number. Searching never clicks, even in Background or Drive.
 
 With an empty draft, choose a result to prepare a “Show me” request in Guide. Review it and press Run to look up the name again. Search results clear after one minute, on the next task or when you switch apps. The list uses accessibility names, which can include private text. It skips unnamed and ambiguous controls and never reads a field value for the list.
@@ -115,7 +117,7 @@ Choose Local commands, save, and pick one running app. This mode requires no mod
 
 The practice window is **JumpMasterPractice.exe**, which comes with the installer and the portable ZIP.
 
-Choose **Local commands** in Settings, save and click **Open practice window** on the home screen with an empty draft. Jump Master selects the sample process, switches to Guide and fills in the first request. You still choose when to run it. Keep the sample visible beside Jump Master.
+In the offline demo, leave the draft empty and choose **Try real controls**. Confirm to save Local commands and Guide as your defaults. You can change them in Settings. If you already use Local commands, choose **Open practice window**. Jump Master selects the sample process and fills in the first request. You still choose when to run it. Keep the sample visible beside Jump Master.
 
 | Try this in Jump Master | What to look for |
 |---|---|

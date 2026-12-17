@@ -36,6 +36,27 @@ def test_main_exits_with_status_1_after_handlers_and_a_flush():
     assert '"kind": "error"' in done.stdout
 
 
+def test_spare_scrubs_environment_before_preload_and_exits_on_eof():
+    program = """
+import os, sys
+sys.path.insert(0, {pc!r})
+from freefall_pc import worker
+os.environ["GEMINI_API_KEY"] = "synthetic"
+os.environ["FREEFALL_PROVIDER"] = "synthetic"
+load = worker.hooks.load_features
+def check():
+    assert "GEMINI_API_KEY" not in os.environ
+    assert "FREEFALL_PROVIDER" not in os.environ
+    load()
+worker.hooks.load_features = check
+worker.main(warm=True)
+"""
+    proc = subprocess.run([sys.executable, "-c", program.format(pc=str(PC))],
+                          input="", capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == ""
+
+
 def test_main_detaches_the_job_and_exits_with_the_task_status():
     source = (PC / "freefall_pc" / "worker.py").read_text(encoding="utf-8")
     main = source[source.index("def main("):]
