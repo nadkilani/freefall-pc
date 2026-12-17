@@ -40,7 +40,16 @@ partial class Desktop {
         videoResultCard=Ui.Card(stack);
         AddDashboardCard(530,delegate{return videoOffer;});
         AddDashboardCard(531,delegate{return videoResultCard;});
-        AddTrayItem("Find a moment in a video",delegate{Restore();VideoAsk();});
+        AddTrayItem("Find a moment in a video",delegate{
+            if(workspaceOpen){
+                foreach(Window w in win.OwnedWindows){
+                    var room=w as Workspace;
+                    if(room!=null)room.ExplainVideoSearch();
+                }
+                return;
+            }
+            Restore();VideoAsk();
+        });
 
         AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){
             if(videoPending!=null)request["video_search"]=videoPending;

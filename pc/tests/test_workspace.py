@@ -85,6 +85,20 @@ def test_restore_is_an_edit_and_stale_writes_are_rejected(tmp_path):
         }
     """)
 
+def test_extending_a_word_requires_the_original_line(tmp_path):
+    run_checks(tmp_path, r"""
+        foreach(var next in new[]{"Reports","PreReport","Report complete","Draft Report"}){
+            var step=Notebook.Step.Learn("Report",next);
+            Expect(step.WholeLine && step.Apply("Report","")==next);
+            bool refused=false;
+            try{step.Apply("Budget","");}catch(ArgumentException){refused=true;}
+            Expect(refused);
+        }
+        Expect(Notebook.Step.Learn("Report","Header\r\nReport").Apply("Budget","")=="Header\r\nBudget");
+        Expect(Notebook.Step.Learn("Report","Report\nFooter").Apply("Budget","")=="Budget\nFooter");
+    """)
+
+
 def test_demonstration_round_trip_and_safe_rehearsal(tmp_path):
     run_checks(tmp_path, r"""
         var l=new Notebook.Lesson{Name="Weekly"};

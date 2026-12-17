@@ -22,7 +22,7 @@ partial class Desktop {
         };
         Ui.Role(WorkspaceButton,Ui.RolePlain);
         WorkspaceButton.Click+=delegate{
-            if(workspaceOpen || Busy || live || reviewing || paused){Add("Issue","Finish the current task before opening the workspace.");return;}
+            if(workspaceOpen || Busy || live || liveOn || recording || speech!=null || reviewing || paused){Add("Issue","Finish the current task before opening the workspace.");return;}
             try{
                 workspaceOpen=true;
                 using(var book=new Notebook(Folder)){
@@ -113,6 +113,11 @@ partial class Desktop {
             var b=Ui.Secondary(label,label,action);b.Margin=Theme.After;actions.Children.Add(b);
         }
         void Tell(string text){status.Text=text;}
+        public void ExplainVideoSearch(){
+            if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
+            Activate();
+            Tell("Close the workspace before starting a video search.");
+        }
         void SampleBrief(){
             Draft("Monday briefing","# Launch plan\r\nAction due tomorrow. Maya will review the budget.\r\n"+
                 "Risk. Venue approval is pending.\r\n\r\n# Budget\r\n120 + 80 = 210\r\n"+
@@ -200,8 +205,21 @@ partial class Desktop {
             using(var book=new Notebook(folder)){
                 var note=book.Find("MONday phrase").Single();
                 var room=new Workspace(this,book);
-                try{room.Show();await Task.Delay(180);Snapshot("workspace",room);room.CheckWalkthrough();}
-                finally{room.Close();}
+                var previous=voiceBegin;
+                try{
+                    room.Show();await Task.Delay(180);Snapshot("workspace",room);
+                    workspaceOpen=true;
+                    bool started=false;
+                    voiceBegin=delegate{started=true;return true;};
+                    foreach(int id in new[]{102,103}){
+                        bool handled=false;
+                        OnMessage(IntPtr.Zero,0x312,new IntPtr(id),IntPtr.Zero,ref handled);
+                        if(!handled || started)throw new Exception("Workspace shortcut was not blocked");
+                    }
+                    BeginVoice(true);
+                    if(started)throw new Exception("Workspace allowed dictation");
+                    room.CheckWalkthrough();
+                }finally{voiceBegin=previous;workspaceOpen=false;room.Close();}
                 book.Remove(null);
                 if(book.Find("").Any())throw new Exception("Deleted note remained");
             }
