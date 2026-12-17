@@ -58,10 +58,29 @@ partial class Desktop {
         said=Char.ToUpperInvariant(said[0])+said.Substring(1);
         return ".?".IndexOf(said[said.Length-1])>=0?said:said+".";
     }
+    // The last activity row, left out while the result sentence above says the same.
+    FrameworkElement sameAsResult;
     void ShowResult(string sentence){
         resultLine.Text=sentence??"";
         resultLine.Visibility=Show(sentence!=null);
+        if(sameAsResult!=null){sameAsResult.Visibility=Visibility.Visible;sameAsResult=null;}
+        var last=Feed.Children.Count==0?null:Feed.Children[Feed.Children.Count-1] as FrameworkElement;
+        if(sentence!=null && last!=null && RowTexts(last).Any(t=>SameWords(t,sentence))){
+            last.Visibility=Visibility.Collapsed;sameAsResult=last;
+        }
         Dashboard.Visibility=Show(Dashboard.Children.OfType<UIElement>().Any(c=>c.Visibility==Visibility.Visible));
+    }
+    // Every text of an activity row (its label and its words).
+    static IEnumerable<string> RowTexts(DependencyObject row){
+        var t=row as TextBlock;
+        if(t!=null)yield return t.Text??"";
+        foreach(var child in LogicalTreeHelper.GetChildren(row).OfType<DependencyObject>())
+            foreach(var s in RowTexts(child))yield return s;
+    }
+    // The same words, whatever the case, the spaces at the ends and a closing full stop.
+    static bool SameWords(string a,string b){
+        Func<string,string> norm=x=>(x??"").Trim().TrimEnd('.').Trim().ToLowerInvariant();
+        return norm(a).Length>0 && norm(a)==norm(b);
     }
     void ShowReportCard(bool on){
         reportCard.Visibility=Show(on);
@@ -146,6 +165,10 @@ partial class Desktop {
         // The demo measures no app response, so the timings are left out rather than shown as not known.
         if(reportFacts.Text.Length>0 || reportFacts.Visibility==Visibility.Visible)throw new Exception("Timings shown with one not known: "+reportFacts.Text);
         if(resultLine.Visibility!=Visibility.Visible || resultLine.Text.Length==0)throw new Exception("No result sentence after a finished task");
+        // The activity does not end with the same words again.
+        var shownRows=Feed.Children.OfType<FrameworkElement>().Where(r=>r.Visibility==Visibility.Visible).ToList();
+        if(shownRows.Count>0 && RowTexts(shownRows[shownRows.Count-1]).Any(t=>SameWords(t,resultLine.Text)))
+            throw new Exception("The last activity row repeats the result: "+resultLine.Text);
         string plain=ReportPreview(false), full=ReportPreview(true);
         // "hello from " starts the line the demo model types (src/freefall/providers/fake.py).
         if(plain.Contains(sentinel) || plain.Contains("hello from "))throw new Exception("The default report holds typed text");

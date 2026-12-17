@@ -206,6 +206,10 @@ partial class Desktop {
         // The footer's choices: plain words, a little heavier than the line they sit on.
         foreach(var b in new[]{Provider,ModeMenu,AppMenu}){b.FontWeight=FontWeights.Medium;b.MinHeight=Theme.FootHeight;}
         foreach(var b in new[]{TryFirst,TrySecond}){b.FontSize=Theme.SizeField;b.Padding=Theme.TryPad;b.MinHeight=0;}
+        // The activity sits at the top of its row, as high as the whole rows it shows (SnapFeed).
+        Scroll.VerticalAlignment=VerticalAlignment.Top;
+        Home.SizeChanged+=delegate{SnapFeedLater();};
+        Feed.SizeChanged+=delegate{SnapFeedLater();};
         // Clear activity ends the row of links under the activity, on the field's right edge.
         Clear.Padding=Theme.LinkPad;
         Ui.AsGlyph(Ui.Role(Settings,Ui.RolePlain),"Settings");
@@ -248,14 +252,41 @@ partial class Desktop {
     double feedGrown;
     void FitFeed(bool activityShown){
         win.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(delegate{
-            if(!win.IsVisible || win.WindowState!=WindowState.Normal)return;
-            if(!activityShown || Scroll.Visibility!=Visibility.Visible){
-                if(feedGrown>0)win.Height=Math.Max(win.MinHeight,win.Height-feedGrown);
-                feedGrown=0;return;
+            if(win.IsVisible && win.WindowState==WindowState.Normal){
+                if(!activityShown || Scroll.Visibility!=Visibility.Visible){
+                    if(feedGrown>0)win.Height=Math.Max(win.MinHeight,win.Height-feedGrown);
+                    feedGrown=0;
+                }else{
+                    double need=Theme.FeedMinHeight-FeedRoom();
+                    if(need>0.5){win.Height=win.ActualHeight+need;feedGrown+=need;}
+                }
             }
-            double need=Theme.FeedMinHeight-Scroll.ActualHeight;
-            if(need>0.5){win.Height=win.ActualHeight+need;feedGrown+=need;}
+            SnapFeedLater();
         }));
+    }
+    // The activity's own row of the home grid (Main.xaml row 5), less its margin.
+    double FeedRoom(){
+        return Math.Max(0,Home.RowDefinitions[5].ActualHeight-Scroll.Margin.Top-Scroll.Margin.Bottom);
+    }
+    void SnapFeedLater(){
+        win.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(SnapFeed));
+    }
+    // The activity shows whole rows only: its viewport is as high as the newest rows
+    // that fit, scrolled to the end, so no row is cut in half at the top or bottom.
+    void SnapFeed(){
+        if(Scroll.Visibility!=Visibility.Visible){Scroll.ClearValue(FrameworkElement.HeightProperty);return;}
+        double room=FeedRoom(), sum=0;
+        for(int i=Feed.Children.Count-1;i>=0;i--){
+            var row=Feed.Children[i] as FrameworkElement;
+            if(row==null || row.Visibility!=Visibility.Visible)continue;
+            double h=row.ActualHeight+row.Margin.Top+row.Margin.Bottom;
+            if(sum+h>room+0.5)break;
+            sum+=h;
+        }
+        // Not even the newest row fits whole: it is shown from its start, cut at the bottom.
+        if(sum<=0)Scroll.ClearValue(FrameworkElement.HeightProperty);
+        else if(Double.IsNaN(Scroll.Height) || Math.Abs(Scroll.Height-sum)>0.5)Scroll.Height=sum;
+        Scroll.ScrollToEnd();
     }
     void SetLive(bool on){
         taskLive=on;ShowHome();
