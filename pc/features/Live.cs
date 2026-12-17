@@ -200,7 +200,7 @@ partial class Desktop {
         if(!data.TryGetValue("text",out text) || !(text is string) || ((string)text).Trim()=="")return;
         data.TryGetValue("role",out role);
         string words=((string)text).Trim();
-        if(Flag(data,"final"))Add((role as string)=="user"?"You":"Freefall",words);
+        if(Flag(data,"final"))Add((role as string)=="user"?"You":"Jump Master",words);
         else{response=words;UpdateFloat();}
     }
 
@@ -291,7 +291,7 @@ partial class Desktop {
         return keys;
     }
 
-    // ---- self-test (FreefallPC.exe --check): no microphone, speaker or worker needed
+    // ---- self-test (JumpMaster.exe --check): no microphone, speaker or worker needed
     async Task Check_Live(){
         var failures=new List<string>();
         Action<bool,string> expect=(ok,what)=>{if(!ok)failures.Add(what);};

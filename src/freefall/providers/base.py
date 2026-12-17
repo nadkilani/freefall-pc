@@ -93,6 +93,9 @@ class StreamTiming:
     output_tokens: int | None = None
     truncated: bool = False  # the reply hit the output limit (the provider also raises ReplyCutOff)
     empty_reason: str = ""  # why a reply with no text has none, when the server said (thinking, the limit)
+    # A transport EOF alone doesn't certify a command without a newline (issue 57).
+    allow_final_line: bool = True
+    saw_done_marker: bool = False
 
     def mark_headers(self) -> None:
         if self.headers_at is None:

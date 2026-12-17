@@ -205,7 +205,7 @@ def test_without_the_engine_offline_speech_is_unavailable_in_windows_words(monke
     status, error = events(capsys)
     assert status["state"] == "unavailable" and error["kind"] == "speech.error"
     for text in (status["text"], error["text"]):
-        assert "Freefall PC" in text and "Mac" not in text and "make app" not in text
+        assert "Jump Master" in text and "Mac" not in text and "make app" not in text
 
 
 def test_a_missing_cpp_runtime_shows_before_any_download(monkeypatch, tmp_path, capsys):

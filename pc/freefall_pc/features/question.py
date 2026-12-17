@@ -1,4 +1,4 @@
-"""Keep a task open while Freefall asks a clarifying question (issue 8).
+"""Keep a task open while Jump Master asks a clarifying question (issue 8).
 
 The brain ends a run whose last turn only said something (`say`, no action
 and no `done`) with the status "asked": the model needs the person. Before,
@@ -129,7 +129,7 @@ def failed(ctx, event):
     if s["follow"] is not None:
         # The brain refused the follow-up: end the task rather than wait.
         events.log("question: the follow-up was refused; stopping")
-        ctx.emit("error", "Freefall could not continue the task with your answer.")
+        ctx.emit("error", "Jump Master could not continue the task with your answer.")
         ctx.stop()
     return None
 

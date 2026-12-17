@@ -15,8 +15,8 @@ PC = Path(__file__).resolve().parents[1]
 
 # Words that keep their capital inside a sentence. Keep this short and say why.
 PROPER = {
-    # The product (its new name, Jump Master) and the platform
-    "Freefall", "Jump", "Master", "PC", "Windows",
+    # The product, Jump Master, and the platform
+    "Jump", "Master", "PC", "Windows",
     # Model services (Names in App.cs) and the model the approval example names
     "OpenAI", "Anthropic", "Google", "Gemini", "OpenRouter", "Ollama", "LM", "Studio",
     # Model services added with #38 and #19, the Claude model family and the Dexter pointer server (#20)
@@ -33,8 +33,9 @@ PROPER = {
     "English",
     # The fixture control name in the hands-free self-test's synthetic phrases (Preparation.cs)
     "Export",
-    # The product's new name (Full access, pc/features/FullAccess.cs, writes it first)
-    "Jump", "Master",
+    # The Local commands model choice (Names in App.cs), and the practice window's Add star
+    # button, which the practice launcher's first task names (features/PracticeLauncher.cs)
+    "Local", "Add",
 }
 BANNED = re.compile(r"\b(?:ai-powered|smart|magic|seamless(?:ly)?|insights?|supercharge|unlock)\b", re.I)
 # One word per thing (DESIGN.md section 4): the words on the left of its table, not these.
@@ -162,7 +163,7 @@ def test_the_lint_catches_what_it_should():
     assert sentence_case_problems("Open Companion") == ["Companion"]
     assert sentence_case_problems("Share and act in notepad") == []
     assert sentence_case_problems("Press Esc twice or use Stop.") == []
-    assert prose("Run demo") and prose("Stop") and not prose("FreefallPC.exe") and not prose("-I -B bridge.py") and not prose("WScript.Shell")
+    assert prose("Run demo") and prose("Stop") and not prose("JumpMaster.exe") and not prose("-I -B bridge.py") and not prose("WScript.Shell")
     assert not prose(r"Software\Microsoft\Windows") and not prose("{op}")
     assert BANNED.search("A smart assistant") and not BANNED.search("smartphone")
     assert csharp_literals('x="a \\"b\\"";// "c"\nc=\'"\';y=@"d""e";') == ['a "b"', 'd"e']

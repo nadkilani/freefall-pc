@@ -98,10 +98,10 @@ pub const BRAIN_TO_CLIENT: [&str; 15] = [
 
 /// Capabilities this skeleton implements. `live` and `voice.out` come later.
 pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
-/// The Freefall PC app draws Guide marks from the worker's copy of the lines
+/// The Jump Master app draws Guide marks from the worker's copy of the lines
 /// (circle, box, step, answer, erase, clear): `--marks` only.
 pub const DRAW_MARKS: &str = "draw.marks";
-/// The Freefall PC app saves and runs routines of the bound app: `--routines` only.
+/// The Jump Master app saves and runs routines of the bound app: `--routines` only.
 pub const ROUTINES: &str = "routines";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -403,7 +403,7 @@ pub struct WireCommand {
     #[serde(default)]
     pub element: Option<ElementRef>,
     /// The exact `open` target the person approved for this command (#18),
-    /// set only by the Freefall PC worker after its review. Without it an
+    /// set only by the Jump Master worker after its review. Without it an
     /// `open` line opens nothing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub open_approved: Option<String>,

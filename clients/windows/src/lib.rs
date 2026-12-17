@@ -65,9 +65,9 @@ pub fn disclosure(a: &Args) -> String {
         None => format!("your full screen (display {display})"),
     };
     format!(
-        "Freefall is sharing {what} with the brain at {} until this run ends. \
+        "Jump Master is sharing {what} with the brain at {} until this run ends. \
          Windows draws a yellow border around what is shared. Press Esc twice to stop everything. \
-         Esc twice may not reach Freefall while a window running as administrator has focus, \
+         Esc twice may not reach Jump Master while a window running as administrator has focus, \
          so the agent stops acting until you click a normal window; close this terminal to stop for good.",
         a.brain
     )
@@ -157,7 +157,7 @@ fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
         && !a.exclude_apps.is_empty()
         && win::probe::image_path(t.pid).is_some_and(|path| mask::is_excluded(&path, &a.exclude_apps))
     {
-        return Err("This app is on your list of apps Freefall never shares.".into());
+        return Err("This app is on your list of apps Jump Master never shares.".into());
     }
     if let Ok(expected) = std::env::var("FREEFALL_PC_TARGET") {
         let actual = target.map(|t| format!("{}-{}", t.pid, t.start_time));

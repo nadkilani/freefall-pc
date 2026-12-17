@@ -1,4 +1,4 @@
-"""Action pace (#14): how fast Freefall's own clicks and typing go out.
+"""Action pace (#14): how fast Jump Master's own clicks and typing go out.
 
 Request field `pace`: "normal" (the default, today's timing) or "slow" (a
 pause of about a second before each step, typing a character at a time).

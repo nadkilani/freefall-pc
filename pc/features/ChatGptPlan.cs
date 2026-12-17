@@ -6,7 +6,7 @@ using System.Windows.Controls;
 
 // #19: a ChatGPT plan through the Codex CLI the person installed and signed in
 // to. Python side: pc/freefall_pc/features/chatgpt_plan.py and the brain's
-// chatgpt provider. Freefall never installs, updates or downloads Codex and never
+// chatgpt provider. Jump Master never installs, updates or downloads Codex and never
 // reads its sign-in; the status below is one word from `codex login status`.
 partial class Desktop {
     TextBlock codexFact;
@@ -14,7 +14,7 @@ partial class Desktop {
     bool codexChecking;
 
     static string CodexStatusText(bool found,string status){
-        if(!found && status=="unchecked")return "Freefall could not check this Windows account, so it cannot use Codex.";
+        if(!found && status=="unchecked")return "Jump Master could not check this Windows account, so it cannot use Codex.";
         if(!found)return "Codex CLI not found or not safe to run. Install it yourself, then run codex login.";
         if(status=="chatgpt")return "Codex CLI found · Signed in with ChatGPT";
         if(status=="api-key")return "Codex CLI found · Signed in with a key, not a ChatGPT plan";

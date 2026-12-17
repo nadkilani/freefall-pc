@@ -1,4 +1,4 @@
-"""Upstream reports filed since the fork point, replayed the way Freefall PC
+"""Upstream reports filed since the fork point, replayed the way Jump Master
 runs the brain (#36).
 
 The desktop worker builds its Config in pc/freefall_pc/request.py: the
@@ -54,7 +54,7 @@ class CutOff(FakeProvider):
 
 
 async def replay(monkeypatch, script, task="Tidy up.", focus=None, planner=None, elements=TABLE, errors=None):
-    """Run `task` as Freefall PC does (local decider, Windows, Background).
+    """Run `task` as Jump Master does (local decider, Windows, Background).
     Returns the lines the client ran, the confirmation summaries (each
     refused), and the planner; the client's error messages go in `errors`."""
     planner = planner or FakeProvider(script=script if isinstance(script, list) else [script])

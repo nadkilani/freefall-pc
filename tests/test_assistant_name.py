@@ -1,0 +1,77 @@
+"""The assistant's name in the planner and Live prompts (Config.assistant_name).
+
+The Windows app ships as Jump Master and sets the name; unset, every prompt
+reads exactly as before ("You are Freefall"), so the Mac app and the upstream
+wording do not change.
+"""
+
+import asyncio
+
+from freefall.brain.prompt import guide_prompt, named, system_prompt
+from freefall.config import Config
+from freefall.live.agent import live_prompt
+from freefall.live.fake import FakeLiveBackend
+from freefall.providers.fake import FakeProvider
+from brain_host import as_brain_host
+from test_live import local_session
+from test_server import ack, client, send, until
+
+
+def test_named_changes_only_who_the_assistant_is():
+    for prompt in (system_prompt(), guide_prompt("windows"), live_prompt("windows")):
+        assert prompt.startswith("You are Freefall")
+        assert named(prompt, None) == prompt and named(prompt, "") == prompt and named(prompt, "Freefall") == prompt
+        renamed = named(prompt, "Jump Master")
+        assert renamed.startswith("You are Jump Master") and "You are Freefall" not in renamed
+        assert renamed.replace("You are Jump Master", "You are Freefall") == prompt
+    assert Config().assistant_name == "Freefall"
+
+
+def test_the_planner_prompt_uses_the_configured_name(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    seen = []
+
+    class Planner(FakeProvider):
+        async def stream(self, messages, *a, **kw):
+            seen.append(messages[0].content)
+            yield 'done "ok"\n'
+
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: Planner())
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    async def run(name):
+        async with client("background", platform="macos") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            if name:
+                s.cfg.assistant_name = name
+            await send(ws, "input.text.append", text="say hello")
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run(None))
+    asyncio.run(run("Jump Master"))
+    assert seen[0].startswith("You are Freefall")
+    assert seen[1].startswith("You are Jump Master") and "You are Freefall" not in seen[1]
+
+
+def test_the_live_prompt_uses_the_configured_name(monkeypatch):
+    prompts = []
+
+    async def connect(self, system, tools):
+        prompts.append(system)
+
+    monkeypatch.setattr(FakeLiveBackend, "connect", connect)
+
+    async def run(name):
+        s, _ = local_session()
+        if name:
+            s.cfg.assistant_name = name
+        try:
+            await s.live_start()
+        finally:
+            await s.close()
+
+    asyncio.run(run(None))
+    asyncio.run(run("Jump Master"))
+    assert prompts[0].startswith("You are Freefall")
+    assert prompts[1].startswith("You are Jump Master")

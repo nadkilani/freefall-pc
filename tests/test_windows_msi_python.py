@@ -135,7 +135,7 @@ def test_the_windows_lock_matches_the_pins_with_pywin32_and_without_mac_packages
     lock = dmg.parse_lock(dmg.WINDOWS_LOCK.read_text())
     assert set(lock) == set(pins) and lock["pywin32"][0] == "312" and "setuptools" in lock
     assert not any(n.startswith("pyobjc") for n in lock)
-    # Offline speech in Freefall PC (#22): the local-stt extra ships on Windows too, hashed.
+    # Offline speech in Jump Master (#22): the local-stt extra ships on Windows too, hashed.
     assert lock["onnxruntime"][0] == "1.23.2" and lock["onnx-asr"][0] == "0.13.0"
     # The macOS lock is unchanged: pywin32 only applies on win32.
     assert "pywin32" not in dmg.parse_lock(dmg.LOCK.read_text())

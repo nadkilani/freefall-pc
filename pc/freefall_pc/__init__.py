@@ -1,4 +1,4 @@
-"""The Freefall PC worker: one authenticated desktop task per process.
+"""The Jump Master worker: one authenticated desktop task per process.
 
 `pc/bridge.py` is the entry point the desktop app starts. The modules here:
 

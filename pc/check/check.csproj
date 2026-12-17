@@ -11,7 +11,9 @@
     <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <AssemblyName>FreefallPC</AssemblyName>
+    <AssemblyName>JumpMaster</AssemblyName>
+    <!-- pc/Practice.cs has its own Main for JumpMasterPractice.exe; it is compiled here too. -->
+    <StartupObject>Desktop</StartupObject>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <NoWarn>CS1701;CS1702</NoWarn>
   </PropertyGroup>

@@ -29,7 +29,7 @@ def sha256(path: Path) -> str:
 def read_sums(text: str, label: str = "SHA256SUMS") -> tuple[dict[str, str], list[str]]:
     """`<sha256>  <name>` lines as {name: digest}, and a problem for each name listed
     more than once: the last line would win silently, and `shasum -c` still checks both.
-    Also used for Freefall PC's SHA256SUMS.txt (scripts/ci/pc_release.py)."""
+    Also used for Jump Master's SHA256SUMS.txt (scripts/ci/pc_release.py)."""
     listed: dict[str, str] = {}
     out: list[str] = []
     for line in text.splitlines():

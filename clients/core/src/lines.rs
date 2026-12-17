@@ -23,7 +23,7 @@
 //! the v1 ink lines. Show the latter as text in the terminal without
 //! claiming to have drawn anything. An overlay and `draw.event` come later.
 //!
-//! `draw.marks` (`parse_with(line, true)`): the Freefall PC app draws Guide
+//! `draw.marks` (`parse_with(line, true)`): the Jump Master app draws Guide
 //! marks itself from the worker's copy of these lines, so a client started
 //! with `--marks` advertises the capability and accepts the marks subset
 //! (`box`, `highlight`, `circle`, `step`, `erase`, `clear`, `answer` at a

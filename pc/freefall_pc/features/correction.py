@@ -276,7 +276,7 @@ def failed(ctx, event):
     if s["follow"] is not None and not ctx.stopping:
         events.log("correction: the brain refused the changed task; stopping")
         for token in s["pending"]:
-            _refuse(ctx, token, "Freefall could not continue with your change, so the task stopped.")
+            _refuse(ctx, token, "Jump Master could not continue with your change, so the task stopped.")
         s["pending"] = []
         ctx.stop()
     return None
@@ -307,9 +307,9 @@ def correct(ctx, msg):
     elif s["ended"]:
         _refuse(ctx, token, "The task already ended. Send your change as a new task.")
     elif s["follow"] is not None:
-        _refuse(ctx, token, "Freefall is still applying your last change. Try again in a moment.")
+        _refuse(ctx, token, "Jump Master is still applying your last change. Try again in a moment.")
     elif q["waiting"] or q["open"]:
-        _refuse(ctx, token, "Freefall is waiting for your answer. Send it as the answer.")
+        _refuse(ctx, token, "Jump Master is waiting for your answer. Send it as the answer.")
     elif review._pending:
         _refuse(ctx, token, "Answer the review first.")
     else:
@@ -358,7 +358,7 @@ async def _continue(ctx):
             # The brain could not be told to ask before a repeat: never continue without that.
             events.log("correction: recheck refused: " + str(exc)[:100])
             for token in s["pending"]:
-                _refuse(ctx, token, "Freefall could not continue with your change, so the task stopped.")
+                _refuse(ctx, token, "Jump Master could not continue with your change, so the task stopped.")
             s["pending"] = []
             ctx.stop()
             return
@@ -368,6 +368,6 @@ async def _continue(ctx):
     if s["follow"] is not None and not ctx.stopping:
         events.log("correction: the changed task did not start; stopping")
         for token in s["pending"]:
-            _refuse(ctx, token, "Freefall could not continue with your change, so the task stopped.")
+            _refuse(ctx, token, "Jump Master could not continue with your change, so the task stopped.")
         s["pending"] = []
         ctx.stop()

@@ -4,14 +4,14 @@
 # unchanged. Not a clean Windows 11 machine: see the manual checklist in pc/RELEASING.md.
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot "..")
-$msi="$PWD\dist\FreefallPC-Setup-x64.msi"
+$msi="$PWD\dist\JumpMaster-Setup-x64.msi"
 $work="$PWD\.tools\msi-check"
 if(Test-Path -LiteralPath $work){Remove-Item -LiteralPath $work -Recurse -Force}
 New-Item -ItemType Directory -Path $work | Out-Null
-$app=Join-Path $env:LOCALAPPDATA 'Freefall PC'
-$menu=Join-Path ([Environment]::GetFolderPath('Programs')) 'Freefall PC.lnk'
-$login=Join-Path ([Environment]::GetFolderPath('Startup')) 'Freefall PC.lnk'
-$settings=Join-Path $env:LOCALAPPDATA 'FreefallPC\settings.dat'
+$app=Join-Path $env:LOCALAPPDATA 'Jump Master'
+$menu=Join-Path ([Environment]::GetFolderPath('Programs')) 'Jump Master.lnk'
+$login=Join-Path ([Environment]::GetFolderPath('Startup')) 'Jump Master.lnk'
+$settings=Join-Path $env:LOCALAPPDATA 'FreefallPC\settings.dat'   # kept: the settings folder keeps its old name (pc/App.cs)
 $upgradeCode='{C2145F4B-62B7-4632-A697-0EDE65F0ECE5}'   # pc/installer.py
 $installer=New-Object -ComObject WindowsInstaller.Installer
 function Msi([string]$arguments,[string]$name){
@@ -34,7 +34,7 @@ $madeSettings=!(Test-Path -LiteralPath $settings)
 
 # 1. Install
 Msi "/i ""$msi""" 'install'
-foreach($f in 'FreefallPC.exe','freefall-windows.exe','runtime\python.exe','runtime\bridge.py','runtime\freefall_pc\features\updates.py'){
+foreach($f in 'JumpMaster.exe','freefall-windows.exe','runtime\python.exe','runtime\bridge.py','runtime\freefall_pc\features\updates.py'){
     if(!(Test-Path -LiteralPath "$app\$f")){throw "The install did not put $f in place"}
 }
 if(!(Test-Path -LiteralPath $menu)){throw 'The install made no Start menu shortcut'}
@@ -63,13 +63,13 @@ Msi "/i ""$work\next.msi""" 'upgrade'
 $now=@(Installed)
 if($now.Count -ne 1 -or $now[0] -eq $first){throw 'The upgrade did not replace the installed product'}
 if((ComGet $installer 'ProductInfo' @($now[0],'VersionString')) -ne $next){throw "The upgrade did not install $next"}
-if(!(Test-Path -LiteralPath "$app\FreefallPC.exe")){throw 'The upgrade removed FreefallPC.exe'}
+if(!(Test-Path -LiteralPath "$app\JumpMaster.exe")){throw 'The upgrade removed JumpMaster.exe'}
 if((Get-FileHash -LiteralPath $settings).Hash -ne $settingsHash){throw 'The upgrade changed the settings'}
 
 # 3. Uninstall
 Msi "/x ""$work\next.msi""" 'uninstall'
 if(@(Installed).Count -ne 0){throw 'The uninstall left the product registered'}
-if(Test-Path -LiteralPath "$app\FreefallPC.exe"){throw 'The uninstall left FreefallPC.exe'}
+if(Test-Path -LiteralPath "$app\JumpMaster.exe"){throw 'The uninstall left JumpMaster.exe'}
 if(Test-Path -LiteralPath $menu){throw 'The uninstall left the Start menu shortcut'}
 if(Test-Path -LiteralPath $login){throw 'The uninstall left the sign-in shortcut'}
 if($madeSettings){Remove-Item -LiteralPath $settings -Force}

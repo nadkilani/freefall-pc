@@ -325,7 +325,7 @@ def test_more_than_five_changes_are_taken(ctx):
     ({"id": "t", "text": "x", "app": "calc"}, None, "A change can only be text."),
     ({"id": "t", "text": "x"}, "not started", "The task has not started yet."),
     ({"id": "t", "text": "x"}, "ended", "The task already ended."),
-    ({"id": "t", "text": "x"}, "question", "Freefall is waiting for your answer."),
+    ({"id": "t", "text": "x"}, "question", "Jump Master is waiting for your answer."),
 ])
 def test_refusals_say_why(ctx, msg, setup, why):
     if setup != "not started":

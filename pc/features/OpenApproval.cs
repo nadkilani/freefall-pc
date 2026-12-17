@@ -5,12 +5,12 @@ using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 
 // Approved opening (#18). In Background, a request such as "Open Downloads and find
-// the report" names what Freefall may open. The approval dialog lists those names,
+// the report" names what Jump Master may open. The approval dialog lists those names,
 // and approving the task approves opening exactly them. They go to the worker as
 // request field "open_allowed" (pc/freefall_pc/features/review_open.py), which
 // checks each against the request text again. Anything else the model wants to open
 // needs a single-use review of that step, or is refused. Opening never changes the
-// shared app: Freefall still sees and acts only in the app the person chose.
+// shared app: Jump Master still sees and acts only in the app the person chose.
 partial class Desktop {
     static readonly Regex OpenPhrase=new Regex(
         "\\bopen\\s+(?:up\\s+)?(?:\"([^\"]{1,200})\"|((?:(?!\\b(?:and|then|to|in|into|with|for|so|from|at|on|of|by|while)\\b)[^\\s,;!?\"]+\\s*){1,4}))",
@@ -43,7 +43,7 @@ partial class Desktop {
             if(plan.Mode!=2)return null;
             var targets=OpenTargets(plan.Task);
             if(targets.Count==0)return null;
-            return "May open "+String.Join(", ",targets)+" if the task needs it. Freefall still sees and acts only in the app you share.";
+            return "May open "+String.Join(", ",targets)+" if the task needs it. Jump Master still sees and acts only in the app you share.";
         });
     }
 

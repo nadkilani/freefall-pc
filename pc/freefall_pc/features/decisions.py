@@ -11,7 +11,7 @@ Request fields, all optional:
   service is not the task's own (whose key is reused). Brain only.
 - `model_speed`: "default" or "fast". Fast asks the planner for low effort
   where the provider documents it for the model (Config.effort); it never
-  changes how fast Freefall clicks or types.
+  changes how fast Jump Master clicks or types.
 - `pointer_url`: a Dexter pointer server, wss://host/... or ws:// on this PC
   only. Used only with one shared app: it sees crops of that app only.
 

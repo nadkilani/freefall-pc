@@ -7,49 +7,52 @@ using Microsoft.Win32;
 
 // Hands-free in the --check self-test (issues 3, 4 and 5), with no microphone: the session
 // is driven with words as the recognizer delivers them, final (Hear) and partial
-// (HearPartial). pc/check/voice covers the rules on any OS; FreefallPC.exe --check-live
+// (HearPartial). pc/check/voice covers the rules on any OS; JumpMaster.exe --check-live
 // (HandsFree.cs) adds synthetic speech through a real recognizer.
 partial class Desktop {
     async Task Check_HandsFree(){
         int savedMode=mode;
         Restore();Back();SetMode(0);Compact();
 
-        // A spoken phrase never answers a review: only Freefall's own window does.
+        // A spoken phrase never answers a review: only Jump Master's own window does.
         StartCheckSession();
         var region=json.Deserialize<Dictionary<string,object>>("{\"region\":[110.0,120.0,440.0,200.0]}");
         ReviewAction("Fixture","Send draft","hands-free-check",(System.Collections.IList)region["region"]);
-        foreach(var words in new[]{"Freefall allow once","Freefall yes","Freefall approve","Allow once","Yes","Freefall go ahead","Freefall send it","Freefall resume"}){
+        foreach(var words in new[]{"Jump Master allow once","Jump Master yes","Jump Master approve","Allow once","Yes","Jump Master go ahead","Jump Master send it","Jump Master resume"}){
             await Hear(words,1);
             await HearPartial(words,1);
             if(challenge!="hands-free-check" || actionReview==null || !reviewing || !live || Busy || Prompt.Text!="" || currentTask!="")
                 throw new Exception("A spoken phrase changed the open review: "+words);
         }
-        await Hear("Freefall stop",1);
+        await Hear("Jump Master stop",1);
         if(live || challenge!="hands-free-check")throw new Exception("Spoken stop during a review did not end listening, or answered the review");
         Decide(false);
         ExpectEnded("a spoken stop during a review");
 
         // Requests: the wake word and nothing else starts one; a bare wake word asks.
         StartCheckSession();
-        await Hear("She said free fall scroll down.",1);
-        await Hear("Freefalling is fun",1);
+        await Hear("She said jump master scroll down.",1);
+        await Hear("Jump mastery takes practice",1);
+        // The old wake word and half of the new one are side talk now.
+        await Hear("Freefall scroll down",1);
+        await Hear("Jump scroll up",1);
         if(currentTask!="" || response!="")throw new Exception("Side talk was taken as a request");
-        await Hear("Freefall",1);
+        await Hear("Jump Master",1);
         if(currentTask!="" || !response.StartsWith("Please repeat"))throw new Exception("A bare wake word did not ask for the request");
-        await Hear("Freefall [BLANK_AUDIO] freefall scroll down",1);
+        await Hear("Jump Master [BLANK_AUDIO] jump master scroll down",1);
         if(currentTask!="scroll down" || !finished || failed || !live)throw new Exception("A cleaned request did not run: "+currentTask);
 
-        // While Freefall's reply or other audio plays, only Mute and Stop are heard.
+        // While Jump Master's reply or other audio plays, only Mute and Stop are heard.
         currentTask="";response="";
         quietAfter=DateTime.UtcNow.AddSeconds(30);
-        await Hear("Freefall scroll down",1);
+        await Hear("Jump Master scroll down",1);
         if(currentTask!="" || response!="")throw new Exception("Speech during playback was taken as a request");
-        await Hear("Freefall mute",1);
+        await Hear("Jump Master mute",1);
         if(!muted || stream!=null || caption.Text!="Muted" || Signalled(liveDot))throw new Exception("Mute during playback failed");
         quietAfter=DateTime.MinValue;
         // Muted: the microphone is closed, so nothing spoken counts, stop included.
-        await Hear("Freefall stop",1);
-        await Hear("Freefall scroll up",1);
+        await Hear("Jump Master stop",1);
+        await Hear("Jump Master scroll up",1);
         if(!live || !muted || currentTask!="")throw new Exception("Speech was heard while muted");
         // Unmuting with no microphone ends the session; it never stays on without one.
         ToggleMute();
@@ -58,7 +61,7 @@ partial class Desktop {
 
         // Stop while a task runs: spoken, final or partial, with or without the wake word,
         // reaches the same Stop as the button and Esc, and the worker is gone within its bound.
-        foreach(var say in new[]{"Freefall stop","Stop.","Freefall cancel","partial freefall stop","partial stop"}){
+        foreach(var say in new[]{"Jump Master stop","Stop.","Jump Master cancel","partial jump master stop","partial stop"}){
             StartCheckSession();
             Prompt.Text="scroll down";
             var running=Run();
@@ -75,7 +78,7 @@ partial class Desktop {
         StartCheckSession();
         Prompt.Text="scroll down";
         var task=Run();
-        await Hear("Freefall mute",1);
+        await Hear("Jump Master mute",1);
         if(!muted || stream!=null || !live)throw new Exception("Mute while working failed");
         Stop();await task;
         if(!cancelled || Busy)throw new Exception("Stop while muted and working failed");
@@ -108,7 +111,7 @@ partial class Desktop {
 
         // Preparation from partial speech: a local lookup only, never a request.
         StartCheckSession();
-        await HearPartial("Freefall click send",1);
+        await HearPartial("Jump Master click send",1);
         if(Busy || Prompt.Text!="" || currentTask!="")throw new Exception("A partial started work");
         await CheckPreview();
         Disconnect("");

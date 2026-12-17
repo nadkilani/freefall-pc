@@ -296,6 +296,14 @@ def _language_hint(language: str) -> str:
     return LANGUAGE_PROMPT.format(name=language_name(language))
 
 
+def named(prompt: str, name: str | None) -> str:
+    """`prompt` with the assistant called `name` where it says who it is
+    ("You are Freefall"). Empty or "Freefall": the prompt as it is."""
+    if not name or name == "Freefall":
+        return prompt
+    return prompt.replace("You are Freefall", "You are " + name)
+
+
 def guide_prompt(platform: str | None = None, draw: bool = True, marks: bool = False) -> str:
     """The Guide prompt for the client's platform (None: the brain's own).
     draw: GUIDE_TEMPLATE for clients that draw, else GUIDE_TEMPLATE_V1.

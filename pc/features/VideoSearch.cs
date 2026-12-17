@@ -47,8 +47,8 @@ partial class Desktop {
         });
         AddApprovalLine(delegate(RunPlan plan){
             if(videoPending==null)return null;
-            if(videoPending.ContainsKey("seek"))return "Freefall clicks the video's timeline once to move it to "+VideoTimes.Say(Convert.ToDouble(videoPending["seek"]))+".";
-            return "To find the moment, Freefall pauses the video, clicks its timeline up to "+VideoSeeks+" times and sends "+Current+" up to "+VideoFrames+
+            if(videoPending.ContainsKey("seek"))return "Jump Master clicks the video's timeline once to move it to "+VideoTimes.Say(Convert.ToDouble(videoPending["seek"]))+".";
+            return "To find the moment, Jump Master pauses the video, clicks its timeline up to "+VideoSeeks+" times and sends "+Current+" up to "+VideoFrames+
                 " frames of it, one with each question. That can be more screenshots than a usual task. No frame is saved.";
         });
         On("video_moment",e=>{

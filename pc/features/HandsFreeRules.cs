@@ -15,13 +15,14 @@ using System.Text.RegularExpressions;
 enum Address { Unrelated, Uncertain, Directed, Mute, Stop }
 
 // What the session does with it. There is no "approve": an utterance can start a request,
-// answer a running task's question, mute or end. Approval is a click or key in Freefall's window.
+// answer a running task's question, mute or end. Approval is a click or key in Jump Master's window.
 enum Heard { Ignore, Ask, Submit, Answer, Mute, End }
 
 static class Spoken {
-    // The wake word as Windows dictation writes it: "Freefall", "Free fall" or "Free-fall",
-    // optionally after "hey" or "okay". Not inside a longer word ("freefalling", "Freefall's").
-    const string Wake=@"free[\s-]?fall(?=$|[\s,.:;!?-])";
+    // The wake word as Windows dictation writes it: "Jump Master", "Jumpmaster" or "Jump-Master",
+    // optionally after "hey" or "okay". Not inside a longer word ("Jump Masters", "Jump Master's").
+    // The old wake word ("Freefall") and "Jump" alone are unrelated speech.
+    const string Wake=@"jump[\s-]?master(?=$|[\s,.:;!?-])";
     const string Gap=@"[\s,.:;!?-]*";
     static readonly Regex Lead=new Regex(@"^(?:(?:hey|ok|okay)[\s,]+)?"+Wake+Gap+@"(.*)$",RegexOptions.IgnoreCase|RegexOptions.Singleline);
     static readonly Regex Again=new Regex(@"^(?:"+Wake+Gap+@")+",RegexOptions.IgnoreCase);
@@ -62,7 +63,7 @@ static class Spoken {
         "stop","stop it","stop now","stop that","cancel","cancel that","cancel it",
         "abort","halt","never mind","nevermind","freeze"};
     const int StopMaxWords=2;
-    static readonly Regex Polite=new Regex(@"^(?:(?:hey|ok|okay|please|free[\s-]?fall)\s+)+|(?:\s+(?:please|free[\s-]?fall))+$");
+    static readonly Regex Polite=new Regex(@"^(?:(?:hey|ok|okay|please|jump[\s-]?master)\s+)+|(?:\s+(?:please|jump[\s-]?master))+$");
 
     static string Norm(string text){
         var b=new StringBuilder();
@@ -82,7 +83,7 @@ static class Spoken {
     }
 
     // ---- what an utterance is
-    // playback: Freefall's own voice or other audio was playing while it was spoken.
+    // playback: Jump Master's own voice or other audio was playing while it was spoken.
     // running: a task runs or waits on a review. Then a stop phrase without the wake word
     // also stops: a missed stop is the unsafe direction, an extra one only ends listening.
     public static Address Classify(string words,float confidence,bool playback,bool running,out string request){
@@ -122,7 +123,7 @@ static class Spoken {
         return running && Classify(words,confidence,false,true,out ignored)==Address.Stop;
     }
 
-    // The control name a partial asks for ("Freefall find the Export button" gives
+    // The control name a partial asks for ("Jump Master find the Export button" gives
     // "Export button"), for a local, read-only lookup. Null when it asks for none.
     public static string PreviewName(string words){
         var lead=Lead.Match(Clean(words).Trim());

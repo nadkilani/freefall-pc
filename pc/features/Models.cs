@@ -29,7 +29,7 @@ partial class Desktop {
     static readonly string[] VendorHosts={"","api.openai.com","api.anthropic.com","generativelanguage.googleapis.com",
         "openrouter.ai","","","","api.deepseek.com","ai-gateway.vercel.sh","",""};
 
-    // Model names to start from. Not checked: nobody has run a Freefall task with them in this
+    // Model names to start from. Not checked: nobody has run a Jump Master task with them in this
     // build, so each says so. Review against each service's model list at every release (pc/README.md).
     static readonly Dictionary<int,string[]> Suggestions=new Dictionary<int,string[]>{
         {1,new[]{"gpt-4.1-mini"}},
@@ -44,7 +44,7 @@ partial class Desktop {
         if(v==7)return "Local commands read the app you choose on this PC, with no model or network.";
         if(v==VendorOllama || v==VendorLmStudio)return "Start your model on this PC, then enter its exact name above.";
         if(v==VendorCustom)return "Your server receives your task and what you share. The key is saved for this address only.";
-        if(v==VendorChatGpt)return "Uses the Codex CLI you installed and signed in to. Freefall never installs it or reads its sign-in.";
+        if(v==VendorChatGpt)return "Uses the Codex CLI you installed and signed in to. Jump Master never installs it or reads its sign-in.";
         return Names[v]+" receives your task and what you share. Use may cost money. Windows encrypts the saved key for your account.";
     }
     static string Normal(string url){return (url??"").Trim().TrimEnd('/');}
@@ -178,7 +178,7 @@ partial class Desktop {
                 var m=row as Dictionary<string,object>;
                 if(m==null || !(m["id"] is string))continue;
                 bool tested=m.ContainsKey("tested") && m["tested"] is bool && (bool)m["tested"];
-                menu.Items.Add(ModelItem((string)m["id"],tested?"tested with Freefall":"not tested"));
+                menu.Items.Add(ModelItem((string)m["id"],tested?"tested with Jump Master":"not tested"));
                 if(++shown>=300)break;
             }
             menu.IsOpen=true;
@@ -203,7 +203,7 @@ partial class Desktop {
                 }
             });
         }catch(Exception e){
-            return new Dictionary<string,object>{{"ok",false},{"error","Freefall could not answer this ("+e.GetType().Name+")."}};
+            return new Dictionary<string,object>{{"ok",false},{"error","Jump Master could not answer this ("+e.GetType().Name+")."}};
         }
     }
 

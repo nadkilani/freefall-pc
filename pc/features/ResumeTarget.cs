@@ -71,12 +71,12 @@ partial class Desktop {
         if(!AppMenu.IsEnabled || ModeMenu.IsEnabled || !Options.IsEnabled)throw new Exception("The app menu is not open to a new choice");
         // Another running app, chosen by the person: allowed, and the approval says so.
         completed="type #1 \"ann\"";
-        var other=new RunPlan{Task="Fill the form",Identity=self,Mode=2,Scope="freefallpc   ·   "+self.Split('-')[0]};
+        var other=new RunPlan{Task="Fill the form",Identity=self,Mode=2,Scope="jumpmaster   ·   "+self.Split('-')[0]};
         if(ResumeCheck(other)!=null || !resumeElsewhere)throw new Exception("Resume refused an app the person chose");
         if(!completed.StartsWith(ResumeLost) || ResumeCheck(other)!=null || completed.IndexOf(ResumeLost,1)>=0)
             throw new Exception("The steps from the closed app were not marked once");
         bool named=false;
-        foreach(var line in approvalHooks){var text=line(other);if(text!=null && text.StartsWith("This continues the paused task in freefallpc · "))named=true;}
+        foreach(var line in approvalHooks){var text=line(other);if(text!=null && text.StartsWith("This continues the paused task in jumpmaster · "))named=true;}
         if(!named)throw new Exception("The approval does not name the app the task continues in");
         // Stop instead of Resume: the paused task is discarded and nothing runs.
         Stop();

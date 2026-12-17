@@ -88,7 +88,7 @@ partial class Desktop {
             if(handoffRunIdentity==null)return null;
             int n=handoffRunItems.Count;
             return "Carried from "+handoffRunFrom+": "+(n==1?"the 1 item":"the "+n+" items")+" in the task above, as you reviewed them. "+
-                handoffRunFrom+" is not shared. Freefall asks you again before anything is sent, invited or published.";
+                handoffRunFrom+" is not shared. Jump Master asks you again before anything is sent, invited or published.";
         });
         // Don't start, or a run check that stopped it: nothing was carried.
         handoffWatch.Tick+=delegate{

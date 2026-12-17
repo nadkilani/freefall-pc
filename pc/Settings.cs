@@ -42,7 +42,7 @@ partial class Desktop {
         },delegate(Profile p){Instructions.Text=p.Instructions;},delegate(Profile p){p.Instructions=Instructions.Text.Trim();},null);
         AddSettingsSection(null,400,delegate{return Speak=Ui.Toggle("Read replies aloud with Windows speech");},
             delegate(Profile p){Speak.IsChecked=p.Speak;},delegate(Profile p){p.Speak=Speak.IsChecked==true;},null);
-        AddSettingsSection(null,410,delegate{return Marks=Ui.Toggle("Show where Freefall points, on the primary screen");},
+        AddSettingsSection(null,410,delegate{return Marks=Ui.Toggle("Show where Jump Master points, on the primary screen");},
             delegate(Profile p){Marks.IsChecked=p.Marks;},delegate(Profile p){p.Marks=Marks.IsChecked==true;},null);
         // Not part of the profile: a Startup folder shortcut, written after the settings (Store).
         AddSettingsSection(null,420,delegate{return Startup=Ui.Toggle("Start in the system tray when I sign in");},

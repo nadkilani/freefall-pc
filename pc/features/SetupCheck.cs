@@ -22,7 +22,7 @@ using Path = System.IO.Path;
 //
 // Elevated apps: the app list marks an app that runs as administrator, and a
 // Background task in one is refused before the review (AddRunCheck), because
-// Windows blocks Freefall's input there and Esc twice may not be heard.
+// Windows blocks Jump Master's input there and Esc twice may not be heard.
 
 // What one setup check found. State: "ready", "problem" or "not checked".
 class SetupResult {
@@ -242,7 +242,7 @@ partial class Desktop {
     SetupResult CheckFiles(){
         var missing=new[]{@"runtime\python.exe",@"runtime\bridge.py",@"runtime\freefall_pc\worker.py","freefall-windows.exe"}
             .Where(f=>!File.Exists(Path.Combine(Root,f))).ToList();
-        if(missing.Count>0)return SetupResult.Problem("Missing "+String.Join(", ",missing)+". Unpack or install Freefall PC again.");
+        if(missing.Count>0)return SetupResult.Problem("Missing "+String.Join(", ",missing)+". Unpack or install Jump Master again.");
         string sums=Path.Combine(Root,"runtime","FILES.sha256");
         if(!File.Exists(sums))return SetupResult.NotChecked("All files are in place. Their contents were not checked: this build has no checksum list for them.");
         var bad=new List<string>();
@@ -256,7 +256,7 @@ partial class Desktop {
                 if(BitConverter.ToString(sha.ComputeHash(file)).Replace("-","").ToLowerInvariant()!=parts[0].Trim().ToLowerInvariant())bad.Add(parts[1].Trim());
         }
         return bad.Count==0?SetupResult.Ready("All files are in place and match their checksums."):
-            SetupResult.Problem(String.Join(", ",bad.Take(3))+" changed since this build. Install Freefall PC again.");
+            SetupResult.Problem(String.Join(", ",bad.Take(3))+" changed since this build. Install Jump Master again.");
     }
     static int WindowsBuild(){
         using(var k=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion")){
@@ -273,7 +273,7 @@ partial class Desktop {
     }
     SetupResult CheckHook(){
         int error=SetupNative.TryKeyboardHook();
-        return error==0?SetupResult.Ready("Freefall can watch for Esc twice."):
+        return error==0?SetupResult.Ready("Jump Master can watch for Esc twice."):
             SetupResult.Problem("Windows refused the keyboard hook (error "+error+"), so Esc twice may not stop a task. Use Stop, or restart the PC.");
     }
     SetupResult CheckSpeech(){
@@ -317,7 +317,7 @@ partial class Desktop {
     SetupResult CheckElevated(){
         bool? self=SetupNative.SelfElevated();
         if(self==true)return SetupResult.Ready("Jump Master runs as administrator, so it can act in apps that run as administrator too.");
-        if(self==null)return SetupResult.NotChecked("Windows did not say whether Freefall runs as administrator.");
+        if(self==null)return SetupResult.NotChecked("Windows did not say whether Jump Master runs as administrator.");
         var names=new List<string>();
         int selfId=Process.GetCurrentProcess().Id;
         foreach(var p in Process.GetProcesses()){
@@ -380,9 +380,9 @@ partial class Desktop {
         Vendor.SelectedIndex=0;
         // A Background task in an elevated app is refused; a plain one is not judged.
         if(ElevatedTarget(new RunPlan{Mode=0,Identity="1-2",App="x"})!=null)throw new Exception("Dry run was refused for elevation");
-        // Freefall itself running as administrator (this self-test on the runner) judges no app.
+        // Jump Master itself running as administrator (this self-test on the runner) judges no app.
         if(!SelfElevated && ElevatedTarget(new RunPlan{Mode=2,Identity="999999-1",App="gone"})==null)throw new Exception("A gone app was not refused");
-        if(SelfElevated && ElevatedTarget(new RunPlan{Mode=2,Identity="999999-1",App="gone"})!=null)throw new Exception("An elevated Freefall judged an app");
+        if(SelfElevated && ElevatedTarget(new RunPlan{Mode=2,Identity="999999-1",App="gone"})!=null)throw new Exception("An elevated Jump Master judged an app");
         if(!SelfElevated && ElevatedTarget(new RunPlan{Mode=3,Identity="999999-1",App="gone"})==null)throw new Exception("A gone app was not refused when acting");
         // The whole desktop is not judged: no app is bound.
         if(ElevatedTarget(new RunPlan{Mode=3,Identity="",App=""})!=null)throw new Exception("The whole desktop was judged for elevation");

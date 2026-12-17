@@ -20,13 +20,15 @@ using System.Threading;
 
 partial class Desktop {
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
+    // Kept from Freefall PC on purpose: saved settings and keys stay readable after the rename,
+    // and the single-instance names below still find a running older build (FullAccess.cs repeats them).
     static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FreefallPC");
     static readonly string FileName = Path.Combine(Folder,"settings.dat");
     static readonly string[] Vendors = {"fake","openai","anthropic","gemini","openrouter","ollama","lmstudio","controls","deepseek","vercel","openai-compatible","chatgpt"};
     static readonly string[] Names = {"Offline demo","OpenAI","Anthropic","Google Gemini","OpenRouter","Ollama","LM Studio","Local commands","DeepSeek","Vercel AI Gateway","Custom server","ChatGPT plan (Codex CLI)"};
     static readonly string[] Models = {"demo","gpt-4.1-mini","claude-sonnet-5-5","gemini-2.5-flash","google/gemini-2.5-flash","qwen3-vl:8b","","controls","deepseek-flash","","","default"};
     static readonly string[] Modes = {"dry-run","guide","background","drive"};
-    static readonly string LoginLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),"Freefall PC.lnk");
+    static readonly string LoginLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),"Jump Master.lnk");
     bool closing;
     Window consentWindow;
     static EventWaitHandle wake;
@@ -74,6 +76,9 @@ partial class Desktop {
                             await d.CheckVoice();
                             app.Shutdown(0);return;
                         }
+                        if(args.Contains("--practice-test")){
+                            await d.CheckPractice();app.Shutdown(0);return;
+                        }
                         await d.SelfTest();
                         app.Shutdown(0);
                     } catch(Exception e) { CheckFailed(e); app.Shutdown(1); }
@@ -85,7 +90,7 @@ partial class Desktop {
             return app.Run();
         } catch(Exception e) {
             if(test) CheckFailed(e);
-            else MessageBox.Show(e.Message,"Freefall PC");
+            else MessageBox.Show(e.Message,"Jump Master");
             return 1;
         }
     }
@@ -125,7 +130,7 @@ partial class Desktop {
                 if(profile.SharedSeen==null)profile.SharedSeen=new string[0];
                 profile.Models[7]="controls";cfg=profile;
             }
-        } catch {MessageBox.Show("Could not read the saved settings, so Freefall starts with the offline demo.","Freefall PC");}
+        } catch {MessageBox.Show("Could not read the saved settings, so Jump Master starts with the offline demo.","Jump Master");}
         CoreSettings();
         CoreEvents();
         Settings.Click += delegate { if(Home.IsVisible) Edit(); else ReturnHome(); };
@@ -160,10 +165,10 @@ partial class Desktop {
         foreach(var problem in initErrors)Add("Issue","A feature could not start. "+problem);
         if(!testing) {
             tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath);
-            tray.Text="Freefall PC"; tray.Visible=true;
+            tray.Text="Jump Master"; tray.Visible=true;
             tray.DoubleClick+=delegate{Restore();};
             var menu=new Forms.ContextMenuStrip();
-            menu.Items.Add("Open Freefall",null,delegate{Restore();});
+            menu.Items.Add("Open Jump Master",null,delegate{Restore();});
             trayOpenItem=menu.Items.Add("Open companion",null,delegate{Compact();}) as Forms.ToolStripMenuItem;
             if(trayOpenItem!=null)trayOpenItem.ShortcutKeyDisplayString=summon;
             menu.Items.Add("Stop task",null,delegate{Stop();});
@@ -183,7 +188,7 @@ partial class Desktop {
         Ui.AsGlyph(Ui.Role(Mic,Ui.RolePlain),"Hold to talk");
         Ui.AsGlyph(Ui.Role(Refresh,Ui.RolePlain),"Refresh open apps");
         Provider.ToolTip="Change the model in Settings";
-        ModeMenu.ToolTip="Choose how Freefall helps";
+        ModeMenu.ToolTip="Choose how Jump Master helps";
         AppMenu.ToolTip="Choose the app to share";
         Go.ToolTip="Ctrl + Enter";
     }
@@ -259,6 +264,8 @@ partial class Desktop {
         int selfId=Process.GetCurrentProcess().Id;
         foreach(var p in Process.GetProcesses()){
             using(p)try{
+                // The practice launcher's self-test lists only the sample (features/PracticeLauncher.cs).
+                if(practiceOnly && p.ProcessName!="JumpMasterPractice")continue;
                 if(p.Id==selfId || p.MainWindowHandle==IntPtr.Zero ||
                     p.ProcessName.Equals("WindowsTerminal",StringComparison.OrdinalIgnoreCase) ||
                     // The frame of every Store app (Calculator, Settings): the client never shares it.
@@ -292,16 +299,16 @@ partial class Desktop {
     }
     void Add(string label,string message){
         if(label=="Issue" || label=="Voice"){lastError=message;if(Floating)Expand(true);}
-        if(label=="Freefall" || label=="Result" || label=="Preview" || label=="Plan" || label=="Action"){
-            if(label=="Freefall" || label=="Result" || label=="Preview")answer=message;
-            if((label!="Result" && label!="Preview") || String.IsNullOrEmpty(response) || !response.StartsWith("Freefall · "))
+        if(label=="Jump Master" || label=="Result" || label=="Preview" || label=="Plan" || label=="Action"){
+            if(label=="Jump Master" || label=="Result" || label=="Preview")answer=message;
+            if((label!="Result" && label!="Preview") || String.IsNullOrEmpty(response) || !response.StartsWith("Jump Master · "))
                 response=Ui.Facts(label,message);
-            if(Floating && label=="Freefall")Expand(true);
+            if(Floating && label=="Jump Master")Expand(true);
             if(Busy && !expanded && (label=="Action" || label=="Plan"))Caption(Captioned(currentTask,StateBusy));
         }
         if(Floating && expanded)UpdateFloat();
         // Planned steps look planned. A demo task is marked as simulated once, on its own row.
-        Feed.Children.Add(Ui.Row(Shown(label),message,Demo && label=="Request"?"Simulated":null,label=="Plan",label=="Freefall"?Theme.Say:null));
+        Feed.Children.Add(Ui.Row(Shown(label),message,Demo && label=="Request"?"Simulated":null,label=="Plan",label=="Jump Master"?Theme.Say:null));
         if(label!="Ready")activity=true;
         ShowClear();
         Scroll.ScrollToEnd();
@@ -329,7 +336,7 @@ partial class Desktop {
     // task, what is shared, and two buttons that say what they do. The safe one is
     // the default and the bordered one.
     Window Approval(string task,string facts,string disclosure,string allow,out Button accept){
-        var review=new Window{Title="Freefall PC",Owner=Floating?bubble:win,ShowInTaskbar=false,
+        var review=new Window{Title="Jump Master",Owner=Floating?bubble:win,ShowInTaskbar=false,
             WindowStartupLocation=WindowStartupLocation.CenterScreen,Width=Theme.DialogWidth,SizeToContent=SizeToContent.Height,
             ResizeMode=ResizeMode.NoResize,UseLayoutRounding=true};
         Ui.Paint(review,Window.BackgroundProperty,Token.Ground);Ui.Paint(review,Window.ForegroundProperty,Token.Ink);
@@ -381,7 +388,7 @@ partial class Desktop {
     void CoreEvents(){
         On("step",e=>Add(Acting(mode)?"Action":"Plan",e.Text));
         On("summary",e=>Add(mode==0?"Preview":"Result",Friendly(e.Text)));
-        On("reply",e=>{Add("Freefall",e.Text);if(cfg.Speak && !liveOn)ReadAloud(e.Text);});
+        On("reply",e=>{Add("Jump Master",e.Text);if(cfg.Speak && !liveOn)ReadAloud(e.Text);});
         On("point",e=>{if(!Demo && cfg.Marks)Mark((int)e.Data["x"],(int)e.Data["y"],e.Text);});
         On("error",e=>{failed=true;Add("Issue",e.Text.Contains("stale_target")?"The screen or control changed. Check the app and try again.":e.Text);});
         On("stopped",e=>{cancelled=true;});

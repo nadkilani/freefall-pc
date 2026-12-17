@@ -132,7 +132,7 @@ def test_cancelling_the_run_during_the_wait_leaves_no_waiter():
 
 
 def test_with_the_local_decider_a_done_ends_unchecked_and_esc_twice_still_stops():
-    # Freefall PC runs the local decider, which never looks at the screen: its
+    # Jump Master runs the local decider, which never looks at the screen: its
     # step_done gives no verdict, so a done ends unverified and unchecked (the
     # session words that as a finish Freefall could not check); Esc twice
     # while the done turn waits for the screen ends the run stopped instead.

@@ -4,7 +4,7 @@ Every model request of the task is counted (freefall_pc/model_calls.py) and
 reported to the UI as two `usage` events, one when it starts and one when it
 ends, each with a `call` id that is unique to that request:
 
-  phase "start"   images: the screenshots and crops sent with it (Freefall's count)
+  phase "start"   images: the screenshots and crops sent with it (Jump Master's count)
   phase "end"     input_tokens, output_tokens: the model service's own counts,
                   null when the service did not report them (never 0 for unknown);
                   complete: false when the reply was cut short

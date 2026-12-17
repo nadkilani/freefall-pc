@@ -50,7 +50,7 @@ from freefall.elements import ElementStore, element_name, element_role, parse_ta
 
 from freefall_pc import events, hooks, model_calls
 
-# Roles Freefall acts on, and what may be asked of each.
+# Roles Jump Master acts on, and what may be asked of each.
 WANTS = {"checkbox": ("on", "off"), "switch": ("on", "off"), "radio": ("on",),
          "radiobutton": ("on",), "button": ("press",)}
 ON = {"on", "1", "true", "checked", "selected"}
@@ -154,7 +154,7 @@ def tables(ctx, event):
 
 
 def target_event(el, table, meta):
-    """The `guide_target` fields for one element, or None when Freefall would not act on it."""
+    """The `guide_target` fields for one element, or None when Jump Master would not act on it."""
     role = role_of(el)
     name = name_of(el)
     if role not in WANTS or not name or el.get("enabled") is False:
@@ -198,7 +198,7 @@ def check_act(spec, req):
         raise ValueError("This step could not be read. Ask Guide again.")
     role, want, name, aid, state = spec["role"], spec["want"], spec["name"], spec["automation_id"], spec["state"]
     if role not in WANTS or want not in WANTS[role]:
-        raise ValueError("Freefall can turn a checkbox or switch on or off, select an option or press a button.")
+        raise ValueError("Jump Master can turn a checkbox or switch on or off, select an option or press a button.")
     if not isinstance(name, str) or not name.strip() or len(name) > MAX_NAME or name != clean(name, MAX_NAME):
         raise ValueError("This step could not be read. Ask Guide again.")
     if not isinstance(aid, str) or len(aid) > MAX_ID or aid != clean(aid, MAX_ID):
@@ -319,7 +319,7 @@ class Controller:
             return await self.confirm()
         table = await self.fresh_table()
         if table is None:
-            return self.finish("Freefall could not read the app's controls, so nothing was changed.", "unknown")
+            return self.finish("Jump Master could not read the app's controls, so nothing was changed.", "unknown")
         if self.moved(table):
             return self.finish("The window moved or changed size since Guide pointed at " + name +
                                ", so nothing was changed. Ask Guide again.", "moved")
@@ -329,7 +329,7 @@ class Controller:
         if self.phase == "asking":
             picked = choice(_last_answer(messages), self.options)
             if picked is None or len(fits) != self.options:
-                return self.finish("Freefall could not tell which " + name + " you meant, so nothing was changed.",
+                return self.finish("Jump Master could not tell which " + name + " you meant, so nothing was changed.",
                                    "missing")
             return self.act(table, *fits[picked - 1])
         if len(fits) > 1:
@@ -353,7 +353,7 @@ class Controller:
         if want != "press":
             state = state_of(el)
             if state is None:
-                return self.finish("Freefall cannot read whether " + name + " is on or off, so nothing was changed.",
+                return self.finish("Jump Master cannot read whether " + name + " is on or off, so nothing was changed.",
                                    "unknown")
             if state == want:
                 return self.finish(name + " is already " + want + ". Nothing was changed.", "already", verified=True)
@@ -373,7 +373,7 @@ class Controller:
             el = near[0] if len(near) == 1 else None
         if el is not None and state_of(el) == want:
             return self.finish(name + " is " + want + " now.", "done", verified=True)
-        return self.finish("Freefall pressed " + name + " once, but the app does not show it " + want +
+        return self.finish("Jump Master pressed " + name + " once, but the app does not show it " + want +
                            ". Nothing more was done. Check the app.", "unconfirmed")
 
 
@@ -405,7 +405,7 @@ def one_press(ctx, event):
                 s["posted"] = True
                 continue
             events.log("guide_act: refused a line that was not the approved step")
-            ctx.emit("error", "The screen changed while Freefall checked it. Nothing more was done.")
+            ctx.emit("error", "The screen changed while Jump Master checked it. Nothing more was done.")
             ctx.stop()
             return hooks.DROP
     except Exception:  # noqa: BLE001 - fail closed
@@ -421,6 +421,6 @@ def end(ctx, outcome):
         controller.over = True
         posted = (ctx.state.get("guide_act") or {}).get("posted")
         name = controller.spec["name"]
-        ctx.emit("guide_act", "Freefall pressed " + name + " once and then stopped." if posted else
+        ctx.emit("guide_act", "Jump Master pressed " + name + " once and then stopped." if posted else
                  "Nothing was changed.",
                  outcome="stopped", verified=False)

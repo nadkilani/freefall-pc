@@ -59,6 +59,9 @@ _out = threading.Lock()
 
 def emit(kind, text="", **fields):
     """One event line for the app."""
+    from freefall_pc.events import PROSE, app_words
+    if kind in PROSE:  # never speech.text: those are the person's own words
+        text = app_words(text)
     line = json.dumps({"kind": kind, "text": text, **fields}, ensure_ascii=False)
     with _out:
         # UTF-8 bytes, as the app reads them: the runtime's own text encoding

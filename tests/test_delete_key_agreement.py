@@ -107,7 +107,7 @@ def test_shift_delete_asks_on_a_windows_brain_exactly_when_the_client_presses_sh
 
 @pytest.mark.parametrize("host", ["linux", "macos"])
 def test_a_brain_on_another_os_names_the_combo_the_client_presses(monkeypatch, host):
-    # A brain on Linux or macOS serving a Windows client (not how Freefall PC
+    # A brain on Linux or macOS serving a Windows client (not how Jump Master
     # runs; tests/conftest.py builds no such gate) checks the keys it read
     # against WINDOWS_CONFIRM_COMBOS; those keys are the ones it sends.
     from brain_host import as_brain_host

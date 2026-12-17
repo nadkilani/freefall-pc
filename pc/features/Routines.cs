@@ -91,7 +91,7 @@ partial class Desktop {
             // Only the task the run check matched: a declined or refused run leaves routineRun set.
             if(routineRun==null || FindRoutine(plan.Task)!=routineRun)return null;
             int n=routineRun.Steps.Length;
-            return "Routine "+routineRun.Name+": "+(n==1?"1 saved step":n+" saved steps")+". Freefall checks each control again before it acts and stops at the first one that changed.";
+            return "Routine "+routineRun.Name+": "+(n==1?"1 saved step":n+" saved steps")+". Jump Master checks each control again before it acts and stops at the first one that changed.";
         });
 
         AddSettingsSection("Routines",660,delegate{

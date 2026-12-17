@@ -340,8 +340,8 @@ def test_default_feed_is_this_repository_and_ignores_the_environment(monkeypatch
         monkeypatch.setenv(name, "http://127.0.0.1:4000")
     f = update.default_feed()
     assert f == Feed() and f.keys_file is None
-    assert update.FEED_REPO == "nadkilani/freefall-pc"
-    assert f.releases_api == "https://api.github.com/repos/nadkilani/freefall-pc/releases?per_page=20"
+    assert update.FEED_REPO == "nadkilani/jump-master"
+    assert f.releases_api == "https://api.github.com/repos/nadkilani/jump-master/releases?per_page=20"
     assert not hasattr(update, "TEST_FEED_ENV") and not hasattr(update, "TEST_KEYS_ENV")
 
 

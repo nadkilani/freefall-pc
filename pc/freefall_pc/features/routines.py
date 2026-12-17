@@ -46,7 +46,7 @@ def check_routine(value, req):
     except (ValueError, TypeError, KeyError) as exc:
         raise ValueError("This routine could not be read. Save it again.") from exc
     if any(step.action == "plan" for step in routine.steps):
-        raise ValueError("This routine has a step Freefall cannot repeat. Save it again.")
+        raise ValueError("This routine has a step Jump Master cannot repeat. Save it again.")
     if req.get("mode") not in ("background", "dry-run"):
         raise ValueError("Run a routine in Background or as a dry run.")
     if req.get("vendor") == "fake" or not req.get("app"):
@@ -107,7 +107,7 @@ def readable(step):
         return " ".join(filter(None, ["Go to", role, label]))
     if step["action"] == "type":
         return " ".join(filter(None, ["Type word", str(step.get("word")), "of the task into", role, label]))
-    return "A step Freefall cannot repeat"
+    return "A step Jump Master cannot repeat"
 
 
 @hooks.on_brain_message("task.updated")

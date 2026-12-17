@@ -52,7 +52,7 @@ static class Program {
         for(int i=1;i<=3;i++)r.Start("r-"+i,1);
         Expect(r.Warning()==null,"no warning with 2 of 5 left: "+r.Warning());
         r.Start("r-4",1);
-        Expect(r.Warning()=="Freefall pauses after 1 more model request.",r.Warning()??"null");
+        Expect(r.Warning()=="Jump Master pauses after 1 more model request.",r.Warning()??"null");
         Expect(r.Check()==null,"not paused with 1 left");
         r.Start("r-5",1);
         Expect(r.Check()=="requests" && r.Budget()["requests"].Equals(0),"paused at the limit");
@@ -70,7 +70,7 @@ static class Program {
         t.ActiveSeconds=50;
         Expect(t.Warning()==null,"no warning at 50 s of 2 minutes");
         t.ActiveSeconds=61;
-        Expect(t.Warning()=="Freefall pauses in 0:59 of use.",t.Warning()??"null");
+        Expect(t.Warning()=="Jump Master pauses in 0:59 of use.",t.Warning()??"null");
         Expect(t.Budget()["seconds"].Equals(59.0) && t.Budget()["requests"]==null,"seconds left in the budget");
         t.ActiveSeconds=120;
         Expect(t.Check()=="time" && t.PauseText()=="Paused at your limit of 2 minutes in use.",t.PauseText());

@@ -9,11 +9,11 @@ using System.Windows.Input;
 using System.Windows.Threading;
 
 // A clarifying question keeps the task open (issue 8). The worker
-// (pc/freefall_pc/features/question.py) sends `question` when Freefall needs a
-// detail; the question itself is Freefall's reply, shown as a reply row in the Say
+// (pc/freefall_pc/features/question.py) sends `question` when Jump Master needs a
+// detail; the question itself is Jump Master's reply, shown as a reply row in the Say
 // type and in the companion, and read aloud when that is on. This block says the
 // task is waiting, keeps the goal in view, shows the time to answer and takes the
-// answer: typed here, or the next request after "Freefall" in a hands-free session
+// answer: typed here, or the next request after "Jump Master" in a hands-free session
 // (HandsFree.cs liveAnswer).
 // The answer goes back on the worker's stdin as text for the same task and the
 // same approval. It approves nothing: sensitive steps still get their own review.
@@ -91,7 +91,7 @@ partial class Desktop {
         ShowQuestion(true);
         questionClock.Start();
         SetState("question","Waiting for your answer",StateBusy+50);
-        // Hands-free (HandsFree.cs, Hear): the next request after "Freefall" is the answer.
+        // Hands-free (HandsFree.cs, Hear): the next request after "Jump Master" is the answer.
         liveAnswer=questionVoice;
         if(Floating){Expand(true);if(answerBar!=null)answerBar.Focus();}
         else answerBox.Focus();

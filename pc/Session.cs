@@ -115,7 +115,7 @@ partial class Desktop {
         stack.Children.Add(buttons);w.Content=stack;
         w.Loaded+=delegate{
             if(takesFocus)no.Focus();
-            // Beside the app, or beside Freefall's own window when it cannot be (pc/features/ReviewFallback.cs).
+            // Beside the app, or beside Jump Master's own window when it cannot be (pc/features/ReviewFallback.cs).
             PlaceReview(w,region,why,scope);
         };
         w.PreviewKeyDown+=(s,e)=>{if(e.Key==System.Windows.Input.Key.Escape){e.Handled=true;Decide(false);}};

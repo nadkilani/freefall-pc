@@ -67,7 +67,7 @@ partial class Desktop {
             if(speechDownloading)return "Wait for the speech model to finish downloading, or choose Windows speech.";
             string state=SpeechState();
             if(state=="ready" || (state=="checking" && cfg.OfflineSpeech))return null;
-            if(state=="checking")return "Freefall is still checking offline speech on this PC. Save again in a moment.";
+            if(state=="checking")return "Jump Master is still checking offline speech on this PC. Save again in a moment.";
             if(state=="unavailable")return "Offline speech is not available on this PC. Choose Windows speech.";
             return "Download the offline speech model, or choose Windows speech.";
         });
@@ -89,7 +89,7 @@ partial class Desktop {
     bool StartSpeechHelper(){
         if(speechHelper!=null)return true;
         string python=Path.Combine(Root,"runtime","python.exe");
-        if(!File.Exists(python)){speechProblem="The runtime folder is missing. Reinstall Freefall PC.";return false;}
+        if(!File.Exists(python)){speechProblem="The runtime folder is missing. Reinstall Jump Master.";return false;}
         var start=new ProcessStartInfo(python,"-I -B -m freefall_pc.features.offline_speech --models \""+SpeechModels()+"\""){
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.Combine(Root,"runtime"),
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8};

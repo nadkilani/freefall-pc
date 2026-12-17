@@ -1,4 +1,4 @@
-"""Routines as Freefall PC uses them (#41): Windows control roles, one press
+"""Routines as Jump Master uses them (#41): Windows control roles, one press
 per step, a stop (not a planner hand-off) when a control changed, no routine
 from a task that typed into a password field, and replays that stop cleanly."""
 

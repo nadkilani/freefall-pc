@@ -1,4 +1,4 @@
-"""Check a built Freefall PC worker with developer Python and psutil on Windows."""
+"""Check a built Jump Master worker with developer Python and psutil on Windows."""
 import argparse
 import json
 import os
@@ -74,7 +74,7 @@ def exercise(runtime, case, **changes):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("stage", type=Path, help="Folder containing FreefallPC.exe")
+    parser.add_argument("stage", type=Path, help="Folder containing JumpMaster.exe")
     runtime = parser.parse_args().stage.resolve() / "runtime"
     exercise(runtime, "normal")
     exercise(runtime, "no-consent", vendor="lmstudio", approved=False)

@@ -1,11 +1,11 @@
-# Freefall PC: how it fits together and how to add a feature
+# Jump Master: how it fits together and how to add a feature
 
 For engineers adding features. The user guide is [README.md](README.md); release gates are in [PLAN.md](../PLAN.md).
 
 ## Processes
 
 ```
-FreefallPC.exe (WPF, pc/*.cs)            one per user session
+JumpMaster.exe (WPF, pc/*.cs)            one per user session
   │ stdin: request line, then control lines {"op": ...}
   │ stdout: event lines {"kind": ..., "text": ...}       (stderr: diagnostics, never shown)
   ▼
@@ -49,7 +49,7 @@ Add a row when you add an op or a kind.
 | worker to UI | `setup_ping` | `text`, `ok` | The answer of Test model connection (request field `setup_ping`); the worker then stops before the client starts | setup_check |
 | worker to UI | `task_report` | `report`, `detailed`, `steps`, `screen_ms`, `model_ms`, `app_ms` | Once per finished or failed task, before `done`: the report text in two renderings and timing medians (null when not measured) | task_report |
 | worker to UI | `review` (added) | `destination` | Where the step goes ("To · sam@example.com"), or null; `region` is null when the app is minimized, off screen or on another display (the UI then shows the review by its own window) | review (issue 1) |
-| worker to UI | `question` | `text`, `id`, `task`, `seconds` | Freefall asked a clarifying question; the task stays open. `id` is a single-use token | question (issue 8) |
+| worker to UI | `question` | `text`, `id`, `task`, `seconds` | Jump Master asked a clarifying question; the task stays open. `id` is a single-use token | question (issue 8) |
 | UI to worker | `answer` | `id`, `text` | The answer (1 to 500 characters) to the open question: text for the same task, never an approval. Unknown, repeated and late answers are ignored | question (issue 8) |
 | worker to UI | `question_end` | `id`, `text`, `answered` | The question closed: answered, or `text` says why (no answer in time) | question (issue 8) |
 | UI to worker | `correct` | `id` (1 to 64 characters), `text` | Change the running task: steps not yet run are held at once, the old plan's late replies and results are dropped by command id, and the brain continues with the goal, every change and what ran. Text only: never an approval, another app, mode or sharing | correction (issue 7) |
@@ -254,7 +254,7 @@ Harness helpers (`harness.py`):
 | `w.commands()`, `w.results()`, `w.trace(direction, type)` | What the brain sent the client, what the client answered, every message both ways |
 | `w.ended()` | Outcome and the names of `FREEFALL_*` and key variables left in the worker |
 
-A Python feature test usually looks like `test_a_test_feature_sees_both_directions` in test_worker.py. A C# feature adds `Check_<Name>()`; the Windows CI runs it in `FreefallPC.exe --check` (pc/SelfTest.cs) after the home, settings, companion, approval, demo and stop checks, which run in the dark and the light palette. Each state is saved as `<look>-<palette>-<state>.png` (states: `home-idle`, `home-running`, `home-done`, `settings-top`, `settings-end`, `companion`, `approval`), and check.log gets the visible word count of each. CI renders looks A, B and C (`verify.ps1 -Look B`) and uploads them in `shots/`: that is how a look is reviewed.
+A Python feature test usually looks like `test_a_test_feature_sees_both_directions` in test_worker.py. A C# feature adds `Check_<Name>()`; the Windows CI runs it in `JumpMaster.exe --check` (pc/SelfTest.cs) after the home, settings, companion, approval, demo and stop checks, which run in the dark and the light palette. Each state is saved as `<look>-<palette>-<state>.png` (states: `home-idle`, `home-running`, `home-done`, `settings-top`, `settings-end`, `companion`, `approval`), and check.log gets the visible word count of each. CI renders looks A, B and C (`verify.ps1 -Look B`) and uploads them in `shots/`: that is how a look is reviewed.
 
 ## C# 5 only
 
@@ -273,7 +273,7 @@ Many features are built in parallel and merged. To keep merges clean:
 
 pc/DESIGN.md decides the look and the words; this is how the code applies it. Feature code never writes a colour, font, font size, spacing value, radius or shadow.
 
-- **Tokens** (`pc/Theme.cs`). Eight colours, named by job: `Ground`, `Raised`, `Line`, `Ink`, `InkSoft`, `InkFaint`, `Signal`, `OnSignal` (names in `Token`). One palette at a time for every window, `Theme.Current`: dark or light from the Windows app theme setting (`Theme.Startup`), switched live with `Theme.Use("dark"|"light")`. Code paints with resource references, `Ui.Paint(element, property, Token.InkSoft)`, never with a brush object, so a palette switch reaches every control; Main.xaml uses `{DynamicResource Ink}`. Type: `Theme.SayLarge`, `Say` (serif: what Freefall tells you), `Body`, `BodyStrong`, `Small`, `Figure` (tabular). Spacing `S1`=4, `S2`=8, `S3`=12, `S4`=16, `S6`=24, `S8`=32; radii `RadiusControl` (4) and `RadiusSurface` (8); duration `Motion` (120 ms). Named layout values (`RowPad`, `After`, `Above`, ...) are built from the scale. `Theme.TextOn` lists every text colour and its background; tests hold them to 4.5 to 1.
+- **Tokens** (`pc/Theme.cs`). Eight colours, named by job: `Ground`, `Raised`, `Line`, `Ink`, `InkSoft`, `InkFaint`, `Signal`, `OnSignal` (names in `Token`). One palette at a time for every window, `Theme.Current`: dark or light from the Windows app theme setting (`Theme.Startup`), switched live with `Theme.Use("dark"|"light")`. Code paints with resource references, `Ui.Paint(element, property, Token.InkSoft)`, never with a brush object, so a palette switch reaches every control; Main.xaml uses `{DynamicResource Ink}`. Type: `Theme.SayLarge`, `Say` (serif: what Jump Master tells you), `Body`, `BodyStrong`, `Small`, `Figure` (tabular). Spacing `S1`=4, `S2`=8, `S3`=12, `S4`=16, `S6`=24, `S8`=32; radii `RadiusControl` (4) and `RadiusSurface` (8); duration `Motion` (120 ms). Named layout values (`RowPad`, `After`, `Above`, ...) are built from the scale. `Theme.TextOn` lists every text colour and its background; tests hold them to 4.5 to 1.
 - **Looks.** `FREEFALL_PC_LOOK=A|B|C` (read once at startup; a design-review switch, not a setting) picks A Checklist (default), B Margin note or C Windows native. A look changes token values only: `LookB` and `LookC` in Theme.cs override `LookA`.
 - **Styles** for Button, TextBox, PasswordBox, CheckBox, ComboBox, ContextMenu, MenuItem, ToolTip, ScrollBar and the focus ring (`Focus`) are in Main.xaml and are copied to the application resources at startup, so every window uses them.
 - **Kit** (`pc/Ui.cs`): `Ui.Primary` (ink fill), `Ui.Secondary` (bordered), `Ui.Plain`, `Ui.Glyph`, `Ui.Role(button, role)` for buttons declared in XAML or that change role (`RoleLive` is Stop in the signal colour), `Ui.TextField`, `Ui.TextArea`, `Ui.SecretField`, `Ui.Toggle`, `Ui.Choice`, `Ui.Field` (label, control, note), `Ui.Section` and `Ui.Rows` (ruled rows, no box), `Ui.Card`, `Ui.Row` (activity: label, text, optional figure; planned steps in `InkSoft`), `Ui.FactLine`, `Ui.Facts`, `Ui.Note`, `Ui.Text`, `Ui.FieldLabel`.

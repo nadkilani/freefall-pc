@@ -42,7 +42,7 @@ static class Program {
 
     static void Quoting(){
         Same(FullAccessRules.Quote("plain"),"plain","no quotes when none are needed");
-        Same(FullAccessRules.Quote(@"C:\Program Files\Jump Master\FreefallPC.exe"),"\"C:\\Program Files\\Jump Master\\FreefallPC.exe\"","a path with spaces");
+        Same(FullAccessRules.Quote(@"C:\Program Files\Jump Master\JumpMaster.exe"),"\"C:\\Program Files\\Jump Master\\JumpMaster.exe\"","a path with spaces");
         Same(FullAccessRules.Quote(@"C:\A B\"),"\"C:\\A B\\\\\"","a trailing backslash is doubled before the closing quote");
         Same(FullAccessRules.Quote(""),"\"\"","an empty argument");
         Same(FullAccessRules.Quote("say \"hi\""),"\"say \\\"hi\\\"\"","inner quotes");
@@ -79,12 +79,12 @@ static class Program {
 
     static void Definition(){
         string sid="S-1-5-21-1-2-3-1001";
-        string exe=@"C:\Users\Ann & Lee\AppData\Local\Freefall PC\FreefallPC.exe";
+        string exe=@"C:\Users\Ann & Lee\AppData\Local\Jump Master\JumpMaster.exe";
         string open=FullAccessRules.TaskXml(exe,sid,false), tray=FullAccessRules.TaskXml(exe,sid,true);
         foreach(var want in new[]{"<UserId>"+sid+"</UserId>","<RunLevel>HighestAvailable</RunLevel>","<LogonType>InteractiveToken</LogonType>",
                 "<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>","<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>","<Priority>4</Priority>",
                 "<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>","<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>",
-                "Ann &amp; Lee","<WorkingDirectory>C:\\Users\\Ann &amp; Lee\\AppData\\Local\\Freefall PC</WorkingDirectory>"})
+                "Ann &amp; Lee","<WorkingDirectory>C:\\Users\\Ann &amp; Lee\\AppData\\Local\\Jump Master</WorkingDirectory>"})
             Expect(open.Contains(want),"task definition has "+want);
         Expect(!open.Contains("<Arguments>") && tray.Contains("<Arguments>--tray</Arguments>"),"only the tray task starts in the tray");
         Expect(!open.Contains("Trigger"),"the task runs on demand only");
@@ -107,7 +107,7 @@ static class Program {
         var upper=FullAccessRules.ParseTask(head+"<Settings>\r\n    <Enabled> False </Enabled>\r\n</Settings></Task>");
         Expect(upper.Exists && !upper.Enabled,"Enabled is read in any case and spacing");
 
-        string exe=@"C:\Users\Ann\AppData\Local\Freefall PC\FreefallPC.exe", note;
+        string exe=@"C:\Users\Ann\AppData\Local\Jump Master\JumpMaster.exe", note;
         var good=new AdminTask{Exists=true,Enabled=true,Command=exe};
         Expect(FullAccessRules.Plan(exe,exe,true,good,out note)==StartPlan.RunTask && note==null,"set up: hand over to the task");
         Expect(FullAccessRules.Plan(exe,exe.ToUpperInvariant(),true,good,out note)==StartPlan.RunTask,"paths compare without case");
@@ -117,7 +117,7 @@ static class Program {
         string old=@"C:\Users\Ann\AppData\Local\Freefall PC 0.4\FreefallPC.exe";
         Expect(FullAccessRules.Plan(exe,old,false,good,out note)==StartPlan.Repair,"the copy moved: register this one again");
         Expect(FullAccessRules.Plan(exe,old,true,good,out note)==StartPlan.Normal && note.Contains(@"C:\Users\Ann\AppData\Local\Freefall PC 0.4"),"another copy is set up: normal start, names it");
-        Expect(FullAccessRules.Plan(@"D:\Portable\Jump Master\FreefallPC.exe",exe,true,good,out note)==StartPlan.Normal,"a portable copy next to the installed one starts normally");
+        Expect(FullAccessRules.Plan(@"D:\Portable\Jump Master\JumpMaster.exe",exe,true,good,out note)==StartPlan.Normal,"a portable copy next to the installed one starts normally");
         Expect(FullAccessRules.CanElevate(true,1) && FullAccessRules.CanElevate(false,3) && !FullAccessRules.CanElevate(false,1) && !FullAccessRules.CanElevate(false,0),"who can run as administrator");
         Expect(FullAccessRules.MicrophoneAllowed(null,null,null),"no consent values: allowed");
         Expect(FullAccessRules.MicrophoneAllowed("Allow","Allow","Allow"),"all allowed");

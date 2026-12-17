@@ -195,7 +195,7 @@ partial class Desktop {
         }
         var first=await Task.WhenAny(read,Task.Delay(Theme.SecureWait));
         if(!screenMarks.Contains(m))return;
-        if(first!=read || read.IsFaulted || read.IsCanceled){RemoveMark(m,"Freefall could not check the app for password fields");return;}
+        if(first!=read || read.IsFaulted || read.IsCanceled){RemoveMark(m,"Jump Master could not check the app for password fields");return;}
         var now=Overlay.Rect(m.Hwnd);
         var here=MarkGeometry.Follow(m.At,m.Window,m.Scale,now,MonitorMap.ScaleAt(MonitorsNow(),now));
         if(here==null || read.Result.Any(r=>r.Intersects(here) || here.W==0 && r.Contains(here.X,here.Y))){RemoveMark(m,null);return;}
@@ -209,7 +209,7 @@ partial class Desktop {
         var canvas=new Canvas{IsHitTestVisible=false};
         var view=new Window{WindowStyle=WindowStyle.None,AllowsTransparency=true,Background=Brushes.Transparent,
             ShowInTaskbar=false,Topmost=true,ShowActivated=false,Focusable=false,ResizeMode=ResizeMode.NoResize,
-            IsHitTestVisible=false,Content=canvas,Title="Freefall mark"};
+            IsHitTestVisible=false,Content=canvas,Title="Jump Master mark"};
         view.SetResourceReference(Window.FontFamilyProperty,"FontSans");
         view.SourceInitialized+=delegate{Overlay.Seal(view,true);};
         m.View=view;m.Canvas=canvas;

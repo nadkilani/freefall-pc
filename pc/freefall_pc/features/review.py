@@ -106,7 +106,7 @@ def destination(elements, summary=""):
 
 def _region(frame):
     """The app's screen region for placing the review beside it, or None (then the UI
-    shows the review by Freefall's own window): only frames of display 1 are in
+    shows the review by Jump Master's own window): only frames of display 1 are in
     desktop pixels."""
     if not isinstance(frame, dict) or frame.get("display", 1) != 1:
         return None
@@ -166,7 +166,7 @@ async def review(ctx, event):
             unreadable = True
         session.resolve(key, approved)
         if unreadable:
-            ctx.emit("error", "Freefall could not read the app to show this step for review, so the step was declined.")
+            ctx.emit("error", "Jump Master could not read the app to show this step for review, so the step was declined.")
         elif not approved:
             ctx.emit("error", "Review cancelled or expired. The action was declined.")
         return hooks.DROP

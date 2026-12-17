@@ -10,7 +10,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 
-// Pinned answers (#13): the person pins Freefall's last answer as a card beside
+// Pinned answers (#13): the person pins Jump Master's last answer as a card beside
 // the shared app, and can pin more, so two summaries sit next to their sources.
 // A card is plain text in the Say type, kept in memory only, left out of every
 // capture (so the model never reads it back), never takes focus, and takes

@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows.Controls;
 
-// Action pace (#14): how fast Freefall's own clicks and typing go out, apart from
+// Action pace (#14): how fast Jump Master's own clicks and typing go out, apart from
 // how fast the model thinks. Normal is today's timing. Slow pauses about a second
 // before each step and types a character at a time, so a person can learn a
 // workflow by watching it. It reaches the worker as request field "pace"

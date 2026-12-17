@@ -3,7 +3,7 @@
 The native client blacks out password fields in every frame before it is
 encoded, where the app exposes them through UI Automation. It cannot
 recognise a secret in an app that does not, so the person can also list apps
-Freefall never shares (pc/features/HiddenApps.cs). The UI sends that list in
+Jump Master never shares (pc/features/HiddenApps.cs). The UI sends that list in
 the request field `exclude_apps`:
 
     ["1password", "bitwarden", "keepass"]
@@ -46,7 +46,7 @@ def check_list(value, req):
         seen.add(app_key(name))
     bound = req.get("app") or ""
     if bound and app_key(bound) in seen:
-        raise ValueError("This app is on your list of apps Freefall never shares. Remove it in Settings to share it.")
+        raise ValueError("This app is on your list of apps Jump Master never shares. Remove it in Settings to share it.")
 
 
 hooks.request_field("exclude_apps", validate=check_list)
