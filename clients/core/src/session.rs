@@ -53,6 +53,13 @@ pub type UserMonitor = Box<dyn FnMut() -> Vec<UserEvent>>;
 // model saw, and a thinking model can take longer than 16 s, so keep a
 // minute's worth like the macOS app (64). A mapping is a few numbers.
 const KEEP_FRAMES: usize = 64;
+/// How long after a command ran before `client.state` goes out again. The
+/// brain only trusts a focus report that arrives this long after a line that
+/// may have moved focus (its FOCUS_REPORT_LAG_S), and the app needs the time
+/// to move focus anyway.
+pub const STATE_LAG: Duration = Duration::from_millis(1200);
+/// The pointer is compared this coarsely, to keep traffic low (as on macOS).
+const POINTER_STEP: f64 = 50.0;
 const KEEP_TABLES: usize = 8;
 /// Captures in a row the OS failed (the display went away, the grab failed)
 /// before the run ends with the reason. A failed capture sends the brain
@@ -118,6 +125,12 @@ pub struct Client<T: Transport> {
     /// brain messages and before every command, so takeover and Esc twice
     /// fire while a batch runs.
     monitor: Option<UserMonitor>,
+    /// The last command that ran, and when: `ax_focus.after_cmd`.
+    last_ran: Option<(String, Instant)>,
+    /// The last `client.state` sent, its pointer rounded to POINTER_STEP.
+    last_state: Option<ClientState>,
+    /// See [`STATE_LAG`]; tests shorten it.
+    pub state_lag: Duration,
     /// Local-only notes (never sent to the brain or a model).
     pub log: Vec<String>,
     /// Local hints for the terminal. Drained after each pump.
@@ -152,6 +165,9 @@ impl<T: Transport> Client<T> {
             finished: Vec::new(),
             stopped: false,
             monitor: None,
+            last_ran: None,
+            last_state: None,
+            state_lag: STATE_LAG,
             log: Vec::new(),
             ink_hints: Vec::new(),
             said: Vec::new(),
@@ -381,7 +397,11 @@ impl<T: Transport> Client<T> {
         let timeout = self.wake.map_or(timeout, |t| timeout.min(left(t)));
         let text = match self.t.recv(timeout)? {
             // Only when nothing has arrived: a stop already sent comes first.
-            None => return self.run_queue().map(|_| None),
+            None => {
+                self.run_queue()?;
+                self.publish_state()?;
+                return Ok(None);
+            }
             Some(Incoming::Binary(_)) => return Ok(None), // agent voice: not in this skeleton
             Some(Incoming::Closed) => return Err("brain closed the session".into()),
             Some(Incoming::Text(t)) => t,
@@ -480,6 +500,7 @@ impl<T: Transport> Client<T> {
                 self.wake = None;
             }
             let result = self.execute(&c);
+            self.last_ran = Some((c.cmd_id.clone(), Instant::now()));
             self.finished.push(result);
             self.queue.pop_front();
         }
@@ -759,7 +780,24 @@ impl<T: Transport> Client<T> {
         };
         self.send(ev::INPUT_NACK, &nack)?;
         self.send_results()?;
+        self.report_released()?;
         Ok(d)
+    }
+
+    /// Right after Esc twice or a takeover let go of what the agent held:
+    /// `client.state` with what is still down (nothing), so the brain stops
+    /// counting released keys as held. It carries no focus: the brain asks
+    /// before Space or Return until a fresh report names one.
+    fn report_released(&mut self) -> Result<(), String> {
+        if self.session.is_none() {
+            return Ok(());
+        }
+        let Some(pointer) = self.b.input.pointer() else {
+            return Ok(());
+        };
+        let state = self.state(self.b.input.held(), pointer, self.b.probe.frontmost(), None);
+        self.last_state = None;
+        self.send(ev::CLIENT_STATE, &state)
     }
 
     /// `client.state` with the pointer and held keys. `frontmost` is the
@@ -770,12 +808,71 @@ impl<T: Transport> Client<T> {
         pointer: Point,
         frontmost: Option<TargetBinding>,
     ) -> Result<(), String> {
-        let state = ClientState {
+        let state = self.state(held, pointer, frontmost, None);
+        self.send(ev::CLIENT_STATE, &state)
+    }
+
+    fn state(
+        &self,
+        held: Vec<String>,
+        pointer: Point,
+        frontmost: Option<TargetBinding>,
+        ax_focus: Option<AxFocus>,
+    ) -> ClientState {
+        ClientState {
             held,
             frontmost_app: privacy::frontmost_for_wire(frontmost, &self.cfg.scope),
             pointer,
+            ax_focus,
             drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
+        }
+    }
+
+    /// Send `client.state` when it changed: held keys, the pointer, whether
+    /// the target is in front and, in Private mode, the focused element of
+    /// the bound target (what Space or Return would press, for the brain's
+    /// safety gate). Without a bound target no app's focus is read, as for
+    /// element tables.
+    ///
+    /// Nothing goes out while commands are queued, for [`STATE_LAG`] after
+    /// the last one ran, or from a backend that cannot tell where the
+    /// pointer is. A report without `ax_focus` tells the brain nothing is
+    /// focused, so the brain asks before Space or Return as it does today.
+    pub fn publish_state(&mut self) -> Result<(), String> {
+        if self.session.is_none() || self.stopped || !self.queue.is_empty() {
+            return Ok(());
+        }
+        if self
+            .last_ran
+            .as_ref()
+            .is_some_and(|(_, at)| at.elapsed() < self.state_lag)
+        {
+            return Ok(());
+        }
+        let Some(pointer) = self.b.input.pointer() else {
+            return Ok(());
         };
+        let after_cmd = self.last_ran.as_ref().map(|(id, _)| id.clone());
+        let ax_focus = self
+            .binding()
+            .and_then(|target| self.b.ax.focus(target))
+            .filter(|f| !f.role.is_empty())
+            .map(|f| AxFocus {
+                role: f.role,
+                title: f.title,
+                context: (!f.context.trim().is_empty()).then_some(f.context),
+                after_cmd,
+            });
+        let state = self.state(self.b.input.held(), pointer, self.b.probe.frontmost(), ax_focus);
+        let mut coarse = state.clone();
+        coarse.pointer = Point {
+            x: (pointer.x / POINTER_STEP).round() * POINTER_STEP,
+            y: (pointer.y / POINTER_STEP).round() * POINTER_STEP,
+        };
+        if self.last_state.as_ref() == Some(&coarse) {
+            return Ok(());
+        }
+        self.last_state = Some(coarse);
         self.send(ev::CLIENT_STATE, &state)
     }
 

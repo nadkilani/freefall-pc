@@ -312,6 +312,113 @@ fn private_background_session_types_and_presses_through_ui_automation() {
     assert!(frames.borrow().iter().all(|(o, _, _)| *o == Some(target)));
 }
 
+/// `client.state` `ax_focus` end to end: with the fixture's Name field
+/// focused, a Private Background session reports that focus, so a raw
+/// `type "hello world"` (a Space reaches whatever has focus) runs without a
+/// confirmation and arrives in the field. Before the client reported focus,
+/// the gate asked ("the focused element is unknown") and the task waited.
+#[test]
+fn background_typing_with_a_space_runs_once_the_focused_field_is_reported() {
+    if !enabled() {
+        return;
+    }
+    let script = repo().join(".scratch").join("windows-e2e-focus-script.txt");
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, "done \"nothing yet\"\n").unwrap();
+    let (_brain, url) = brain(&script);
+    win::init().unwrap();
+    let fx = fixture();
+    let target = TargetBinding {
+        pid: fx.pid,
+        start_time: win::probe::start_time(fx.pid).expect("fixture start time"),
+    };
+    // Put the focus in the Name field as drive mode would (SetFocus), and
+    // wait until UI Automation reports it there.
+    {
+        let mut d = win::backends(Some(target), false).unwrap();
+        let bounds = d.capture.display_bounds(1).unwrap();
+        let frame = [bounds[2] as u32, bounds[3] as u32];
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let field = loop {
+            let tree = d.ax.tree(target, bounds, frame).unwrap();
+            let (table, _) = privacy::element_table(&tree, target, frame);
+            if let Some(f) = table.into_iter().find(|e| e.role == "field") {
+                break f;
+            }
+            assert!(Instant::now() < deadline, "the fixture's text field never showed");
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        d.ax.act(target, &field, &AxAction::Focus).unwrap();
+        while !d.ax.focus(target).is_some_and(|f| f.role == "field") {
+            assert!(Instant::now() < deadline, "focus never reached the field");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    let mut b = win::backends(Some(target), true).unwrap();
+    let trees = Rc::new(RefCell::new(Vec::new()));
+    let frames = Rc::new(RefCell::new(Vec::new()));
+    b.ax = Box::new(RecordingAx {
+        inner: b.ax,
+        trees: trees.clone(),
+        reads: Rc::new(RefCell::new(Vec::new())),
+    });
+    b.capture = Box::new(RecordingCapture {
+        inner: b.capture,
+        frames: frames.clone(),
+    });
+    let mut cfg = ClientConfig::new(CLIENT_NAME);
+    cfg.mode = Mode::Background;
+    cfg.scope = CaptureScope::Private {
+        display: 1,
+        binding: target,
+        name: "freefall-fixture".into(),
+    };
+    let t = WsTransport::connect(&url, Duration::from_secs(5)).unwrap();
+    let mut c = Client::new(cfg, t, b);
+    c.start(Duration::from_secs(10)).unwrap();
+    assert!(c.capture_once().unwrap(), "first Private-mode frame: {:?}", c.log);
+    let (_, w, h) = *frames.borrow().last().unwrap();
+    let tree = trees.borrow().last().unwrap().clone();
+    let (table, _) = privacy::element_table(&tree, target, [w, h]);
+    let button = table
+        .iter()
+        .find(|e| e.title.as_deref() == Some("Press me"))
+        .unwrap_or_else(|| panic!("no button in {table:?}"));
+    // Idle pumps send client.state with the focused field before the planner runs.
+    let until = Instant::now() + Duration::from_millis(1500);
+    while Instant::now() < until {
+        c.pump(Duration::from_millis(100)).unwrap();
+    }
+    std::fs::write(
+        &script,
+        format!("type \"hello world\"\npress #{}\ndone \"typed\"\n", button.n.unwrap()),
+    )
+    .unwrap();
+    c.send_text("type hello world in the name field and press the button")
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(40);
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "the task did not finish without asking: {:?} {:?}",
+            c.results,
+            c.log
+        );
+        if let Some(BrainEvent::TaskUpdated(t)) = c.pump(Duration::from_millis(100)).unwrap()
+            && t.state == "done"
+        {
+            break;
+        }
+    }
+    assert!(c.results.iter().all(|r| r.ok), "{:?}", c.results);
+    let pressed = fx
+        .out
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the fixture saw no press");
+    assert_eq!(pressed, "pressed name=hello world");
+}
+
 #[test]
 fn an_open_modal_dialog_is_listed_first_and_marked() {
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -546,6 +653,62 @@ fn full_screen_capture_sends_the_primary_display() {
     assert_eq!(&f.jpeg[..2], &[0xFF, 0xD8]);
     assert_eq!(f.owner, None);
     assert!(f.width as f64 <= bounds[2] && f.width <= 1920 && f.height > 0);
+}
+
+/// `client.state` `ax_focus` on a real desktop: the focused element of the
+/// fixture is reported by role and name, and nothing is reported for an app
+/// that does not have the focus.
+#[test]
+fn the_focused_element_of_the_target_is_reported_and_no_other_apps() {
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    let fx = fixture();
+    let target = TargetBinding {
+        pid: fx.pid,
+        start_time: win::probe::start_time(fx.pid).expect("fixture start time"),
+    };
+    let mut b = win::backends(Some(target), false).unwrap();
+    let bounds = b.capture.display_bounds(1).unwrap();
+    let frame = [bounds[2] as u32, bounds[3] as u32];
+    // Focus the fixture's text field through UI Automation, then read it back.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let field = loop {
+        let tree = b.ax.tree(target, bounds, frame).unwrap();
+        let (table, _) = privacy::element_table(&tree, target, frame);
+        if let Some(f) = table.into_iter().find(|e| e.role == "field") {
+            break f;
+        }
+        assert!(Instant::now() < deadline, "the fixture's text field never showed");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    b.ax.act(target, &field, &AxAction::Focus).unwrap();
+    let focus = loop {
+        if let Some(f) = b.ax.focus(target).filter(|f| f.role == "field") {
+            break f;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "focus never reached the field: {:?}",
+            b.ax.focus(target)
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    eprintln!("focus e2e: {focus:?}");
+    assert_eq!(Some(focus.title.clone()), field.title.or(field.label));
+    assert_eq!(focus.context, "");
+    assert!(!focus.title.contains(SECRET) && !focus.context.contains(SECRET));
+    // The pointer and the app in front, as `client.state` sends them.
+    assert!(b.input.pointer().is_some());
+    assert_eq!(b.probe.frontmost(), Some(target));
+    // This test process has no focus: nothing is read for it.
+    let me = std::process::id();
+    let this = TargetBinding {
+        pid: me,
+        start_time: win::probe::start_time(me).unwrap(),
+    };
+    assert_eq!(b.ax.focus(this), None);
 }
 
 #[test]

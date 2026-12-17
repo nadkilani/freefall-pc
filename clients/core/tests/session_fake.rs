@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use freefall_client_core::backend::{AxAction, Input};
+use freefall_client_core::backend::{AxAction, Focus, Input};
 use freefall_client_core::fakes::{self, FakeHandles};
 use freefall_client_core::media;
 use freefall_client_core::plan::PlannedEvent;
@@ -1164,6 +1164,139 @@ fn client_state_never_names_another_app() {
     assert_eq!(brain.expect("client.state")["frontmost_app"], json!("FixtureApp"));
 }
 
+const TICK: Duration = Duration::from_millis(10);
+
+fn focus(role: &str, title: &str, context: &str) -> Option<Focus> {
+    Some(Focus {
+        role: role.into(),
+        title: title.into(),
+        context: context.into(),
+    })
+}
+
+#[test]
+fn a_backend_that_cannot_tell_the_pointer_sends_no_state() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    *h.focus.borrow_mut() = focus("button", "OK", "");
+    c.pump(TICK).unwrap();
+    assert!(brain.idle());
+}
+
+#[test]
+fn an_idle_private_session_reports_the_targets_focus_once_per_change() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    *h.pointer.borrow_mut() = Some(Point { x: 400.0, y: 300.0 });
+    *h.frontmost.borrow_mut() = Some(APP);
+    *h.focus.borrow_mut() = focus("button", "OK", "Delete report 12? This cannot be undone.");
+    c.pump(TICK).unwrap();
+    let state = brain.expect("client.state");
+    assert_eq!(state["frontmost_app"], json!("FixtureApp"));
+    assert_eq!(state["pointer"], json!({"x": 400.0, "y": 300.0}));
+    assert_eq!(
+        state["ax_focus"],
+        json!({"role": "button", "title": "OK", "context": "Delete report 12? This cannot be undone."})
+    );
+    assert_eq!(*h.focus_reads.borrow(), vec![APP]);
+    // Nothing changed, and a pointer that barely moved is not news.
+    *h.pointer.borrow_mut() = Some(Point { x: 410.0, y: 305.0 });
+    c.pump(TICK).unwrap();
+    assert!(brain.idle());
+    // Focus moved to a field with no dialog around it: no `context` key.
+    *h.focus.borrow_mut() = focus("field", "Name", " ");
+    c.pump(TICK).unwrap();
+    assert_eq!(
+        brain.expect("client.state")["ax_focus"],
+        json!({"role": "field", "title": "Name"})
+    );
+    // Nothing of the target has focus any more: the report says so.
+    *h.focus.borrow_mut() = None;
+    c.pump(TICK).unwrap();
+    assert!(brain.expect("client.state").get("ax_focus").is_none());
+}
+
+#[test]
+fn a_full_screen_session_reads_no_apps_focus() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, false);
+    *h.pointer.borrow_mut() = Some(Point { x: 1.0, y: 2.0 });
+    *h.frontmost.borrow_mut() = Some(APP);
+    *h.focus.borrow_mut() = focus("button", "Send", "");
+    c.pump(TICK).unwrap();
+    let state = brain.expect("client.state");
+    assert!(state.get("ax_focus").is_none(), "{state}");
+    assert_eq!(state["frontmost_app"], Value::Null);
+    assert!(h.focus_reads.borrow().is_empty());
+}
+
+#[test]
+fn focus_is_reported_only_some_time_after_the_last_command_and_names_it() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    c.state_lag = Duration::from_millis(150);
+    *h.pointer.borrow_mut() = Some(Point { x: 1.0, y: 2.0 });
+    *h.focus.borrow_mut() = focus("field", "Search", "");
+    let r = command(&mut brain, &mut c, json!([{"cmd_id": "c_7", "line": "press tab"}]));
+    assert_eq!(r[0]["cmd_id"], json!("c_7"));
+    // Too soon: the app may not have moved focus yet, and the brain would
+    // not trust a report this close to the command.
+    c.pump(TICK).unwrap();
+    assert!(brain.idle());
+    std::thread::sleep(Duration::from_millis(160));
+    c.pump(TICK).unwrap();
+    assert_eq!(
+        brain.expect("client.state")["ax_focus"],
+        json!({"role": "field", "title": "Search", "after_cmd": "c_7"})
+    );
+}
+
+#[test]
+fn the_reported_held_keys_are_cleared_by_takeover_esc_twice_and_release_all() {
+    let held = |brain: &mut Brain| brain.expect("client.state")["held"].clone();
+    // A takeover lets go, and the next report says nothing is held.
+    let (mut c, mut brain, h) = drive_session();
+    *h.pointer.borrow_mut() = Some(Point { x: 1.0, y: 2.0 });
+    c.state_lag = Duration::ZERO;
+    command(&mut brain, &mut c, json!([cmd("c1", "hold control")]));
+    c.pump(TICK).unwrap();
+    assert_eq!(held(&mut brain), json!(["control"]), "held keys make the gate stricter");
+    c.set_user_monitor(monitor(vec![vec![CLICK]]));
+    assert_eq!(c.poll_user().unwrap(), Decision::Interrupt);
+    assert_eq!(brain.expect("computer.input.nack")["released"], json!(["control"]));
+    let state = brain.expect("client.state");
+    assert_eq!(state["held"], json!([]));
+    assert!(state.get("ax_focus").is_none(), "{state}");
+    // Esc twice: the stop is reported with nothing held.
+    let (mut c, mut brain, h) = drive_session();
+    *h.pointer.borrow_mut() = Some(Point { x: 1.0, y: 2.0 });
+    c.state_lag = Duration::ZERO;
+    command(&mut brain, &mut c, json!([cmd("c1", "hold shift")]));
+    c.pump(TICK).unwrap();
+    assert_eq!(held(&mut brain), json!(["shift"]));
+    c.on_user_event(esc(1.0)).unwrap();
+    brain.expect("computer.input.nack");
+    assert_eq!(held(&mut brain), json!([]));
+    assert_eq!(c.on_user_event(esc(1.3)).unwrap(), Decision::KillAll);
+    assert_eq!(brain.expect("computer.input.nack")["scope"], json!("escape"));
+    assert_eq!(held(&mut brain), json!([]));
+    // The brain's own `release all`: the next report has nothing held.
+    let (mut c, mut brain, h) = drive_session();
+    *h.pointer.borrow_mut() = Some(Point { x: 1.0, y: 2.0 });
+    c.state_lag = Duration::ZERO;
+    command(&mut brain, &mut c, json!([cmd("c1", "hold option")]));
+    c.pump(TICK).unwrap();
+    assert_eq!(held(&mut brain), json!(["option"]));
+    command(&mut brain, &mut c, json!([cmd("c2", "release all")]));
+    c.pump(TICK).unwrap();
+    assert_eq!(held(&mut brain), json!([]));
+}
+
+#[test]
+fn a_focus_without_a_role_is_not_reported() {
+    let (mut c, mut brain, h) = session(Mode::DryRun, true);
+    *h.pointer.borrow_mut() = Some(Point { x: 1.0, y: 2.0 });
+    *h.focus.borrow_mut() = focus("", "OK", "");
+    c.pump(TICK).unwrap();
+    assert!(brain.expect("client.state").get("ax_focus").is_none());
+}
+
 #[test]
 fn a_wait_holds_back_later_commands_and_the_session_stays_responsive() {
     let (mut c, mut brain, _) = session(Mode::DryRun, false);
@@ -1539,6 +1672,8 @@ fn failing_ax_session() -> (
             tree: h.tree.clone(),
             acted: h.acted.clone(),
             reads: h.ax_reads.clone(),
+            focus: h.focus.clone(),
+            focus_reads: h.focus_reads.clone(),
         },
         fails: fails.clone(),
     });
