@@ -20,9 +20,15 @@ using System.Threading;
 
 partial class Desktop {
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
+#if DESKTOP_PREVIEW
+    static readonly bool DesktopPreview=true;
+#else
+    static readonly bool DesktopPreview=false;
+#endif
     // Kept from Freefall PC on purpose: saved settings and keys stay readable after the rename,
     // and the single-instance names below still find a running older build (FullAccess.cs repeats them).
-    static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FreefallPC");
+    static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        DesktopPreview?"JumpMasterDesktopPreview":"FreefallPC");
     static readonly string FileName = Path.Combine(Folder,"settings.dat");
     static readonly string[] Vendors = {"fake","openai","anthropic","gemini","openrouter","ollama","lmstudio","controls","deepseek","vercel","openai-compatible","chatgpt"};
     static readonly string[] Names = {"Offline demo","OpenAI","Anthropic","Google Gemini","OpenRouter","Ollama","LM Studio","Local commands","DeepSeek","Vercel AI Gateway","Custom server","ChatGPT plan (Codex CLI)"};
@@ -51,10 +57,11 @@ partial class Desktop {
         bool test = args.Contains("--check-session") || args.Contains("--check-live") || args.Contains("--check") || args.Contains("--check-voice");
         try {
             int handed;
-            if(!test && FullAccessStart(args,out handed))return handed;
+            if(!test && !DesktopPreview && FullAccessStart(args,out handed))return handed;
             if(!test) {
                 bool first;
                 string suffix=System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+                if(DesktopPreview)suffix+=".DesktopPreview";
                 wake=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\FreefallPC.Open."+suffix);
                 unique=new Mutex(true,@"Local\FreefallPC.Instance."+suffix,out first);
                 if(!first){wake.Set();return 0;}
@@ -118,6 +125,7 @@ partial class Desktop {
         // The window's styles serve every window: the companion, dialogs, menus, tooltips and marks.
         foreach(System.Collections.DictionaryEntry style in win.Resources)Application.Current.Resources[style.Key]=style.Value;
         if(workspaceOnly)return;
+        if(DesktopPreview)win.Title+=" (preview)";
         Bind();
         StyleCore();
         if(!test && File.Exists(FileName)) try {
@@ -166,7 +174,7 @@ partial class Desktop {
         foreach(var problem in initErrors)Add("Issue","A feature could not start. "+problem);
         if(!testing) {
             tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath);
-            tray.Text="Jump Master"; tray.Visible=true;
+            tray.Text=win.Title; tray.Visible=true;
             tray.DoubleClick+=delegate{Restore();};
             var menu=new Forms.ContextMenuStrip();
             menu.Items.Add("Open Jump Master",null,delegate{Restore();});

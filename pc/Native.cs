@@ -56,6 +56,11 @@ partial class Desktop {
         RegisterTalk();
     }
     void RegisterTalk(){
+        if(DesktopPreview){
+            Hotkey.Text="";
+            OpenBar.ToolTip="Open the companion";
+            return;
+        }
         UnregisterHotKey(handle,102);
         hot=new[]{32,86,70,0}[cfg.Shortcut];
         bool ok=false;

@@ -38,6 +38,7 @@ partial class Desktop {
     DispatcherTimer updateTimer;
 
     void Init_Updates(){
+        if(DesktopPreview)return;
         AddSettingsSection("Updates",930,delegate{
             updateFacts=Ui.FactLine();
             updateCheck=Ui.Secondary("Check for updates","Check for updates",delegate{var t=CheckForUpdates(false);});

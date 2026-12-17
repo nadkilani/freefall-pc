@@ -1,5 +1,8 @@
-param([string]$BuildName="JumpMaster",[switch]$WorkspacePreview)
+param([string]$BuildName="JumpMaster",[switch]$WorkspacePreview,[switch]$DesktopPreview)
 $ErrorActionPreference="Stop"
+if($DesktopPreview -and ($WorkspacePreview -or $BuildName -eq "JumpMaster" -or $BuildName -notmatch '^[a-zA-Z0-9_-]+$')){
+    throw "Choose a separate build name for the desktop preview."
+}
 Set-Location (Join-Path $PSScriptRoot "..")
 $fx="C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
 $wpf="$fx\WPF"
@@ -17,7 +20,7 @@ if($WorkspacePreview){
 python pc/bind.py pc/Main.xaml .tools/Bind.cs
 if($LASTEXITCODE){throw "Could not generate bindings"}
 # File properties and the MSI share the release number in pc/VERSION (refs #54).
-$product=if($WorkspacePreview){"Jump Master Preview"}else{"Jump Master"}
+$product=if($WorkspacePreview -or $DesktopPreview){"Jump Master Preview"}else{"Jump Master"}
 $version=(Get-Content pc/VERSION -Raw).Trim()
 if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Expected major.minor.patch in pc/VERSION'}
 Set-Content .tools/Version.cs @"
@@ -50,6 +53,10 @@ if($LASTEXITCODE){throw "Practice build failed"}
 $sources=@(Get-ChildItem pc -Recurse -Filter *.cs | Where-Object { $_.FullName -notlike "*\pc\check\*" -and $_.FullName -notlike "*\pc\Practice.cs" } | ForEach-Object { $_.FullName })
 $flags=@("/define:STANDARD")
 $output="JumpMaster.exe"
+if($DesktopPreview){
+    $flags+=@("/define:DESKTOP_PREVIEW")
+    $output="JumpMasterDesktopPreview.exe"
+}
 if($WorkspacePreview){
     $flags+=@("/define:WORKSPACE_PREVIEW","/main:WorkspacePreview")
     $output="JumpMasterPreview.exe"
