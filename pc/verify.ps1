@@ -53,6 +53,9 @@ if ($Fixture) {
     # A real Live voice session against the real service, timed. It runs only
     # when LIVE_TEST_GEMINI_KEY is set (it says so when skipped) and never fails the build.
     & $runtime -I -B -u pc/live_real_test.py
+    # How long Live takes to start here, cold and on a pre-started worker, with the demo
+    # Live service (no key, no network). It prints a table and never fails the build.
+    & $runtime -I -B -u pc/live_start_bench.py
 }
 $test="$PWD\.tools\verify-$([guid]::NewGuid().ToString('N').Substring(0,6))"
 New-Item -Path $test -ItemType Directory | Out-Null
