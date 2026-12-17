@@ -46,6 +46,12 @@ Settings, **Notes for one app**, keeps up to 5 short lines for each of up to 10 
 
 After a task finishes or fails, the home screen shows how long it took on one line: screen to model, model to first step, and app response ("not known" when nothing measured it). **Save report** shows the report first, then saves one text file where you choose. It lists the steps, problems, mode, model service, model name, versions and the timing of each step. By default it leaves out the task, typed text, key names, labels and window titles; tick the box to include the task and the steps in full. Screenshots are never in it. Nothing is written until you save, and nothing is uploaded. A stopped task has no report.
 
+## Routines
+
+After a Background task in one app finishes, the home screen offers **Save as routine**. It shows the steps first (for example `Press button "Export"`) and a name you can change; nothing is kept until you choose **Save routine**. A routine keeps each step as the kind of control and its name, never screen positions, screenshots, field values or what was typed. A task that typed into a password field or anywhere but a search box, or that needed a step Freefall cannot name, offers no routine. Routines are saved on this PC in `%LOCALAPPDATA%\FreefallPC\routines.dat`, encrypted for your Windows account.
+
+To run one, type `run` and its name ("run weekly report") on the home screen or in the companion. It is a new task: you approve it as usual, and the same step checks, confirmations, Stop and Esc twice apply. It runs only in the app it was saved for, in Background or as a dry run, never in Guide. Before each step Freefall checks the control again on a fresh screen; if one changed or is gone, the routine stops there and says which step, without guessing and without asking a model. Settings, **Routines**, lists them to rename or delete (then **Save settings**).
+
 ## Marks and pinned answers
 
 - In Guide, with pointers on in Settings, a vision model can circle a control, draw a box around an area or number the steps on the app you shared. Marks sit over that app only, follow it when it moves or its display scaling changes, hide while another app is in front and go when it changes size or closes. They never take a click: the app underneath works as usual. Freefall hides them over a password field.

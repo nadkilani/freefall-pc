@@ -1,0 +1,167 @@
+"""Routines on the PC (#41): the worker side. Recording, the offer after a
+finished Background task, and running a saved routine as a new task that the
+brain replays through the same gate. Replay itself (one press per step, a stop
+at a changed control, no routine after a password field) is tested against
+the brain in tests/test_pc_routines.py."""
+import sys
+
+import pytest
+
+from freefall_pc import hooks
+from harness import script_client
+
+hooks.load_features()  # into the real registry, before any test swaps it
+
+from freefall_pc.features import routines  # noqa: E402
+
+APP = dict(vendor="controls", model="controls", app="notepad", identity="4312-1")
+PLAN = dict(request="export the weekly report", target="notepad",
+            steps=[dict(action="press", role="button", label="Export"),
+                   dict(action="press", role="button", label="Save")])
+ROUTINE = dict(name="Weekly report", plan=PLAN)
+
+
+posix = pytest.mark.skipif(sys.platform == "win32", reason="script clients are POSIX")
+
+
+def fake_client(bridge, tmp_path):
+    """The real native client with its fake backends, for a task with a model service."""
+    return script_client(tmp_path, f"os.execv({str(bridge.client)!r}, [{str(bridge.client)!r}] + sys.argv[1:] + ['--fake'])\n")
+
+
+def run_fields(**over):
+    fields = dict(APP, mode="background", task="run Weekly report", routine=ROUTINE)
+    fields.update(over)
+    return fields
+
+
+@posix
+def test_a_background_task_in_one_app_records_and_a_dry_run_does_not(bridge, tmp_path):
+    client = fake_client(bridge, tmp_path)
+    w = bridge.start(task="Click Export", mode="background", client=client, **APP)
+    w.finish()
+    created = w.trace("to_client", "session.created")
+    assert created and created[0]["data"].get("routines") is True, (w.events, w.stderr)
+    w = bridge.start(task="Click Export", mode="dry-run", client=client, **APP)
+    w.finish()
+    assert "routines" not in w.trace("to_client", "session.created")[0]["data"]
+
+
+@posix
+def test_running_a_routine_hands_the_brain_only_that_routine_and_stops_at_a_missing_control(bridge, tmp_path):
+    w = bridge.start(client=fake_client(bridge, tmp_path), **run_fields())
+    w.finish()
+    # routines.set goes to the brain from the worker (not hooked, so not traced);
+    # the brain took it: a routine_only request it did not know would be refused.
+    asked = w.trace("to_brain", "input.text.append")
+    assert asked and asked[0]["data"] == {"text": "run Weekly report", "routine_only": True}
+    # The fake app has no Export button: nothing is guessed, nothing is pressed.
+    assert w.commands() == []
+    problems = w.texts("error")
+    assert any("step 1 of 2 no longer matches" in p and "nothing was done" in p for p in problems), w.events
+    assert "routine_offer" not in w.kinds()
+
+
+@pytest.mark.parametrize("over,words", [
+    (dict(mode="guide"), "Background or as a dry run"),
+    (dict(app="calc"), "saved for notepad"),
+    (dict(task="run something else"), "could not be read"),
+    (dict(task="Click Export"), "could not be read"),
+    (dict(routine=dict(ROUTINE, plan=dict(PLAN, steps=[dict(action="plan")]))), "cannot repeat"),
+    (dict(routine=dict(ROUTINE, plan=dict(PLAN, steps=[dict(action="press", role="button", label="Export", x=4)]))),
+     "could not be read"),
+    (dict(routine=dict(ROUTINE, extra=1)), "could not be read"),
+    (dict(routine="run it"), "could not be read"),
+    (dict(routine=dict(ROUTINE, name="")), "Name the routine"),
+])
+def test_a_routine_request_is_refused_before_anything_starts(bridge, over, words):
+    w = bridge.start(**run_fields(**over))
+    assert w.finish() == 1
+    assert w.kinds() == ["error"] and words in w.texts("error")[0], w.events
+    assert w.trace("to_brain") == []
+
+
+class Ctx:
+    def __init__(self, **req):
+        self.request = dict(APP, mode="background", task="export the weekly report")
+        self.request.update(req)
+        self.state = {}
+        self.stopping = False
+        self.events = []
+        self.sent = []
+
+    def emit(self, kind, text="", **attrs):
+        self.events.append(dict(kind=kind, text=text, **attrs))
+
+    def send_to_brain(self, kind, data):
+        self.sent.append((kind, data))
+
+
+def updated(state="done", plan=PLAN):
+    return {"type": "task.updated", "data": {"task_id": 1, "title": "export the weekly report", "state": state,
+                                             "routine": plan}}
+
+
+def test_the_offer_comes_only_after_a_finished_background_task():
+    ctx = Ctx()
+    routines.start(ctx)
+    event = routines.take_candidate(ctx, updated())
+    assert "routine" not in event["data"]  # the native client never gets the steps
+    routines.offer(ctx, "done")
+    [offer] = ctx.events
+    assert offer["kind"] == "routine_offer" and offer["text"] == "export the weekly report"
+    assert offer["plan"] == PLAN and offer["app"] == "notepad"
+    assert offer["steps"] == ['Press button "Export"', 'Press button "Save"']
+    for outcome in ("stopped", "error"):
+        ctx = Ctx()
+        routines.start(ctx)
+        routines.take_candidate(ctx, updated())
+        routines.offer(ctx, outcome)
+        assert ctx.events == []
+
+
+@pytest.mark.parametrize("ctx,plan", [
+    (Ctx(mode="dry-run"), PLAN),
+    (Ctx(mode="guide"), PLAN),
+    (Ctx(), dict(PLAN, target="calc")),
+    (Ctx(), dict(PLAN, steps=[dict(action="press", role="button", label="Export"), dict(action="plan")])),
+    (Ctx(), dict(PLAN, steps=[dict(action="press", role="button", label="sk-" + "a" * 40)])),
+    (Ctx(), dict(PLAN, request="sign in with password hunter2")),
+    (Ctx(), {"request": "x"}),
+])
+def test_no_offer_for_other_modes_other_apps_or_unrepeatable_steps(ctx, plan):
+    routines.start(ctx)
+    event = routines.take_candidate(ctx, updated(plan=plan))
+    assert "routine" not in event["data"]
+    routines.offer(ctx, "done")
+    assert ctx.events == []
+
+
+def test_a_stopped_task_is_never_offered():
+    ctx = Ctx()
+    routines.start(ctx)
+    routines.take_candidate(ctx, updated())
+    ctx.stopping = True
+    routines.offer(ctx, "done")
+    assert ctx.events == []
+
+
+def test_a_routine_run_sends_routines_set_and_marks_the_request():
+    ctx = Ctx(task="run Weekly report", routine=ROUTINE)
+    routines.start(ctx)
+    assert ctx.sent == [("routines.set", {"routines": [{"name": "Weekly report", "plan": PLAN}]})]
+    event = routines.only_the_routine(ctx, {"type": "input.text.append", "data": {"text": "run Weekly report"}})
+    assert event["data"]["routine_only"] is True
+    assert routines.client_flags(ctx) == ["--routines"]
+    # Nothing is recorded during a replay.
+    routines.take_candidate(ctx, updated())
+    routines.offer(ctx, "done")
+    assert ctx.events == []
+
+
+def test_the_brain_stops_instead_of_handing_off():
+    from freefall.config import Config
+    cfg = Config()
+    assert cfg.routine_handoff is True
+    routines.no_handoff(cfg, {})
+    assert cfg.routine_handoff is False

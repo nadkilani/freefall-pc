@@ -1150,6 +1150,9 @@ class Session:
                         if result is None:
                             if self.guard_tripped() or self.stopping:
                                 raise ValueError("capture stopped")
+                        if result is None and not getattr(self.cfg, "routine_handoff", True):
+                            result = routines.RunResult("stopped", routines.mismatch(b, routine))
+                        elif result is None:
                             hint = routines.handoff(b, routine)
                             b = self.planning = self.brain(planning=True)
                             b.hints.append(hint)

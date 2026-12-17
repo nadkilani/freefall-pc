@@ -38,7 +38,7 @@ CORE_FIELDS = frozenset({"vendor", "model", "key", "task", "context", "instructi
 RESERVED_OPS = frozenset({"stop"})
 
 # Flags a client_args hook may add to the native client's command line.
-CLIENT_FLAGS = frozenset({"--marks"})
+CLIENT_FLAGS = frozenset({"--marks", "--routines"})
 
 # Lifecycle outcomes passed to on_end hooks.
 OUTCOMES = ("done", "stopped", "error")

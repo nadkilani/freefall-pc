@@ -51,8 +51,9 @@ Add a row when you add an op or a kind.
 | worker to UI | `mark_frame` | `seq`, `width`, `height`, `region`, `display` | A frame the client captured, in physical pixels; marks name it by `seq` | marks |
 | worker to UI | `mark` | `text` (label), `op` add/erase/clear, `shape` circle/box/step, `x`, `y`, `w`, `h`, `n`, `id`, `keep`, `seq` | A Guide mark in frame pixels | marks |
 | UI to worker | `marks` | `event` cleared/dismissed, `ids` | The person removed marks; told to the brain as a `draw.event` | marks |
+| worker to UI | `routine_offer` | `text` (the task), `plan`, `steps` (readable lines), `app` | After a finished Background task in one app: steps by control role and label the UI may offer to save. Sent after `done` | routines (issue 41) |
 
-Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Features add `decider decider_key model_speed pointer_url` (decisions.py), `base_url key_for` (endpoints.py), `setup_ping`, `app_notes` and `marks`. Any other field is refused unless a Python feature declares it with `hooks.request_field`.
+Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Features add `decider decider_key model_speed pointer_url` (decisions.py), `base_url key_for` (endpoints.py), `setup_ping`, `app_notes`, `marks` and `routine` (routines.py: `{name, plan}`, runs one saved routine). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
 
 ## Where the 0.4.0 features live
 
@@ -86,7 +87,7 @@ One feature is one Python file and one C# file, both new:
 | `@memory_lines` | `fn(ctx)` returns `str`, a list or `None` | Extra lines for the brain's memory text (not for Local commands) |
 | `@on_start` | `fn(ctx)` | The request is accepted, before the client starts |
 | `@on_end` | `fn(ctx, outcome)` | `"done"`, `"stopped"` or `"error"` |
-| `@client_args` | `fn(ctx)` returns a list of flags or `None` | Extra client flags, only those in `hooks.CLIENT_FLAGS` (today `--marks`) |
+| `@client_args` | `fn(ctx)` returns a list of flags or `None` | Extra client flags, only those in `hooks.CLIENT_FLAGS` (today `--marks` and `--routines`) |
 | `@on_core_config` | `fn(cfg, req)`, may return a new `Config` | Runs before `@on_config` and may set guarded fields. Only for a feature that owns one (decisions.py: `decider`; endpoints.py: base URLs). Fail closed with `ValueError` |
 | `@settings_query("name")` | `fn(args)` returns a dict, raises `ValueError` | Answer `bridge.py --query name args...` with one JSON line (`{"ok": true, ...}`). No task, no client; the environment is scrubbed first |
 

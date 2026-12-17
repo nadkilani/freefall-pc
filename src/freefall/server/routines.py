@@ -47,25 +47,29 @@ async def replay(brain, routine: Routine) -> RunResult | None:
         return await _replay(brain, routine)
 
 
+def _stopped(session, brain) -> bool:
+    return session.guard_tripped() or session.stopping or brain.killswitch.stopped or brain.interrupted.is_set()
+
+
 async def _replay(brain, routine: Routine) -> RunResult | None:
     session = brain.executor.s
     brain.task = routine.request
     if not await brain.ring.wait_first():
         return RunResult("error", error="No screen frame for this routine")
     for index, step in enumerate(routine.steps, 1):
-        if session.guard_tripped() or session.stopping or brain.killswitch.stopped or brain.interrupted.is_set():
+        if _stopped(session, brain):
             return RunResult("stopped")
         # Frames held by the app: the newest is from before the hold, so no
         # step resolves on it. Wait for a newer one, or stop and name the cause.
         if (why := await brain._wait_frames()) is not None:
             return RunResult("error", error=f"the app stopped sending the screen: {why}")
-        if session.guard_tripped() or session.stopping or brain.killswitch.stopped:
+        if _stopped(session, brain):
             return RunResult("stopped")
         frame = brain.ring.newest()
         if not frame or not brain.elements or step.action == "plan":
             return None
         table = await brain.elements.wait_for(frame.seq, frame.width, frame.height)
-        if session.guard_tripped() or session.stopping:
+        if _stopped(session, brain):
             return RunResult("stopped")
         frame = brain.ring.newest()
         if not table or not frame or table.frame_seq != frame.seq or not table.fits(frame.width, frame.height):
@@ -78,6 +82,10 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
         timing = ActionTiming(1, index, cmd.raw, frame.t, now, now, now, now)
         await brain._dispatch(cmd, timing, frame)
         error = timing.extra.get("error")
+        if timing.extra.get("skipped"):
+            # A stop or interrupt landed while the line waited for the gate: it
+            # was never sent, so it is neither done nor a failure.
+            return RunResult("stopped")
         if brain.killswitch.stopped or timing.extra.get("verdict") not in ("allow", "confirm"):
             return RunResult("stopped", "routine action refused")
         if error:
@@ -89,7 +97,7 @@ async def _replay(brain, routine: Routine) -> RunResult | None:
         if index < len(routine.steps) and not brain.cfg.dry_run:
             # A changed or unchanged table must correspond to a subsequent frame.
             if not await brain.ring.wait_for(lambda f, seq=frame.seq: f.seq > seq, brain.cfg.app_response_timeout_s):
-                return None
+                return RunResult("stopped") if _stopped(session, brain) else None
     result = RunResult("done", "Routine finished", commands=len(routine.steps), timings=brain.timings)
     brain._log("run_done", status=result.status, summary=result.summary, turns=0, commands=result.commands)
     return result
@@ -103,3 +111,14 @@ def handoff(brain, routine: Routine) -> str:
         f"Saved routine: {completed} of {len(routine.steps)} actions already completed. "
         "Check the current screen and finish the original request without repeating successful actions." + label
     )
+
+
+def mismatch(brain, routine: Routine) -> str:
+    """Why a replay stopped instead of handing off (Config.routine_handoff off):
+    the first step that did not run, by number and its saved control."""
+    completed = sum(not t.extra.get("error") for t in brain.timings)
+    total = len(routine.steps)
+    step = routine.steps[min(completed, total - 1)]
+    what = f' ({step.role} "{step.label}")' if step.label else ""
+    done = "nothing was done" if completed == 0 else f"{completed} of {total} steps ran"
+    return f"routine step {completed + 1} of {total} no longer matches the app{what}; {done}"

@@ -101,6 +101,8 @@ pub const CAPABILITIES: [&str; 2] = ["ax.query", "ax.elements"];
 /// The Freefall PC app draws Guide marks from the worker's copy of the lines
 /// (circle, box, step, answer, erase, clear): `--marks` only.
 pub const DRAW_MARKS: &str = "draw.marks";
+/// The Freefall PC app saves and runs routines of the bound app: `--routines` only.
+pub const ROUTINES: &str = "routines";
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]

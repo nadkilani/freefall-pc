@@ -34,6 +34,8 @@ pub struct ClientConfig {
     /// Advertise `draw.marks` and accept the marks lines (lines::parse_with):
     /// the Freefall PC app draws them. Guide only (runner::parse_args).
     pub draw_marks: bool,
+    /// Advertise `routines` (runner::parse_args `--routines`, bound app only).
+    pub routines: bool,
 }
 
 impl ClientConfig {
@@ -46,6 +48,7 @@ impl ClientConfig {
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
             draw_marks: false,
+            routines: false,
         }
     }
 }
@@ -226,6 +229,9 @@ impl<T: Transport> Client<T> {
         }
         if self.cfg.draw_marks {
             capabilities.push(DRAW_MARKS.to_string());
+        }
+        if self.cfg.routines && target_app.is_some() {
+            capabilities.push(ROUTINES.to_string());
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
