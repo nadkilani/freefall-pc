@@ -159,3 +159,10 @@ def test_an_approved_name_never_approves_a_link_of_the_same_spelling():
     assert review_open.approve(ctx, event) is event
     assert [c["line"] for c in event["data"]["cmds"]] == ['open "https://www.example.com/docs/"']
     assert event["data"]["cmds"][0]["open_approved"] == "https://www.example.com/docs/"
+
+
+@pytest.mark.parametrize("bad", ["   ", "https://", "https://www./", "https:///"])
+def test_empty_normalized_open_allowed_targets_are_rejected(bad):
+    req = dict(desktop=True, mode="background", task="Open Notepad", open_allowed=[bad])
+    with pytest.raises(ValueError, match="Freefall may open only what your request names"):
+        hooks.registry().validate_fields(req)

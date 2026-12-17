@@ -58,7 +58,8 @@ def check_allowed(value, req):
     for item in value:
         if not isinstance(item, str) or not 0 < len(item) <= MAX_TARGET or not item.isprintable():
             raise ValueError("Something Freefall may open is not a plain name, folder or link.")
-        if _norm(item) not in task:
+        norm = _norm(item)
+        if not norm or norm not in task:
             raise ValueError("Freefall may open only what your request names.")
 
 
