@@ -35,7 +35,7 @@ from dataclasses import dataclass
 
 from .act.keys import parse_combo
 from .platforms import resolve_platform
-from .commands import MAX_TYPE_CHARS, quote
+from .commands import MAX_TYPE_CHARS, quote, quote_mark, wrapped
 from .commands import MAX_OPEN_CHARS as MAX_LINK_CHARS
 from .open_links import instant_link, link_error
 
@@ -177,12 +177,23 @@ class Intent:
 
 
 def _quoted(s: str) -> str | None:
-    s = s.strip()
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'“":
-        return s[1:-1]
-    if len(s) >= 2 and s[0] == "“" and s[-1] == "”":
-        return s[1:-1]
-    return None
+    """The text inside one pair of quote marks ("...", '...', “...”, ‘...’)."""
+    return wrapped(s, escapes=False)
+
+
+def _task_between_quotes(body: str, mark: str) -> bool:
+    """`type "Ada" then press Tab and type "Lovelace"`: the outer marks wrap
+    two quoted values with a task between them, not one text to type."""
+    # Ignore escapes and word apostrophes only for this check.
+    body = "".join(quote_mark(c) or c for c in re.sub(r"\\.", "", body))
+    if mark == "'":
+        body = re.sub(r"(?<=\w)'(?=\w)", "", body)
+    # With the outer quotes removed, only the first and last marks can
+    # separate two values. Searching every gap would split 'Say "yes" and "no"'.
+    _, _, tail = body.partition(mark)
+    gap, _, _ = tail.rpartition(mark)
+    separators = " ,;:!?"
+    return bool(gap and gap[0] in separators and gap.endswith(" ") and _TASKY.match(gap.lstrip(separators)))
 
 
 def match(
@@ -262,6 +273,8 @@ def match(
     if verb == "type" and rest:
         q = _quoted(rest)
         if q is not None:
+            if _task_between_quotes(q, quote_mark(rest[0])):
+                return None  # two values and a task: the model's job
             body = q
         else:
             # Unquoted: literal text only when it does not read like a task
