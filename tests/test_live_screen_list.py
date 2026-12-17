@@ -252,6 +252,25 @@ def test_every_form_the_models_write_clicks_the_listed_element(line):
     assert resolved.endswith("click 940 632"), resolved
 
 
+def test_windows_scroll_guidance_resolves_a_real_list_target_without_guessing_the_pane():
+    a, _, act = agent([el("row", "Entry", 200, 300)])
+    a.s.platform = "windows"
+
+    async def run():
+        await a.refresh_list()
+        n = number(a, "Entry")
+        for direction, dy in (("down", 600), ("up", -600)):
+            line, error = await a._resolve_line("scroll " + direction)
+            assert line is None and f"scroll #N 0 {dy}" in error
+            line, error = await a._resolve_line(f"scroll #{n} 0 {dy}")
+            assert error is None and line == f"scroll 240 312 0 {dy}"
+        act.assert_not_called()
+
+    asyncio.run(run())
+    assert 'scroll @"target" 0 600' in live_prompt("windows")
+    assert 'scroll @"target" 0 5' in live_prompt("macos")
+
+
 def test_a_quoted_number_is_a_name_when_an_element_has_that_name():
     one = el("button", "1", 10, 10)  # centre 50 22, e.g. a page number
     a, _, _ = agent([SEND, one])
