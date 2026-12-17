@@ -376,7 +376,9 @@ pub fn parse(
             || (verb == "erase" && first.starts_with('@')));
     if verb == "answer" && !toks.is_empty() && !starts && !prose_ok {
         // `answer The menu is at the top` (lowercase verb): the rest is the text.
-        let body = strip(rest.trim_start_matches(':')).replace('"', "\\\"");
+        let body = strip(rest.trim_start_matches(':'))
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"");
         toks = vec![format!("\"{body}\"")];
         starts = true;
     }
