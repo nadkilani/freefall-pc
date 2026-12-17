@@ -6,7 +6,7 @@ using System.Windows.Threading;
 
 partial class Desktop {
     sealed partial class Workspace {
-        Action<Window,TextBox,Button,Button,Button> teamTest;
+        Action<Window,TextBox,Button,Button,Button,Lane[]> teamTest;
         public void CheckWalkthrough(){
             if(!host.testing)throw new InvalidOperationException();
             SampleBrief();
@@ -17,15 +17,25 @@ partial class Desktop {
             if(active==null || !active.Body.Contains("= 200"))throw new Exception("Sample was not saved");
             string sample=editor.Text;
             OpenNote(null);
-            teamTest=(view,source,start,take,review)=>{
+            teamTest=(view,source,start,take,review,lanes)=>{
                 var tick=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(100)};
-                int polls=0;
+                int polls=0,phase=0;
                 tick.Tick+=delegate{
                     if(!take.IsEnabled && ++polls<160)return;
+                    if(take.IsEnabled && phase==0){
+                        phase++;
+                        lanes[0].Output.AppendText("\r\nEdited outline");
+                        lanes[2].Output.Clear();
+                        lanes[2].Run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        return;
+                    }
                     tick.Stop();
-                    if(!take.IsEnabled){view.Hide();return;}
+                    if(!take.IsEnabled || !lanes[0].Output.Text.Contains("Edited outline") ||
+                        !lanes[2].Output.Text.Contains("Venue approval")){view.Hide();return;}
                     host.Snapshot("workspace-team",view);
                     source.Text="Changed after the team finished";
+                    lanes[2].Run.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    if(!take.IsEnabled){view.Hide();return;}
                     review.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     take.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 };
@@ -37,7 +47,7 @@ partial class Desktop {
                 view.Closed+=delegate{tick.Stop();};
             };
             OpenTeam();teamTest=null;
-            if(!editor.Text.Contains("Launch plan") || !editor.Text.Contains("Maya") ||
+            if(!editor.Text.Contains("Edited outline") || !editor.Text.Contains("Launch plan") || !editor.Text.Contains("Maya") ||
                !editor.Text.Contains("Venue approval"))throw new Exception("Team did not collect all results");
             SaveNote();
             if(active==null || !book.Find("team maya").Contains(active))throw new Exception("Could not find collected draft");

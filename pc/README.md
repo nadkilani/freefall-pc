@@ -233,6 +233,8 @@ Open **Workspace** beside **Open companion** while no task is running. The previ
 
 ### Parallel model tasks
 
+Choose **Run only** under one task to start it by itself or retry it after a stop. Only that task uses a request when you choose a model. Other results and edits stay in place. With the same brief, a failed or stopped run keeps the previous result. If you change the shared brief, run the whole team to keep the source comparison consistent.
+
 To use your own server, first choose Ollama or LM Studio in Settings and enter the model name. Team supports HTTP on 127.0.0.1 or localhost with a /v1 base path. It shows the destination port before you approve. Choose the server in Team, check the input and edit the three instructions. Each worker sends the brief and its own instruction. A server can forward text or process requests sequentially. Check how yours is configured. The app sends no screen images, history or keys in this mode.
 
 The three text workers run as your Windows account. They have no desktop-control tools. Their outputs are editable text. Stop closes the selected client process. A server that already received a request might still finish it. There are no guest operating systems or unattended jobs in this preview.
