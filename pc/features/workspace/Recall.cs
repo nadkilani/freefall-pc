@@ -66,6 +66,38 @@ partial class Desktop {
             };
             links.Children.Add(Ui.Plain("Remove","Remove selected link",delegate{forget(false);}));
             links.Children.Add(Ui.Plain("Forget all","Forget all links",delegate{if(Confirm(view,"Forget all source paths? Files and saved notes stay as they are."))forget(true);}));
+            Action<SourceLine[],bool> review=async (selected,context)=>{
+                if(busy)return;
+                if(selected.Length==0){info.Text="Choose the lines to include.";return;}
+                busy=true;links.IsEnabled=tools.IsEnabled=query.IsEnabled=resultsPanel.IsEnabled=false;
+                var job=currentSearch=new CancellationTokenSource();
+                try{
+                    var text=await Task.Run(()=>context?selected[0].Context():SourceLine.Draft(selected,job.Token));
+                    if(job.IsCancellationRequested || !view.IsVisible)return;
+                    if(context){
+                        var hit=selected[0];
+                        var detail=Sheet("Source context");detail.Owner=view;
+                        var column=new DockPanel{Margin=Theme.WindowPad};detail.Content=column;
+                        DockTop(column,Ui.FactLine(hit.File));
+                        DockTop(column,Ui.FactLine("Match on line "+hit.Line,"Nearby lines stay out of the draft"));
+                        var close=Ui.Plain("Close","Close",delegate{detail.Close();});close.IsCancel=true;
+                        DockPanel.SetDock(close,Dock.Bottom);column.Children.Add(close);
+                        column.Children.Add(ReadBox("Source context",text));
+                        detail.ShowDialog();
+                    }else{
+                        if(text.Length>32000){info.Text="Select fewer lines.";return;}
+                        draftText=text;view.Close();
+                    }
+                }catch(OperationCanceledException){}
+                catch(IOException){
+                    reset();info.Text="A source changed or is unavailable. Search again to review current results.";
+                }catch(Exception){
+                    reset();info.Text="Could not verify these files. Check access and search again.";
+                }finally{
+                    currentSearch=null;job.Dispose();busy=false;
+                    links.IsEnabled=tools.IsEnabled=query.IsEnabled=resultsPanel.IsEnabled=true;
+                }
+            };
             Action<bool> run=async agenda=>{
                 if(busy || paths.Count==0)return;
                 busy=true;links.IsEnabled=tools.IsEnabled=query.IsEnabled=false;reset();
@@ -81,7 +113,10 @@ partial class Desktop {
                         check.Content=Ui.FactLine(hit.Caption);check.ToolTip=hit.File;
                         hits.Add(Tuple.Create(check,hit));
                         var detail=Ui.Note(hit.Text);detail.Margin=Theme.Below;
-                        resultsPanel.Children.Add(check);resultsPanel.Children.Add(detail);
+                        var row=new WrapPanel();
+                        row.Children.Add(check);
+                        row.Children.Add(Ui.Plain("Context","Show nearby lines for "+hit.Caption,delegate{review(new[]{hit},true);}));
+                        resultsPanel.Children.Add(row);resultsPanel.Children.Add(detail);
                     }
                     info.Text=Ui.Facts(rows.Length+" matches shown",missed+" files skipped","Up to 20 per file and 60 total");
                 }catch(OperationCanceledException){}
@@ -96,10 +131,7 @@ partial class Desktop {
             tools.Children.Add(Ui.Secondary("Follow ups","Find lines about actions and meetings",delegate{run(true);}));
             tools.Children.Add(Ui.Plain("Draft selected","Draft from selected lines",delegate{
                 var selected=hits.Where(h=>h.Item1.IsChecked==true).Select(h=>h.Item2).ToArray();
-                if(selected.Length==0){info.Text="Choose the lines to include.";return;}
-                var text=String.Join("\r\n\r\n",selected.Select(h=>h.Caption+"\r\n"+h.Text));
-                if(text.Length>32000){info.Text="Select fewer lines.";return;}
-                draftText=text;view.Close();
+                review(selected,false);
             }));
             view.ShowDialog();
             if(draftText!=null)Draft("Project follow ups",draftText);
