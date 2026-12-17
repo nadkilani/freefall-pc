@@ -33,11 +33,12 @@ def show_config(tmp_path):
 @posix
 @pytest.mark.parametrize("pace, mode, flag", [
     ("slow", "background", True),
+    ("slow", "drive", True),
     ("normal", "background", False),
     (None, "background", False),
     ("slow", "guide", False),   # Guide posts nothing: nothing to slow down
 ])
-def test_slow_reaches_the_client_as_one_flag_in_background_only(bridge, tmp_path, pace, mode, flag):
+def test_slow_reaches_the_client_as_one_flag_in_the_acting_modes_only(bridge, tmp_path, pace, mode, flag):
     client, out = argv_client(tmp_path)
     fields = dict(BACKGROUND, mode=mode)
     if pace is not None:

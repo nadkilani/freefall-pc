@@ -22,7 +22,7 @@ partial class Desktop {
             // The section heading names the choice: no second label under it.
             var panel=new StackPanel();panel.Children.Add(paceChoice);
             panel.Children.Add(Ui.Note(
-                "Slow waits about a second before each click, key and typed line in Background, and types one character at a time. The model and every check stay the same."));
+                "Slow waits about a second before each click, key and typed line in Background and Drive, and types one character at a time. The model and every check stay the same."));
             return panel;
         },delegate(Profile p){paceChoice.SelectedIndex=p.ActionPace==1?1:0;},
         delegate(Profile p){p.ActionPace=paceChoice.SelectedIndex==1?1:0;},
