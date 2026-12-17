@@ -152,6 +152,7 @@ partial class Desktop {
         if(speech!=null || reviewing || replacing)return;
         if(Busy){
             if(String.IsNullOrWhiteSpace(draft.Text)){Stop();return;}
+            if(CorrectTask(draft.Text))return;  // a change of the running task (features/Correction.cs)
             replacing=true;Stop();
             try{while(Busy)await Task.Delay(50);}finally{replacing=false;}
         }
@@ -201,7 +202,7 @@ partial class Desktop {
         watermark.Text=Busy?"Change the task":finished?"Ask a follow-up":"Ask Freefall";
         if(recording)Ui.Paint(listen,Control.BackgroundProperty,Token.Line);else listen.Background=Brushes.Transparent;
         LiveControls();
-        submit.ToolTip=Busy?"Replace the current task (Enter)":"Send (Enter)";
+        submit.ToolTip=Busy?"Change the steps still to come (Enter)":"Send (Enter)";
     }
 }
 

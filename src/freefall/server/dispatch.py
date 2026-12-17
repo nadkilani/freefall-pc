@@ -19,7 +19,7 @@ from ..platforms import resolve_platform
 from ..act.events import sync_held
 from ..act.keys import normalize_key
 from ..redact import redact
-from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
+from ..safety.gate import MODIFIER_KEYS, SafetyGate, Verdict, _unside
 from ..tasks.routines import Recording
 
 
@@ -120,6 +120,11 @@ def _reported_name(name: str) -> str:
     return _unside(normalize_key(k) or k)
 
 
+# Why a step asks when it repeats one the client may or may not have run
+# before the task was changed mid-run (Session.expect_recheck).
+RECHECK_REASON = "this step may already have run before the task was changed"
+
+
 class WireGate(SafetyGate):
     def __init__(self, session, decider):
         self.s = session
@@ -167,6 +172,28 @@ class WireGate(SafetyGate):
     def mouse_held(self, held=()):
         return super().mouse_held(set(held) | self.reported_held())
 
+    def rechecked(self, cmd) -> str | None:
+        """The line as the client gets it when it repeats one whose effect is
+        unknown (Session.expect_recheck), else None."""
+        recheck = getattr(self.s, "recheck", None)
+        if not recheck or cmd.verb not in MUTATING:
+            return None
+        line = client_line(cmd, resolve_platform(self.s.platform)).strip()
+        return line if line in recheck else None
+
+    def ordered_verdict(self, cmd, v):
+        v = super().ordered_verdict(cmd, v)
+        # Escalate only, after every other rule (and after confirmations off):
+        # a step that may already have run is never repeated unasked, and a
+        # step that asks anyway says so too.
+        if v.action == "deny" or self.rechecked(cmd) is None:
+            return v
+        if v.action == "allow":
+            return Verdict("confirm", RECHECK_REASON, v.risk, v.decision_ms, v.backend)
+        if RECHECK_REASON not in v.reason:
+            return Verdict(v.action, f"{v.reason}; {RECHECK_REASON}", v.risk, v.decision_ms, v.backend)
+        return v
+
     async def ask(self, cmd, verdict):
         s = self.s
         key = uuid.uuid4().hex
@@ -179,6 +206,8 @@ class WireGate(SafetyGate):
             else (verdict.reason if verdict.reason.startswith("the focused element") else "")
         )
         what = f"{cmd.raw} ({target})" if target else describe_command(cmd)
+        if RECHECK_REASON in verdict.reason:
+            what += " (may already have run before you changed the task)"
         approved = await s.request(
             key,
             "confirm.request",
@@ -201,7 +230,10 @@ class WireGate(SafetyGate):
             risk=v.risk,
             reason=v.reason,
         )
-        return await super().finalize(cmd, v)
+        v = await super().finalize(cmd, v)
+        if v.action == "allow" and RECHECK_REASON in v.reason and (line := self.rechecked(cmd)) is not None:
+            self.s.recheck.discard(line)  # asked once: the person saw it and allowed it
+        return v
 
 
 class DryRunOnly(ValueError):
