@@ -1,0 +1,364 @@
+[
+ {
+  "line": "move 640 360",
+  "verb": "move",
+  "xy": [
+   640,
+   360
+  ]
+ },
+ {
+  "line": "hover 3 4",
+  "verb": "move",
+  "xy": [
+   3,
+   4
+  ]
+ },
+ {
+  "line": "click 10 20",
+  "verb": "click",
+  "xy": [
+   10,
+   20
+  ],
+  "button": "left",
+  "count": 1
+ },
+ {
+  "line": "CLICK 10, 20",
+  "verb": "click",
+  "xy": [
+   10,
+   20
+  ],
+  "button": "left",
+  "count": 1
+ },
+ {
+  "line": "click 10, 20",
+  "verb": "click",
+  "xy": [
+   10,
+   20
+  ],
+  "button": "left",
+  "count": 1
+ },
+ {
+  "line": "click 10.6 20.5",
+  "verb": "click",
+  "xy": [
+   11,
+   20
+  ],
+  "button": "left",
+  "count": 1
+ },
+ {
+  "line": "click 10 20 right x2",
+  "verb": "click",
+  "xy": [
+   10,
+   20
+  ],
+  "button": "right",
+  "count": 2
+ },
+ {
+  "line": "right_click 3 4",
+  "verb": "click",
+  "xy": [
+   3,
+   4
+  ],
+  "button": "right",
+  "count": 1
+ },
+ {
+  "line": "double 10 20",
+  "verb": "double",
+  "xy": [
+   10,
+   20
+  ]
+ },
+ {
+  "line": "double_click 3 4",
+  "verb": "double",
+  "xy": [
+   3,
+   4
+  ]
+ },
+ {
+  "line": "drag 1 2 300 400",
+  "verb": "drag",
+  "xy": [
+   1,
+   2,
+   300,
+   400
+  ]
+ },
+ {
+  "line": "scroll 100 200 0 -360",
+  "verb": "scroll",
+  "xy": [
+   100,
+   200,
+   0,
+   -360
+  ]
+ },
+ {
+  "line": "type \"hello\"",
+  "verb": "type",
+  "text": "hello"
+ },
+ {
+  "line": "type \"hello \\\"you\\\"\\n\"",
+  "verb": "type",
+  "text": "hello \"you\"\n"
+ },
+ {
+  "line": "type 'it\\'s'",
+  "verb": "type",
+  "text": "it's"
+ },
+ {
+  "line": "type \"C:\\\\temp\\\\new\"",
+  "verb": "type",
+  "text": "C:\\temp\\new"
+ },
+ {
+  "line": "type: \"a\"",
+  "verb": "type",
+  "text": "a"
+ },
+ {
+  "line": "type hello world",
+  "verb": "type",
+  "text": "hello world"
+ },
+ {
+  "line": "write 'hi'",
+  "verb": "type",
+  "text": "hi"
+ },
+ {
+  "line": "type \"a\\tb\"",
+  "verb": "type",
+  "text": "a\tb"
+ },
+ {
+  "line": "press return",
+  "verb": "press",
+  "keys": 1
+ },
+ {
+  "line": "press enter",
+  "verb": "press",
+  "keys": 1
+ },
+ {
+  "line": "press cmd+shift+t",
+  "verb": "press",
+  "keys": 3
+ },
+ {
+  "line": "hotkey ctrl + t",
+  "verb": "press",
+  "keys": 2
+ },
+ {
+  "line": "press cmd++",
+  "verb": "press",
+  "keys": 2
+ },
+ {
+  "line": "press ctrl+,",
+  "verb": "press",
+  "keys": 2
+ },
+ {
+  "line": "press ctrl+`",
+  "verb": "press",
+  "keys": 2
+ },
+ {
+  "line": "press backspace",
+  "verb": "press",
+  "keys": 1
+ },
+ {
+  "line": "press escape",
+  "verb": "press",
+  "keys": 1
+ },
+ {
+  "line": "press f5",
+  "verb": "press",
+  "keys": 1
+ },
+ {
+  "line": "hold shift",
+  "verb": "hold"
+ },
+ {
+  "line": "release shift",
+  "verb": "release"
+ },
+ {
+  "line": "hold mouse",
+  "verb": "hold"
+ },
+ {
+  "line": "hold mouse right",
+  "verb": "hold"
+ },
+ {
+  "line": "release mouse",
+  "verb": "release"
+ },
+ {
+  "line": "release all",
+  "verb": "release"
+ },
+ {
+  "line": "wait 500",
+  "verb": "wait",
+  "ms": 500
+ },
+ {
+  "line": "sleep 250 ms",
+  "verb": "wait",
+  "ms": 250
+ },
+ {
+  "line": "open \"Notepad\"",
+  "verb": "open",
+  "text": "Notepad"
+ },
+ {
+  "line": "open \"https://example.org\"",
+  "verb": "open",
+  "text": "https://example.org"
+ },
+ {
+  "line": "say \"done soon\"",
+  "verb": "say"
+ },
+ {
+  "line": "done \"finished\"",
+  "verb": "done"
+ },
+ {
+  "line": "note \"remember\"",
+  "verb": "note"
+ },
+ {
+  "line": "inspect 10 10 20 20",
+  "verb": "inspect"
+ },
+ {
+  "line": "press backspace",
+  "verb": "press",
+  "keys": 1
+ },
+ {
+  "line": "press control+backspace",
+  "verb": "press",
+  "keys": 2
+ },
+ {
+  "line": "press forwarddelete",
+  "verb": "press",
+  "keys": 1
+ },
+ {
+  "line": "press control+plus",
+  "verb": "press",
+  "keys": 2
+ },
+ {
+  "line": "press plus",
+  "verb": "press",
+  "keys": 1
+ },
+ {
+  "line": "press comma",
+  "verb": "press",
+  "keys": 1
+ },
+ {
+  "line": "press control+comma",
+  "verb": "press",
+  "keys": 2
+ },
+ {
+  "line": "press backtick",
+  "verb": "press",
+  "keys": 1
+ },
+ {
+  "line": "press control+backtick",
+  "verb": "press",
+  "keys": 2
+ },
+ {
+  "line": "press control+shift+t",
+  "verb": "press",
+  "keys": 3
+ },
+ {
+  "line": "press control+=",
+  "verb": "press",
+  "keys": 2
+ },
+ {
+  "line": "press control+-",
+  "verb": "press",
+  "keys": 2
+ },
+ {
+  "line": "press control+tab",
+  "verb": "press",
+  "keys": 2
+ },
+ {
+  "line": "scroll 5 6 0 360",
+  "verb": "scroll",
+  "xy": [
+   5,
+   6,
+   0,
+   360
+  ]
+ },
+ {
+  "line": "scroll 5 6 0 -120",
+  "verb": "scroll",
+  "xy": [
+   5,
+   6,
+   0,
+   -120
+  ]
+ },
+ {
+  "line": "type \"She said \\\"hi\\\" twice\"",
+  "verb": "type",
+  "text": "She said \"hi\" twice"
+ },
+ {
+  "line": "type \"hello world\"",
+  "verb": "type",
+  "text": "hello world"
+ },
+ {
+  "line": "open \"Notepad\"",
+  "verb": "open",
+  "text": "Notepad"
+ }
+]
