@@ -206,6 +206,8 @@ partial class Desktop {
         // The footer's choices: plain words, a little heavier than the line they sit on.
         foreach(var b in new[]{Provider,ModeMenu,AppMenu}){b.FontWeight=FontWeights.Medium;b.MinHeight=Theme.FootHeight;}
         foreach(var b in new[]{TryFirst,TrySecond}){b.FontSize=Theme.SizeField;b.Padding=Theme.TryPad;b.MinHeight=0;}
+        // Clear activity ends on the task field's right edge.
+        Clear.Padding=Theme.LinkPad;
         Ui.AsGlyph(Ui.Role(Settings,Ui.RolePlain),"Settings");
         Ui.AsGlyph(Ui.Role(Mic,Ui.RolePlain),"Hold to talk");
         Ui.AsGlyph(Ui.Role(SendTask,Ui.RoleSecondary),"Run it (Enter)");
@@ -429,9 +431,10 @@ partial class Desktop {
         review.SetResourceReference(Window.FontFamilyProperty,"FontSans");review.FontSize=Theme.SizeBody;
         review.SourceInitialized+=delegate{Chrome(review);};
         var stack=new StackPanel{Margin=Theme.WindowPad};
-        stack.Children.Add(Ui.FactLine(facts));
-        var request=Ui.Text(task,Theme.Say,Token.Ink);request.TextWrapping=TextWrapping.Wrap;request.TextTrimming=TextTrimming.None;
-        stack.Children.Add(new ScrollViewer{MaxHeight=Theme.TaskMax,Content=request,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=Theme.NoteGap});
+        // The task is the dialog's heading, in the review's style, with the facts under it.
+        var request=Ui.Text(task,Theme.SayLarge,Token.Ink);request.TextWrapping=TextWrapping.Wrap;request.TextTrimming=TextTrimming.None;
+        stack.Children.Add(new ScrollViewer{MaxHeight=Theme.TaskMax,Content=request,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
+        var factLine=Ui.FactLine(facts);factLine.Margin=Theme.NoteGap;stack.Children.Add(factLine);
         var text=Ui.Text(disclosure,Theme.Body,Token.Ink);text.TextWrapping=TextWrapping.Wrap;text.TextTrimming=TextTrimming.None;text.Margin=Theme.Above;
         stack.Children.Add(text);
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=Theme.ActionsRow};
