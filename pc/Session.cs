@@ -12,7 +12,6 @@ partial class Desktop {
         On("paused",e=>{paused=true;StopWorker();});
         On("review",e=>ReviewAction(runScope,e.Text,(string)e.Data["id"],(System.Collections.IList)e.Data["region"],ReviewDestination(e.Data)));
         On("dismiss",e=>{if(challenge==(string)e.Data["id"])DismissReview();});
-        On("preview",e=>{Status.Text=Ui.Facts("Pointer preview",e.Text);Caption(e.Text);});
         PauseTask.Click+=delegate{PauseOrResume();};
     }
     // The shared app of the running task, for the review window.
@@ -38,7 +37,7 @@ partial class Desktop {
     void PauseState(){
         string label=paused?"Resume":"Pause";
         PauseTask.Content=label;
-        PauseTask.Visibility=Show((paused || Busy) && mode==2);
+        PauseTask.Visibility=Show((paused || Busy) && Acting(mode));
         PauseTask.IsEnabled=!paused || !Busy;
         if(barPause!=null){
             barPause.Content=label;
@@ -49,7 +48,7 @@ partial class Desktop {
             pausedKeys.Start();
             cancelled=failed=finished=false;
             Status.Text=Ui.Facts("Paused","Screen sharing stopped");
-            response="Resume to review the task again from the current screen.";
+            response="Resume to continue the task from the current screen.";
             Add("Paused",response);
         }
         if(!Busy){
@@ -77,11 +76,18 @@ partial class Desktop {
     void ReviewAction(string scope,string description,string id,System.Collections.IList region,string destination=null){
         if(actionReview!=null){Stop();return;}
         Silence();ClearMark();reviewing=true;challenge=id;
-        var w=actionReview=new Window{Title="Review one action",Width=Theme.ReviewWidth,SizeToContent=SizeToContent.Height,
+        // In Drive and Live the review never takes focus from the app being driven (features/Live.cs):
+        // it shows without activating, and a click on it does not activate it, so after the
+        // decision the keys still go to that app.
+        bool takesFocus=ReviewTakesFocus;
+        var w=actionReview=new Window{Title="Review one action",Width=Theme.ReviewWidth,SizeToContent=SizeToContent.Height,ShowActivated=takesFocus,
             Topmost=true,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterScreen,UseLayoutRounding=true};
         Ui.Paint(w,Window.BackgroundProperty,Token.Ground);Ui.Paint(w,Window.ForegroundProperty,Token.Ink);
         w.SetResourceReference(Window.FontFamilyProperty,"FontSans");w.FontSize=Theme.SizeBody;
-        w.SourceInitialized+=delegate{Chrome(w);};
+        w.SourceInitialized+=delegate{
+            Chrome(w);
+            if(!takesFocus){var hw=new System.Windows.Interop.WindowInteropHelper(w).Handle;SetWindowLong(hw,-20,GetWindowLong(hw,-20)|0x08000000);}
+        };
         var stack=new StackPanel{Margin=Theme.WindowPad};
         stack.Children.Add(Ui.Text("Review one action",Theme.SayLarge,Token.Ink));
         var where=Ui.Text(scope,Theme.Body,Token.Ink);where.TextWrapping=TextWrapping.Wrap;where.TextTrimming=TextTrimming.None;where.Margin=Theme.NoteGap;
@@ -103,7 +109,7 @@ partial class Desktop {
         buttons.Children.Add(stop);buttons.Children.Add(no);buttons.Children.Add(yes);
         stack.Children.Add(buttons);w.Content=stack;
         w.Loaded+=delegate{
-            no.Focus();
+            if(takesFocus)no.Focus();
             // Beside the app, or beside Freefall's own window when it cannot be (pc/features/ReviewFallback.cs).
             PlaceReview(w,region,why,scope);
         };

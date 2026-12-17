@@ -18,6 +18,7 @@ using Forms = System.Windows.Forms;
 class RunPlan {
     public string Task, Scope, App, Identity;
     public int Mode, Vendor;
+    public bool Live;   // a Live voice session (features/Live.cs): no task text
 }
 
 // A task that ended. Outcome: "done", "stopped" or "failed".

@@ -25,11 +25,9 @@ partial class Desktop {
     static readonly string[] Vendors = {"fake","openai","anthropic","gemini","openrouter","ollama","lmstudio","controls","deepseek","vercel","openai-compatible","chatgpt"};
     static readonly string[] Names = {"Offline demo","OpenAI","Anthropic","Google Gemini","OpenRouter","Ollama","LM Studio","Local commands","DeepSeek","Vercel AI Gateway","Custom server","ChatGPT plan (Codex CLI)"};
     static readonly string[] Models = {"demo","gpt-4.1-mini","claude-sonnet-5-5","gemini-2.5-flash","google/gemini-2.5-flash","qwen3-vl:8b","","controls","deepseek-flash","","","default"};
-    static readonly string[] Modes = {"dry-run","guide","background"};
+    static readonly string[] Modes = {"dry-run","guide","background","drive"};
     static readonly string LoginLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),"Freefall PC.lnk");
     bool closing;
-    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
-    CheckBox gestures;
     Window consentWindow;
     static EventWaitHandle wake;
     static Mutex unique;
@@ -121,17 +119,19 @@ partial class Desktop {
                 Array.Resize(ref profile.Models,Vendors.Length);Array.Resize(ref profile.Keys,Vendors.Length);
                 if(profile.Shortcut<0 || profile.Shortcut>3)profile.Shortcut=0;
                 if(profile.OpenChoice<0 || profile.OpenChoice>=OpenChoices.Length)profile.OpenChoice=0;
+                if(profile.Mode<0 || profile.Mode>=Modes.Length)profile.Mode=3;
+                if(profile.SharedSeen==null)profile.SharedSeen=new string[0];
                 profile.Models[7]="controls";cfg=profile;
             }
         } catch {MessageBox.Show("Could not read the saved settings, so Freefall starts with the offline demo.","Freefall PC");}
         CoreSettings();
         CoreEvents();
-        Settings.Click += delegate { if(Home.IsVisible) Edit(); else Back(); };
+        Settings.Click += delegate { if(Home.IsVisible) Edit(); else ReturnHome(); };
         Provider.Click += delegate {Edit();};
         OpenBar.Click += delegate { Compact(); };
-        Scope.SelectionChanged+=delegate{ShowScope();Forget();Raise(ScopeChanged);};
+        Scope.SelectionChanged+=delegate{ShowScope();RememberScope();ClearMark();Raise(ScopeChanged);};
         Save.Click += delegate { Store(); };
-        Cancel.Click += delegate { Back(); };
+        Cancel.Click += delegate { ReturnHome(); };
         Prompt.TextChanged += delegate { Hint.Visibility=Show(Prompt.Text.Length==0);SyncDraft(); };
         Go.Click += async delegate { if(Busy || paused) Stop(); else await Run(); };
         win.PreviewKeyDown += async (s,e)=>{
@@ -170,7 +170,9 @@ partial class Desktop {
             tray.ContextMenuStrip=trayMenu=menu;
         }
     }
-    static readonly string[] ModeNames={"Dry run","Guide","Background"};
+    static readonly string[] ModeNames={"Dry run","Guide","Background","Drive"};
+    // Background and Drive click and type; Dry run and Guide do not.
+    static bool Acting(int m){return m>=2;}
     // Roles for the buttons declared in Main.xaml (Ui.Role).
     void StyleCore(){
         Ui.Role(Go,Ui.RolePrimary); Ui.Role(Save,Ui.RolePrimary); Ui.Role(Cancel,Ui.RoleSecondary);
@@ -199,14 +201,30 @@ partial class Desktop {
         OpenBar.IsEnabled=Provider.IsEnabled=true;
         Provider.Content=Current;
         ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo; Refresh.Visibility=Show(!Demo);
-        Apps(); SetMode(0);
+        Apps(); SetMode(Demo?0:cfg.Mode);
         Forget(); Feed.Children.Clear(); activity=false; Raise(HomeReset);
         Add("Ready",Demo?"Plans one click and one line of typing. Nothing is sent.":"Describe a task above. You see what is shared before it starts.");
         SetLive(false);
         Status.Text=Demo?Ui.Facts("Nothing shared","No network"):"Nothing shared";
+        shownDemo=Demo;
+    }
+    // Back from Settings: the mode, the scope, the activity and recent context stay. Only a
+    // switch into or out of the offline demo starts the home screen again.
+    bool shownDemo;
+    void ReturnHome(){
+        if(Demo!=shownDemo){Back();return;}
+        Secret.Clear(); Prefs.Visibility=Visibility.Collapsed; Home.Visibility=Visibility.Visible;
+        OpenBar.IsEnabled=Provider.IsEnabled=true;
+        Provider.Content=Current;
+        ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo; Refresh.Visibility=Show(!Demo);
+        Apps(); SetMode(Demo?0:cfg.Mode);
+        if(!Busy && !paused)Status.Text=Demo?Ui.Facts("Nothing shared","No network"):"Nothing shared";
+        UpdateFloat();
     }
     void SetMode(int n){
+        if(n<0 || n>=Modes.Length)n=0;
         mode=n;
+        if(!Demo && cfg.Mode!=n){cfg.Mode=n;SaveProfile();}
         ModeMenu.Content=ModeNames[mode]+(Demo?"":"  ⌄");
         Go.Content=Demo?"Run demo":"Run";
     }
@@ -215,10 +233,25 @@ partial class Desktop {
         var item=Scope.SelectedItem==null?"Choose app":Scope.SelectedItem.ToString().Replace("   ·   "," · ");
         AppMenu.Content=item+(Demo?"":"  ⌄");
     }
+    // The scope list: the whole desktop first, then each display (with more than one), then
+    // the open apps. The last choice is remembered; an app that has closed falls back to the
+    // whole desktop.
+    bool listing;
     void Apps(){
-        Scope.Items.Clear(); identities.Clear(); identities.Add("");
-        Scope.Items.Add(Demo?"Simulated screen":cfg.Vendor==7?"Choose one app":"Primary screen"); Scope.SelectedIndex=0;
+        listing=true;
+        try{ListScopes();}finally{listing=false;}
+        int keep=Demo?0:identities.IndexOf(cfg.ScopeIdentity??"");
+        Scope.SelectedIndex=keep<0?0:keep;
         ShowScope();
+    }
+    void RememberScope(){
+        int i=Scope.SelectedIndex;
+        if(listing || Demo || i<0 || i>=identities.Count || cfg.ScopeIdentity==identities[i])return;
+        cfg.ScopeIdentity=identities[i];SaveProfile();
+    }
+    void ListScopes(){
+        Scope.Items.Clear(); identities.Clear(); identities.Add("");
+        Scope.Items.Add(Demo?"Simulated screen":cfg.Vendor==7?"Choose one app":"Whole desktop"); Scope.SelectedIndex=0;
         if(Demo)return;
         AddScreens();
         int selfId=Process.GetCurrentProcess().Id;
@@ -271,11 +304,16 @@ partial class Desktop {
         ShowClear();
         Scroll.ScrollToEnd();
     }
-    string previous="", answer="", identityKey="";
-    DateTime previousAt;
+    string previous="", answer="";
+    // Recent tasks and replies sent with the next task: the newest 2,000 characters, as the original's memory.
+    const int ContextChars=2000;
+    static string RecentContext(string before,string turn){
+        string all=String.IsNullOrEmpty(before)?turn:before+"\n"+turn;
+        return all.Length<=ContextChars?all:all.Substring(all.Length-ContextChars);
+    }
     int epoch;
     void Forget(){
-        previous=answer=identityKey=lastError=response="";
+        previous=answer=lastError=response="";
         finished=failed=cancelled=false;
         epoch++;
         ClearMark();
@@ -301,13 +339,6 @@ partial class Desktop {
         stack.Children.Add(new ScrollViewer{MaxHeight=Theme.TaskMax,Content=request,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=Theme.NoteGap});
         var text=Ui.Text(disclosure,Theme.Body,Token.Ink);text.TextWrapping=TextWrapping.Wrap;text.TextTrimming=TextTrimming.None;text.Margin=Theme.Above;
         stack.Children.Add(text);
-        gestures=null;
-#if GESTURE_TEST
-        if(mode==2 && (cfg.Vendor==5 || cfg.Vendor==6) && Scope.SelectedIndex>0 && Scope.SelectedItem.ToString().StartsWith("freefall-fixture ")){
-            gestures=Ui.Toggle("Allow real pointer clicks and drags in this test window once");gestures.Margin=Theme.Above;
-            stack.Children.Add(gestures);
-        }
-#endif
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=Theme.ActionsRow};
         var cancel=Ui.Secondary("Don't start","Don't start this task",delegate{review.DialogResult=false;});
         cancel.IsCancel=true;cancel.IsDefault=true;cancel.Margin=Theme.After;
@@ -346,7 +377,7 @@ partial class Desktop {
     }
     // The worker's event kinds. A feature adds its own with On("kind", handler).
     void CoreEvents(){
-        On("step",e=>Add(mode==2?"Action":"Plan",e.Text));
+        On("step",e=>Add(Acting(mode)?"Action":"Plan",e.Text));
         On("summary",e=>Add(mode==0?"Preview":"Result",Friendly(e.Text)));
         On("reply",e=>{Add("Freefall",e.Text);if(cfg.Speak)ReadAloud(e.Text);});
         On("point",e=>{if(!Demo && cfg.Marks)Mark((int)e.Data["x"],(int)e.Data["y"],e.Text);});
@@ -357,67 +388,71 @@ partial class Desktop {
     async Task Run(bool resume=false){
         if(paused && !resume)return;
         bool inSession=live;
+        // A Live session (features/Live.cs) is a run with no task text.
+        bool liveRun=liveStarting;liveStarting=false;
         if(live && !ScopeAlive()){Disconnect("Select the app again.");return;}
         disconnected=false;
         if(Busy || speech!=null || reviewing || replacing)return;
-        var task=Prompt.Text.Trim();
-        if(Demo && task=="")task="Show a simulated example";
-        if(task==""){if(Floating)draft.Focus();else Prompt.Focus();return;}
+        var task=liveRun?"":Prompt.Text.Trim();
+        if(Demo && task=="" && !liveRun)task="Show a simulated example";
+        if(task=="" && !liveRun){if(Floating)draft.Focus();else Prompt.Focus();return;}
         if(task.Equals("clear annotations",StringComparison.OrdinalIgnoreCase) ||
            task.Equals("clear drawings",StringComparison.OrdinalIgnoreCase)){ClearMark();Prompt.Clear();return;}
         int index=Scope.SelectedIndex;
-        if(index<0 || (ScreenAt(index) && (mode==2 || cfg.Vendor==7))){Add("Issue","Choose one app from the list. Use the refresh button if it’s missing.");return;}
+        if(index<0 || (ScreenAt(index) && cfg.Vendor==7)){Add("Issue","Choose one app from the list. Use the refresh button if it’s missing.");return;}
         string scope=(string)Scope.SelectedItem, name=ScreenAt(index)?"":scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
-        var plan=new RunPlan{Task=task,Scope=scope,App=name,Identity=identities[index],Mode=mode,Vendor=cfg.Vendor};
+        var plan=new RunPlan{Task=task,Scope=scope,App=name,Identity=identities[index],Mode=mode,Vendor=cfg.Vendor,Live=liveRun};
         foreach(var check in runChecks){
             string problem;
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
             if(!String.IsNullOrEmpty(problem)){Add("Issue",problem);return;}
         }
-        task=(plan.Task??"").Trim();
-        if(task==""){Prompt.Focus();return;}
-        string keyScope=cfg.Vendor+"|"+cfg.Models[cfg.Vendor]+"|"+identities[index];
-        string prior=cfg.Vendor!=7 && keyScope==identityKey && (DateTime.UtcNow-previousAt).TotalMinutes<10?previous:"";
+        task=liveRun?"":(plan.Task??"").Trim();
+        if(task=="" && !liveRun){Prompt.Focus();return;}
+        // Recent tasks and replies last while the app runs (Clear activity and New task clear them), as the original's memory does.
+        string prior=cfg.Vendor!=7?previous:"";
         if(resume){
             prior=("Interrupted. Inspect the current screen. Preserve manual edits. Do not repeat acknowledged actions. If uncertain, ask. Completed steps: "+completed+"\n"+prior);
-            prior=prior.Substring(0,Math.Min(1250,prior.Length));
+            prior=prior.Substring(0,Math.Min(ContextChars,prior.Length));
         }
-        // A hands-free request in Guide or Dry run was approved when the session started.
-        if(!Demo && (!live || mode==2 || resume)){
+        if(!Demo){
             if(NeedsKey(cfg.Vendor) && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
-            string shown=scope.Replace("   ·   "," · ");
-            // The fact line names the mode, the app (with its process number) and the model; the sentences do not repeat them.
-            string message=Current+" will receive your task and "+(ScreenAt(index)?ShareWords(index,1):"the visible windows and controls of this app.")+
-             "\n\n"+(mode==2?"Freefall will click and type in this app for this task only. Sensitive steps require separate approval.":"Freefall will not click or type.")+
-             "\n\nTo stop, press Esc twice or use Stop. Esc may not work over an administrator window.";
-            if(cfg.Vendor==7)message="Freefall will read the visible windows and controls of this app on this PC. No model or network is used.\n\n"+
-                (mode==2?"This command will act in this app.":"No input will be sent.");
-            if(cfg.Vendor!=7 && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
-                message+="\n\nAlso sent: "+(prior.Length>0?"your recent tasks and replies":"")+(prior.Length>0 && !String.IsNullOrEmpty(cfg.Instructions)?" and ":"")+(!String.IsNullOrEmpty(cfg.Instructions)?"your custom instructions":"")+".";
-            string allow=cfg.Vendor==7?(mode==2?"Act in "+name:"Read "+name):ScreenAt(index)?ShareWords(index,2):mode==2?"Share and act in "+name:"Share "+name;
-            string facts=Ui.Facts(ModeNames[mode],ScreenAt(index)?ShareWords(index,0):shown,cfg.Vendor==7?Current:Current+" "+cfg.Models[cfg.Vendor]);
-            foreach(var line in approvalHooks){
-                string extra=null;
-                try{extra=line(plan);}catch(Exception e){Add("Issue",e.Message);return;}
-                if(!String.IsNullOrEmpty(extra))message+="\n\n"+extra;
+            // What is shared and with which service is asked once per service and kind of scope, then remembered.
+            string service=cfg.Vendor==7?Current:Current+" "+cfg.Models[cfg.Vendor];
+            if(liveRun)service=LiveName+" and "+service;
+            string sharedKey=LiveRules.SharedKey(service,LiveRules.ScopeKind(identities[index],MonitorMap.Prefix));
+            if(!LiveRules.Seen(cfg.SharedSeen,sharedKey)){
+                string shown=scope.Replace("   ·   "," · ");
+                string sees=ScreenAt(index)?ShareWords(index,1):"the visible windows and controls of the app you share.";
+                // The fact line names the mode, the scope and the model; the sentences do not repeat them.
+                string message=Current+" receives your tasks and "+sees+
+                 "\n\nDrive uses your real mouse and keyboard. Background clicks and types in the app. Dry run and Guide do not click or type. Sending, deleting, paying and passwords always ask first."+
+                 "\n\nTo stop, press Esc twice or use Stop. Esc may not work over an administrator window.";
+                if(liveRun)message=LiveName+" hears your microphone while the live session is on and sees "+sees+
+                    (cfg.LiveSpeak?" It speaks its replies.":"")+" "+Current+" plans the tasks it hands on."+
+                    "\n\nMute stops sending your voice. End, Stop or Esc twice ends the session."+
+                    "\n\nDrive uses your real mouse and keyboard. Sending, deleting, paying and passwords always ask first.";
+                if(cfg.Vendor==7)message="Local commands read the visible windows and controls of the app you choose on this PC. No model or network is used.\n\n"+
+                    "Dry run and Guide send no input. The other modes act in that app.";
+                if(cfg.Vendor!=7 && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
+                    message+="\n\nAlso sent: "+(prior.Length>0?"your recent tasks and replies":"")+(prior.Length>0 && !String.IsNullOrEmpty(cfg.Instructions)?" and ":"")+(!String.IsNullOrEmpty(cfg.Instructions)?"your custom instructions":"")+".";
+                message+="\n\nYou see this once for this model and scope.";
+                string allow=cfg.Vendor==7?"Read "+name:ScreenAt(index)?ShareWords(index,2):"Share "+name;
+                string facts=Ui.Facts(ModeNames[mode],ScreenAt(index)?ShareWords(index,0):shown,cfg.Vendor==7?Current:Current+" "+cfg.Models[cfg.Vendor]);
+                foreach(var line in approvalHooks){
+                    string extra=null;
+                    try{extra=line(plan);}catch(Exception e){Add("Issue",e.Message);return;}
+                    if(!String.IsNullOrEmpty(extra))message+="\n\n"+extra;
+                }
+                reviewing=true;
+                try{
+                    if(!ApproveTask(liveRun?"Live voice":task,facts,message,allow))return;
+                }finally{reviewing=false;}
+                cfg.SharedSeen=LiveRules.Remember(cfg.SharedSeen,sharedKey);
+                SaveProfile();
             }
-            reviewing=true;
-            try{
-                if(!ApproveTask(task,facts,message,allow))return;
-            }finally{reviewing=false;}
         }
         if(inSession && (!live || !ScopeAlive()))return;
-        long gesture=0;
-        if(!inSession && !Demo && gestures!=null && gestures.IsChecked==true){
-            try{
-                using(var p=Process.GetProcessById(Int32.Parse(identities[index].Split('-')[0]))){
-                    var hwnd=p.MainWindowHandle;
-                    if(p.Id+"-"+p.StartTime.ToFileTimeUtc()!=identities[index] || hwnd==IntPtr.Zero || !SetForegroundWindow(hwnd))
-                        throw new Exception("Unable to focus the test window.");
-                    gesture=hwnd.ToInt64();
-                }
-            }catch(Exception ex){Add("Issue",ex.Message);return;}
-        }
         paused=false;
         if(!resume)completed="";
         runScope=scope;
@@ -429,15 +464,15 @@ partial class Desktop {
         Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=false;
         Go.Content="Stop"; SetLive(true);
         plan.Task=task; Raise(TaskStarting,plan);
-        Status.Text=Ui.Facts(Demo?"Running offline demo":cfg.Vendor==7?"Reading "+name+" on this PC":"Sharing "+(ScreenAt(index)?ShareWords(index,3):name)+" with "+Current,"Esc twice to stop");
-        Add("Request",task);
+        Status.Text=Ui.Facts(Demo?"Running offline demo":cfg.Vendor==7?"Reading "+name+" on this PC":"Sharing "+(ScreenAt(index)?ShareWords(index,3):name)+" with "+(liveRun?LiveName:Current),"Esc twice to stop");
+        if(liveRun)Add("Live",LiveName);else Add("Request",task);
         var start=new ProcessStartInfo(Path.Combine(Root,"runtime","python.exe"),"-I -B bridge.py"){
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.Combine(Root,"runtime"),
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8 };
         try{
             var fields=new Dictionary<string,object>{{"vendor",Vendors[cfg.Vendor]},{"model",cfg.Models[cfg.Vendor]},{"key",cfg.Keys[cfg.Vendor]},
                 {"task",task},{"context",prior},{"instructions",cfg.Instructions},{"desktop",true},{"mode",Modes[mode]},{"app",name},
-                {"identity",identities[index]},{"approved",true},{"gesture",gesture}};
+                {"identity",identities[index]},{"approved",true}};
             foreach(var fill in requestHooks)fill(plan,fields);
             var request=json.Serialize(fields);
             if(live){CancelPreview();dispatchAt=speechClock.ElapsedMilliseconds;}
@@ -460,11 +495,10 @@ partial class Desktop {
         }catch(Exception e){if(!cancelled && epoch==runEpoch){failed=true;Add("Issue",e.Message);}}
         finally{
             DismissReview();worker=null;
-            if(!Demo && !failed && epoch==runEpoch && (finished || replacing)){
+            if(!Demo && !liveRun && !failed && epoch==runEpoch && (finished || replacing)){
                 string turn="User request ("+Modes[mode]+"): "+task.Substring(0,Math.Min(task.Length,250))+
                     "\nPrevious result: "+(cancelled?"Interrupted. Check current screen.":answer.Substring(0,Math.Min(answer.Length,300)));
-                previous=prior.Length+turn.Length<1250 && prior.Length>0?prior+"\n"+turn:turn;
-                identityKey=keyScope;previousAt=DateTime.UtcNow;
+                previous=RecentContext(previous,turn);
             }
             if(cancelled){ClearMark();Silence();response="";}
             if(failed && Prompt.Text=="")Prompt.Text=task;

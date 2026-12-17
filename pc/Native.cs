@@ -46,7 +46,7 @@ partial class Desktop {
         HwndSource.FromHwnd(handle).AddHook(OnMessage);
         timer.Tick+=delegate{
             if((viaKey && (GetAsyncKeyState(hot)>=0 || GetAsyncKeyState(17)>=0 || GetAsyncKeyState(18)>=0)) ||
-               (DateTime.UtcNow-began).TotalSeconds>45) EndVoice();
+               (DateTime.UtcNow-began).TotalSeconds>120) EndVoice();
         };
         hide.Tick+=delegate{ClearPointers();};
         Mic.ToolTip="Hold to talk. Windows turns speech into text on this PC; check it before you run the task.";
@@ -74,14 +74,17 @@ partial class Desktop {
         if(hideBar!=null)hideBar.ToolTip=open==""?"Hide the companion":"Hide the companion ("+open+" opens it again)";
     }
     IntPtr OnMessage(IntPtr h,int msg,IntPtr p,IntPtr l,ref bool handled){
-        if((paused || live) && msg==0x312 && p.ToInt32()==102)return IntPtr.Zero;
+        if((paused || live) && !liveOn && msg==0x312 && p.ToInt32()==102)return IntPtr.Zero;
         if(msg!=0x312 || Prefs.Visibility==Visibility.Visible || reviewing)return IntPtr.Zero;
         if(p.ToInt32()==103){
             handled=true;
             if(Floating && expanded && !Busy)HideCompanion();
             else Compact();
         }else if(p.ToInt32()==102 && !recording){
-            handled=true; Compact(); BeginVoice(true);
+            // With a Live key the talk shortcut starts and ends Live voice (features/Live.cs).
+            handled=true;
+            if(LiveReady || liveOn)StartOrEndLive();
+            else{Compact(); BeginVoice(true);}
         }
         return IntPtr.Zero;
     }
@@ -148,8 +151,8 @@ partial class Desktop {
         try{if(speaker==null)speaker=new SpeechSynthesizer();speaker.SpeakAsync(text);}
         catch(Exception e){Add("Voice",e.Message);}
     }
+    // Opening the main window keeps a hands-free session going.
     void Restore(){
-        Disconnect("");
         if(Floating){EndVoice();bubble.Hide();}
         win.Show();win.WindowState=WindowState.Normal;win.Activate();Prompt.Focus();
     }

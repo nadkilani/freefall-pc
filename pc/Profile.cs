@@ -10,5 +10,10 @@ partial class Desktop {
         public string Instructions="";
         public bool Speak, Marks=true;
         public string[] Models=(string[])Desktop.Models.Clone(), Keys=new string[Vendors.Length];
+        // The last mode (index in Modes; new installs: Drive) and scope ("" is the whole desktop).
+        public int Mode=3;
+        public string ScopeIdentity="";
+        // Service and scope kinds whose sharing was already shown once (LiveRules.SharedKey).
+        public string[] SharedSeen=new string[0];
     }
 }

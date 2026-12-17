@@ -24,18 +24,23 @@ partial class Desktop {
             }
         }catch{Disconnect("Playback monitor unavailable. Use push-to-talk.");}
     }
-    string bound="";
-    DateTime expires;
+    // The scope a session works in: whatever is selected now (it can change during a session).
+    string bound{get{int i=Scope.SelectedIndex;return i>=0 && i<identities.Count?identities[i]:"";}}
+    // A session has no time limit; the self-test sets a past end to check the expiry path.
+    DateTime expires=DateTime.MaxValue;
     Button connect, mute;
     readonly DispatcherTimer health=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(300)};
     string LiveCaption {
         get{return muted?"Muted":Busy?"Working":"Listening";}
     }
-    // The session's app is the one approved and the ten minutes have not run out.
+    // The selected scope is still there: the whole desktop or a display always is; an app
+    // while its process runs.
     bool ScopeAlive(){
         if(DateTime.UtcNow>=expires)return false;
         if(testing && Demo)return true;
-        if(Scope.SelectedIndex<=0 || identities[Scope.SelectedIndex]!=bound)return false;
+        int i=Scope.SelectedIndex;
+        if(i<0 || i>=identities.Count)return false;
+        if(ScreenAt(i))return true;
         try{
             using(var p=Process.GetProcessById(Int32.Parse(bound.Split('-')[0]))){
                 return p.MainWindowHandle!=IntPtr.Zero && p.Id+"-"+p.StartTime.ToFileTimeUtc()==bound;
@@ -75,7 +80,6 @@ partial class Desktop {
             Ui.Paint(liveDot,System.Windows.Shapes.Shape.FillProperty,on?Token.Signal:Token.InkFaint);
             Ui.Paint(caption,TextBlock.ForegroundProperty,on?Token.Signal:Token.InkSoft);
             watermark.Text=Ui.Facts("Say “Freefall” before each request",Current);
-            actionMode.IsEnabled=target.IsEnabled=false;
             listen.IsEnabled=false;
         }else{
             if(disconnected && !Busy && !recording && !paused)Caption("Disconnected");
@@ -84,14 +88,15 @@ partial class Desktop {
     void ToggleLive(){
         if(live){Disconnect("");return;}
         if(Busy || paused || reviewing || speech!=null || Demo)return;
-        if(Scope.SelectedIndex<=0 || ScreenAt(Scope.SelectedIndex)){Add("Voice","Select one running app before starting hands-free.");return;}
+        if(Scope.SelectedIndex<0){Add("Voice","Choose what to share before starting hands-free.");return;}
         if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Add("Voice","Add the model key in Settings first.");return;}
         string id=identities[Scope.SelectedIndex];
         string details="Windows recognizes speech locally. While you speak, Freefall can look up control names locally in the selected window. No audio is sent to the provider. Say “Freefall” first. "+
-            "For up to ten minutes, "+Current+" ("+cfg.Models[cfg.Vendor]+") will receive each accepted request, visible windows and accessible controls of "+
-            Scope.SelectedItem+", recent conversation and any saved instructions. "+
+            "Until you end the session, "+Current+" ("+cfg.Models[cfg.Vendor]+") will receive each accepted request, what you share ("+
+            Scope.SelectedItem.ToString().Replace("   ·   "," · ")+" now), recent conversation and any saved instructions. "+
             (cfg.Vendor==7?"Local commands stay on this PC.":"Provider usage charges may apply.")+
-            (mode==2?" Each Background task still needs approval.":" Requests start automatically in "+Modes[mode]+" mode. No clicks or typing.")+
+            " Requests run in the mode chosen in the companion."+
+            (LiveReady?" Saying “Freefall” starts live voice with "+LiveName+" instead.":"")+
             " Mute stops the microphone. End stops the session.";
         string also;
         try{also=LiveAlsoSent((string)Scope.SelectedItem,id);}catch(Exception e){Add("Voice",e.Message);return;}
@@ -100,14 +105,15 @@ partial class Desktop {
         try{
             if(MessageBox.Show(bubble,details,"Start hands-free?",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
         }finally{reviewing=false;}
-        bound=id; expires=DateTime.UtcNow.AddMinutes(10);lastError="";
+        expires=DateTime.MaxValue;lastError="";
         live=true;muted=disconnected=false;Silence();
         health.Start();OpenStream();UpdateFloat();
     }
     // Guide and Dry run requests in a session skip the task review, so the review's feature
     // lines (a step checker or pointer server, app notes, a server address) are said here.
     string LiveAlsoSent(string scope,string id){
-        var plan=new RunPlan{Task="",Scope=scope,App=scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal)),Identity=id,Mode=mode,Vendor=cfg.Vendor};
+        int cut=scope.LastIndexOf("   ·   ",StringComparison.Ordinal);
+        var plan=new RunPlan{Task="",Scope=scope,App=cut<0 || !id.Contains("-")?"":scope.Substring(0,cut),Identity=id,Mode=mode,Vendor=cfg.Vendor};
         return String.Join("\n\n",approvalHooks.Select(h=>h(plan)).Where(s=>!String.IsNullOrEmpty(s)));
     }
     void ToggleMute(){
@@ -165,7 +171,7 @@ partial class Desktop {
         }catch(Exception e){Disconnect(e.Message);}
     }
     async Task CheckLive(){
-        Compact();live=true;expires=DateTime.UtcNow.AddMinutes(10);UpdateFloat();Snapshot("live",bubble);
+        Compact();live=true;expires=DateTime.MaxValue;UpdateFloat();Snapshot("live",bubble);
         using(var meter=new Playback())meter.Active();
         int missed=0, falseStarts=0;
         var clips=new[]{
@@ -242,6 +248,8 @@ partial class Desktop {
                 Expand(true);return;
             case Heard.Answer: liveAnswer(request);return;
             case Heard.Submit:
+                // With a Live key the wake word starts live voice (features/Live.cs), which then hears the person directly.
+                if(LiveReady && !Busy){Disconnect("");await StartLiveVoice();return;}
                 Prompt.Text=request;
                 await Run();return;
         }

@@ -165,13 +165,13 @@ static class LiveRuleChecks {
     static void Keys(Action<bool,string> expect){
         var down=new HashSet<int>{0xA0,0xA3,0x5B,StuckKeys.LButton,0x41};
         var keys=StuckKeys.ToRelease(vk=>down.Contains(vk),false);
-        expect(keys.SequenceEqual(new[]{0xA0,0xA3,0x5B,StuckKeys.LButton}),"left Shift, right Ctrl, left Win and the left button, not A: "+String.Join(",",keys));
+        expect(keys.SequenceEqual(new[]{0xA0,0xA3,0x5B,StuckKeys.LButton}),"left Shift, right Ctrl, left Windows key and the left button, not A: "+String.Join(",",keys));
         expect(StuckKeys.ToRelease(vk=>false,false).Count==0,"nothing down, nothing sent");
         keys=StuckKeys.ToRelease(vk=>vk==StuckKeys.LButton,true);
         expect(keys.SequenceEqual(new[]{StuckKeys.RButton}),"swapped buttons: the physical left is the logical right");
         keys=StuckKeys.ToRelease(vk=>true,false);
         expect(keys.Count==StuckKeys.Modifiers.Length+StuckKeys.Buttons.Length,"every modifier and button can be released");
-        expect(StuckKeys.Extended(0xA3) && StuckKeys.Extended(0x5B) && !StuckKeys.Extended(0xA0),"right Ctrl and Win go up as extended keys");
+        expect(StuckKeys.Extended(0xA3) && StuckKeys.Extended(0x5B) && !StuckKeys.Extended(0xA0),"right Ctrl and the Windows keys go up as extended keys");
         int data;
         expect(StuckKeys.UpFlag(StuckKeys.LButton,out data)==4 && data==0,"left up");
         expect(StuckKeys.UpFlag(StuckKeys.XButton2,out data)==0x100 && data==2,"X button 2 up");

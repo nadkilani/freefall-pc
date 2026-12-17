@@ -48,6 +48,15 @@ partial class Desktop {
         AddSettingsSection(null,420,delegate{return Startup=Ui.Toggle("Start in the system tray when I sign in");},
             delegate(Profile p){Startup.IsChecked=!testing && File.Exists(LoginLink);},null,null);
     }
+    // Write the profile as it is now: the remembered mode and scope, and what was already
+    // shown about sharing. Not in the self-test, which never touches settings.dat.
+    void SaveProfile(){
+        if(testing)return;
+        try{
+            Directory.CreateDirectory(Folder);
+            File.WriteAllBytes(FileName,ProtectedData.Protect(Encoding.UTF8.GetBytes(json.Serialize(cfg)),null,DataProtectionScope.CurrentUser));
+        }catch(Exception e){Add("Issue","Could not save settings. "+e.Message);}
+    }
     void Edit(){
         if(Busy || paused)return;
         EndVoice(); Silence();
@@ -75,7 +84,7 @@ partial class Desktop {
                 link.TargetPath=Forms.Application.ExecutablePath;
                 link.Arguments="--tray";link.WorkingDirectory=Root;link.Save();
             }else if(File.Exists(LoginLink))File.Delete(LoginLink);
-            cfg=next; Back(); RegisterTalk();
+            cfg=next; ReturnHome(); RegisterTalk();
             Raise(SettingsSaved);
         }catch(Exception e){ MessageBox.Show(win,e.Message,"Settings"); }
     }
