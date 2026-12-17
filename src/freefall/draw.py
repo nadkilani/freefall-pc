@@ -80,6 +80,20 @@ LEGACY_KEYS = {
     "highlight": {"x", "y", "w", "h"},
     "clear": set(),
 }
+# Capability `draw.marks` (the Windows app's Guide overlay): only these verbs,
+# at a place (no #N), with a label, `@id` and `keep`. One colour, one width.
+MARK_VERBS = frozenset({"box", "highlight", "circle", "step", "erase", "clear", "answer"})
+MARK_OPTIONS = frozenset({"id", "keep"})
+
+
+def mark_refusal(cmd) -> str | None:
+    """Why a draw line is outside the `draw.marks` subset, or None."""
+    if cmd.verb not in MARK_VERBS:
+        return "this client draws only circle, box, step and answer lines (and erase, clear); use one of those or point"
+    unsupported = sorted(k for k in ("color", "icon", "width", "speed", "straight") if k in cmd.args)
+    if unsupported:
+        return "this client draws in one colour and width; leave out " + ", ".join(unsupported)
+    return None
 
 MAX_LABEL = 120
 MAX_TEXT = 120

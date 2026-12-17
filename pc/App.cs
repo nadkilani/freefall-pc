@@ -274,6 +274,7 @@ partial class Desktop {
     void NewChat(){
         if(Busy || paused)return;
         Forget(); Prompt.Clear(); Feed.Children.Clear();activity=false;ShowClear();Silence();UpdateFloat();
+        Raise(ConversationCleared);
     }
     // The approval dialog: what will be done and to which app as a fact line, the
     // task, what is shared, and two buttons that say what they do. The safe one is

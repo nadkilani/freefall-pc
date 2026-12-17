@@ -39,6 +39,8 @@ partial class Desktop {
     event Action ScopeChanged;              // the shared screen or app changed
     event Action SettingsSaved;             // Save settings succeeded; cfg is the new profile
     event Action AppClosing;                // the main window closed; the app is exiting
+    event Action MarksCleared;              // screen marks were cleared: Esc, "clear drawings", a new task, Back
+    event Action ConversationCleared;       // a new conversation: "Clear activity" or the companion's New task
 
     void Safely(string what,Action action){
         try{action();}

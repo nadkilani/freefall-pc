@@ -1,0 +1,114 @@
+using System;
+using System.Globalization;
+
+// Where a screen mark or a pinned answer goes. Pure arithmetic: no WPF and no
+// Win32 here, so pc/tests/test_mark_geometry.py compiles this file on Linux and
+// checks it at 100%, 125%, 150% and 200% scaling, after moves, resizes and
+// scaling changes. Every rectangle is x, y, width, height.
+//
+// Units. A frame is in its own pixels (the model's coordinates). Its region,
+// window rectangles and the result of Follow are physical screen pixels (the
+// native client and DWM both report physical pixels). The overlay windows are
+// placed in WPF device independent pixels: physical / monitor scale, for a
+// window on the primary screen whatever the app's own DPI awareness (#23 does
+// the other screens).
+sealed class Box {
+    public readonly double X, Y, W, H;
+    public Box(double x,double y,double w,double h){X=x;Y=y;W=w;H=h;}
+    public double Right{get{return X+W;}}
+    public double Bottom{get{return Y+H;}}
+    public double CenterX{get{return X+W/2;}}
+    public double CenterY{get{return Y+H/2;}}
+    public bool Valid{get{return Finite(X) && Finite(Y) && Finite(W) && Finite(H) && W>=0 && H>=0;}}
+    public bool Contains(double x,double y){return x>=X && x<=Right && y>=Y && y<=Bottom;}
+    public bool Intersects(Box o){return o!=null && X<o.Right && o.X<Right && Y<o.Bottom && o.Y<Bottom;}
+    // The part of this box inside `o`, or null when they do not meet.
+    public Box Clip(Box o){
+        double x=Math.Max(X,o.X), y=Math.Max(Y,o.Y), r=Math.Min(Right,o.Right), b=Math.Min(Bottom,o.Bottom);
+        return r<x || b<y?null:new Box(x,y,r-x,b-y);
+    }
+    public Box Offset(double dx,double dy){return new Box(X+dx,Y+dy,W,H);}
+    public bool SameAs(Box o,double tolerance){
+        return o!=null && Math.Abs(X-o.X)<=tolerance && Math.Abs(Y-o.Y)<=tolerance && Math.Abs(W-o.W)<=tolerance && Math.Abs(H-o.H)<=tolerance;
+    }
+    public static bool Finite(double v){return !Double.IsNaN(v) && !Double.IsInfinity(v);}
+    public override string ToString(){
+        return String.Format(CultureInfo.InvariantCulture,"{0:0.##} {1:0.##} {2:0.##} {3:0.##}",X,Y,W,H);
+    }
+}
+
+static class MarkGeometry {
+    // A window whose size is off by more than this from what a scaling change
+    // explains was resized: its controls may have moved, so its marks go.
+    public const double SizeSlack=2, SizeSlackShare=0.01;
+    public const double MinScale=0.5, MaxScale=5;
+
+    static bool GoodScale(double s){return Box.Finite(s) && s>=MinScale && s<=MaxScale;}
+
+    // Frame pixels to physical screen pixels, through the frame's region. Null
+    // for a bad frame or a mark that is not inside the frame.
+    public static Box FrameToScreen(double frameW,double frameH,Box region,Box mark){
+        if(!Box.Finite(frameW) || !Box.Finite(frameH) || frameW<=0 || frameH<=0)return null;
+        if(region==null || mark==null || !region.Valid || !mark.Valid || region.W<=0 || region.H<=0)return null;
+        if(mark.X<0 || mark.Y<0 || mark.Right>frameW || mark.Bottom>frameH)return null;
+        double sx=region.W/frameW, sy=region.H/frameH;
+        return new Box(region.X+mark.X*sx,region.Y+mark.Y*sy,mark.W*sx,mark.H*sy);
+    }
+
+    // Where a mark that was at `atCapture` (physical) on a window at
+    // `windowAtCapture` (physical, monitor scale `scaleAtCapture`) is now that
+    // the window is at `windowNow` with scale `scaleNow`. A move carries the
+    // mark along; a scaling change scales it about the window's corner, as the
+    // app's controls are. Null when the window changed size for any other
+    // reason: the mark would point at the wrong place, so it is removed.
+    public static Box Follow(Box atCapture,Box windowAtCapture,double scaleAtCapture,Box windowNow,double scaleNow){
+        if(atCapture==null || windowAtCapture==null || windowNow==null)return null;
+        if(!atCapture.Valid || !windowAtCapture.Valid || !windowNow.Valid || !GoodScale(scaleAtCapture) || !GoodScale(scaleNow))return null;
+        if(windowAtCapture.W<=0 || windowAtCapture.H<=0)return null;
+        double ratio=scaleNow/scaleAtCapture;
+        double w=windowAtCapture.W*ratio, h=windowAtCapture.H*ratio;
+        if(Math.Abs(windowNow.W-w)>SizeSlack+w*SizeSlackShare || Math.Abs(windowNow.H-h)>SizeSlack+h*SizeSlackShare)return null;
+        return new Box(windowNow.X+(atCapture.X-windowAtCapture.X)*ratio,windowNow.Y+(atCapture.Y-windowAtCapture.Y)*ratio,
+            atCapture.W*ratio,atCapture.H*ratio);
+    }
+
+    // Physical pixels to device independent pixels on a screen with this scale.
+    public static Box ToDip(Box physical,double scale){
+        if(physical==null || !GoodScale(scale))return null;
+        return new Box(physical.X/scale,physical.Y/scale,physical.W/scale,physical.H/scale);
+    }
+
+    // At capture: the mark in physical pixels, kept inside the shared window.
+    // Null when the mark is outside the frame or its centre is outside the
+    // window: a private mark never lands on another app.
+    public static Box Anchor(double frameW,double frameH,Box region,Box mark,Box window){
+        var at=FrameToScreen(frameW,frameH,region,mark);
+        if(at==null || window==null || !window.Valid || window.W<=0 || window.H<=0)return null;
+        if(!window.Contains(at.CenterX,at.CenterY))return null;
+        return at.Clip(window);
+    }
+
+    // The whole way: frame pixels to where the overlay goes now, in device
+    // independent pixels, or null when the mark must not be shown.
+    public static Box Place(double frameW,double frameH,Box region,Box mark,
+            Box windowAtCapture,double scaleAtCapture,Box windowNow,double scaleNow){
+        var at=Anchor(frameW,frameH,region,mark,windowAtCapture);
+        return ToDip(Follow(at,windowAtCapture,scaleAtCapture,windowNow,scaleNow),scaleNow);
+    }
+
+    // A pinned answer of w x h beside a window (all device independent
+    // pixels): to its right when there is room in the work area, else to its
+    // left, else inside the work area's right edge. `below` is the top edge
+    // of the cards already there, so cards stack down and stay in the work area.
+    public static Box Beside(Box window,Box work,double w,double h,double below,double gap){
+        if(window==null || work==null || !window.Valid || !work.Valid || !(w>0) || !(h>0))return null;
+        double x;
+        if(window.Right+gap+w<=work.Right)x=window.Right+gap;
+        else if(window.X-gap-w>=work.X)x=window.X-gap-w;
+        else x=work.Right-gap-w;
+        x=Math.Max(work.X,x);
+        double y=Math.Max(Math.Max(below,window.Y),work.Y);
+        if(y+h>work.Bottom)y=Math.Max(work.Y,work.Bottom-h);
+        return new Box(x,y,w,h);
+    }
+}

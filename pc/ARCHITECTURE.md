@@ -48,6 +48,9 @@ Add a row when you add an op or a kind.
 | worker to UI | `preview` | `text` | A pointer gesture about to run (fixture-only development builds) | gesture (issue 10) |
 | worker to UI | `setup_ping` | `text`, `ok` | The answer of Test model connection (request field `setup_ping`); the worker then stops before the client starts | setup_check |
 | worker to UI | `task_report` | `report`, `detailed`, `steps`, `screen_ms`, `model_ms`, `app_ms` | Once per finished or failed task, before `done`: the report text in two renderings and timing medians (null when not measured) | task_report |
+| worker to UI | `mark_frame` | `seq`, `width`, `height`, `region`, `display` | A frame the client captured, in physical pixels; marks name it by `seq` | marks |
+| worker to UI | `mark` | `text` (label), `op` add/erase/clear, `shape` circle/box/step, `x`, `y`, `w`, `h`, `n`, `id`, `keep`, `seq` | A Guide mark in frame pixels | marks |
+| UI to worker | `marks` | `event` cleared/dismissed, `ids` | The person removed marks; told to the brain as a `draw.event` | marks |
 
 Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
 
@@ -83,6 +86,7 @@ One feature is one Python file and one C# file, both new:
 | `@memory_lines` | `fn(ctx)` returns `str`, a list or `None` | Extra lines for the brain's memory text (not for Local commands) |
 | `@on_start` | `fn(ctx)` | The request is accepted, before the client starts |
 | `@on_end` | `fn(ctx, outcome)` | `"done"`, `"stopped"` or `"error"` |
+| `@client_args` | `fn(ctx)` returns a list of flags or `None` | Extra client flags, only those in `hooks.CLIENT_FLAGS` (today `--marks`) |
 
 A message hook returns `None` to pass the event on, `hooks.DROP` (or `[]`) to drop it, a dict to replace it, or a list of dicts to replace it with several (inject before or after). To hold a message, drop it, keep it in `ctx.state`, and send it later. Binary frames and the first `session.create` are never hooked. A hook that raises is logged and the message goes on unchanged, so a safety hook must not raise: catch and return `DROP`.
 
@@ -145,7 +149,7 @@ All in `pc/Extensions.cs` unless noted. Call the `Add*` methods from your `Init_
 | Tray | `AddTrayItem(string text, Action click)` | Above Exit. No tray in `--check` |
 | Setup check | `AddSetupCheck(name, order, Func<SetupResult>)` (pc/features/SetupCheck.cs) | A line in Settings, Check setup. Runs on a background thread; return `SetupResult.Ready/Problem/NotChecked(text)` or null when it does not apply. A throw shows as not checked |
 | App list | `AddAppTag(Func<Process,string>)` (pc/features/SetupCheck.cs) | A word after an app in the app list ("notepad · 4312 · administrator"), or null |
-| Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing` | C# events: `TaskEnded += r => ...` |
+| Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing`, `MarksCleared` (Esc, "clear drawings", a new task), `ConversationCleared` (the plus button) | C# events: `TaskEnded += r => ...` |
 | Dictation | `voiceBegin` (`Func<bool,bool>`), `voiceEnd` (`Func<bool>`), `voiceDrop` (`Action`) | Take over push to talk from Windows speech (Native.cs asks these first). Used by offline speech (`pc/features/OfflineSpeech.cs`) |
 
 Worked example, `pc/features/StepLimit.cs` (pairs with the Python file above):

@@ -31,6 +31,9 @@ pub struct ClientConfig {
     /// `platform` in session.create (macos, windows, linux): the brain plans
     /// ctrl shortcuts on Windows and Linux. From the client name by default.
     pub platform: Option<String>,
+    /// Advertise `draw.marks` and accept the marks lines (lines::parse_with):
+    /// the Freefall PC app draws them. Guide only (runner::parse_args).
+    pub draw_marks: bool,
 }
 
 impl ClientConfig {
@@ -42,6 +45,7 @@ impl ClientConfig {
             drive_consent: false,
             confirm: ConfirmPolicy::Deny,
             platform: platform_of(client_name).map(str::to_string),
+            draw_marks: false,
         }
     }
 }
@@ -219,6 +223,9 @@ impl<T: Transport> Client<T> {
         let mut capabilities = vec![CAPABILITIES[0].to_string()];
         if target_app.is_some() {
             capabilities.push(CAPABILITIES[1].to_string()); // element tables need a bound target
+        }
+        if self.cfg.draw_marks {
+            capabilities.push(DRAW_MARKS.to_string());
         }
         // The brain uses the first display until the frame metadata arrives.
         let mut displays = self.b.capture.displays();
@@ -590,7 +597,7 @@ impl<T: Transport> Client<T> {
         if self.stopped {
             return Err("bad_command: stopped by the user".into());
         }
-        let line = lines::parse(&c.line).map_err(|e| format!("bad_command: {e}"))?;
+        let line = lines::parse_with(&c.line, self.cfg.draw_marks).map_err(|e| format!("bad_command: {e}"))?;
         if !line.posts_input() {
             if let Line::Ink { hint } = line {
                 self.ink_hints.push(hint);

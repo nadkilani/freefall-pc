@@ -37,6 +37,13 @@ Settings, **Notes for one app**, keeps up to 5 short lines for each of up to 10 
 
 After a task finishes or fails, the home screen shows how long it took on one line: screen to model, model to first step, and app response ("not known" when nothing measured it). **Save report** shows the report first, then saves one text file where you choose. It lists the steps, problems, mode, model service, model name, versions and the timing of each step. By default it leaves out the task, typed text, key names, labels and window titles; tick the box to include the task and the steps in full. Screenshots are never in it. Nothing is written until you save, and nothing is uploaded. A stopped task has no report.
 
+## Marks and pinned answers
+
+- In Guide, with pointers on in Settings, a vision model can circle a control, draw a box around an area or number the steps on the app you shared. Marks sit over that app only, follow it when it moves or its display scaling changes, hide while another app is in front and go when it changes size or closes. They never take a click: the app underneath works as usual. Freefall hides them over a password field.
+- Dismiss one mark from the list beside the activity, or press Esc, say "clear drawings" or click **Clear marks** to remove them all. Stop, a scope change and closing Freefall remove them too.
+- Click **Pin answer** to keep the last answer as a card beside the shared app. Pin several to compare them. Drag a card to move it and use its close button or **Close all** to remove it. Cards hide while the app is minimized or behind another app and while Windows is locked. A scope change, the plus button and closing Freefall remove them. Settings has larger text and higher contrast for cards.
+- Marks and cards stay in memory, are left out of every screen capture and never reach the model.
+
 ## Local commands
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Freefall’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.

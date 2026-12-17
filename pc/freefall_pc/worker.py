@@ -157,6 +157,7 @@ async def session(req, ctx, cfg, stop):
                 "--seconds", "125", "--mode", req["mode"]]
         if req["vendor"] == "fake":
             args.append("--fake")
+        args.extend(hooks.extra_client_args(ctx))
         if req.get("app"):
             args.extend(["--private", req["app"]])
             child_env["FREEFALL_PC_TARGET"] = req["identity"]
