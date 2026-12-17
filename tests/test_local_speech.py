@@ -245,6 +245,9 @@ def test_the_catalog_is_pinned_and_each_spec_makes_a_recognizer():
         assert len(m.revision) == 40 and all(len(sha) == 64 and size > 0 for _, size, sha in m.files.values())
         assert make_stt(spec, Config()).name == spec
     assert len({m.folder for m in local_speech.MODELS.values()}) == len(local_speech.MODELS)
+    # The earlier Parakeet revision (36f28a2d...) answers 404 on Hugging Face.
+    # This one serves the same four files with the same sizes and hashes.
+    assert local_speech.MODELS["parakeet:v3"].revision == "676e7dfc730a954fba4463b3c03611ab513fa273"
 
 
 def test_language_follows_the_user(monkeypatch):
