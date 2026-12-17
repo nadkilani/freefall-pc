@@ -365,6 +365,21 @@ partial class Desktop {
         var failures=new List<string>();
         Action<bool,string> expect=(ok,what)=>{if(!ok)failures.Add(what);};
         LiveRuleChecks.Run(expect);
+        int vendor=cfg.Vendor;
+        identities.Add("123-456");
+        try{
+            cfg.Vendor=7;
+            int slot=identities.Count-1;
+            string old=LiveRules.SharedKey(LiveName+" and "+Current,LiveRules.ScopeApp);
+            string local=LiveRules.SharedKey(Current,LiveRules.ScopeApp);
+            string corrected=SharedKeyFor(slot,true);
+            expect(SharedKeyFor(slot,false)==local && corrected!=old && corrected!=local,"renew only old Live and local consent");
+            expect(!LiveRules.Seen(new[]{old,local},corrected),"old consent must not open the microphone");
+            string text=SharingMessage(true,"selected app");
+            expect(text.Contains(LiveName) && text.Contains("microphone") && text.Contains("selected app") &&
+                !text.Contains("No model or network") && !LocalOnly(true),"Live disclosure includes remote sharing");
+            expect(LocalOnly(false) && SharingMessage(false,"").Contains("No model or network"),"ordinary local commands stay local");
+        }finally{cfg.Vendor=vendor;identities.RemoveAt(identities.Count-1);}
         if(Marshal.SizeOf(typeof(Input))!=40)failures.Add("SendInput's INPUT is "+Marshal.SizeOf(typeof(Input))+" bytes, want 40 on x64");
 
         // The request a Live session sends, through the same hooks as a task.

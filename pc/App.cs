@@ -399,8 +399,22 @@ partial class Desktop {
     // The key under which the dialog about what is shared is remembered for this scope and service.
     string SharedKeyFor(int index,bool liveRun){
         string service=cfg.Vendor==7?Current:Current+" "+cfg.Models[cfg.Vendor];
-        if(liveRun)service=LiveName+" and "+service;
+        // Older Live + Local commands prompts incorrectly described offline
+        // sharing. Ask again before opening the mic for that combination only.
+        if(liveRun)service=(cfg.Vendor==7?"live-v2:":"")+LiveName+" and "+service;
         return LiveRules.SharedKey(service,LiveRules.ScopeKind(identities[index],MonitorMap.Prefix));
+    }
+    bool LocalOnly(bool liveRun){return cfg.Vendor==7 && !liveRun;}
+    string SharingMessage(bool liveRun,string sees){
+        if(liveRun)return LiveName+" hears your microphone while the live session is on and sees "+sees+
+            (cfg.LiveSpeak?" It speaks its replies.":"")+" "+Current+" plans the tasks it hands on."+
+            "\n\nMute stops sending your voice. End, Stop or Esc twice ends the session."+
+            "\n\nDrive uses your real mouse and keyboard. Sending, deleting, paying and passwords always ask first.";
+        if(LocalOnly(liveRun))return "Local commands read the visible windows and controls of the app you choose on this PC. No model or network is used.\n\n"+
+            "Dry run and Guide send no input. The other modes act in that app.";
+        return Current+" receives your tasks and "+sees+
+            "\n\nDrive uses your real mouse and keyboard. Background clicks and types in the app. Dry run and Guide do not click or type. Sending, deleting, paying and passwords always ask first."+
+            "\n\nTo stop, press Esc twice or use Stop. Esc may not work over an administrator window.";
     }
     // The worker's command line; `warm` starts it ahead of its request (features/WarmWorker.cs).
     static ProcessStartInfo WorkerStart(bool warm){
@@ -447,20 +461,13 @@ partial class Desktop {
                 string shown=scope.Replace("   ·   "," · ");
                 string sees=ScreenAt(index)?ShareWords(index,1):"the visible windows and controls of the app you share.";
                 // The fact line names the mode, the scope and the model; the sentences do not repeat them.
-                string message=Current+" receives your tasks and "+sees+
-                 "\n\nDrive uses your real mouse and keyboard. Background clicks and types in the app. Dry run and Guide do not click or type. Sending, deleting, paying and passwords always ask first."+
-                 "\n\nTo stop, press Esc twice or use Stop. Esc may not work over an administrator window.";
-                if(liveRun)message=LiveName+" hears your microphone while the live session is on and sees "+sees+
-                    (cfg.LiveSpeak?" It speaks its replies.":"")+" "+Current+" plans the tasks it hands on."+
-                    "\n\nMute stops sending your voice. End, Stop or Esc twice ends the session."+
-                    "\n\nDrive uses your real mouse and keyboard. Sending, deleting, paying and passwords always ask first.";
-                if(cfg.Vendor==7)message="Local commands read the visible windows and controls of the app you choose on this PC. No model or network is used.\n\n"+
-                    "Dry run and Guide send no input. The other modes act in that app.";
-                if(cfg.Vendor!=7 && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
+                string message=SharingMessage(liveRun,sees);
+                if(!LocalOnly(liveRun) && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
                     message+="\n\nAlso sent: "+(prior.Length>0?"your recent tasks and replies":"")+(prior.Length>0 && !String.IsNullOrEmpty(cfg.Instructions)?" and ":"")+(!String.IsNullOrEmpty(cfg.Instructions)?"your custom instructions":"")+".";
                 message+="\n\nYou see this once for this model and scope.";
-                string allow=cfg.Vendor==7?"Read "+name:ScreenAt(index)?ShareWords(index,2):"Share "+name;
-                string facts=Ui.Facts(ModeNames[mode],ScreenAt(index)?ShareWords(index,0):shown,cfg.Vendor==7?Current:Current+" "+cfg.Models[cfg.Vendor]);
+                string allow=LocalOnly(liveRun)?"Read "+name:ScreenAt(index)?ShareWords(index,2):"Share "+name;
+                string facts=Ui.Facts(ModeNames[mode],ScreenAt(index)?ShareWords(index,0):shown,
+                    liveRun && cfg.Vendor==7?LiveName:cfg.Vendor==7?Current:Current+" "+cfg.Models[cfg.Vendor]);
                 foreach(var line in approvalHooks){
                     string extra=null;
                     try{extra=line(plan);}catch(Exception e){Add("Issue",e.Message);return;}
@@ -486,7 +493,7 @@ partial class Desktop {
         Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=false;
         Go.Content="Stop"; SetLive(true);
         plan.Task=task; Raise(TaskStarting,plan);
-        Status.Text=Ui.Facts(Demo?"Running offline demo":cfg.Vendor==7?"Reading "+name+" on this PC":"Sharing "+(ScreenAt(index)?ShareWords(index,3):name)+" with "+(liveRun?LiveName:Current),"Esc twice to stop");
+        Status.Text=Ui.Facts(Demo?"Running offline demo":LocalOnly(liveRun)?"Reading "+name+" on this PC":"Sharing "+(ScreenAt(index)?ShareWords(index,3):name)+" with "+(liveRun?LiveName:Current),"Esc twice to stop");
         if(liveRun)Add("Live",LiveName);else Add("Request",task);
         try{
             var fields=new Dictionary<string,object>{{"vendor",Vendors[cfg.Vendor]},{"model",cfg.Models[cfg.Vendor]},{"key",cfg.Keys[cfg.Vendor]},
