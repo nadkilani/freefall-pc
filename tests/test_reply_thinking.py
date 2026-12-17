@@ -191,7 +191,9 @@ def test_the_planner_tells_the_model_its_reply_ended_inside_the_thinking():
     assert posted(backend) == []
     feedback = provider.calls[1]["messages"][1].content
     assert f"rejected {THINK_OPEN!r}: the reply ended inside this thinking block" in feedback
-    assert "no valid command lines" in feedback
+    # The rejection is the whole explanation: the generic "no valid command
+    # lines" note is not added on top of it.
+    assert "no valid command lines" not in feedback
 
 
 @pytest.mark.parametrize(
