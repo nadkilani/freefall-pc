@@ -506,6 +506,10 @@ impl<T: Transport> Client<T> {
         }
         let target = self.binding();
         safety::check_mode(self.cfg.mode, c.mode, self.cfg.drive_consent, target.is_some())?;
+        if self.scoped_takeover && self.cfg.mode == Mode::Drive &&
+            !matches!(&line, Line::Click { button: lines::Button::Left, count: 1, .. } | Line::Drag { .. } | Line::Move { .. }) {
+            return Err("only a single left click, move or drag is enabled in the fixture".into());
+        }
         if let Some(seq) = c.reviewed_seq {
             self.recheck(seq)?;
         }

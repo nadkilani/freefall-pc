@@ -28,6 +28,8 @@ partial class Desktop {
     static readonly string[] Modes = {"dry-run","guide","background"};
     static readonly string LoginLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),"Freefall PC.lnk");
     bool closing;
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
+    CheckBox gestures;
     static EventWaitHandle wake;
     static Mutex unique;
     public class Profile {
@@ -311,6 +313,13 @@ partial class Desktop {
         var request=new TextBlock{Text=task,TextWrapping=TextWrapping.Wrap,Foreground=Ink("#84ECD8"),Margin=new Thickness(0,14,0,0)};
         stack.Children.Add(new ScrollViewer{MaxHeight=96,Content=request,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
         stack.Children.Add(new TextBlock{Text=disclosure,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,16,0,20),Foreground=Ink("#D5DFE7")});
+        gestures=null;
+#if GESTURE_TEST
+        if(mode==2 && (cfg.Vendor==5 || cfg.Vendor==6) && Scope.SelectedIndex>0 && Scope.SelectedItem.ToString().StartsWith("freefall-fixture ")){
+            gestures=new CheckBox{Content="Allow real pointer clicks and drags in this test window once",Foreground=Brushes.White,Margin=new Thickness(0,0,0,18)};
+            stack.Children.Add(gestures);
+        }
+#endif
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
         var cancel=Tool("Cancel","Cancel",delegate{review.DialogResult=false;},false);
         cancel.IsCancel=true;cancel.Foreground=Brushes.White;cancel.Margin=new Thickness(0,0,10,0);
@@ -361,6 +370,17 @@ partial class Desktop {
                 if(!ApproveTask(task,message))return;
             }finally{reviewing=false;}
         }
+        long gesture=0;
+        if(!Demo && gestures!=null && gestures.IsChecked==true){
+            try{
+                using(var p=Process.GetProcessById(Int32.Parse(identities[index].Split('-')[0]))){
+                    var hwnd=p.MainWindowHandle;
+                    if(p.Id+"-"+p.StartTime.ToFileTimeUtc()!=identities[index] || hwnd==IntPtr.Zero || !SetForegroundWindow(hwnd))
+                        throw new Exception("Unable to focus the test window.");
+                    gesture=hwnd.ToInt64();
+                }
+            }catch(Exception ex){Add("Issue",ex.Message);return;}
+        }
         paused=false;
         if(!resume)completed="";
         int runEpoch=epoch;
@@ -376,7 +396,7 @@ partial class Desktop {
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.Combine(Root,"runtime"),
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8 };
         try{
-            var request=json.Serialize(new {vendor=Vendors[cfg.Vendor],model=cfg.Models[cfg.Vendor],key=cfg.Keys[cfg.Vendor],task,context=prior,instructions=cfg.Instructions,desktop=true,mode=Modes[mode],app=name,identity=identities[index],approved=true});
+            var request=json.Serialize(new {vendor=Vendors[cfg.Vendor],model=cfg.Models[cfg.Vendor],key=cfg.Keys[cfg.Vendor],task,context=prior,instructions=cfg.Instructions,desktop=true,gesture,mode=Modes[mode],app=name,identity=identities[index],approved=true});
             using(worker=Process.Start(start)){
                 PauseState();if(Floating)Expand(false);else UpdateFloat();
                 var errors=worker.StandardError.ReadToEndAsync();
@@ -392,6 +412,7 @@ partial class Desktop {
                         case "paused": paused=true;cancelled=true;DismissReview();break;
                         case "review": ReviewAction(scope,msg,(string)data["id"],(object[])data["region"]);break;
                         case "dismiss": if(challenge==(string)data["id"])DismissReview();break;
+                        case "preview": Status.Text="Pointer preview  ·  "+msg; Caption(msg);break;
                         case "step": Add(mode==2?"Action":"Plan",msg); break;
                         case "summary": Add(mode==0?"Preview":"Result",Friendly(msg)); break;
                         case "reply": Add("Freefall",msg); if(cfg.Speak)ReadAloud(msg); break;

@@ -209,6 +209,15 @@ fn layout_fn(layout: HKL) -> impl Fn(char) -> Option<i16> {
 
 impl WinInput {
     fn drive(&mut self, events: &[PlannedEvent], target: Option<TargetBinding>) -> Result<&'static str, String> {
+        let bound = std::env::var("FREEFALL_PC_GESTURE_HWND").ok()
+            .and_then(|v| v.parse::<isize>().ok()).filter(|v| *v != 0).ok_or("missing window consent")?;
+        let window = probe::hwnd(bound);
+        let target = target.ok_or("no_target_app")?;
+        if unsafe { GetForegroundWindow() } != window || !owned_by(window, target)
+            || [1, 2, 4].iter().any(|vk| unsafe { GetAsyncKeyState(*vk) } < 0) {
+            return Err("foreground window changed or mouse already held".into());
+        }
+        let target = Some(target);
         // SAFETY: GetAsyncKeyState only reads key state.
         keys::modifier_guard(
             &|vk| unsafe { GetAsyncKeyState(vk as i32) } < 0,
@@ -225,15 +234,9 @@ impl WinInput {
             };
             let on_target = |x: f64, y: f64| {
                 // SAFETY: a plain query; the window is checked against the target.
-                owned_by(
-                    unsafe {
-                        WindowFromPoint(POINT {
-                            x: x.floor() as i32,
-                            y: y.floor() as i32,
-                        })
-                    },
-                    target,
-                )
+                use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GA_ROOT};
+                let hit = unsafe { WindowFromPoint(POINT { x: x.floor() as i32, y: y.floor() as i32 }) };
+                owned_by(hit, target) && unsafe { GetAncestor(hit, GA_ROOT) } == window
             };
             keys::require_on_target(
                 events,
@@ -253,6 +256,10 @@ impl WinInput {
         // SAFETY: a plain read.
         let front = || unsafe { GetForegroundWindow() }.0 as isize;
         let on_target = |w: isize| target.is_none_or(|t| owned_by(HWND(w as *mut _), t));
+        if unsafe { GetForegroundWindow() } != window || !self.held.is_empty()
+            || events.iter().any(|e| matches!(e, PlannedEvent::Sleep {..})) {
+            return Err("refusing non-atomic gesture or lost focus".into());
+        }
         let mut watch = keys::TypingWatch::new(&user_input, &modifiers, &front, &on_target);
         keys::drive(
             events,

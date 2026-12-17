@@ -172,6 +172,12 @@ pub fn run_with_output(
     }
     let mut cfg = ClientConfig::new(client_name);
     cfg.mode = a.mode;
+    if a.mode == Mode::Drive {
+        if a.private.as_deref() != Some("freefall-fixture") || std::env::var_os("FREEFALL_PC_PROOFS").is_none() {
+            return Err("foreground unavailable".into());
+        }
+        cfg.drive_consent = true;
+    }
     if let Some(name) = &a.private {
         // Select once. Capture still checks the bound instance on every frame.
         let display = if cfg.platform.as_deref() == Some("windows") {
@@ -192,7 +198,7 @@ pub fn run_with_output(
     }
     let t = WsTransport::connect(&a.brain, Duration::from_secs(5))?;
     let mut c = Client::new(cfg, t, backends);
-    if a.mode == Mode::Background && client_name.starts_with("freefall-windows/") && !a.fake {
+    if matches!(a.mode, Mode::Background | Mode::Drive) && client_name.starts_with("freefall-windows/") && !a.fake {
         c.scoped_takeover();
     }
     c.set_user_monitor(hooks.user_events);
