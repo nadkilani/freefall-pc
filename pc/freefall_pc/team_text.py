@@ -29,7 +29,7 @@ def extract(role, text):
     return "\n".join(dict.fromkeys(found)) or "No matching lines found."
 
 
-def complete(vendor, model, task, text):
+def complete(vendor, model, task, text, port):
     if vendor not in PORTS or not isinstance(model, str) or not model.strip() or len(model) > 200:
         raise ValueError()
     if not isinstance(task, str) or not task.strip() or len(task) > 500:
@@ -37,8 +37,10 @@ def complete(vendor, model, task, text):
     payload = {"model": model, "stream": False, "max_tokens": 1600,
                "messages": [{"role": "system", "content": INSTRUCTIONS},
                             {"role": "user", "content": json.dumps({"task": task, "source": text})}]}
-    # No environment proxy, credentials, redirects or configurable destinations.
-    conn = http.client.HTTPConnection("127.0.0.1", PORTS[vendor], timeout=90)
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError()
+    # No environment proxy, credentials, redirects or remote destinations.
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=90)
     try:
         conn.request("POST", "/v1/chat/completions", json.dumps(payload),
                      {"Content-Type": "application/json"})
@@ -65,7 +67,7 @@ def run(job):
     if not isinstance(text, str) or not text.strip() or len(text) > LIMIT:
         raise ValueError()
     result = (extract(job["role"], text) if job["vendor"] == "offline"
-              else complete(job["vendor"], job["model"], job["task"], text))
+              else complete(job["vendor"], job["model"], job["task"], text, job.get("port")))
     if not isinstance(result, str) or not result.strip() or len(result) > LIMIT or "\0" in result:
         raise ValueError()
     return result

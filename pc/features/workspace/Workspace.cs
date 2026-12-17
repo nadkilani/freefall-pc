@@ -107,7 +107,7 @@ partial class Desktop {
         }
         void Tell(string text){status.Text=text;}
         void SampleBrief(){
-            Draft("Monday briefing","# Launch plan\r\nAction due Monday. Maya will review the budget.\r\n"+
+            Draft("Monday briefing","# Launch plan\r\nAction due tomorrow. Maya will review the budget.\r\n"+
                 "Risk. Venue approval is pending.\r\n\r\n# Budget\r\n120 + 80 = 210\r\n"+
                 "Owner needed for travel.\r\nWhich team will confirm the venue?");
         }

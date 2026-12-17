@@ -38,7 +38,7 @@ partial class Desktop {
             if(!editor.Text.Contains("Launch plan") || !editor.Text.Contains("Maya") ||
                !editor.Text.Contains("Venue approval"))throw new Exception("Team did not collect all results");
             SaveNote();
-            if(book.Find("team Maya").Count()!=1)throw new Exception("Could not find collected draft");
+            if(active==null || !book.Find("team maya").Contains(active))throw new Exception("Could not find collected draft");
             host.Snapshot("workspace-brief",this);
         }
     }

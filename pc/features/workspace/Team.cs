@@ -31,9 +31,18 @@ partial class Desktop {
             DockTop(pane,Ui.Text("Parallel desk",Theme.SayLarge,Token.Ink));
             var vendor=host.cfg.Vendor;
             bool local=vendor==5 || vendor==6;
+            string address=local?host.AddressFor(vendor):"";
+            int port=vendor==5?11434:1234;
+            if(address!=""){
+                Uri url;
+                local=Uri.TryCreate(address,UriKind.Absolute,out url) && url.Scheme=="http" &&
+                    (url.Host=="127.0.0.1" || url.Host=="localhost") && url.AbsolutePath=="/v1" &&
+                    url.UserInfo=="" && url.Fragment=="" && url.Query=="" && url.Port>0;
+                if(local)port=url.Port;
+            }
             var model=local?host.cfg.Models[vendor]:"";
             var options=new List<string>{"Offline tools"};
-            if(local)options.Add(Names[vendor]+"  ·  "+model);
+            if(local)options.Add(Ui.Facts(Names[vendor],model,"127.0.0.1:"+port));
             var choice=Ui.Choice("Processing",options);choice.SelectedIndex=0;
             DockTop(pane,choice);
             var explanation=Ui.FactLine();DockTop(pane,explanation);
@@ -73,6 +82,7 @@ partial class Desktop {
             Action explain=delegate{
                 bool ai=choice.SelectedIndex==1;
                 explanation.Text=ai?"Three requests send the brief and each task to the selected local server. It may forward text. No screen access.":
+                    address!="" && !local?"Use a local HTTP address ending in /v1 for team tasks. Only offline tools are available.":
                     "On this PC, headings and keywords identify actions and risks. For model tasks choose Ollama or LM Studio in Settings.";
                 foreach(var l in lanes)l.Request.Visibility=Desktop.Show(ai);
             };
@@ -99,17 +109,25 @@ partial class Desktop {
                     feedback.Text="Choose a model and fill in all three tasks.";return;
                 }
                 if(lanes.Any(l=>l.Output.Text.Length>0) && !Confirm(view,"Replace the current results with new ones?"))return;
-                if(ai && !Confirm(view,"Send the visible brief and three tasks to "+Names[vendor]+" using "+model+"?"))return;
+                if(ai && !Confirm(view,"Send the visible brief and three tasks to "+Names[vendor]+" on 127.0.0.1:"+port+" using "+model+"?"))return;
                 host.UsageMeasure();
                 if(ai && (host.usage.Check()!=null || (host.usage.RequestLimit>0 && host.usage.RequestsLeft<3))){
-                    feedback.Text="The session needs room for three requests. Check your usage limit.";return;
+                    var meter=host.usage;
+                    if(host.usageInterrupted!=null){feedback.Text="Resume or stop the paused task from the main window first.";return;}
+                    int extra=meter.RequestLimit==0?0:Math.Max(0,3-meter.RequestsLeft);
+                    bool time=meter.MinuteLimit>0 && meter.SecondsLeft<=0;
+                    if(!Confirm(view,"Increase this session limit by "+extra+" requests"+
+                        (time?" and "+meter.MinuteLimit+" minutes":"")+" for this run?"))return;
+                    meter.RequestAllowance+=extra;
+                    if(time)meter.SecondAllowance=meter.ActiveSeconds+meter.MinuteLimit*60.0;
+                    meter.Paused=null;host.ClearState("usage");host.UsageShow();
                 }
                 running=true;
                 start.IsEnabled=take.IsEnabled=choice.IsEnabled=source.IsEnabled=false;
                 stop.IsEnabled=true;
                 feedback.Text="Working on three tasks. Stop any one to keep the others running.";
                 int limit=ai && host.usage.MinuteLimit>0?(int)Math.Min(95000,host.usage.SecondsLeft*1000):95000;
-                var jobs=lanes.Select(l=>DoJob(l,source.Text,ai?Vendors[vendor]:"offline",model,limit)).ToArray();
+                var jobs=lanes.Select(l=>DoJob(l,source.Text,ai?Vendors[vendor]:"offline",model,port,limit)).ToArray();
                 await Task.WhenAll(jobs);
                 if(closing)return;
                 running=false;
@@ -133,7 +151,7 @@ partial class Desktop {
                 editSource="Team";Tell("Results are in your draft. Review before saving.");
             }
         }
-        async Task DoJob(Lane lane,string source,string vendor,string model,int limit){
+        async Task DoJob(Lane lane,string source,string vendor,string model,int port,int limit){
             var call=Guid.NewGuid().ToString("N");
             bool ai=vendor!="offline";
             lane.Worker=new TextWorker();
@@ -142,7 +160,7 @@ partial class Desktop {
             try{
                 if(ai){host.workspaceCalls++;host.usage.Start(call,0);host.UsageMeasure();}
                 string text=await lane.Worker.Run(Path.Combine(Root,"runtime"),
-                    new{approved=true,role=lane.Role,task=lane.Request.Text,source=source,vendor=vendor,model=model},limit);
+                    new{approved=true,role=lane.Role,task=lane.Request.Text,source=source,vendor=vendor,model=model,port=port},limit);
                 lane.Output.Text=text;lane.State.Text="Ready to edit";
             }catch(Exception){
                 lane.State.Text=lane.Worker.Stopped?"Stopped":"Failed. Check the service.";

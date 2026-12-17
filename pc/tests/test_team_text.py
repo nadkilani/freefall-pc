@@ -35,7 +35,7 @@ def test_invalid_jobs_fail_before_network(change):
         team.run(job() | change)
 
 
-def test_concurrent_requests_and_failure_isolation(monkeypatch):
+def test_concurrent_requests_and_failure_isolation():
     gate = threading.Barrier(3, timeout=10)
     seen = []
 
@@ -57,12 +57,11 @@ def test_concurrent_requests_and_failure_isolation(monkeypatch):
             }]}).encode())
 
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
-        monkeypatch.setitem(team.PORTS, "lmstudio", server.server_port)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
             with ThreadPoolExecutor(3) as pool:
-                a, b, c = [pool.submit(team.run, job() | dict(task=t, model="test", vendor="lmstudio"))
+                a, b, c = [pool.submit(team.run, job() | dict(task=t, model="test", vendor="lmstudio", port=server.server_port))
                            for t in ("first", "cut", "last")]
                 assert a.result() == "first"
                 with pytest.raises(ValueError):
