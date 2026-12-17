@@ -1,5 +1,5 @@
 # Add -Fixture to test private capture and background actions in a disposable Win32 window.
-param([switch]$Fixture,[ValidatePattern("^[a-zA-Z0-9_-]+$")][string]$Channel="main")
+param([switch]$Fixture,[switch]$Voice,[ValidatePattern("^[a-zA-Z0-9_-]+$")][string]$Channel="main")
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot "..")
 if(Test-Path .tools/cargo/bin/cargo.exe) {
@@ -52,4 +52,12 @@ foreach ($flavor in 'admin','portable'){
     if(!$process.WaitForExit(30000)){$process.Kill();throw 'App test timed out'}
     if($process.ExitCode){throw "$flavor smoke test failed"}
     Write-Host "Passed $flavor desktop + demo, images in $test\$flavor"
+    if($Voice){
+        foreach($case in '--check-voice','--check-live','--check-session'){
+            $voiceProcess=Start-Process -FilePath $exe[0].FullName -WorkingDirectory "$test\$flavor" -ArgumentList $case -WindowStyle Hidden -PassThru
+            if(!$voiceProcess.WaitForExit(65000)){$voiceProcess.Kill();throw "Timeout in $flavor $case"}
+            if($voiceProcess.ExitCode){throw "$flavor $case failed. Check $test\$flavor\check.log"}
+            Write-Host "Passed $flavor $case"
+        }
+    }
 }

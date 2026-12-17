@@ -1,4 +1,4 @@
-# Freefall PC • 0.4.0 • Windows 11 x64
+# Freefall PC • 0.4.1 candidate • Windows 11 x64
 
 This is a local Windows build based on Freefall 4ddb9ab. It is unsigned. Use the build you trust and keep Windows protections enabled.
 
@@ -53,8 +53,8 @@ Use PowerShell 7 in the checkout root, Git, Python 3.11+ with pip, a recent Rust
     ./pc/engine.ps1
     ./pc/ui.ps1
     ./pc/package.ps1
-    ./pc/verify.ps1 -Fixture
+    ./pc/verify.ps1 -Fixture -Voice
 
-The output is under dist. The installer is per user. For another local build with the same MSI version, uninstall the old one first. Check SHA256SUMS.txt against Get-FileHash for file integrity. Omit -Fixture to skip the temporary window test. On a PC with English Windows speech installed, run FreefallPC.exe --check-voice from a writable test folder to transcribe synthetic speech into voice-check.txt without activating a microphone. Run FreefallPC.exe --check-live to test addressed speech, playback suppression, muted typing and late partial results with synthetic input. This test requires a default Windows audio output. Run FreefallPC.exe --check-session for a continuous synthetic English audio stream, two spoken turns, a muted typed request, unmute and end. This test does not open a microphone. The screen benchmark accepts two native executable paths, for example, runtime/python.exe -I -B pc/bench_screen.py OLD.exe NEW.exe from an appropriately staged checkout.
+The output is under dist. The installer is per user. For another local build with the same MSI version, uninstall the old one first. Check SHA256SUMS.txt against Get-FileHash for file integrity. Omit -Fixture to skip the temporary window tests and -Voice to skip the synthetic speech checks. The fixture tests cover two simultaneous app instances, separate action review and a loopback model with malformed and truncated responses. On a PC with English Windows speech installed, run FreefallPC.exe --check-voice from a writable test folder to transcribe synthetic speech into voice-check.txt without activating a microphone. Run FreefallPC.exe --check-live to test addressed speech, playback suppression, muted typing and late partial results with synthetic input. This test requires a default Windows audio output. Run FreefallPC.exe --check-session for a continuous synthetic English audio stream, two spoken turns, a muted typed request, unmute and end. This test does not open a microphone. The screen benchmark accepts two native executable paths, for example, runtime/python.exe -I -B pc/bench_screen.py OLD.exe NEW.exe from an appropriately staged checkout.
 
 Foreground input remains unavailable in normal packages. Only development builds with the Rust feature fixture-gestures and the UI switch -GestureTest can request a move, left click or drag in freefall-fixture. Keep this test confined to a disposable isolated desktop. Verify loss of focus, cancellation, emergency stop, interruption, secure UI rejection and worker termination before considering broader access.

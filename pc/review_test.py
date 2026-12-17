@@ -43,7 +43,8 @@ async def check(button="Send"):
                 assert reviews[-1:] == [case]
             assert len(reviews) == 3 and changed == [1], changed
             # Exercise the actual anonymous pipe, including wrong, late and missing decisions.
-            for case in ("closed", "declined", "approved"):
+            slow = os.getenv("PC_SLOW_REVIEW") == "1"
+            for case in ["closed", "declined", "approved"] + (["expired"] if slow else []):
                 proc = await asyncio.create_subprocess_exec(sys.executable, "-I", "-B", str(Path(bridge.__file__)),
                     stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
                 try:
@@ -55,8 +56,17 @@ async def check(button="Send"):
                     proc.stdin.write(b'{"id":"wrong","approve":true}\n')
                     if case == "closed":
                         proc.stdin.close()
+                    elif case == "expired":
+                        start = asyncio.get_running_loop().time()
+                        while True:
+                            notice = json.loads(await asyncio.wait_for(proc.stdout.readline(), 52))
+                            if notice["kind"] == "dismiss":
+                                break
+                        elapsed = asyncio.get_running_loop().time() - start
+                        print("Review expired after", round(elapsed, 2), "seconds")
+                        assert 43 <= elapsed <= 51 and notice["id"] == packet["id"]
                     else:
-                        if case == "approved" and os.getenv("PC_SLOW_REVIEW"):
+                        if case == "approved" and slow:
                             await asyncio.sleep(32)
                         decision = dict(id=packet["id"], approve=case=="approved")
                         proc.stdin.write(json.dumps(decision).encode()+b"\n")

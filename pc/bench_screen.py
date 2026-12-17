@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 
+from freefall.server import ws_logger
 from websockets.asyncio.server import serve
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -71,7 +72,7 @@ async def measure(exe, fixture, hwnd, identity):
         except Exception as exc:
             done.set_exception(exc)
 
-    async with serve(mock, "127.0.0.1", 0, max_size=8 << 20) as server:
+    async with serve(mock, "127.0.0.1", 0, max_size=8 << 20, logger=ws_logger()) as server:
         port = server.sockets[0].getsockname()[1]
         proc = await asyncio.create_subprocess_exec(exe, "--brain", f"ws://127.0.0.1:{port}/v1/session",
             "--mode", "background", "--private", "freefall-fixture", "--text", "fixture", "--seconds", "65",
