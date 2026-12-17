@@ -16,4 +16,8 @@ from freefall_pc.request import CLOUD, LOCAL, configure, control_script  # noqa:
 from freefall_pc.worker import job_guard, main, run  # noqa: E402,F401
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--query"]:  # the settings page asks: no task, no key
+        from freefall_pc.query import main as query  # noqa: E402
+        query(sys.argv[2:])
+    else:
+        main()

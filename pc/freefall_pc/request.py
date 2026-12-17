@@ -8,8 +8,12 @@ from freefall.config import Config
 
 from . import hooks
 
-CLOUD = {"openai", "anthropic", "gemini", "openrouter"}
+CLOUD = {"openai", "anthropic", "gemini", "openrouter", "deepseek", "vercel"}
 LOCAL = {"ollama", "lmstudio"}
+# A server at an address the user enters (features/endpoints.py); its key is optional.
+CUSTOM = {"openai-compatible"}
+# The user's ChatGPT plan through their own Codex CLI (features/chatgpt_plan.py): no key.
+PLAN = {"chatgpt"}
 
 # Config fields a feature's on_config hook may not change (or, for dry_run,
 # may only turn on). Checked after every hook.
@@ -43,7 +47,7 @@ def control_script(text, elements, mode):
 def core_config(req):
     vendor, mode = req["vendor"], req["mode"]
     demo = vendor == "fake"
-    if vendor not in CLOUD | LOCAL | {"fake","controls"} or mode not in ("dry-run", "guide", "background"):
+    if vendor not in CLOUD | LOCAL | CUSTOM | PLAN | {"fake","controls"} or mode not in ("dry-run", "guide", "background"):
         raise ValueError("Choose a supported model service and mode.")
     scope = req.get("app", "")
     if vendor == "controls" and not scope:
@@ -78,6 +82,12 @@ def configure(req):
     registry.refuse_unknown(req)
     cfg = core_config(req)
     registry.validate_fields(req)
+    for fn in registry.core:
+        changed = fn(cfg, req)
+        if changed is not None:
+            cfg = changed
+        if not isinstance(cfg, Config):
+            raise ValueError("A feature returned an invalid configuration.")
     for fn in registry.config:
         before = {name: copy.deepcopy(getattr(cfg, name)) for name in GUARDED + ("dry_run",)}
         changed = fn(cfg, req)
