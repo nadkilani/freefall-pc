@@ -4,7 +4,7 @@ Based on walidboulanouar/freefall 4ddb9ab, MIT. Independent Windows edition. The
 
 ## Local preview delivered
 
-The [Windows guide](pc/README.md) covers first launch, model setup, privacy, controls and rebuilds. Open `dist/FreefallPC/FreefallPC.exe` or use the MSI or ZIP under `dist`. The installer is scoped to the current Windows user. The current preview is 0.4.0.
+The [Windows guide](pc/README.md) covers first launch, model setup, privacy, controls and rebuilds. Open `dist/FreefallPC/FreefallPC.exe` or use the MSI or ZIP under `dist`. The installer is scoped to the current Windows user. The current preview is 0.4.1.
 
 ### 0.4.0 scope and remaining checks
 

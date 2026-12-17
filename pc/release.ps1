@@ -1,6 +1,6 @@
 # Builds a signed Freefall PC release (issue 35). Read pc/RELEASING.md first.
 #
-#   ./pc/release.ps1 -Version 0.4.0 -UpdateKey D:\keys\freefall-update.pem -Thumbprint <40 hex>
+#   ./pc/release.ps1 -Version 0.4.1 -UpdateKey D:\keys\freefall-update.pem -Thumbprint <40 hex>
 #
 # Signs FreefallPC.exe and freefall-windows.exe before they are packaged, signs the
 # MSI, verifies every signature with signtool and Get-AuthenticodeSignature, checks

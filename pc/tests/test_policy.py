@@ -165,6 +165,22 @@ class Environment(unittest.TestCase):
                 worker.job_guard()
 
 
+@unittest.skipUnless(sys.platform == "win32", "a Windows job object")
+class JobExit(unittest.TestCase):
+    """Issue 51: a process in the kill-on-close job keeps its exit status. The
+    bridge's folder is the runtime folder for the packaged copy (verify.ps1)."""
+
+    def test_job_preserves_child_exit_code(self):
+        import subprocess
+        folder = Path(worker.__file__).resolve().parents[1]
+        for code in (0, 37):
+            child = subprocess.run([sys.executable, "-I", "-B", "-c",
+                f"import sys; sys.path.insert(0, {str(folder)!r}); "
+                f"import bridge; bridge.job_guard().Detach(); raise SystemExit({code})"],
+                timeout=60, creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(child.returncode, code)
+
+
 class Hooks(Isolated):
     def run_hooks(self, event):
         ctx = TaskContext({}, None)

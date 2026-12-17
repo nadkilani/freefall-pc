@@ -116,6 +116,8 @@ class GeminiProvider:
                     for cand in ev.get("candidates", []):
                         # The cut can come with the last fragment: yield it, then say so.
                         cut_off = cut_off or cand.get("finishReason") == "MAX_TOKENS"
+                        if cut_off:
+                            self.timing.truncated = True
                         for part in cand.get("content", {}).get("parts", []):
                             text = part.get("text")
                             if text and not part.get("thought"):

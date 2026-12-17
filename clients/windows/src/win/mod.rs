@@ -33,9 +33,13 @@ pub fn init() -> Result<(), String> {
 
 /// The app instance for `--private NAME` (the executable) or `--private
 /// pid:N` (one process): the process of the topmost visible window, or of
-/// the named pid.
+/// the named pid. With `FREEFALL_PC_TARGET` (the PC app's pid and creation
+/// time) only that process's windows are candidates, before the name or pid
+/// is resolved: a second copy of the app is never chosen instead (#53), and
+/// the executable match and the Windows Terminal refusal still apply.
 pub fn find_target(spec: &str) -> Result<TargetBinding, String> {
-    winlist::find_target(&probe::windows(), spec, &probe::image_path)
+    let selected = std::env::var("FREEFALL_PC_TARGET").ok();
+    winlist::find_selected(&probe::windows(), spec, selected.as_deref(), &probe::image_path)
 }
 
 /// Capture, UI Automation, input and the process probe. `target` is the

@@ -95,6 +95,7 @@ class OpenAIResponses:
                     return
                 elif kind == "response.incomplete" and wrote and _incomplete_reason(event) == "max_output_tokens":
                     # Every delta of the reply has been yielded; its last line may be unfinished.
+                    self.timing.truncated = True
                     raise ReplyCutOff("OpenAI reply cut off at the token limit (max_output_tokens)")
                 elif kind in (
                     "error",

@@ -148,3 +148,10 @@ def test_the_brain_names_the_element_under_a_pixel_click():
     assert brain._under(parse_line('type "x"')) == ""
     brain.table = None
     assert brain._under(parse_line("click 70 74")) == ""
+
+
+def test_direct_confirm_button_has_a_floor():
+    cmd = parse_line("click 10 20")
+    for text in ("Confirm", "CONFIRM", "Confirm changes"):
+        assert SafetyGate.floor(cmd, targets=[el(1, "button", text, 10, 20)])
+    assert not SafetyGate.floor(cmd, targets=[el(1, "button", "Press me", 10, 20)])

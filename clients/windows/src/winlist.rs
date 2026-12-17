@@ -444,6 +444,33 @@ const FRAME_HOST_REFUSAL: &str = "Private mode cannot share ApplicationFrameHost
      Store app, so the agent could see another app. Name the Store app itself instead (for example Notepad or \
      CalculatorApp)";
 
+/// [`find_target`] among the windows of one selected process only:
+/// `selected` is the PC app's `PID-CREATIONTIME` identity. The process is
+/// bound before the name or pid is resolved, so a second copy of the same
+/// app is never chosen instead of it, and a closed, hidden or replaced
+/// process (a reused pid has another creation time) is refused with no
+/// fallback (#53). The executable match and the Windows Terminal refusal
+/// still apply to the selected process.
+pub fn find_selected(
+    windows: &[(isize, WindowInfo)],
+    spec: &str,
+    selected: Option<&str>,
+    image: &dyn Fn(u32) -> Option<String>,
+) -> Result<TargetBinding, String> {
+    let Some(expected) = selected else {
+        return find_target(windows, spec, image);
+    };
+    let candidates: Vec<(isize, WindowInfo)> = windows
+        .iter()
+        .filter(|(_, w)| w.on_screen && format!("{}-{}", w.owner.pid, w.owner.start_time) == expected)
+        .cloned()
+        .collect();
+    if candidates.is_empty() && !exe_matches(spec, TERMINAL) {
+        return Err("The selected app closed, changed or is hidden. Restore it or choose a running app.".into());
+    }
+    find_target(&candidates, spec, image)
+}
+
 /// The executable that hosts console programs on Windows 11 (public #919).
 const TERMINAL: &str = "WindowsTerminal";
 
@@ -757,6 +784,41 @@ mod tests {
                 .unwrap_err()
                 .ends_with("start it first")
         );
+    }
+
+    #[test]
+    fn the_selected_copy_is_bound_before_names_are_resolved() {
+        // #53: two copies of one app. The front one used to win by name and
+        // the selected one behind it was refused as changed.
+        let front = TargetBinding { pid: 10, start_time: 100 };
+        let back = TargetBinding { pid: 11, start_time: 200 };
+        let w = |owner| WindowInfo { owner, rect: [0.0, 0.0, 1.0, 1.0], on_screen: true };
+        let list = vec![(1, w(front)), (2, w(back))];
+        let image = |_| Some(r"C:\t\freefall-fixture.exe".to_string());
+        for spec in ["freefall-fixture", "pid:11"] {
+            assert_eq!(find_selected(&list, spec, Some("11-200"), &image).unwrap(), back, "{spec}");
+        }
+        for spec in ["freefall-fixture", "pid:10"] {
+            assert_eq!(find_selected(&list, spec, Some("10-100"), &image).unwrap(), front, "{spec}");
+        }
+        // Without a selection, the name still means the front copy.
+        assert_eq!(find_selected(&list, "freefall-fixture", None, &image).unwrap(), front);
+        // A reused pid (another creation time) or a closed copy: no fallback.
+        for gone in ["11-1", "12-300"] {
+            let e = find_selected(&list, "freefall-fixture", Some(gone), &image).unwrap_err();
+            assert!(e.starts_with("The selected app closed"), "{gone}: {e}");
+        }
+        // A hidden selected copy is not bound either.
+        let hidden = vec![(1, w(front)), (2, WindowInfo { on_screen: false, ..w(back) })];
+        assert!(find_selected(&hidden, "freefall-fixture", Some("11-200"), &image).is_err());
+        // The executable must still match the selected process.
+        assert!(find_selected(&list, "notepad", Some("11-200"), &image).is_err());
+        // Windows Terminal stays refused, selected or not.
+        let terminal = |_| Some(r"C:\Program Files\WindowsApps\Terminal\WindowsTerminal.exe".to_string());
+        for spec in ["WindowsTerminal", "pid:11"] {
+            let e = find_selected(&list, spec, Some("11-200"), &terminal).unwrap_err();
+            assert!(e.contains("cannot share Windows Terminal"), "{spec}: {e}");
+        }
     }
 
     #[test]

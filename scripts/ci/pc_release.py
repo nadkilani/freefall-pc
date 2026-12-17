@@ -116,8 +116,9 @@ def public_raw(key) -> bytes:
 
 # -------------------------------------------------------------- versions
 def installer_version() -> str:
-    m = re.search(r'Version="(\d+\.\d+\.\d+)"', (ROOT / "pc" / "installer.py").read_text(encoding="utf-8"))
-    return m.group(1) if m else ""
+    """The release number the MSI and the desktop's file properties take (pc/VERSION)."""
+    m = re.fullmatch(r"\d+\.\d+\.\d+", (ROOT / "pc" / "VERSION").read_text(encoding="ascii").strip())
+    return m.group(0) if m else ""
 
 
 def app_version() -> str:
@@ -154,7 +155,7 @@ def finish(dist: Path, version: str, key_file: Path, out: Path, publisher: str |
     if not update.SEMVER.fullmatch(version):
         raise ReleaseError(f"{version!r} is not a version like 1.2.3.")
     found = {"requested": version, "freefall_pc updates.VERSION": updates.VERSION}
-    found |= {"pc/installer.py": installer_version(), "pc/features/Updates.cs AppVersion": app_version()}
+    found |= {"pc/VERSION": installer_version(), "pc/features/Updates.cs AppVersion": app_version()}
     if len(set(found.values())) != 1:
         raise ReleaseError("The versions disagree: " + ", ".join(f"{k} {v or '?'}" for k, v in found.items()))
     pinned = update.load_keys()

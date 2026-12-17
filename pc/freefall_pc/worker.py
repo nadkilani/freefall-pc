@@ -1,6 +1,5 @@
 """One authenticated desktop request. Only this process gets the selected API key."""
 import asyncio
-import atexit
 import json
 import os
 from pathlib import Path
@@ -40,7 +39,13 @@ def job_guard():
     """Windows: put this process in a job that ends every child when the worker
     ends, even during startup. The UI can cancel the worker at any time and
     closing the job's last handle also terminates an outstanding native client.
-    Required on Windows: an error here stops the worker."""
+    Required on Windows: an error here stops the worker.
+
+    Callers detach the returned handle (`job_guard().Detach()`, issue 51): if
+    Python closes it while it shuts down, Windows ends this process on the spot
+    with status 0, whatever exit status was given, so a failed or declined task
+    looked like a finished one. Detached, the kernel closes it when the process
+    has exited with its own status, and that still ends any child."""
     import win32api
     import win32job
     job = win32job.CreateJobObject(None, "FreefallPC-" + secrets.token_hex(20))
@@ -241,34 +246,11 @@ def parent_gone():
     os._exit(1)
 
 
-def leave(code, guard):
-    """End the worker with `code`.
-
-    On Windows the worker sits in its own kill-on-close job (job_guard). If
-    the job handle is released while Python shuts down, Windows ends this
-    process on the spot and the UI reads status 0, whatever sys.exit was given:
-    a failed or declined task looked like a finished one. So with a guard, run
-    the exit handlers, flush and leave while the handle is still held. The
-    kernel closes it afterwards, which ends any child still running."""
-    if guard is None:
-        sys.exit(code)
-    try:
-        atexit._run_exitfuncs()
-    except Exception:  # noqa: BLE001 - an exit handler never changes the status
-        pass
-    for stream in (sys.stdout, sys.stderr):
-        try:
-            stream.flush()
-        except (OSError, ValueError):
-            pass
-    os._exit(code)
-
-
 def main():
-    guard = None
     code = 1
     try:
-        guard = job_guard() if sys.platform == "win32" else None
+        if sys.platform == "win32":
+            job_guard().Detach()  # held until the process has exited (job_guard)
         stdin = LineReader(0)
         request = json.loads(stdin.readline().decode("utf-8-sig"))
         control = None
@@ -283,4 +265,4 @@ def main():
         report("error", "The task timed out.")
     except Exception as exc:
         report("error", "Could not start the task (" + type(exc).__name__ + "). Check the installed files.")
-    leave(code, guard)
+    sys.exit(code)

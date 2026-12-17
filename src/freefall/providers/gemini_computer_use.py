@@ -553,6 +553,8 @@ class GeminiComputerUseProvider:
             if retried and yielded:
                 self.thinking_level = None
             self.timing.mark_done()
+            if cut_off:
+                self.timing.truncated = True
             if cut_off and yielded:  # an empty reply stays "no text"
                 raise ReplyCutOff("Gemini Computer Use reply cut off at the token limit (MAX_TOKENS)")
             return

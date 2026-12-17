@@ -2,7 +2,9 @@
 # -Look B or -Look C only runs the portable app's --check self-test in that look
 # (FREEFALL_PC_LOOK, pc/DESIGN.md section 9), for its snapshots; the default run renders look A.
 # -Channel NAME checks the build packaged with package.ps1 -Channel NAME (under dist\NAME).
-param([switch]$Fixture,[string]$Look='',[ValidatePattern("^[a-zA-Z0-9_-]+$")][string]$Channel="main")
+# -Voice also runs the synthetic speech checks (--check-voice, --check-live, --check-session):
+# they need English Windows speech and a default audio output, so CI does not pass it.
+param([switch]$Fixture,[switch]$Voice,[string]$Look='',[ValidatePattern("^[a-zA-Z0-9_-]+$")][string]$Channel="main")
 $ErrorActionPreference='Stop'
 Set-Location (Join-Path $PSScriptRoot "..")
 $outDir=if($Channel -eq "main"){"$PWD\dist"}else{"$PWD\dist\$Channel"}
@@ -42,6 +44,12 @@ if ($Fixture) {
     if($LASTEXITCODE){throw 'Win32 test failed'}
     & $runtime -I -B -u pc/review_test.py
     if($LASTEXITCODE){throw 'Action review test failed'}
+    & $runtime -I -B -u pc/review_test.py --confirm
+    if($LASTEXITCODE){throw 'Confirm review test failed'}
+    & $runtime -I -B -u pc/scope_test.py
+    if($LASTEXITCODE){throw 'Same-name process selection failed'}
+    & $runtime -I -B -u pc/qa_test.py
+    if($LASTEXITCODE){throw 'Planner safety regression'}
 }
 $test="$PWD\.tools\verify-$([guid]::NewGuid().ToString('N').Substring(0,6))"
 New-Item -Path $test -ItemType Directory | Out-Null
@@ -54,6 +62,11 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $msi="$outDir\FreefallPC-Setup-x64.msi"
 $pkg=New-Object -ComObject WindowsInstaller.Installer
 $db=$pkg.OpenDatabase($msi,0)
+$version=(Get-Content pc/VERSION -Raw).Trim()
+$product=$db.OpenView('SELECT `Value` FROM `Property` WHERE `Property`=''ProductVersion''')
+$product.Execute()
+if ($product.Fetch().StringData(1) -ne $version){throw "Expected MSI version $version"}
+$product.Close()
 $query=$db.OpenView('SELECT `Target` FROM `Shortcut` WHERE `Directory_`=''ProgramMenuFolder''')
 $query.Execute()
 if ($query.Fetch().StringData(1) -ne '[INSTALLDIR]FreefallPC.exe'){throw 'Missing shortcut'}
@@ -61,4 +74,21 @@ $query.Close()
 # Administrative extraction, without product registration.
 $p=Start-Process msiexec.exe -ArgumentList "/a ""$msi"" /qn TARGETDIR=""$test\admin"" /L*v ""$test\extract.log""" -WindowStyle Hidden -PassThru -Wait
 if($p.ExitCode){throw "MSI extraction failed ($($p.ExitCode)) in $test"}
-foreach ($flavor in 'admin','portable'){ Test-App "$test\$flavor" $flavor }
+foreach ($flavor in 'admin','portable'){
+    $exe=@(Get-ChildItem "$test\$flavor" -Recurse -Filter FreefallPC.exe)
+    if($exe.Count -ne 1){throw "Missing $flavor executable"}
+    $info=$exe[0].VersionInfo
+    if($info.ProductName -ne "Freefall PC" -or $info.FileDescription -ne "Freefall PC" -or
+       $info.FileVersion -ne "$version.0" -or $info.ProductVersion -ne $version){
+        throw "Wrong $flavor desktop metadata for version $version"
+    }
+    Test-App "$test\$flavor" $flavor
+    if($Voice){
+        foreach($case in '--check-voice','--check-live','--check-session'){
+            $voiceProcess=Start-Process -FilePath $exe[0].FullName -WorkingDirectory "$test\$flavor" -ArgumentList $case -WindowStyle Hidden -PassThru
+            if(!$voiceProcess.WaitForExit(65000)){$voiceProcess.Kill();throw "Timeout in $flavor $case"}
+            if($voiceProcess.ExitCode){throw "$flavor $case failed. Check $test\$flavor\check.log"}
+            Write-Host "Passed $flavor $case"
+        }
+    }
+}

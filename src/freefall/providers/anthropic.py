@@ -117,6 +117,8 @@ class AnthropicProvider:
                 delta = ev.get("delta")
                 # A reply cut at max_tokens still ends with message_stop.
                 cut_off = cut_off or (isinstance(delta, dict) and delta.get("stop_reason") == "max_tokens")
+                if cut_off:
+                    self.timing.truncated = True
             elif kind == "error":
                 raise ProviderError(f"Anthropic error: {ev.get('error', {}).get('type', 'unknown')}")
             elif kind == "message_stop":

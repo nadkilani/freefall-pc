@@ -306,7 +306,11 @@ def test_a_check_sends_only_the_feed_requests(gh, feed_dir, key, tmp_path, monke
 def test_versions_agree():
     installer = (ROOT / "pc" / "installer.py").read_text(encoding="utf-8")
     cs = (ROOT / "pc" / "features" / "Updates.cs").read_text(encoding="utf-8")
-    assert re.search(r'Version="([\d.]+)"', installer)[1] == updates.VERSION
+    # The MSI and the desktop's file properties take pc/VERSION (pc/ui.ps1).
+    assert (ROOT / "pc" / "VERSION").read_text(encoding="ascii").strip() == updates.VERSION
+    assert 'Version=version' in installer and '(root / "pc" / "VERSION")' in installer
+    assert not re.search(r'(?<![A-Za-z])Version="[\d.]+"', installer)
+    assert "Get-Content pc/VERSION" in (ROOT / "pc" / "ui.ps1").read_text(encoding="utf-8")
     assert re.search(r'const string AppVersion="([\d.]+)"', cs)[1] == updates.VERSION
     assert f'UpdateInstaller="{updates.INSTALLER}"' in cs
 
