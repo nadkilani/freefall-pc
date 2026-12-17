@@ -1,0 +1,2 @@
+# Literals that pc/tests/test_tokens.py allows outside Theme.cs and Ui.cs:
+# path rule count. Counts only go down. Nothing is left today; keep it that way.

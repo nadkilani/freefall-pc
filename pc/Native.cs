@@ -117,11 +117,11 @@ partial class Desktop {
             }));
             began=DateTime.UtcNow; viaKey=key;recording=true;
             speech.RecognizeAsync(RecognizeMode.Multiple);
-            timer.Start(); UpdateFloat(); Status.Text="Listening locally  ·  Release to finish";Mic.Background=Ink("#AA404E");
+            timer.Start(); UpdateFloat(); Status.Text="Listening locally  ·  Release to finish";Mic.Background=Theme.Desk.Recording;
         }catch(Exception e){ DisposeVoice(); Add("Voice","Check Windows speech and microphone permissions. "+e.Message); }
     }
     void DisposeVoice(){
-        timer.Stop();recording=false;audioLevel=0;Mic.Background=Ink("#232931");
+        timer.Stop();recording=false;audioLevel=0;Mic.Background=Theme.Desk.Control;
         var old=speech;speech=null;if(old!=null)old.Dispose(); UpdateFloat();
     }
     void EndVoice(){
@@ -157,14 +157,14 @@ partial class Desktop {
         if(mode!=1 || label.Length==0)ClearMark();
         while(arrows.Count>=5)arrows.Dequeue().Close();
         var canvas=new Canvas{IsHitTestVisible=false};
-        var ring=new Ellipse{Width=30,Height=30,Stroke=Ink("#33DEFF"),StrokeThickness=2,Fill=Ink("#331BC9FA")};
+        var ring=new Ellipse{Width=30,Height=30,Stroke=Theme.Float.MarkRing,StrokeThickness=2,Fill=Theme.Float.MarkFill};
         Canvas.SetLeft(ring,ox-15);Canvas.SetTop(ring,oy-15);canvas.Children.Add(ring);
-        var path=new Path{Data=Geometry.Parse("M15,15 Q48,16 73,48 M15,15 L25,10 M15,15 L20,26"),Stroke=Ink("#51E2FF"),StrokeThickness=2.6,
+        var path=new Path{Data=Geometry.Parse("M15,15 Q48,16 73,48 M15,15 L25,10 M15,15 L20,26"),Stroke=Theme.Float.MarkArrow,StrokeThickness=2.6,
             StrokeStartLineCap=PenLineCap.Round,StrokeEndLineCap=PenLineCap.Round,RenderTransform=new ScaleTransform(dx,dy)};
         Canvas.SetLeft(path,ox);Canvas.SetTop(path,oy);canvas.Children.Add(path);
         if(label.Length>0){
-            var text=Label(label,14,"#152434");text.MaxWidth=190;text.FontWeight=FontWeights.SemiBold;
-            var note=new Border{Child=text,Background=Ink("#F4FFFFFF"),CornerRadius=new CornerRadius(10),Padding=new Thickness(10,6,10,6)};
+            var text=Label(label,Theme.Body,Theme.Float.MarkInk);text.MaxWidth=190;text.FontWeight=FontWeights.SemiBold;
+            var note=new Border{Child=text,Background=Theme.Float.MarkPaper,CornerRadius=Theme.RadiusNote,Padding=Theme.NotePad};
             note.Measure(new Size(225,65));
             Canvas.SetLeft(note,ox+dx*68-(left?note.DesiredSize.Width:0));Canvas.SetTop(note,oy+dy*50-16);
             canvas.Children.Add(note);

@@ -3,7 +3,11 @@ Set-Location (Join-Path $PSScriptRoot "..")
 $fx="C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
 $wpf="$fx\WPF"
 $stage="$PWD\dist\FreefallPC"
+# The worker: bridge.py and its package beside it (pc/ARCHITECTURE.md).
 Copy-Item pc/bridge.py "$stage\runtime" -Force
+if (Test-Path -LiteralPath "$stage\runtime\freefall_pc") { Remove-Item -Recurse -Force -LiteralPath "$stage\runtime\freefall_pc" }
+Copy-Item pc/freefall_pc "$stage\runtime\freefall_pc" -Recurse -Force
+Get-ChildItem "$stage\runtime\freefall_pc" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
 python pc/bind.py pc/Main.xaml .tools/Bind.cs
 if($LASTEXITCODE){throw "Could not generate bindings"}
 Add-Type -AssemblyName System.Drawing

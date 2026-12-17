@@ -1,0 +1,164 @@
+"""The registry feature modules use. Every function returns what it was given,
+so each works as a decorator:
+
+    from freefall_pc import hooks
+
+    hooks.request_field("timer", validate=check_timer)   # a request field
+    @hooks.on_config                                    # fn(cfg, req) -> None or Config
+    @hooks.on_op("pause")                               # fn(ctx, msg), sync or async
+    @hooks.on_client_message("ax.elements")             # fn(ctx, event) -> see below
+    @hooks.on_brain_message("computer.commands")
+    @hooks.memory_lines                                 # fn(ctx) -> str, list of str or None
+    @hooks.on_start                                     # fn(ctx), before the client starts
+    @hooks.on_end                                       # fn(ctx, outcome)
+
+A message hook gets the decoded event (`{"type": ..., "data": {...}}`) and returns:
+- None: pass it on unchanged (observe only);
+- DROP (or []): drop it; keep it in ctx.state and send it later to hold it;
+- a dict: send that event instead;
+- a list of dicts: send these instead, in order (inject before or after).
+Hooks run in registration order (module name order, then order in the module);
+each later hook sees what the earlier ones returned. Binary frames are never
+shown to hooks. The first message of a connection (session.create) is not
+hooked: it carries the owner proof.
+"""
+import importlib
+import inspect
+import pkgutil
+
+DROP = object()
+
+# Fields the desktop app sends today. A feature declares any other field with
+# request_field(); anything else is refused (Registry.refuse_unknown).
+CORE_FIELDS = frozenset({"vendor", "model", "key", "task", "context", "instructions", "desktop",
+                         "mode", "app", "identity", "approved"})
+
+# Control ops the worker handles itself (control.BUILTIN).
+RESERVED_OPS = frozenset({"stop"})
+
+# Lifecycle outcomes passed to on_end hooks.
+OUTCOMES = ("done", "stopped", "error")
+
+
+class Registry:
+    def __init__(self):
+        self.fields = {}          # name -> validate(value, req) or None
+        self.config = []          # fn(cfg, req)
+        self.ops = {}             # op -> fn(ctx, msg)
+        self.client_messages = []  # (types or None, fn)
+        self.brain_messages = []
+        self.memory = []          # fn(ctx)
+        self.start = []           # fn(ctx)
+        self.end = []             # fn(ctx, outcome)
+
+    def refuse_unknown(self, req):
+        """Refuse fields nobody declared."""
+        for name in req:
+            if name not in CORE_FIELDS and name not in self.fields:
+                raise ValueError("Unknown request field: " + str(name)[:40])
+
+    def validate_fields(self, req):
+        """Run the feature validators of the fields present."""
+        for name, validate in self.fields.items():
+            if name in req and validate is not None:
+                validate(req[name], req)
+
+
+_registry = Registry()
+_loaded = set()
+
+
+def registry():
+    return _registry
+
+
+def use(new):
+    """Swap the registry (tests). Returns the previous one."""
+    global _registry
+    old, _registry = _registry, new
+    return old
+
+
+def request_field(name, validate=None):
+    """Declare a request field. `validate(value, req)` raises ValueError to refuse the request."""
+    if name in CORE_FIELDS or name in _registry.fields:
+        raise ValueError("request field already declared: " + name)
+    _registry.fields[name] = validate
+    return validate
+
+
+def on_config(fn):
+    """`fn(cfg, req)` adjusts the brain Config after the core checks; it may return a new Config.
+    Security settings (provider, dry run, confirmations and others in request.GUARDED) cannot be weakened."""
+    _registry.config.append(fn)
+    return fn
+
+
+def on_op(op):
+    """Handle the control line `{"op": op, ...}` from the UI with `fn(ctx, msg)`."""
+    def register(fn):
+        if op in RESERVED_OPS or op in _registry.ops:
+            raise ValueError("control op already registered: " + op)
+        _registry.ops[op] = fn
+        return fn
+    return register
+
+
+def _message_hook(target, types):
+    if callable(types):  # used bare: @on_client_message
+        target.append((None, types))
+        return types
+    wanted = None if types is None else frozenset([types] if isinstance(types, str) else types)
+
+    def register(fn):
+        target.append((wanted, fn))
+        return fn
+    return register
+
+
+def on_client_message(types=None):
+    """Hook messages from the native client to the brain, optionally only these types."""
+    return _message_hook(_registry.client_messages, types)
+
+
+def on_brain_message(types=None):
+    """Hook messages from the brain to the native client, optionally only these types."""
+    return _message_hook(_registry.brain_messages, types)
+
+
+def memory_lines(fn):
+    """`fn(ctx)` returns extra lines for the brain's memory text (model providers only)."""
+    _registry.memory.append(fn)
+    return fn
+
+
+def on_start(fn):
+    """`fn(ctx)` runs once the request is accepted, before the native client starts."""
+    _registry.start.append(fn)
+    return fn
+
+
+def on_end(fn):
+    """`fn(ctx, outcome)` runs when the task ends; outcome is "done", "stopped" or "error"."""
+    _registry.end.append(fn)
+    return fn
+
+
+async def call(fn, *args):
+    """Call a sync or async hook."""
+    result = fn(*args)
+    if inspect.isawaitable(result):
+        result = await result
+    return result
+
+
+def load_features(package="freefall_pc.features"):
+    """Import every module of `package` once, in sorted name order. A feature that
+    fails to import stops the worker (fail closed): it may be a safety feature."""
+    if package in _loaded:
+        return
+    pkg = importlib.import_module(package)
+    names = sorted(m.name for m in pkgutil.iter_modules(pkg.__path__) if not m.name.startswith("_"))
+    for name in names:
+        importlib.import_module(package + "." + name)
+    _loaded.add(package)

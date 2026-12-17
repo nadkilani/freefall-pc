@@ -39,6 +39,10 @@ foreach ($name in 'setuptools','_distutils_hack','distutils-precedence.pth','bin
 }
 Get-ChildItem "$lib\win32" -File | Where-Object { $_.Extension -in '.exe','.pyd','.dll' -and $_.Name -notin 'win32api.pyd','win32job.pyd','_win32sysloader.pyd' } | Remove-Item -Force
 Copy-Item src/freefall $lib -Recurse
-Copy-Item pc/bridge.py $runtime
-& "$runtime\python.exe" -I -B -c "import freefall.server, win32job, mcp.os.win32.utilities; print('Engine imports passed')"
+# The worker: bridge.py and its package beside it (pc/ARCHITECTURE.md).
+Copy-Item pc/bridge.py "$runtime" -Force
+if (Test-Path -LiteralPath "$runtime\freefall_pc") { Remove-Item -Recurse -Force -LiteralPath "$runtime\freefall_pc" }
+Copy-Item pc/freefall_pc "$runtime\freefall_pc" -Recurse -Force
+Get-ChildItem "$runtime\freefall_pc" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
+& "$runtime\python.exe" -I -B -c "import sys; sys.path.append(r'$runtime'); import freefall.server, win32job, mcp.os.win32.utilities, bridge; print('Engine imports passed')"
 if ($LASTEXITCODE) {throw 'Embedded runtime failed'}

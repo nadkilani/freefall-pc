@@ -1,13 +1,14 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
- Title="Freefall PC" Background="#101317" Foreground="#F3F5F6" FontFamily="Segoe UI" FontSize="14"
+ Title="Freefall PC" Background="{DynamicResource Paper}" Foreground="{DynamicResource Ink}" FontFamily="{DynamicResource FontText}" FontSize="{DynamicResource SizeBody}"
  Width="828" Height="686" MinWidth="730" MinHeight="604" WindowStartupLocation="CenterScreen" UseLayoutRounding="True">
+ <!-- Colours, fonts, sizes and radii come from pc/Theme.cs (Theme.Install puts them in the application resources before this loads). -->
  <Window.Resources>
   <Style TargetType="Button">
-   <Setter Property="Foreground" Value="#E0E6EA"/><Setter Property="Background" Value="#232931"/>
-   <Setter Property="Padding" Value="14,9"/><Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="Foreground" Value="{DynamicResource InkControl}"/><Setter Property="Background" Value="{DynamicResource Control}"/>
+   <Setter Property="Padding" Value="{DynamicResource ButtonPad}"/><Setter Property="BorderThickness" Value="{DynamicResource NoBorder}"/>
    <Setter Property="Cursor" Value="Hand"/><Setter Property="FontWeight" Value="SemiBold"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
-    <Border x:Name="bg" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="9">
+    <Border x:Name="bg" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" CornerRadius="{DynamicResource RadiusControl}">
      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
     </Border>
     <ControlTemplate.Triggers>
@@ -18,99 +19,97 @@
    </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="TextBox">
-   <Setter Property="Foreground" Value="#F1F6FA"/><Setter Property="CaretBrush" Value="#70F4DC"/>
-   <Setter Property="Background" Value="#1C222A"/><Setter Property="BorderBrush" Value="#37404C"/>
-   <Setter Property="Padding" Value="9,7"/>
+   <Setter Property="Foreground" Value="{DynamicResource InkField}"/><Setter Property="CaretBrush" Value="{DynamicResource Caret}"/>
+   <Setter Property="Background" Value="{DynamicResource Field}"/><Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+   <Setter Property="Padding" Value="{DynamicResource FieldPad}"/>
   </Style>
-  <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#E2E7EB"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Margin" Value="0,9"/></Style>
-  <Style TargetType="ComboBoxItem"><Setter Property="Foreground" Value="#121820"/><Setter Property="Padding" Value="10,7"/></Style>
+  <Style TargetType="PasswordBox">
+   <Setter Property="Foreground" Value="{DynamicResource InkBright}"/><Setter Property="Background" Value="{DynamicResource Field}"/>
+   <Setter Property="BorderBrush" Value="{DynamicResource Line}"/><Setter Property="Padding" Value="{DynamicResource FieldPad}"/>
+  </Style>
+  <Style TargetType="CheckBox"><Setter Property="Foreground" Value="{DynamicResource InkCheck}"/><Setter Property="VerticalContentAlignment" Value="Center"/><Setter Property="Margin" Value="{DynamicResource ToggleGap}"/></Style>
+  <Style TargetType="ComboBoxItem"><Setter Property="Foreground" Value="{DynamicResource InkMenu}"/><Setter Property="Padding" Value="{DynamicResource MenuItemPad}"/></Style>
   <Style TargetType="ComboBox">
-   <Setter Property="Foreground" Value="#F0F3F7"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Foreground" Value="{DynamicResource InkChoice}"/><Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
     <Grid><ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen,RelativeSource={RelativeSource TemplatedParent},Mode=TwoWay}">
-     <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="#232931" CornerRadius="9"><TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="12" Margin="12" Foreground="#C1D1D8" HorizontalAlignment="Right" VerticalAlignment="Center"/></Border></ControlTemplate></ToggleButton.Template>
+     <ToggleButton.Template><ControlTemplate TargetType="ToggleButton"><Border Background="{DynamicResource Control}" CornerRadius="{DynamicResource RadiusControl}"><TextBlock Text="&#xE70D;" FontFamily="{DynamicResource FontGlyphs}" FontSize="{DynamicResource SizeCaption}" Margin="{DynamicResource ChoiceGlyphPad}" Foreground="{DynamicResource InkChoiceGlyph}" HorizontalAlignment="Right" VerticalAlignment="Center"/></Border></ControlTemplate></ToggleButton.Template>
     </ToggleButton>
-    <TextBlock Margin="13,0,36,0" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Text="{Binding SelectedItem,RelativeSource={RelativeSource TemplatedParent}}"/>
+    <TextBlock Margin="{DynamicResource ChoiceTextPad}" VerticalAlignment="Center" IsHitTestVisible="False" TextTrimming="CharacterEllipsis" Text="{Binding SelectedItem,RelativeSource={RelativeSource TemplatedParent}}"/>
     <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True">
-     <Border Background="White" Padding="4" CornerRadius="6" MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="270">
+     <Border Background="{DynamicResource PaperMenu}" Padding="{DynamicResource MenuPad}" CornerRadius="{DynamicResource RadiusMenu}" MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="270">
       <ScrollViewer VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
      </Border>
     </Popup></Grid>
    </ControlTemplate></Setter.Value></Setter>
   </Style>
  </Window.Resources>
- <Grid Margin="30,18,30,22">
+ <Grid Margin="{DynamicResource WindowPad}">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
   <DockPanel LastChildFill="False">
    <StackPanel Orientation="Horizontal">
-    <Path Fill="#73EBD4" Data="M0,1 L29,1 L24,8 L5,8 Z M7,11 L23,11 L18,18 L12,18 Z M13,21 L18,21 L15.5,25 Z" VerticalAlignment="Center"/>
-    <TextBlock Text="Freefall" Margin="10,0,0,0" VerticalAlignment="Center" FontSize="21" FontWeight="SemiBold"/>
-    <TextBlock Text="PC" Margin="6,4,0,0" VerticalAlignment="Center" FontSize="12" FontWeight="Bold" Foreground="#80DECF"/>
+    <Path Fill="{DynamicResource Brand}" Data="M0,1 L29,1 L24,8 L5,8 Z M7,11 L23,11 L18,18 L12,18 Z M13,21 L18,21 L15.5,25 Z" VerticalAlignment="Center"/>
+    <TextBlock Text="Freefall" Margin="{DynamicResource BrandGap}" VerticalAlignment="Center" FontSize="{DynamicResource SizeHeading}" FontWeight="SemiBold"/>
+    <TextBlock Text="PC" Margin="{DynamicResource BrandSubGap}" VerticalAlignment="Center" FontSize="{DynamicResource SizeCaption}" FontWeight="Bold" Foreground="{DynamicResource BrandSub}"/>
    </StackPanel>
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-    <Button Name="Provider" Background="#1B302D" Foreground="#8CE8D6" ToolTip="Choose your AI provider"/>
-    <Button Name="OpenBar" Content="Open companion" Margin="8,0,0,0"/>
-    <Button Name="Settings" Margin="8,0,0,0" FontFamily="Segoe MDL2 Assets" FontSize="16" Content="&#xE713;" ToolTip="Settings" AutomationProperties.Name="Settings"/>
+    <Button Name="Provider" Background="{DynamicResource AccentSoft}" Foreground="{DynamicResource InkAccentSoft}" ToolTip="Choose your AI provider"/>
+    <Button Name="OpenBar" Content="Open companion" Margin="{DynamicResource HeaderGap}"/>
+    <Button Name="Settings" Margin="{DynamicResource HeaderGap}" FontFamily="{DynamicResource FontGlyphs}" FontSize="{DynamicResource SizeSubhead}" Content="&#xE713;" ToolTip="Settings" AutomationProperties.Name="Settings"/>
    </StackPanel>
   </DockPanel>
   <Grid Name="Home" Grid.Row="1">
-   <Grid.RowDefinitions><RowDefinition Height="112"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <Grid.RowDefinitions><RowDefinition Height="112"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
    <Canvas Name="Waves" Width="305" Height="108" HorizontalAlignment="Right" ClipToBounds="True"/>
    <StackPanel VerticalAlignment="Center">
-    <TextBlock Name="Headline" FontSize="29" FontWeight="SemiBold" Text="What can I help with?"/>
-    <TextBlock Name="Sub" Foreground="#ABB7C1" Margin="0,5,0,0"/>
+    <TextBlock Name="Headline" FontSize="{DynamicResource SizeDisplay}" FontWeight="SemiBold" Text="What can I help with?"/>
+    <TextBlock Name="Sub" Foreground="{DynamicResource InkMuted}" Margin="{DynamicResource SubGap}"/>
    </StackPanel>
-   <Border Grid.Row="1" Background="#1A1F26" BorderBrush="#3A4853" BorderThickness="1" CornerRadius="16" Padding="16,12">
+   <Border Grid.Row="1" Background="{DynamicResource PaperRaised}" BorderBrush="{DynamicResource LineRaised}" BorderThickness="{DynamicResource Hairline}" CornerRadius="{DynamicResource RadiusPanel}" Padding="{DynamicResource PromptPad}">
     <Grid><Grid.RowDefinitions><RowDefinition Height="82"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <TextBox Name="Prompt" FontSize="18" Background="Transparent" Padding="1,2" BorderThickness="0" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="3000" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Task"/>
-     <TextBlock Name="Hint" Text="Describe a task or hold the mic to talk…" IsHitTestVisible="False" FontSize="18" Foreground="#86929F" Margin="3,3,0,0"/>
+     <TextBox Name="Prompt" FontSize="{DynamicResource SizeLead}" Background="Transparent" Padding="{DynamicResource PromptTextPad}" BorderThickness="{DynamicResource NoBorder}" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="3000" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Task"/>
+     <TextBlock Name="Hint" Text="Describe a task or hold the mic to talk…" IsHitTestVisible="False" FontSize="{DynamicResource SizeLead}" Foreground="{DynamicResource InkHint}" Margin="{DynamicResource PromptHintGap}"/>
      <DockPanel Grid.Row="1" LastChildFill="False">
-      <Button Name="Mic" FontFamily="Segoe MDL2 Assets" FontSize="17" Content="&#xE720;" AutomationProperties.Name="Hold to dictate"/>
-      <TextBlock Name="Hotkey" Margin="11,0" VerticalAlignment="Center" Foreground="#A7B5C1" FontSize="13"/>
-      <Button DockPanel.Dock="Right" Name="Go" Background="#78EBD5" Foreground="#0F2927" MinWidth="123" Padding="20,11"/>
-      <TextBlock DockPanel.Dock="Right" Text="Ctrl + Enter" Margin="0,0,14,0" Foreground="#99A6B1" VerticalAlignment="Center" FontSize="12"/>
+      <Button Name="Mic" FontFamily="{DynamicResource FontGlyphs}" FontSize="{DynamicResource SizeGlyphLarge}" Content="&#xE720;" AutomationProperties.Name="Hold to dictate"/>
+      <TextBlock Name="Hotkey" Margin="{DynamicResource HotkeyGap}" VerticalAlignment="Center" Foreground="{DynamicResource InkSubtle}" FontSize="{DynamicResource SizeSmall}"/>
+      <Button DockPanel.Dock="Right" Name="Go" Background="{DynamicResource Strong}" Foreground="{DynamicResource InkOnStrong}" MinWidth="123" Padding="{DynamicResource MainActionPad}"/>
+      <TextBlock DockPanel.Dock="Right" Text="Ctrl + Enter" Margin="{DynamicResource KeyHintGap}" Foreground="{DynamicResource InkKey}" VerticalAlignment="Center" FontSize="{DynamicResource SizeCaption}"/>
      </DockPanel>
     </Grid>
    </Border>
-   <Grid Grid.Row="2" Margin="0,14,0,0" Name="Options">
+   <Grid Grid.Row="2" Margin="{DynamicResource HostGap}" Name="Options">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <StackPanel Orientation="Horizontal">
      <Button Name="Dry" Content="Dry run" ToolTip="Plan steps without changing anything"/>
-     <Button Name="Guide" Content="Guide" Margin="6,0" ToolTip="Explain and point without acting"/>
+     <Button Name="Guide" Content="Guide" Margin="{DynamicResource ModeGap}" ToolTip="Explain and point without acting"/>
      <Button Name="Background" Content="Background" ToolTip="Act in a single approved app"/>
     </StackPanel>
-    <ComboBox Grid.Column="1" Name="Scope" Margin="22,0,6,0" ToolTip="Screen or app shared for this task" AutomationProperties.Name="Capture scope"/>
-    <Button Grid.Column="2" Name="Refresh" FontFamily="Segoe MDL2 Assets" Content="&#xE72C;" ToolTip="Refresh open apps" AutomationProperties.Name="Refresh open apps"/>
+    <ComboBox Grid.Column="1" Name="Scope" Margin="{DynamicResource ScopeGap}" ToolTip="Screen or app shared for this task" AutomationProperties.Name="Capture scope"/>
+    <Button Grid.Column="2" Name="Refresh" FontFamily="{DynamicResource FontGlyphs}" Content="&#xE72C;" ToolTip="Refresh open apps" AutomationProperties.Name="Refresh open apps"/>
    </Grid>
-   <DockPanel Grid.Row="3" Margin="0,24,0,10" LastChildFill="False">
-    <TextBlock FontWeight="SemiBold" Text="Session activity" FontSize="16" VerticalAlignment="Center"/>
-    <Button Name="Clear" DockPanel.Dock="Right" Content="Clear" Padding="8,3" FontSize="13" Background="Transparent" Foreground="#B4BFC9"/>
+   <!-- Feature cards (AddDashboardCard). Collapsed while empty. -->
+   <StackPanel Grid.Row="3" Name="Dashboard" Visibility="Collapsed"/>
+   <DockPanel Grid.Row="4" Margin="{DynamicResource ActivityHeaderGap}" LastChildFill="False">
+    <TextBlock FontWeight="SemiBold" Text="Session activity" FontSize="{DynamicResource SizeSubhead}" VerticalAlignment="Center"/>
+    <Button Name="Clear" DockPanel.Dock="Right" Content="Clear" Padding="{DynamicResource QuietPad}" FontSize="{DynamicResource SizeSmall}" Background="Transparent" Foreground="{DynamicResource InkQuiet}"/>
    </DockPanel>
-   <Border Grid.Row="4" Background="#151A20" CornerRadius="12" Padding="15,9">
+   <Border Grid.Row="5" Background="{DynamicResource PaperSunken}" CornerRadius="{DynamicResource RadiusField}" Padding="{DynamicResource CardPad}">
     <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto"><StackPanel Name="Feed"/></ScrollViewer>
    </Border>
-   <DockPanel Grid.Row="5" Margin="0,14,0,0">
-    <Ellipse Name="Dot" Fill="#78EBD5" Width="8" Height="8" Margin="2,0,8,0"/>
-    <TextBlock Name="Status" FontSize="13" Foreground="#AFBEC7"/>
-    <TextBlock Text="Esc twice to stop" Foreground="#93A2AF" HorizontalAlignment="Right" FontSize="13"/>
+   <DockPanel Grid.Row="6" Margin="{DynamicResource HostGap}">
+    <Ellipse Name="Dot" Fill="{DynamicResource Accent}" Width="8" Height="8" Margin="{DynamicResource DotGap}"/>
+    <TextBlock Name="Status" FontSize="{DynamicResource SizeSmall}" Foreground="{DynamicResource InkStatus}"/>
+    <TextBlock Text="Esc twice to stop" Foreground="{DynamicResource InkFootnote}" HorizontalAlignment="Right" FontSize="{DynamicResource SizeSmall}"/>
    </DockPanel>
   </Grid>
-  <ScrollViewer Grid.Row="1" Name="Prefs" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Margin="0,18,0,0">
+  <ScrollViewer Grid.Row="1" Name="Prefs" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Margin="{DynamicResource PageGap}">
    <StackPanel MaxWidth="630" HorizontalAlignment="Stretch">
-    <TextBlock Text="Settings" FontSize="26" FontWeight="SemiBold" Margin="0,0,0,14"/>
-    <TextBlock Text="AI provider" Margin="0,0,0,6"/><ComboBox Name="Vendor" Height="38"/>
-    <TextBlock Text="Vision model ID" Margin="0,12,0,6"/><TextBox Name="Model" MaxLength="160"/>
-    <TextBlock Text="API key" Margin="0,12,0,6"/><PasswordBox Name="Secret" Background="#1C222A" BorderBrush="#37404C" Foreground="White" Padding="9,7" MaxLength="1024"/>
-    <TextBlock Name="Privacy" Foreground="#B2BFC8" TextWrapping="Wrap" Margin="0,8,0,10" MinHeight="38"/>
-    <TextBlock Text="Hold to dictate" Margin="0,0,0,6"/><ComboBox Name="Shortcut" Height="36"/>
-    <TextBlock Text="Custom instructions" Margin="0,12,0,6"/>
-    <TextBox Name="Instructions" TextWrapping="Wrap" AcceptsReturn="True" Height="60" MaxLength="500" VerticalScrollBarVisibility="Auto" ToolTip="Optional preferences included with model requests. Leave out secrets."/>
-    <CheckBox Name="Speak" Content="Read replies aloud with Windows speech"/>
-    <CheckBox Name="Marks" Content="Show pointer labels and arrows on the primary display"/>
-    <CheckBox Name="Startup" Content="Start in the system tray when I sign in"/>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,8">
-     <Button Name="Cancel" Content="Cancel" Margin="0,0,8,0"/>
-     <Button Name="Save" Content="Save settings" Background="#78EBD5" Foreground="#0F2927"/>
+    <TextBlock Text="Settings" FontSize="{DynamicResource SizeTitle}" FontWeight="SemiBold" Margin="{DynamicResource TitleGap}"/>
+    <!-- Every setting is a section registered in code (AddSettingsSection). -->
+    <StackPanel Name="Sections"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="{DynamicResource ActionsRow}">
+     <Button Name="Cancel" Content="Cancel" Margin="{DynamicResource HeaderGapEnd}"/>
+     <Button Name="Save" Content="Save settings" Background="{DynamicResource Strong}" Foreground="{DynamicResource InkOnStrong}"/>
     </StackPanel>
    </StackPanel>
   </ScrollViewer>

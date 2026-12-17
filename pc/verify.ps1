@@ -9,7 +9,7 @@ if(Test-Path .tools/cargo/bin/cargo.exe) {
 cargo test --locked --manifest-path clients/Cargo.toml -p freefall-windows -p freefall-client-core --lib
 if ($LASTEXITCODE) {throw 'Rust tests failed'}
 $runtime="$PWD\dist\FreefallPC\runtime\python.exe"
-& $runtime -I -B pc/test_bridge.py
+& $runtime -I -B pc/tests/test_policy.py
 if ($LASTEXITCODE) {throw 'Policy tests failed'}
 if ($Fixture) {
     cargo build --locked --manifest-path clients/Cargo.toml -p freefall-windows --bin freefall-fixture
