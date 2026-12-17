@@ -13,6 +13,7 @@ import asyncio
 import re
 import sys
 import time
+from datetime import datetime
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from typing import Callable, Iterable, Protocol, TextIO
@@ -526,6 +527,8 @@ class Brain:
         # Bundle id of the app in front when the turn began, until a planned
         # line may bring another forward (`_plan`); None = unknown.
         self._plan_app: str | None = None
+        # The local date and time the planner is told each turn (tests set a fixed one).
+        self.local_now = datetime.now
         self._hold_points: dict[int, tuple[int, int] | None] = {}  # id(hold mouse line) -> where it presses
         self._held_at: tuple[int, int] | None = None  # where the held mouse button went down
         self._focus_moved_t = 0.0  # monotonic time the last focus-moving line ran
@@ -1936,6 +1939,7 @@ class Brain:
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
+            now=self.local_now(),
         )
         context = build_context(**parts)
         # Private hints (the user's memory) and per-app notes reach the model but never the run log.

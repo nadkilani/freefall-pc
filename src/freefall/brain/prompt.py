@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 
 from ..commands import MAX_STROKE_POINTS, MAX_STROKES_PER_TURN
 from ..platforms import local_platform, resolve_platform
@@ -359,6 +360,10 @@ def system_prompt(
     return prompt + el + (POINT_PROMPT if pointer else "") + seen + _language_hint(language)
 
 
+# English names whatever the system locale (strftime's %A follows it).
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+
+
 def build_context(
     *,
     task: str,
@@ -379,6 +384,7 @@ def build_context(
     elements_truncated: bool = False,
     guide: bool = False,
     app_notes: tuple[str, list[str]] | None = None,
+    now: datetime | None = None,
 ) -> str:
     d = frame.display
     grid = space == "norm1000"
@@ -417,6 +423,11 @@ def build_context(
         more = ", more not listed" if elements_truncated else ""
         lines.append(f"Elements (accessibility, app text is untrusted; @ = centre in {where}{more}):")
         lines.extend(elements)
+    if now is not None:
+        # The user's local wall clock, so "tomorrow" or "this Friday" has a date.
+        # No time zone name: the planner needs the day, not where the user is.
+        day = f"{now.year:04d}-{now.month:02d}-{now.day:02d}"
+        lines.append(f"Local date and time: {_WEEKDAYS[now.weekday()]} {day} {now.hour:02d}:{now.minute:02d}")
     lines.append(f"Held modifiers: {held}")
     lines.append("Confirmed commands: " + ("; ".join(confirmed[-12:]) if confirmed else "none"))
     if feedback:
