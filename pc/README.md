@@ -50,6 +50,10 @@ Settings, **Notes for one app**, keeps up to 5 short lines for each of up to 10 
 
 ## Task report
 
+After you stop a Background or Drive task, the main window and expanded companion show how many inputs Windows acknowledged before the stop. Unconfirmed inputs might still have reached the app. An acknowledgement does not prove the result, and Stop cannot undo a change.
+
+For an unchanged request in a single app, **Edit in dry run** puts the request back in the empty task box and switches to Dry run. Nothing runs until you submit it. Check the app and remove any steps already completed. Starting another task, changing apps, saving settings or clearing activity discards the offer.
+
 After a task finishes or fails, the home screen shows how long it took on one line: screen to model, model to first step, and app response ("not known" when nothing measured it). **Save report** shows the report first, then saves one text file where you choose. It lists the steps, problems, mode, model service, model name, versions and the timing of each step. By default it leaves out the task, typed text, key names, labels and window titles; tick the box to include the task and the steps in full. Screenshots are never in it. Nothing is written until you save, and nothing is uploaded. A stopped task has no report.
 
 ## When Jump Master asks a question
