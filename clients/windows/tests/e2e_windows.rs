@@ -1705,3 +1705,277 @@ fn the_fixtures_password_field_is_black_in_the_sent_frame() {
         assert!(luma(&sent, x, y) < 24, "pixel {x},{y} over the password field is not black");
     }
 }
+
+/// The color `ColorWindow` paints, as a COLORREF (0x00BBGGRR).
+static PAINTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x0000_0000);
+
+/// A plain window of this process filled with the color in `PAINTED`.
+struct ColorWindow {
+    main: windows::Win32::Foundation::HWND,
+    ui: Option<std::thread::JoinHandle<()>>,
+}
+
+impl ColorWindow {
+    /// Fill the window with `color` (0x00BBGGRR) and wait until it is painted.
+    fn paint(&self, color: u32) {
+        use windows::Win32::Graphics::Gdi::{InvalidateRect, RDW_UPDATENOW, RedrawWindow};
+        PAINTED.store(color, std::sync::atomic::Ordering::SeqCst);
+        // SAFETY: repaints our own test window; no pointers are kept.
+        unsafe {
+            let _ = InvalidateRect(Some(self.main), None, false);
+            let _ = RedrawWindow(Some(self.main), None, None, RDW_UPDATENOW);
+        }
+    }
+
+    /// Make the window `width` x `height`, where it is.
+    fn resize(&self, width: i32, height: i32) {
+        use windows::Win32::UI::WindowsAndMessaging::{SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SetWindowPos};
+        // SAFETY: resizes our own test window.
+        unsafe { SetWindowPos(self.main, None, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) }
+            .unwrap();
+    }
+
+    fn rect(&self) -> [f64; 4] {
+        use windows::Win32::Foundation::RECT;
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        let mut r = RECT::default();
+        // SAFETY: a plain read of our own window's rect.
+        unsafe { GetWindowRect(self.main, &mut r) }.unwrap();
+        [
+            r.left as f64,
+            r.top as f64,
+            (r.right - r.left) as f64,
+            (r.bottom - r.top) as f64,
+        ]
+    }
+}
+
+impl Drop for ColorWindow {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+        // SAFETY: closes our own test window.
+        unsafe {
+            let _ = PostMessageW(Some(self.main), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        if let Some(h) = self.ui.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+fn color_window() -> ColorWindow {
+    use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{BeginPaint, CreateSolidBrush, DeleteObject, EndPaint, FillRect, PAINTSTRUCT};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW, MSG,
+        PostQuitMessage, RegisterClassW, SW_SHOWNOACTIVATE, ShowWindow, TranslateMessage, WM_CLOSE, WM_DESTROY,
+        WM_ERASEBKGND, WM_PAINT, WNDCLASSW, WS_BORDER, WS_EX_NOACTIVATE, WS_POPUP,
+    };
+    use windows::core::w;
+
+    extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        match msg {
+            WM_PAINT => {
+                // SAFETY: paints our own test window with a brush made and freed here.
+                unsafe {
+                    let mut ps = PAINTSTRUCT::default();
+                    let dc = BeginPaint(hwnd, &mut ps);
+                    let mut r = RECT::default();
+                    let _ = GetClientRect(hwnd, &mut r);
+                    let brush = CreateSolidBrush(COLORREF(PAINTED.load(std::sync::atomic::Ordering::SeqCst)));
+                    FillRect(dc, &r, brush);
+                    let _ = DeleteObject(brush.into());
+                    let _ = EndPaint(hwnd, &ps);
+                }
+                LRESULT(0)
+            }
+            WM_ERASEBKGND => LRESULT(1), // WM_PAINT fills it all
+            WM_CLOSE => {
+                // SAFETY: closes our own test window.
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                // SAFETY: stops this test UI thread's message loop.
+                unsafe { PostQuitMessage(0) };
+                LRESULT(0)
+            }
+            // SAFETY: default handling for all other messages.
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    let (tx, rx) = channel();
+    let ui = std::thread::spawn(move || {
+        // SAFETY: a self-contained Win32 window on this thread with its message loop.
+        unsafe {
+            let inst = GetModuleHandleW(None).unwrap();
+            let class = w!("FreefallColorTest");
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(wndproc),
+                hInstance: inst.into(),
+                lpszClassName: class,
+                ..Default::default()
+            };
+            RegisterClassW(&wc);
+            // Inside the runner's 1024x768 desktop.
+            let main = CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                class,
+                w!("Freefall Color Test"),
+                WS_POPUP | WS_BORDER,
+                600,
+                120,
+                240,
+                180,
+                None,
+                None,
+                Some(inst.into()),
+                None,
+            )
+            .unwrap();
+            let _ = ShowWindow(main, SW_SHOWNOACTIVATE);
+            tx.send(main.0 as isize).unwrap();
+            let mut msg = MSG::default();
+            while freefall_windows::hooks::pumped(GetMessageW(&mut msg, None, 0, 0).0)
+                == freefall_windows::hooks::Pumped::Message
+            {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    });
+    let h = rx.recv_timeout(Duration::from_secs(5)).expect("the color window");
+    ColorWindow {
+        main: windows::Win32::Foundation::HWND(h as *mut _),
+        ui: Some(ui),
+    }
+}
+
+/// Review_4 cc93ef261f8a (upstream pull request 381, 9a2e23fa0): a window
+/// that changes several times quickly and then stays still is sent as it is
+/// now. Frames were left in a two-buffer pool until a frame was wanted, and
+/// Windows drops new frames once the buffers are full, so the sent frame
+/// showed the second change, not the last, for as long as the window stayed
+/// still.
+#[test]
+fn a_window_that_changed_quickly_then_stayed_still_is_sent_as_it_is_now() {
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    const BLACK: u32 = 0x0000_0000;
+    // COLORREF 0x00BBGGRR: red, green, blue, yellow, magenta, then cyan last.
+    const CHANGES: [u32; 6] = [0x0000_00FF, 0x0000_FF00, 0x00FF_0000, 0x0000_FFFF, 0x00FF_00FF, 0x00FF_FF00];
+    let w = color_window();
+    w.paint(BLACK);
+    let target = this_process();
+    let mut b = win::backends(Some(target), false).unwrap();
+    let scope = CaptureScope::Private {
+        display: 1,
+        binding: target,
+        name: "e2e_windows".into(),
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let plan = loop {
+        let bounds = b.capture.display_bounds(1).unwrap();
+        if let Ok(plan) = privacy::plan_capture(&scope, bounds, &b.capture.windows()) {
+            break plan;
+        }
+        assert!(Instant::now() < deadline, "the color window was never listed");
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let jpeg = win::jpeg::Jpeg::new().unwrap();
+    // The window's middle, in frame pixels, and the color there (R, G, B).
+    let rect = w.rect();
+    let middle = |f: &Frame| {
+        let img = jpeg.decode(&f.jpeg).unwrap();
+        let x = ((rect[0] + rect[2] / 2.0 - plan.region[0]) * img.width as f64 / plan.region[2]) as u32;
+        let y = ((rect[1] + rect[3] / 2.0 - plan.region[1]) * img.height as f64 / plan.region[3]) as u32;
+        assert!(x < img.width && y < img.height, "the window is not inside the frame");
+        let i = ((y * img.width + x) * 4) as usize;
+        (img.data[i + 2], img.data[i + 1], img.data[i])
+    };
+    let near = |got: (u8, u8, u8), want: u32| {
+        let want = (want as u8, (want >> 8) as u8, (want >> 16) as u8);
+        [(got.0, want.0), (got.1, want.1), (got.2, want.2)]
+            .iter()
+            .all(|(g, w)| g.abs_diff(*w) < 48)
+    };
+    // The capture is open and has sent the black window.
+    let first = b.capture.grab(1, &plan).unwrap();
+    eprintln!("capture e2e: first frame, middle {:?}", middle(&first));
+    std::thread::sleep(Duration::from_millis(300));
+    for c in CHANGES {
+        w.paint(c);
+        // Longer than one screen refresh, so each change is a frame of its own.
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Still from here on: Windows sends no more frames.
+    std::thread::sleep(Duration::from_millis(500));
+    let last = *CHANGES.last().unwrap();
+    let got = middle(&b.capture.grab(1, &plan).unwrap());
+    assert!(near(got, last), "sent {got:?}, the window shows {last:#08x} (0x00BBGGRR)");
+    // And again, with nothing new from Windows: the same frame.
+    let again = middle(&b.capture.grab(1, &plan).unwrap());
+    assert!(near(again, last), "then sent {again:?}");
+}
+
+/// Review_4 cc93ef261f8a (upstream pull request 381, 9a2e23fa0): a window
+/// made larger is sent whole once it is still. The capture's buffers were
+/// remade at the new size, but nothing prompted a new frame, so the part
+/// past the old size stayed black.
+#[test]
+fn a_window_made_larger_is_sent_whole() {
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    const CYAN: u32 = 0x00FF_FF00; // COLORREF 0x00BBGGRR
+    let w = color_window();
+    w.paint(CYAN);
+    let target = this_process();
+    let mut b = win::backends(Some(target), false).unwrap();
+    let scope = CaptureScope::Private {
+        display: 1,
+        binding: target,
+        name: "e2e_windows".into(),
+    };
+    let plan = |b: &freefall_client_core::backend::Backends| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let bounds = b.capture.display_bounds(1).unwrap();
+            if let Ok(plan) = privacy::plan_capture(&scope, bounds, &b.capture.windows()) {
+                return plan;
+            }
+            assert!(Instant::now() < deadline, "the color window was never listed");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    };
+    let small = plan(&b);
+    b.capture.grab(1, &small).unwrap();
+    // Inside the runner's 1024x768 desktop.
+    w.resize(380, 280);
+    w.paint(CYAN);
+    std::thread::sleep(Duration::from_millis(500));
+    let rect = w.rect();
+    let large = plan(&b);
+    let jpeg = win::jpeg::Jpeg::new().unwrap();
+    let img = jpeg.decode(&b.capture.grab(1, &large).unwrap().jpeg).unwrap();
+    // Points in the part the window grew into, away from its border.
+    for (fx, fy) in [(0.9, 0.5), (0.5, 0.9), (0.9, 0.9)] {
+        let x = ((rect[0] + rect[2] * fx - large.region[0]) * img.width as f64 / large.region[2]) as u32;
+        let y = ((rect[1] + rect[3] * fy - large.region[1]) * img.height as f64 / large.region[3]) as u32;
+        assert!(x < img.width && y < img.height, "the window is not inside the frame");
+        let i = ((y * img.width + x) * 4) as usize;
+        let (r, g, bl) = (img.data[i + 2], img.data[i + 1], img.data[i]);
+        assert!(
+            r < 48 && g > 207 && bl > 207,
+            "pixel {x},{y} of the grown part is ({r}, {g}, {bl}), not cyan"
+        );
+    }
+}
