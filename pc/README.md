@@ -28,6 +28,8 @@ Close the old app before installing Jump Master. The per-user MSI replaces the p
 
 ## The floating companion
 
+Press **Ctrl + K** in Jump Master to find an open app by process name or ID. Press Enter on a single match, or use the down arrow and choose a result. Escape cancels the search. Picking an app keeps your draft and starts no task.
+
 Click **Open companion** or press **Ctrl + Space** to bring up the companion. Hover over the button to see the active shortcut. If another program has claimed Ctrl + Space, Jump Master tries Ctrl + Shift + Space and then Alt + Shift + Space. To pick another one, go to Settings, **Shortcut to open the companion**: choose a preset, record your own, or choose tray and button only. Jump Master refuses a shortcut that uses Esc, Ctrl + Enter, Ctrl + D, the talk shortcut or a common Windows shortcut such as Ctrl + C, and says why. Settings refuses one that another program already owns. If a program takes it later, the home screen says so; the tray menu always works and shows the shortcut. One Esc leaves a draft with text where it is. Esc twice within one second stops a running task.
 
 - Drag the orb toward a top corner to dock it. Click it or the chevron to collapse and expand. Use the square to stop, X to minimize when idle and the pop-out icon to return to the main window.
