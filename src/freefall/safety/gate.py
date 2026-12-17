@@ -486,21 +486,47 @@ def _ps_called_text(text: str) -> str | None:
     return "".join(out)
 
 
+# PowerShell's call operator on a name joined from quoted pieces
+# (`& ('Re'+'move-Item') x`, `& ("re"+"g") delete ...`, upstream pull request
+# 1694): the patterns above read the first quote as the end of a command and
+# never see the joined name. Each such call is replaced by `& name` and the
+# whole text is checked again, so a name the patterns match only with its
+# arguments (`reg delete`, `vssadmin delete shadows`) is still caught. Only
+# plain pieces join: a double-quoted piece with ` or $ in it is not plain.
+_PS_JOIN_PIECE = r"""(?:'[^'\r\n]*+'|"[^"`$\r\n]*+")"""
+_PS_JOINED_CALL = re.compile(
+    rf"&[ \t]*+\([ \t]*+({_PS_JOIN_PIECE}(?:[ \t]*+\+[ \t]*+{_PS_JOIN_PIECE})++)[ \t]*+\)"
+)
+_PS_PIECE = re.compile(r"""'([^'\r\n]*+)'|"([^"\r\n]*+)\"""")
+
+
+def _ps_joined_text(text: str) -> str:
+    """`text` with each `& ('a'+"b")` call replaced by `& ab`."""
+    if "+" not in text or "&" not in text:
+        return text
+    return _PS_JOINED_CALL.sub(
+        lambda m: "& " + "".join(p.group(1) or p.group(2) or "" for p in _PS_PIECE.finditer(m.group(1))),
+        text,
+    )
+
+
 def windows_deny(text: str) -> bool:
     """WINDOWS_DENY_TEXT on the raw text, and again without cmd.exe's ^
     escapes, as the Unix check drops a backslash before a letter; then the
     same on the text with its cmd.exe variables expanded, and on the text
     with the PowerShell variables it calls (`& $c`) replaced by their
-    values (_ps_called_text; a value that is not a known literal denies).
-    Each reading is also checked with an encoded-command switch's colon
-    read as a space (_windows_variants)."""
+    values (_ps_called_text; a value that is not a known literal denies),
+    and on the text with the names it calls joined from quoted pieces
+    (`& ('Re'+'move-Item')`, _ps_joined_text). Each reading is also checked
+    with an encoded-command switch's colon read as a space
+    (_windows_variants)."""
     expanded = _cmd_variable_text(text)
     if expanded is None:
         return True  # too long to expand: fail closed
     called = _ps_called_text(text)
     if called is None:
         return True  # calls a variable whose value is not known: fail closed
-    for t in _windows_variants((text, expanded, called)):
+    for t in _windows_variants((text, expanded, called, _ps_joined_text(called))):
         if WINDOWS_DENY_TEXT.search(t):
             return True
         if "^" in t and WINDOWS_DENY_TEXT.search(_CARET.sub("", _CMD_QUOTE_CARET.sub(r"\1", t))):

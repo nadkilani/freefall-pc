@@ -171,7 +171,11 @@ def rust_patterns() -> str:
         "/// `freefall.safety.gate._PS_LITERAL` (no flags), matched where an assignment ends.\n"
         f"pub const PS_LITERAL: &str = {raw(g._PS_LITERAL.pattern)};\n\n"
         "/// `freefall.safety.gate._PS_SETS_OTHERWISE` (re.I).\n"
-        f"pub const PS_SETS_OTHERWISE: &str = {raw(g._PS_SETS_OTHERWISE.pattern)};\n"
+        f"pub const PS_SETS_OTHERWISE: &str = {raw(g._PS_SETS_OTHERWISE.pattern)};\n\n"
+        "/// `freefall.safety.gate._PS_JOINED_CALL` (no flags).\n"
+        f"pub const PS_JOINED_CALL: &str = {raw(g._PS_JOINED_CALL.pattern)};\n\n"
+        "/// `freefall.safety.gate._PS_PIECE` (no flags).\n"
+        f"pub const PS_PIECE: &str = {raw(g._PS_PIECE.pattern)};\n"
     )
 
 
