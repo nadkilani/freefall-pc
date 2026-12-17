@@ -1,0 +1,93 @@
+"""Request validation and the brain Config. Every check here is a policy gate:
+see pc/tests/test_policy.py before changing one."""
+import copy
+import re
+
+from freefall.commands import quote
+from freefall.config import Config
+
+from . import hooks
+
+CLOUD = {"openai", "anthropic", "gemini", "openrouter"}
+LOCAL = {"ollama", "lmstudio"}
+
+# Config fields a feature's on_config hook may not change (or, for dry_run,
+# may only turn on). Checked after every hook.
+GUARDED = ("provider", "decider", "confirmations", "drive_allowed", "log_sessions", "app_notes",
+           "key_envs", "allowed_providers", "allowed_deciders", "runs_dir", "data_dir")
+
+
+def control_script(text, elements, mode):
+    """Resolve exact, unique UI Automation labels only. All lines still go through Freefall."""
+    command = text.strip().rstrip(".!?")
+    default = 'say "Try show me Name or click a named button. Use the exact label."\ndone "No matching command"\n'
+    if not command.isprintable() or len(command)>200:
+        return default
+    match = re.fullmatch(r"(show me|point to|where is|click|tap|select)\s+(.+)", command, re.I)
+    if not match:
+        return default
+    verb, name = match[1].lower(), match[2].strip()
+    acting = verb in {"click","tap","select"} and mode != "guide"
+    choices = [el for el in elements if el.get("enabled",True) and type(el.get("n")) is int
+               and el.get("role") not in {"text","password","secure","image"}
+               and any((el.get(field) or "").strip().casefold()==name.casefold()
+                       for field in ("label","title","placeholder"))]
+    if len(choices)!=1:
+        return 'say "I need one enabled control with that exact name."\ndone "No unique match"\n'
+    n = choices[0]["n"]
+    if acting:
+        return f'press #{n}\ndone "Button request finished"\n'
+    return f'point #{n} {quote(name)}\nsay {quote("Here is "+name)}\ndone "Control located"\n'
+
+
+def core_config(req):
+    vendor, mode = req["vendor"], req["mode"]
+    demo = vendor == "fake"
+    if vendor not in CLOUD | LOCAL | {"fake","controls"} or mode not in ("dry-run", "guide", "background"):
+        raise ValueError("Choose a supported provider and mode.")
+    scope = req.get("app", "")
+    if vendor == "controls" and not scope:
+        raise ValueError("Local commands require one selected application.")
+    if demo and (mode != "dry-run" or scope):
+        raise ValueError("Demo requires a simulated dry run.")
+    if not demo and req.get("approved") is not True:
+        raise ValueError("Confirm the provider and screen access first.")
+    if mode == "background" and not scope:
+        raise ValueError("Choose a single app for Background.")
+    if scope and (not re.fullmatch(r"\d+-\d+", req.get("identity", "")) or
+                  not re.fullmatch(r'[^\\/:*?"<>|\x00-\x1f]{1,200}', scope)):
+        raise ValueError("Select a running app again.")
+    model = "demo" if demo else req["model"].strip()
+    if not re.fullmatch(r"[a-zA-Z0-9_./:@+-]{1,160}", model):
+        raise ValueError("Enter the model ID from your provider.")
+    if vendor in CLOUD and not req.get("key", "").strip():
+        raise ValueError("Add your API key in Settings.")
+    if not req["task"].strip() or len(req["task"]) > 3000 or "\0" in req["task"]:
+        raise ValueError("Enter a task of up to 3,000 characters.")
+    provider = "fake:controls" if vendor == "controls" else vendor + ":" + model
+    return Config(provider=provider, decider="local", grounder="", app_notes=False,
+                  log_sessions=False, confirmations=True, dry_run=mode != "background")
+
+
+def configure(req):
+    """Validate the request and build the brain Config: the core checks, then the
+    feature field validators, then the feature config hooks."""
+    if not isinstance(req, dict):
+        raise ValueError("Invalid request.")
+    registry = hooks.registry()
+    registry.refuse_unknown(req)
+    cfg = core_config(req)
+    registry.validate_fields(req)
+    for fn in registry.config:
+        before = {name: copy.deepcopy(getattr(cfg, name)) for name in GUARDED + ("dry_run",)}
+        changed = fn(cfg, req)
+        if changed is not None:
+            cfg = changed
+        if not isinstance(cfg, Config):
+            raise ValueError("A feature returned an invalid configuration.")
+        for name in GUARDED:
+            if getattr(cfg, name) != before[name]:
+                raise ValueError("A feature tried to change a protected setting: " + name)
+        if before["dry_run"] and not cfg.dry_run:
+            raise ValueError("A feature tried to change a protected setting: dry_run")
+    return cfg

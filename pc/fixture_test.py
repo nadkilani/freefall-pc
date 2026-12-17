@@ -12,6 +12,7 @@ from threading import Thread
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "dist/FreefallPC/runtime"))
 import bridge
+from freefall_pc import hooks  # noqa: E402
 
 seen = []
 mode = "guide"
@@ -43,12 +44,9 @@ def main():
     guard = bridge.job_guard()
     with ThreadingHTTPServer(("127.0.0.1",0), FakeEndpoint) as mock:
         Thread(target=mock.serve_forever,daemon=True).start()
-        config = bridge.configure
-        def configured(req):
-            cfg = config(req)
+        def local_endpoint(cfg, req):
             cfg.base_urls["lmstudio"] = "http://127.0.0.1:%d/v1" % mock.server_port
-            return cfg
-        bridge.configure = configured
+        hooks.on_config(local_endpoint)
         with subprocess.Popen([root / "clients/target/debug/freefall-fixture.exe"], stdout=subprocess.PIPE,
                               creationflags=subprocess.CREATE_NO_WINDOW) as fixture:
             try:
