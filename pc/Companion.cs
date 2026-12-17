@@ -231,16 +231,22 @@ partial class Desktop {
         if(Busy){
             if(String.IsNullOrWhiteSpace(draft.Text)){Stop();return;}
             if(CorrectTask(draft.Text))return;  // a change of the running task (features/Correction.cs)
+        }
+        // Live and in-place corrections have their own limits. Validate a
+        // replacement before stopping the task it would replace.
+        string submitted=draft.Text;
+        if(submitted.Trim().Length>3000){
+            workTyping=Busy;
+            Add("Issue",Busy?"No replacement sent. Shorten your task to 3,000 characters or fewer. The current task is still running.":
+                "Nothing sent. Shorten your task to 3,000 characters or fewer.");
+            return;
+        }
+        if(Busy){
             replacing=true;Stop();
             try{while(Busy)await Task.Delay(50);}finally{replacing=false;}
+            if(draft.Text!=submitted)return; // Edits made during Stop need a new Enter.
         }
-        if(!closing && Floating){
-            if(draft.Text.Trim().Length>3000){
-                Add("Issue","Nothing sent. Shorten your task to 3,000 characters or fewer.");
-                return;
-            }
-            await Run();
-        }
+        if(!closing && Floating)await Run();
     }
     void Compact(){
         if(WorkspaceHolds(Compact))return;
