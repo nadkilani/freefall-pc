@@ -589,6 +589,25 @@ impl<'a> RunEnd<'a> {
     }
 }
 
+/// How long after the last frame the next one is due: the refresh interval,
+/// or sooner (`fastest`, the client's byte-rate floor) when the screen is
+/// expected to change.
+fn frame_interval(interval: Duration, refresh_due: bool, fastest: Duration) -> Duration {
+    if refresh_due {
+        interval.min(fastest)
+    } else {
+        interval
+    }
+}
+
+// Wake for the next scheduled frame even when the socket is quiet. Still give
+// queued stop/completion messages priority when the frame is already due.
+fn poll_timeout(remaining: Duration, since_frame: Duration, due: Duration) -> Duration {
+    remaining
+        .min(Duration::from_millis(100))
+        .min(due.saturating_sub(since_frame).max(Duration::from_millis(1)))
+}
+
 /// Serve a Live session: send frames and run the commands the Live model's
 /// tools send, until the brain reports Live off (an error when it says why,
 /// such as a provider that could not connect), the person presses Esc twice,
@@ -605,7 +624,8 @@ fn wait_for_live<T: Transport>(
     let mut idle = 0;
     let mut interval = c.refresh_interval(&mut idle);
     loop {
-        let remaining = budget.saturating_sub(elapsed());
+        let now = elapsed();
+        let remaining = budget.saturating_sub(now);
         if remaining.is_zero() {
             output("live: the time limit was reached".into());
             return Ok(());
@@ -614,7 +634,12 @@ fn wait_for_live<T: Transport>(
         if c.stopped() {
             return Ok(());
         }
-        let event = match c.pump(remaining.min(Duration::from_millis(100))) {
+        let timeout = poll_timeout(
+            remaining,
+            now.saturating_sub(last_frame),
+            frame_interval(interval, c.refresh_due, c.fastest_refresh()),
+        );
+        let event = match c.pump(timeout) {
             Ok(event) => event,
             Err(e) => return closed_or(c, e, &mut output),
         };
@@ -638,7 +663,8 @@ fn wait_for_live<T: Transport>(
         if now >= budget {
             continue; // said at the top of the loop
         }
-        let due = if c.refresh_due { interval.min(c.fastest_refresh()) } else { interval };
+        // Handling an action during pump can bring the deadline forward.
+        let due = frame_interval(interval, c.refresh_due, c.fastest_refresh());
         if now.saturating_sub(last_frame) >= due {
             c.refresh_due = false;
             interval = match c.capture_once() {
@@ -688,7 +714,8 @@ fn wait_for_task<T: Transport>(
     let mut idle = 0;
     let mut interval = c.refresh_interval(&mut idle);
     loop {
-        let remaining = budget.saturating_sub(elapsed());
+        let now = elapsed();
+        let remaining = budget.saturating_sub(now);
         if remaining.is_zero() {
             break;
         }
@@ -696,7 +723,12 @@ fn wait_for_task<T: Transport>(
         if c.stopped() {
             return Ok(());
         }
-        let event = c.pump(remaining.min(Duration::from_millis(100)))?;
+        let timeout = poll_timeout(
+            remaining,
+            now.saturating_sub(last_frame),
+            frame_interval(interval, c.refresh_due, c.fastest_refresh()),
+        );
+        let event = c.pump(timeout)?;
         for hint in c.ink_hints.drain(..) {
             output(format!("guide (frame pixels, no overlay): {hint}"));
         }
@@ -711,7 +743,8 @@ fn wait_for_task<T: Transport>(
         if now >= budget {
             break;
         }
-        let due = if c.refresh_due { interval.min(c.fastest_refresh()) } else { interval };
+        // Handling an action during pump can bring the deadline forward.
+        let due = frame_interval(interval, c.refresh_due, c.fastest_refresh());
         if now.saturating_sub(last_frame) >= due {
             c.refresh_due = false;
             interval = if c.capture_once()? {
@@ -752,6 +785,20 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn polls_respect_frame_deadlines_and_the_task_budget() {
+        let ms = Duration::from_millis;
+        let idle = frame_interval(ms(1500), false, ms(250));
+        let active = frame_interval(ms(1500), true, ms(250));
+        assert_eq!(idle, ms(1500));
+        assert_eq!(active, ms(250));
+        assert_eq!(poll_timeout(ms(500), ms(211), active), ms(39));
+        assert_eq!(poll_timeout(ms(500), ms(211), idle), ms(100));
+        assert_eq!(poll_timeout(ms(500), ms(1497), idle), ms(3));
+        assert_eq!(poll_timeout(ms(500), ms(251), active), ms(1));
+        assert_eq!(poll_timeout(ms(8), ms(211), active), ms(8));
     }
 
     #[test]
