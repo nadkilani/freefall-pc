@@ -390,8 +390,18 @@ impl<T: Transport> Client<T> {
         // wrong place: this frame is dropped, never sent, and the next
         // capture reads both again.
         let after = self.b.ax.secure_fields(self.binding());
-        if self.b.capture.windows() != windows || after.as_ref() != Ok(&secure) {
-            self.log.push("frame dropped: the screen changed while it was captured".into());
+        let (before, now) = (self.layout(&windows), self.layout(&self.b.capture.windows()));
+        if before != now || after.as_ref() != Ok(&secure) {
+            // What changed, for the log: a frame that never arrives needs a reason.
+            let what = if before != now {
+                format!("windows, {} before and {} after", before.len(), now.len())
+            } else if after.is_err() {
+                "a password field could not be checked again".to_string()
+            } else {
+                "a password field".to_string()
+            };
+            self.log
+                .push(format!("frame dropped: the screen changed while it was captured ({what})"));
             self.refresh_due = true;
             return Ok(false);
         }
@@ -444,6 +454,18 @@ impl<T: Transport> Client<T> {
         }
         self.log.push(format!("no frame: {why}"));
         Ok(false)
+    }
+
+    /// The windows that decide what a frame of this scope shows and where
+    /// its masks go. Private mode: only the shared app's, since the grab
+    /// reads no other window and the password scan looks in no other. Another
+    /// app's window that opens or moves must not cost the frame. On the full
+    /// screen every window counts.
+    fn layout(&self, windows: &[WindowInfo]) -> Vec<WindowInfo> {
+        match self.binding() {
+            Some(target) => windows.iter().filter(|w| w.owner == target).cloned().collect(),
+            None => windows.to_vec(),
+        }
     }
 
     /// What one frame may show, with the password fields to black out of

@@ -101,7 +101,7 @@ partial class Desktop {
             speechErrors="";
             p.ErrorDataReceived+=(o,e)=>{
                 if(e.Data==null)return;
-                lock(speechErrorLock){string all=speechErrors+e.Data+" | ";speechErrors=all.Length>600?all.Substring(all.Length-600):all;}
+                lock(speechErrorLock){string all=speechErrors+e.Data+" | ";speechErrors=all.Length>4000?all.Substring(all.Length-4000):all;}
             };
             p.BeginErrorReadLine();
             ReadSpeechHelper(p);
@@ -160,6 +160,8 @@ partial class Desktop {
             object op;e.TryGetValue("op",out op);
             if(op as string=="download"){speechDownloading=false;speechNotice=message;AskSpeech("{\"op\":\"status\"}");ShowSpeech();}
             else if(op as string=="remove"){speechNotice=message;ShowSpeech();}
+            // A status the helper could not work out is a reason, never an endless "checking".
+            else if(op as string=="status"){speechProblem=message.Length>0?message:"Offline speech could not be checked.";ShowSpeech();}
             else if(op as string=="transcribe" || op as string=="warm"){
                 if(op as string=="warm" && recorder!=null){OfflineDrop();recording=false;timer.Stop();Mic.Background=Brushes.Transparent;UpdateFloat();}
                 if(op as string=="transcribe" || !speechPending){speechPending=false;SpeechFailed(message);}
@@ -298,7 +300,7 @@ partial class Desktop {
         if(new Profile().OfflineSpeech)throw new Exception("Offline speech is on by default");
         speechStatus=null;speechProblem="";StopSpeechHelper();
         if(!AskSpeech("{\"op\":\"status\"}"))throw new Exception("Offline speech helper did not start: "+speechProblem);
-        for(int i=0;speechStatus==null && i<300;i++)await Task.Delay(100);
+        for(int i=0;speechStatus==null && speechProblem.Length==0 && i<300;i++)await Task.Delay(100);
         string state=SpeechState();
         CheckLog("offline speech: "+state+" "+SpeechText("text"));
         if(state!="missing"){

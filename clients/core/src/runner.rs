@@ -153,6 +153,10 @@ pub const FAKE_TARGET: TargetBinding = TargetBinding {
     start_time: 1,
 };
 const TASK_TIMEOUT: &str = "timed out before the task ended";
+/// More tries for the first frame when it was dropped or held, and the wait
+/// between them.
+const FIRST_FRAME_RETRIES: u32 = 4;
+const FIRST_FRAME_PAUSE: Duration = Duration::from_millis(60);
 
 /// The binaries' exit code for a run: 0 when the task finished (or there was
 /// no task, only a connection check), 1 with the reason on stderr otherwise.
@@ -278,7 +282,19 @@ pub fn run_with_output(
     c.set_user_monitor(hooks.user_events);
     let created = c.start(Duration::from_secs(5))?;
     output(format!("session {} with {}", created.session, created.brain));
-    let sent = c.capture_once()?;
+    let mut sent = c.capture_once()?;
+    // A first frame that was dropped or held (the screen changed while it
+    // was captured, a password field could not be checked yet) is tried
+    // again before the request goes out: a task that starts without a frame
+    // starts with no view of the app and no element table.
+    for _ in 0..FIRST_FRAME_RETRIES {
+        if sent || !c.refresh_due {
+            break;
+        }
+        std::thread::sleep(FIRST_FRAME_PAUSE);
+        c.refresh_due = false;
+        sent = c.capture_once()?;
+    }
     for line in log_lines("capture", c.log.drain(..)) {
         output(line);
     }

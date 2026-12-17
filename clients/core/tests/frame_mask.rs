@@ -224,6 +224,38 @@ fn a_window_that_moves_during_the_grab_drops_the_frame() {
 }
 
 #[test]
+fn another_apps_window_costs_a_shared_app_no_frame() {
+    // Private mode reads only the shared app's windows, so a window of
+    // another app that opens during the grab changes nothing in the frame.
+    let other = WindowInfo {
+        owner: TargetBinding { pid: 7, start_time: 1 },
+        rect: [0.0, 0.0, 300.0, 200.0],
+        on_screen: true,
+    };
+    let mine = WindowInfo {
+        owner: APP,
+        rect: [100.0, 100.0, 800.0, 500.0],
+        on_screen: true,
+    };
+    let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::DryRun, true);
+    *h.move_during_grab.borrow_mut() = Some(vec![other.clone(), mine.clone()]);
+    assert!(c.capture_once().unwrap(), "{:?}", c.log);
+    brain.frame(true);
+    // On the full screen the same window is in the frame: dropped, with the reason.
+    let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::DryRun, false);
+    *h.move_during_grab.borrow_mut() = Some(vec![other, mine]);
+    assert!(!c.capture_once().unwrap());
+    assert!(brain.idle());
+    assert!(
+        c.log
+            .iter()
+            .any(|l| l == "frame dropped: the screen changed while it was captured (windows, 0 before and 2 after)"),
+        "{:?}",
+        c.log
+    );
+}
+
+#[test]
 fn input_waits_while_frames_are_held_and_the_recheck_masks_too() {
     let (mut c, mut brain, h) = session("freefall-test/0.1", Mode::Background, true);
     *h.secure.borrow_mut() = vec![FIELD];

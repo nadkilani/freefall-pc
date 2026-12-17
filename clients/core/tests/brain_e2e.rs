@@ -186,6 +186,35 @@ fn a_refused_first_capture_leaves_a_line() {
 }
 
 #[test]
+fn a_first_frame_dropped_for_a_moved_window_is_tried_again() {
+    // The shared app's window moves while the first frame is captured: that
+    // frame is dropped, and the run used to go on with no frame and no
+    // element table. The next try sends one before any request goes out.
+    use freefall_client_core::privacy::WindowInfo;
+    use freefall_client_core::runner::FAKE_TARGET;
+    let Some(b) = brain() else { return };
+    let args: Vec<String> = ["--fake", "--brain", &b.url, "--private", "FakeApp"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let a = freefall_client_core::runner::parse_args(&args).unwrap();
+    let (backends, h) = fakes::backends(Some(FAKE_TARGET));
+    *h.move_during_grab.borrow_mut() = Some(vec![WindowInfo {
+        owner: FAKE_TARGET,
+        rect: [160.0, 100.0, 800.0, 500.0],
+        on_screen: true,
+    }]);
+    let out = freefall_client_core::runner::run("freefall-test/0.1", &a, backends).unwrap();
+    assert!(
+        out.iter()
+            .any(|l| l == "capture: frame dropped: the screen changed while it was captured (windows, 1 before and 1 after)"),
+        "{out:?}"
+    );
+    assert!(!out.iter().any(|l| l == "first capture sent no frame"), "{out:?}");
+    assert_eq!(*h.grabs.borrow(), 2, "{out:?}");
+}
+
+#[test]
 fn runner_takes_the_largest_seconds_without_overflowing() {
     // --seconds is a budget, not a deadline added to Instant::now().
     let Some(b) = brain() else { return };

@@ -161,6 +161,7 @@ def test_held_modifier_runs_without_confirmation_but_delete_asks(monkeypatch):
     asyncio.run(run())
 
 
+@pytest.mark.usefixtures("mac_wording")  # the line as written; a Windows brain spells out the Delete key for its clients
 def test_confirmations_off_never_asks():
     async def run():
         async with client("background", confirmations=False) as (ws, s):

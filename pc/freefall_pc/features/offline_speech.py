@@ -34,6 +34,8 @@ from __future__ import annotations
 import argparse
 import base64
 import binascii
+import contextlib
+import faulthandler
 import gc
 import json
 import os
@@ -59,8 +61,25 @@ def emit(kind, text="", **fields):
     """One event line for the app."""
     line = json.dumps({"kind": kind, "text": text, **fields}, ensure_ascii=False)
     with _out:
-        sys.stdout.write(line + "\n")
-        sys.stdout.flush()
+        # UTF-8 bytes, as the app reads them: the runtime's own text encoding
+        # for a pipe is the Windows code page, which cannot write every word.
+        sys.stdout.buffer.write(line.encode("utf-8") + b"\n")
+        sys.stdout.buffer.flush()
+
+
+@contextlib.contextmanager
+def watched(seconds=15):
+    """Diagnostics: if the block takes longer, every thread's stack goes to
+    stderr once. The person never sees it; the app's self-test quotes it."""
+    try:
+        faulthandler.dump_traceback_later(seconds, file=sys.stderr)
+    except (AttributeError, OSError, ValueError):  # no usable stderr
+        yield
+        return
+    try:
+        yield
+    finally:
+        faulthandler.cancel_dump_traceback_later()
 
 
 def scrub_environment():
@@ -149,7 +168,8 @@ class Speech:
 
     def status(self):
         self.clean_parts()  # left by a download the app cancelled
-        why = self.runtime_problem()
+        with watched():
+            why = self.runtime_problem()
         downloaded = self.ls.installed(SPEC)
         state = "ready" if downloaded and why is None else "unavailable" if why else "missing"
         emit("speech.status", why or "", state=state, downloaded=downloaded, model=SPEC, name=NAME,
@@ -306,6 +326,11 @@ def main(argv=None):
     args = parser.parse_args(argv)
     scrub_environment()
     speech = Speech(models_folder(args.models))
+    # The engine is imported here, before this thread waits on stdin. The
+    # first op (status) needs it anyway, and it then runs on the worker
+    # thread while this one is inside a read of the pipe.
+    with watched():
+        speech.runtime_problem()
     serve(speech, sys.stdin)
     # End of stdin: the app is gone. Stop now, even mid-download; the next
     # download removes the partial file.
