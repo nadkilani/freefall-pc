@@ -1,6 +1,7 @@
 //! Input. Background mode: window messages posted to the bound target only
-//! (the window under the point, or the target's focused window), checked
-//! against the target's pid and start time; the pointer never moves.
+//! (the target's own window/control at the point, even when another app covers
+//! it, or the target's focused window), checked against the target's pid and
+//! start time; the pointer never moves.
 //! Drive mode: SendInput records tagged with EVENT_TAG in dwExtraInfo,
 //! refused while the user holds a modifier (keys the agent holds aside), kept
 //! on the target's window in Private mode; what the agent holds is tracked
@@ -19,9 +20,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     KEYBDINPUT, MAPVK_VK_TO_VSC, MOUSE_EVENT_FLAGS, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_DBLCLKS, GCL_STYLE, GUITHREADINFO, GetClassLongW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo,
-    GetSystemMetrics, GetWindowThreadProcessId, PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, WindowFromPoint,
+    CS_DBLCLKS, CWP_SKIPDISABLED, CWP_SKIPINVISIBLE, CWP_SKIPTRANSPARENT, ChildWindowFromPointEx, GCL_STYLE,
+    GUITHREADINFO, GetClassLongW, GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetSystemMetrics,
+    GetWindowThreadProcessId, PostMessageW, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+    SM_YVIRTUALSCREEN, WindowFromPoint,
 };
 
 use super::{monitor, probe};
@@ -85,6 +87,45 @@ fn focus_window(target: TargetBinding) -> Result<HWND, String> {
     }
 }
 
+/// The target's deepest visible, enabled control at global point `(x, y)`,
+/// ignoring any other app's window covering it.
+fn target_window_at(target: TargetBinding, x: f64, y: f64) -> Result<(HWND, POINT), String> {
+    let windows = probe::windows();
+    let top = winlist::window_at(&windows, target, x, y).ok_or("off_target_window")?;
+    // A Store app's controls live under its CoreWindow, not the frame host.
+    let (pid, root) = probe::owner_of(probe::hwnd(top));
+    if pid != target.pid {
+        return Err("off_target_window".into());
+    }
+    let mut h = probe::hwnd(root);
+    if !owned_by(h, target) {
+        return Err("off_target_window".into());
+    }
+    let screen = POINT {
+        x: x.floor() as i32,
+        y: y.floor() as i32,
+    };
+    let flags = CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT;
+    for _ in 0..32 {
+        let mut client = screen;
+        // SAFETY: plain coordinate transform and child hit-test on a window owned by target.
+        let child = unsafe {
+            if !ScreenToClient(h, &mut client).as_bool() {
+                break;
+            }
+            ChildWindowFromPointEx(h, client, flags)
+        };
+        if child.0.is_null() || child == h {
+            break;
+        }
+        if !owned_by(child, target) {
+            return Err("off_target_window".into());
+        }
+        h = child;
+    }
+    Ok((h, screen))
+}
+
 fn post(h: HWND, msg: u32, wparam: usize, lparam: isize) -> Result<(), String> {
     // SAFETY: PostMessageW copies the values; the window was checked to be the target's.
     unsafe { PostMessageW(Some(h), msg, WPARAM(wparam), LPARAM(lparam)) }.map_err(err("post"))
@@ -131,15 +172,7 @@ fn background(
     for m in msgs {
         match m {
             Msg::Mouse { msg, x, y, wparam } => {
-                let screen = POINT {
-                    x: x.floor() as i32,
-                    y: y.floor() as i32,
-                };
-                // SAFETY: plain queries; the result is checked before use.
-                let h = unsafe { WindowFromPoint(screen) };
-                if !owned_by(h, target) {
-                    return Err("off_target_window".into());
-                }
+                let (h, screen) = target_window_at(target, x, y)?;
                 let msg = background::mouse_message(msg, h, &mut first_down, |h| {
                     // SAFETY: read the receiving control's class style. A failed query returns zero.
                     unsafe { GetClassLongW(h, GCL_STYLE) & CS_DBLCLKS.0 != 0 }
@@ -153,15 +186,7 @@ fn background(
                 posted.note_mouse(msg, x, y, h.0 as isize);
             }
             Msg::Wheel { msg, x, y, delta } => {
-                let screen = POINT {
-                    x: x.floor() as i32,
-                    y: y.floor() as i32,
-                };
-                // SAFETY: as above.
-                let h = unsafe { WindowFromPoint(screen) };
-                if !owned_by(h, target) {
-                    return Err("off_target_window".into());
-                }
+                let (h, screen) = target_window_at(target, x, y)?;
                 post(
                     h,
                     msg,

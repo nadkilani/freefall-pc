@@ -4,7 +4,8 @@
 //! list of 60 rows to scroll.
 //! It prints `ready pid=N` once shown, `pressed name=TEXT` on every press of
 //! the button, `left-down`, `left-up` and `double-click` for the left
-//! button on its own background (its class has CS_DBLCLKS), and exits by
+//! button on its own background (its class has CS_DBLCLKS), `wheel delta=N`
+//! on vertical mouse-wheel events that reach its own window, and exits by
 //! itself after two minutes.
 
 #[cfg(not(windows))]
@@ -33,8 +34,8 @@ mod app {
         ES_PASSWORD, GetDlgItem, GetMessageW, GetWindowTextW, HMENU, IDC_ARROW, KillTimer, LB_ADDSTRING,
         LBS_NOINTEGRALHEIGHT, LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW, SetTimer,
         ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK,
-        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
-        WS_VSCROLL,
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_POPUP, WS_TABSTOP,
+        WS_VISIBLE, WS_VSCROLL,
     };
     use windows::core::{PCWSTR, w};
 
@@ -78,6 +79,12 @@ mod app {
                         _ => "double-click",
                     }
                 );
+                let _ = std::io::stdout().flush();
+                LRESULT(0)
+            }
+            WM_MOUSEWHEEL => {
+                let delta = ((wparam.0 >> 16) as u16) as i16;
+                println!("wheel delta={delta}");
                 let _ = std::io::stdout().flush();
                 LRESULT(0)
             }
