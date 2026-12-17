@@ -154,7 +154,7 @@ async def session(req, ctx, cfg, stop):
             return "stopped"
         port = server.sockets[0].getsockname()[1]
         args = [client_path(), "--brain", f"ws://127.0.0.1:{port}/v1/session",
-                "--seconds", "125", "--mode", req["mode"]]
+                "--seconds", str(ctx.client_seconds), "--mode", req["mode"]]
         if req["vendor"] == "fake":
             args.append("--fake")
         if req.get("app"):
@@ -167,7 +167,7 @@ async def session(req, ctx, cfg, stop):
         talk = asyncio.ensure_future(proc.communicate())
         try:
             asked = asyncio.ensure_future(stop.wait())
-            done, _ = await asyncio.wait({talk, asked}, timeout=140, return_when=asyncio.FIRST_COMPLETED)
+            done, _ = await asyncio.wait({talk, asked}, timeout=ctx.worker_seconds, return_when=asyncio.FIRST_COMPLETED)
             asked.cancel()
             if talk not in done and ctx.stopping:
                 # Graceful: the brain stops the task and the client ends on its own.

@@ -1,0 +1,197 @@
+"""A time limit per task that the person sets and can extend (issue 28).
+
+Before, the worker started the native client with a fixed 125 s and ended it
+at 140 s, and the brain's own limit was 120 s. Now:
+
+- The request field `time_limit` (seconds: 120, 300, 600, 900 or 1800; 120
+  when absent) is the task's allowance. The worker tells the UI the time
+  left (`time_left`), warns WARN_S before the end, and at the end holds the
+  next step for up to GRACE_S (inside the brain's 30 s wait for a step) for
+  Continue. Continue (control op `time_continue`) adds the allowance again,
+  never past CEILING_S from the start. No answer: the held step is dropped
+  and the task stops cleanly, between steps, so no text is half typed; the
+  client lets go of held input as it ends. The UI is told what ran.
+- The brain agrees: its per-task time is the ceiling (the worker stops the
+  task first) and its turn budget is 3 turns per minute of allowance (6 for
+  2 minutes, the old default), raised by the same amount on Continue.
+- The native client's own limit (`--seconds`) is the ceiling plus the grace,
+  and the worker's last-resort kill comes after that. Both are absolute.
+
+Everything else that ends a task ends it at once as before: Stop, Esc twice,
+a closed UI, a lost approval, a takeover. The UI also stops the task when
+the PC locks or the app closes (pc/features/TimeLimit.cs).
+
+worker to UI  `time_left`  `seconds` left (while holding: left to choose Continue),
+                           `state` running, warning, holding or ended, `can_continue`, `limit` (the allowance);
+                           when ended, `text` says what ran and `steps` lists it
+UI to worker  `time_continue`
+"""
+import asyncio
+import math
+import time
+
+from freefall_pc import events, hooks
+
+DEFAULT_S = 120
+CHOICES = (120, 300, 600, 900, 1800)
+CEILING_S = 1800     # no task runs longer, Continue included
+WARN_S = 30          # the warning comes this long before the end
+GRACE_S = 20         # at the end, the next step waits this long for Continue
+TURNS_PER_MINUTE = 3
+MAX_STEPS = 20       # step lines listed when the time runs out
+
+
+def check(value, req):
+    if type(value) is not int or value not in CHOICES:
+        raise ValueError("Choose a time limit of 2, 5, 10, 15 or 30 minutes.")
+
+
+hooks.request_field("time_limit", validate=check)
+
+
+def allowance(req):
+    return req.get("time_limit", DEFAULT_S)
+
+
+def turns(seconds):
+    return max(1, math.ceil(seconds / 60 * TURNS_PER_MINUTE))
+
+
+@hooks.on_config
+def limits(cfg, req):
+    # The worker ends the task; the brain's own clock is only a backstop.
+    cfg.max_seconds = float(CEILING_S + GRACE_S)
+    cfg.max_turns = max(cfg.turns_for(req.get("mode", "")), turns(allowance(req)))
+
+
+def _state(ctx):
+    return ctx.state.setdefault("time_limit", {})
+
+
+def now():
+    return time.perf_counter()
+
+
+def can_continue(s):
+    return s["deadline"] + 1 < s["start"] + CEILING_S
+
+
+def _report(ctx, state, **extra):
+    s = _state(ctx)
+    # While holding, the seconds left are those of the grace for Continue.
+    left = max(0, round(s["deadline"] - now() + (GRACE_S if state == "holding" else 0)))
+    ctx.emit("time_left", extra.pop("text", ""), seconds=left, state=state, can_continue=can_continue(s),
+             limit=s["allowance"], **extra)
+
+
+@hooks.on_start
+def start(ctx):
+    s = _state(ctx)
+    s.update(allowance=allowance(ctx.request), warned=False, holding=False, held=[],
+             actions={}, ran=[], ended=False, watch=None)
+    ctx.client_seconds = math.ceil(CEILING_S + GRACE_S + 5)
+    ctx.worker_seconds = math.ceil(CEILING_S + GRACE_S + 20)
+    ctx.on_stop(lambda: s["watch"] is not None and s["watch"].cancel())
+
+
+@hooks.on_client_message
+def connected(ctx, event):
+    """The clock starts with the client's first message: from then on the app is shared."""
+    s = _state(ctx)
+    if s.get("watch") is None and "allowance" in s and not ctx.stopping:
+        s["start"] = now()
+        s["deadline"] = s["start"] + s["allowance"]
+        _report(ctx, "running")
+        s["watch"] = asyncio.ensure_future(_watch(ctx))
+    return None
+
+
+async def _watch(ctx):
+    s = _state(ctx)
+    while not ctx.stopping:
+        left = s["deadline"] - now()
+        if not s["warned"] and left <= WARN_S:
+            s["warned"] = True
+            _report(ctx, "warning")
+        if left <= 0 and not s["holding"]:
+            s["holding"] = True
+            _report(ctx, "holding")
+        if left <= -GRACE_S:
+            _time_up(ctx)
+            return
+        # Wake at the next boundary, and at least every second (Continue moves them).
+        boundary = left - WARN_S if not s["warned"] else left if not s["holding"] else left + GRACE_S
+        await asyncio.sleep(max(0.05, min(1.0, boundary)))
+
+
+def _time_up(ctx):
+    s = _state(ctx)
+    s["ended"] = True
+    dropped = len(s["held"])
+    s["held"].clear()
+    ran = s["ran"]
+    minutes = round((now() - s["start"]) / 60)
+    text = "Time limit reached after " + str(minutes) + (" minute" if minutes == 1 else " minutes") + ". "
+    if ran:
+        text += (str(len(ran)) + (" step ran" if len(ran) == 1 else " steps ran") + ": " + "; ".join(ran[-MAX_STEPS:]) +
+                 ". The rest of the task did not run.")
+    else:
+        text += "No step ran."
+    if dropped:
+        events.log("time limit: dropped " + str(dropped) + " held step(s)")
+    _report(ctx, "ended", text=text[:1500], steps=ran[-MAX_STEPS:])
+    ctx.stop()
+
+
+@hooks.on_op("time_continue")
+async def extend(ctx, msg):
+    s = _state(ctx)
+    if s.get("ended") or ctx.stopping or s.get("watch") is None or not can_continue(s):
+        return
+    s["deadline"] = min(s["deadline"] + s["allowance"], s["start"] + CEILING_S)
+    s["warned"] = s["holding"] = False
+    _more_turns(ctx, turns(s["allowance"]))
+    _report(ctx, "running")
+    held, s["held"] = s["held"], []
+    for event in held:
+        pending = ctx.send_to_client(event["type"], event["data"])
+        if pending is not None:
+            await pending
+
+
+def _more_turns(ctx, n):
+    """Continue raises the brain's turn budget with the time: for this run and the next ones."""
+    try:
+        ctx.config.max_turns += n
+        for session in (ctx.hub.sessions if ctx.hub is not None else ()):
+            brain = getattr(session, "planning", None)
+            if brain is not None:
+                brain.cfg.max_turns += n
+    except Exception as exc:  # noqa: BLE001 - more time with the old turn budget is still safe
+        events.log("time limit: turn budget unchanged: " + repr(exc)[:200])
+
+
+@hooks.on_brain_message("computer.commands")
+def hold(ctx, event):
+    s = _state(ctx)
+    for cmd in event["data"].get("cmds") or []:
+        line = cmd.get("line", "")
+        if line.split(" ", 1)[0] not in ("say", "done", "wait", "note", "task", "release"):
+            s.setdefault("actions", {})[cmd.get("cmd_id")] = line
+    if s.get("ended"):
+        return hooks.DROP
+    if s.get("holding"):
+        # Past the limit: nothing more runs unless the person chooses Continue.
+        s["held"].append(event)
+        return hooks.DROP
+    return None
+
+
+@hooks.on_client_message("computer.command.results")
+def ran(ctx, event):
+    s = _state(ctx)
+    for result in event["data"].get("results") or []:
+        line = s.get("actions", {}).pop(result.get("cmd_id"), None)
+        if line and result.get("ok"):
+            s["ran"].append(line[:160])
+            del s["ran"][:-200]
