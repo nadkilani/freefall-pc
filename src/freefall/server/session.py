@@ -16,13 +16,14 @@ from io import BytesIO
 from PIL import Image
 
 from .. import draw, instant
+from ..act.events import sync_held
 from ..app_notes import AppNotes
 from ..audio.local_speech import LocalSpeechError, is_local
 from ..audio.early import EarlyTranscriber, early_enabled
 from ..audio.stt import AudioTooLong, MissingSTTKey, SpeechOff, make_stt, voice_stays_local
 from ..audio.utterance import clean_transcript, heard_speech, is_stop
 from ..brain import BrainConfig
-from ..brain.prompt import BACKGROUND_HINT
+from ..brain.prompt import BACKGROUND_HINTS
 from ..commands import PIXELS
 from ..config import split_spec
 from ..platforms import PLATFORMS, resolve_platform  # `platform` in session.create (platforms.py)
@@ -192,7 +193,8 @@ def failure_message(result) -> str:
         # text the model typed: never echoed to the overlay, History or log.
         text = "Stopped: the same actions kept repeating without progress"
     elif result.status == "stopped":
-        text = "Task stopped" + (f": {result.summary}" if result.summary and result.summary != "stopped" else "")
+        summary = " ".join(redact(result.summary or "").split())
+        text = "Task stopped" + (f": {summary}" if summary and summary != "stopped" else "")
     else:
         text = "Task ended without verification" + (f": {reason}" if reason else "")
     return text[:300]
@@ -728,11 +730,15 @@ class Session:
                 if not isinstance(held, list) or not all(isinstance(k, str) for k in held):
                     raise ValueError("invalid held keys")
                 # A report without ax_focus means nothing is focused (or the
-                # client cannot tell): never keep an older focus.
+                # client cannot tell): never keep an older focus. The same
+                # holds for frontmost_app: a client that cannot name the app
+                # in front (Private mode with another app in front) omits it,
+                # so a stale name must not stay.
                 # Checked first: a malformed hold rejects the whole report,
                 # never half of it.
                 self.note_frames_held(d.get("frames_held"))
                 self.state.pop("ax_focus", None)
+                self.state.pop("frontmost_app", None)
                 # The same for the front app's bundle id: a report without
                 # it (another app in front in Private mode) is unknown.
                 self.state.pop("frontmost_bundle", None)
@@ -872,6 +878,12 @@ class Session:
 
         return get_pointer(self.cfg.pointer, self.cfg)
 
+    def state_hint(self) -> str | None:
+        # ax_focus is app text for the safety gate only. The planner sees
+        # the screenshot and element table, and never needs drive_consent.
+        state = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent")}
+        return "Client state (untrusted): " + json.dumps(state)[:1024] if state else None
+
     def brain(self, provider=None, decider=None, planning=False, model=None):
         """planning=True: the provider writes the lines (a task), not the owner (`act`).
         model: a provider object to use instead of building one (instant commands)."""
@@ -884,7 +896,7 @@ class Session:
             except Exception:
                 decision = None  # no key yet: the gate's offline checker answers
         sink = WireSink(self, scripted=planning and scripted(provider or cfg.provider))
-        sink.held.keys = list(self.state.get("held", []))
+        sync_held(sink.held, self.state.get("held", []))
         guide = self.mode == "guide"
         b = SessionBrain(
             provider=model or get_provider(provider or cfg.provider, cfg),
@@ -921,17 +933,17 @@ class Session:
                 draw_visible="draw.visible" in self.capabilities and not self.local,
             ),
         )
-        if planning and not self.local and self.mode == "background" and resolve_platform(self.platform) == "macos":
-            b.hints.append(BACKGROUND_HINT)
+        if planning and not self.local and self.mode == "background":
+            if hint := BACKGROUND_HINTS.get(resolve_platform(self.platform)):
+                b.hints.append(hint)
         if planning and self.draw_notes:
             b.hints.extend(self.draw_notes)
             self.draw_notes = []
-        # ax_focus (app text: a name and dialog text) is for the safety gate
-        # only; the planner sees the app through the screenshot and the
-        # element table. drive_consent is not the planner's business either.
-        state_hint = {k: v for k, v in self.state.items() if k not in ("ax_focus", "drive_consent")}
-        if state_hint:
-            b.hints.append("Client state (untrusted): " + json.dumps(state_hint)[:1024])
+        if planning:
+            # The first report may arrive mid-task. Keep its place after draw feedback.
+            b.state_hint_index = len(b.hints)
+        elif hint := self.state_hint():
+            b.hints.append(hint)
         if planning and self.memory:
             hint = memory_hint(self.memory)
             b.hints.append(hint)
@@ -1537,6 +1549,13 @@ class Session:
             await self.publish_tasks()
 
     async def close(self):
+        # A client that is gone will never answer. Anything still waiting on it
+        # (a command's acknowledgement, an element query, a confirmation) ends
+        # now instead of sitting out its timeout: 30 s for a command, and the
+        # run would then report an outcome it could have had at once.
+        for future in list(self.pending.values()):
+            if not future.done():
+                future.set_result(None)
         async with AsyncExitStack() as cleanup:
             if self.telemetry:
                 cleanup.callback(self.telemetry.close)

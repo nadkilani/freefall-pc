@@ -1,16 +1,23 @@
 import asyncio
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from brain_host import SYS_PLATFORM, as_brain_host
 
 from freefall.act.ax import AXElement
 from freefall.act.executor import Executor
 from freefall.act.quartz import DryRunBackend
-from freefall.brain import Brain, BrainConfig, timing_table
+from freefall.brain import Brain, BrainConfig, loop, timing_table
 from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
 from freefall.decide.fake import FakeDecider
+from freefall.providers.base import ProviderError
 from freefall.providers.fake import FakeProvider
 from freefall.safety.gate import SafetyGate
 from freefall.safety.killswitch import KillSwitch
+from freefall.telemetry import Telemetry, iter_run
 from freefall.types import DisplayGeometry, Frame
 
 DISPLAY = DisplayGeometry(1, 0, 0, 1512, 982, 2.0)
@@ -36,6 +43,51 @@ def make(script, decider=None, delay=0.0, **cfg):
         printer=lambda msg: None,
     )
     return brain, provider, backend, decider
+
+
+@pytest.mark.parametrize(
+    "host, client, hint",
+    [
+        ("windows", None, "Windows is unlocked"),
+        ("windows", "windows", "Windows is unlocked"),
+        ("macos", None, "Screen Recording permission?"),
+        ("macos", "macos", "Screen Recording permission?"),
+        ("linux", None, "check that the selected display is active"),
+        ("linux", "linux", "check that the selected display is active"),
+    ],
+)
+def test_first_frame_timeout_uses_the_clients_platform(monkeypatch, host, client, hint):
+    as_brain_host(monkeypatch, host)
+    monkeypatch.setattr(loop, "sys", SimpleNamespace(platform=SYS_PLATFORM[host]))
+    brain, provider, backend, decider = make('done "unexpected"', platform=client)
+    brain.ring = SimpleNamespace(wait_first=AsyncMock(return_value=None))
+
+    result = asyncio.run(brain.run("test"))
+
+    brain.ring.wait_first.assert_awaited_once_with(timeout=5.0)
+    assert (result.status, result.turns, result.commands) == ("error", 0, 0)
+    assert not provider.calls and not decider.calls and not backend.posted
+    assert result.error.startswith("no frames captured") and hint in result.error
+    assert ("Screen Recording" in result.error) == ("Screen Recording" in hint)
+    assert ("Windows" in result.error) == ("Windows" in hint)
+
+
+def test_a_decision_failure_is_scrubbed():
+    brain, *_ = make('done "ok"\n')
+    lines = []
+    logged = []
+    brain.print = lines.append
+    brain._log = lambda *_a, **fields: logged.append(fields)
+
+    class Boom:
+        async def decide(self, *_args, **_kwargs):
+            raise RuntimeError("via http://user:s3cret-pass@10.1.2.3:3128/v1")
+
+    brain.decider = Boom()
+    question = type("Q", (), {"name": "risk"})()
+    assert asyncio.run(brain._decide([question], text="hi")) is None
+    blob = lines[0] + logged[0]["error"]
+    assert "s3cret-pass" not in blob and "failed" in lines[0]
 
 
 def test_target_decider_sees_the_newest_frame():
@@ -163,12 +215,94 @@ def test_no_commands_produces_feedback():
     assert "no valid command lines" in provider.calls[1]["messages"][1].content
 
 
+def test_no_commands_feedback_names_the_first_ignored_line():
+    long = "echo " + "x" * 300
+    script = ["chmod u+x ~/scripts/run.sh\n~/scripts/run.sh\n", long + "\n", "click 10\n", 'done "ok"\n']
+    brain, provider, _, _ = make(script, max_turns=4)
+    asyncio.run(brain.run("t"))
+    second, third, fourth = (
+        next(line for line in c["messages"][1].content.splitlines() if line.startswith("Feedback: "))
+        for c in provider.calls[1:]
+    )
+    assert "Reply with commands only. 'chmod u+x ~/scripts/run.sh' is not one of the listed commands." in second
+    assert "'~/scripts/run.sh' is not" not in second
+    assert repr(long[:160]) in third and long[:161] not in third
+    # A rejected line is not prose: its rejection is the feedback, not this sentence.
+    assert "rejected 'click 10'" in fourth and "listed commands" not in fourth
+    assert "no valid command lines" not in fourth
+
+
 def test_note_and_task_commands_update_store():
     brain, provider, backend, _ = make(['note "the button is blue"\ntask add "second job"\ndone "ok"\n'])
     asyncio.run(brain.run("first job"))
     titles = [t.title for t in brain.tasks.list()]
     assert titles == ["first job", "second job"]
     assert brain.tasks.notes() == ["the button is blue"]
+
+
+def test_read_only_turns_do_not_restart_the_response_timeout():
+    scripts = ["click 10 10\n", "wait 1\n", "click 20 20\n", 'done "selected"\n']
+    brain, _, backend, _ = make(scripts, dry_run=False, early_done_threshold=None, max_turns=4)
+    waits = []
+
+    async def run():
+        planner = asyncio.current_task()
+
+        async def wait_change_after(t, timeout, client_t=None):
+            if asyncio.current_task() is planner:  # exclude per-action timing observers
+                waits.append((t, timeout))
+
+        brain.ring.wait_change_after = wait_change_after
+        return await brain.run("select two items")
+
+    result = asyncio.run(run())
+    assert result.status == "done" and result.verified_p == 0.9
+    assert _clicks(backend) == 2
+    clicks = [t.dispatched_t for t in result.timings if t.command.startswith("click ")]
+    assert waits == [(t, brain.cfg.app_response_timeout_s) for t in clicks]
+    assert brain._last_dispatch_t == clicks[-1]  # still available to the replan watcher
+
+
+def test_cancel_during_post_click_settle_releases_held_input():
+    brain, provider, backend, _ = make(["hold shift\nclick 10 10\n"], dry_run=False, early_done_threshold=None)
+    planner = None
+    entered_settle = asyncio.Event()
+
+    async def wait_change_after(*args, **kwargs):
+        if asyncio.current_task() is planner:
+            assert sum(event.kind == "mouse_down" for event in backend.posted) == 1
+            entered_settle.set()
+            await asyncio.Future()
+
+    brain.ring.wait_change_after = wait_change_after
+
+    async def cancel_in_settle():
+        nonlocal planner
+        planner = asyncio.create_task(brain.run("select the item"))
+        await asyncio.wait_for(entered_settle.wait(), 2)
+        planner.cancel()
+        try:
+            await planner
+        except asyncio.CancelledError:
+            pass
+        else:
+            raise AssertionError("planner cancellation did not propagate")
+
+    asyncio.run(cancel_in_settle())
+    assert len([event for event in backend.posted if event.kind == "mouse_down"]) == 1
+    assert len(provider.calls) == 1
+    assert brain.executor.held.keys == []
+    assert [(event.kind, event.key) for event in backend.posted][-1] == ("key_up", "shift")
+
+
+def test_done_without_input_does_not_wait_for_app_change():
+    brain, _, _, _ = make('done "finished"\n', dry_run=False, early_done_threshold=None)
+    brain.ring.wait_change_after = AsyncMock()
+
+    result = asyncio.run(brain.run("answer"))
+
+    assert result.status == "done"
+    brain.ring.wait_change_after.assert_not_awaited()
 
 
 def test_done_with_low_step_done_is_unverified_in_dry_run():
@@ -293,6 +427,59 @@ def test_missing_verifier_preserves_dry_run_and_explicit_opt_out():
         brain.decider = None
         result = asyncio.run(brain.run("check the label"))
         assert result.status == "done" and result.verified_p is None
+
+
+def test_written_answer_then_done_without_actions_skips_step_done():
+    """prompt.py tells the model to answer questions with `answer "...", then done`.
+    An answer card is an overlay that changes nothing in the app, so step_done
+    must not fail or loop on a missing or low screen-change verdict."""
+    from freefall.decide.base import Answer
+
+    class NoProbability(FakeDecider):
+        async def decide(self, questions, **kwargs):
+            self.calls.append({"questions": [q.name for q in questions], "text": kwargs.get("text", "")})
+            return [Answer("step_done", "predicate")]
+
+    for decider in (NoProbability(), FakeDecider({"risk": 0, "step_done": 0.0})):
+        brain, provider, _, _ = make(
+            'answer "The build failed on line 12."\ndone "explained the error"\n',
+            decider=decider,
+            dry_run=False,
+            max_turns=3,
+        )
+        result = asyncio.run(brain.run("why did the build fail?"))
+        assert result.status == "done" and result.summary == "explained the error"
+        assert result.turns == 1 and len(provider.calls) == 1
+        assert not any("step_done" in c["questions"] for c in decider.calls)
+
+
+def test_written_answer_after_acting_still_verifies_step_done():
+    decider = FakeDecider({"risk": 0, "step_done": 0.0})
+    brain, _, _, _ = make(
+        ["click 10 10\n", 'answer "Clicked it"\ndone "clicked"\n'],
+        decider=decider,
+        dry_run=False,
+        max_turns=2,
+        early_done_threshold=None,
+        app_response_timeout_s=0.01,
+    )
+    result = asyncio.run(brain.run("click the button"))
+    assert result.status == "unverified"
+    assert any("step_done" in c["questions"] for c in decider.calls)
+
+
+def test_refused_answer_does_not_skip_step_done():
+    decider = FakeDecider({"risk": 0, "step_done": 0.0})
+    brain, _, _, _ = make(
+        'answer "The error is 404"\ndone "explained"\n',
+        decider=decider,
+        dry_run=False,
+        draw=False,
+        max_turns=1,
+    )
+    result = asyncio.run(brain.run("what is the error?"))
+    assert result.status == "unverified"
+    assert any("step_done" in c["questions"] for c in decider.calls)
 
 
 def test_a_question_to_the_user_ends_the_run_instead_of_asking_again():
@@ -516,3 +703,80 @@ def test_a_change_stamped_with_the_dispatch_time_still_counts_as_a_change():
     _screen_moves_after_each_action(brain)
     result = asyncio.run(brain.run("submit the form"))
     assert result.status == "done" and result.turns == 1 and len(provider.calls) == 1
+
+
+def test_a_changed_rect_that_is_not_four_numbers_is_not_small():
+    # The client's frame meta is copied in unvalidated (server/session.py only
+    # checks "display"), and this function multiplies two of its values: a rect
+    # of strings was a TypeError inside the turn loop, not a "not small".
+    brain, *_ = make(['done "x"\n'])
+    f = Frame(b"", 1000, 500, 0.0)
+    for rect in (["0", "0", "50", "50"], [0, 0, 50], [0, 0, 50, "50"], [0, 0, 50, None]):
+        f.meta["changed_rect"] = rect
+        assert not brain._small_change(f)
+    f.meta["changed_rect"] = [0, 0, 50.0, 50]
+    assert brain._small_change(f)
+
+
+def test_failed_stream_preserves_accepted_command_count_and_log(tmp_path):
+    """Public #1637: commands accepted in a turn before the stream raises
+    ProviderError keep their count in RunResult.commands and run_done."""
+    brain, _, backend, _ = make("", dry_run=True, verify_done=False)
+    telemetry = Telemetry(tmp_path, brain.clock)
+    brain.telemetry = telemetry
+    waiting = asyncio.Event()
+    real_execute = brain.executor.execute
+
+    async def execute_with_barrier(cmd, frame):
+        if cmd.verb == "wait":
+            waiting.set()
+        return await real_execute(cmd, frame)
+
+    brain.executor.execute = execute_with_barrier
+    turn_idx = 0
+
+    async def stream(*args, **kwargs):
+        nonlocal turn_idx
+        turn_idx += 1
+        if turn_idx == 1:
+            yield "click 100 200\n"
+            return
+        yield 'say "ok"\nwait 9000\ndone "finished"\n'
+        async with asyncio.timeout(2):
+            await waiting.wait()
+        raise ProviderError("offline interruption")
+
+    brain.provider.stream = stream
+    try:
+        result = asyncio.run(brain.run("test"))
+    finally:
+        telemetry.close()
+
+    run_done = [e for e in iter_run(telemetry.path) if e["type"] == "run_done"]
+    assert result.status == "error"
+    assert _clicks(backend) == 1
+    assert len(result.timings) == 2  # turn 1 click + turn 2 say; wait was cancelled, done never ran
+    assert result.commands == 4
+    assert len(run_done) == 1 and run_done[0]["commands"] == 4
+
+
+def test_failed_stream_does_not_count_unterminated_buffered_line(tmp_path):
+    brain, _, _, _ = make("", dry_run=True, verify_done=False)
+    telemetry = Telemetry(tmp_path, brain.clock)
+    brain.telemetry = telemetry
+
+    async def stream(*args, **kwargs):
+        yield 'done "finished"'
+        raise ProviderError("offline interruption")
+
+    brain.provider.stream = stream
+    try:
+        result = asyncio.run(brain.run("test"))
+    finally:
+        telemetry.close()
+
+    run_done = [e for e in iter_run(telemetry.path) if e["type"] == "run_done"]
+    assert result.status == "error"
+    assert result.timings == []
+    assert result.commands == 0
+    assert len(run_done) == 1 and run_done[0]["commands"] == 0

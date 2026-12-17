@@ -2,6 +2,7 @@
 
 import base64
 import math
+import re
 import uuid
 from contextlib import suppress
 from io import BytesIO
@@ -10,13 +11,14 @@ from PIL import Image
 from .. import draw
 from ..act.quartz import DryRunBackend
 from ..act.executor import Executor, ExecResult
-from ..brain.loop import STOPPED_BEFORE_SEND, Brain
+from ..brain.loop import NO_ACKNOWLEDGEMENT, STOPPED_BEFORE_SEND, Brain
 from ..clock import ActionTiming
 from ..commands import COORD_VERBS, ELEMENT_REF_VERBS, GUIDE_VERBS, MUTATING, Command, describe_command, parse_line
 from ..elements import _clean_text
 from ..platforms import resolve_platform
-from ..redact import redact
+from ..act.events import sync_held
 from ..act.keys import normalize_key
+from ..redact import redact
 from ..safety.gate import MODIFIER_KEYS, SafetyGate, _unside
 from ..tasks.routines import Recording
 
@@ -316,8 +318,14 @@ class WireSink(Executor):
             return ExecResult(cmd, error=s.held_message())
         s.sent_cmd_id = s.cmd_id
         reply = await s.request(s.cmd_id, "computer.commands", 30, cmds=[item])
-        if not reply or reply.get("ok") is not True:
-            return ExecResult(cmd, error=(reply or {}).get("error") or "no acknowledgement")
+        if reply is None:
+            # Sent, and the app never answered: it may have run. The planner is
+            # told that, not "it failed", so it checks the screen instead of
+            # repeating a click that already happened.
+            return ExecResult(cmd, error=NO_ACKNOWLEDGEMENT)
+        if not isinstance(reply, dict) or reply.get("ok") is not True:
+            error = reply.get("error") if isinstance(reply, dict) else None
+            return ExecResult(cmd, error=error or "refused by the app")
         if cmd.verb in MUTATING:
             acked = s.clock.now()
             s.acted.append((acked, cmd.verb, cmd.raw))
@@ -384,27 +392,41 @@ def recoverable(error, mode):
     return RECOVERY_HINTS.get(error.split(":")[0].strip())
 
 
-def refusal_reason(cmd, timing) -> str:
-    """Why a refused line stopped the run, for the overlay, the History note
-    and brain.log. The verb and key name the line without quoting what it
-    would have typed; the gate reason or the client error code says why.
-    One fixed string here left all three saying only that a command failed."""
-    name = cmd.verb
-    keys = cmd.args.get("keys") if cmd.verb == "press" else [cmd.args.get("key")]
-    if cmd.verb in ("press", "hold", "release") and isinstance(keys, list) and keys:
-        key = "+".join(k for k in keys if isinstance(k, str))
-        if key and len(key) <= 32 and all(c.isalnum() or c in "+_-" for c in key):
-            name = f"{name} {key}"
-    error = timing.extra.get("error")
-    if timing.extra.get("verdict") == "deny" or (isinstance(error, str) and error.startswith("denied")):
-        detail = timing.extra.get("verdict_reason")
-        if not isinstance(detail, str) or not detail.strip():
-            detail = error.split(":", 1)[1].strip() if isinstance(error, str) and ":" in error else ""
-        detail = " ".join(redact(detail).split())[:200]
-        return f"{name} denied: {detail}" if detail else f"{name} denied"
-    code = error.split(":")[0].strip() if isinstance(error, str) else ""
-    code = " ".join(redact(code).split())[:80]
-    return f"{name} failed ({code})" if code else f"{name} failed"
+_ERROR_CODE = re.compile(r"^([a-z][a-z0-9_]{0,63}):")
+
+
+def stop_reason(cmd: Command, extra: dict) -> str:
+    """Plain-words reason a refused or failed line stopped the task.
+
+    Names only `cmd.verb` and the sanitized gate reason or client error:
+    never `cmd.raw`, which can hold typed text or secrets.
+    """
+    verb = cmd.verb
+    error = extra.get("error")
+    verdict = extra.get("verdict")
+    reason = extra.get("reason") or ""
+    if isinstance(error, str) and error.startswith("denied:"):
+        reason = reason or error.removeprefix("denied:").strip()
+        error = None
+    if verdict == "deny" or reason:
+        clean = " ".join(redact(str(reason)).split())
+        if clean.endswith("(not confirmed)"):
+            why = clean.removesuffix("(not confirmed)").strip()
+            if why:
+                return f"{verb} was not confirmed (timed out or declined: {why})"
+            return f"{verb} was not confirmed (timed out or declined)"
+        if clean:
+            return f"{verb} denied by safety gate: {clean}"
+        return f"{verb} denied by safety gate"
+    if isinstance(error, str) and error.strip():
+        # A client error of the form `code: detail` keeps its code only: the
+        # detail can carry the words that were typed.
+        code = _ERROR_CODE.match(error)
+        if code:
+            return f"{verb} failed ({code.group(1)})"
+        clean = " ".join(redact(error).split())
+        return f"{verb} failed: {clean}"
+    return "command failed or denied"
 
 
 def client_to_session(at, frame):
@@ -418,9 +440,17 @@ def client_to_session(at, frame):
 
 
 class SessionBrain(Brain):
+    executor: WireSink
     recording: Recording | None = None
     _recoveries = 0
     stops_on_refused_line = False  # _dispatch below stops or recovers on each line
+    state_hint_index: int | None = None
+
+    def turn_hints(self) -> list[str]:
+        hints = self.hints.copy()
+        if self.state_hint_index is not None and (hint := self.executor.s.state_hint()):
+            hints.insert(self.state_hint_index, hint)
+        return hints
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -526,7 +556,7 @@ class SessionBrain(Brain):
         if self.refuses_long_type(cmd, timing, assessment):
             return  # too long for Windows Drive: no command id, the model splits it next turn
         if not s.local:
-            self.executor.held.keys = list(s.state.get("held", []))
+            sync_held(self.executor.held, s.state.get("held", []))
         s.serial += 1
         s.cmd_id = f"c_{s.serial:012d}"
         # Where the line will act, so the overlay can fly there while the gate
@@ -568,14 +598,14 @@ class SessionBrain(Brain):
             self.interrupt("command rejected")
             if error == "stale_target":
                 if not await s.ring.wait_for(lambda f: f.seq > frame.seq, 5):
-                    self.killswitch.trigger(f"{refusal_reason(cmd, timing)} and no fresh frame arrived")
+                    self.killswitch.trigger(f"{stop_reason(cmd, timing.extra)} and no fresh frame arrived")
             elif (hint := recoverable(error, s.mode)) and self._recoveries < MAX_RECOVERIES:
                 # The client refused the line and posted nothing: tell the
                 # planner why and let it try another way on the next turn.
                 self._recoveries += 1
                 self.feedback.append(f"{cmd.raw} did not run ({error.split(':')[0]}): {hint}")
             else:
-                self.killswitch.trigger(refusal_reason(cmd, timing))
+                self.killswitch.trigger(stop_reason(cmd, timing.extra))
         elif cmd.verb == "note":
             await s.publish_tasks()
         elif cmd.verb in MUTATING:
@@ -614,7 +644,9 @@ class SessionBrain(Brain):
             self._recoveries += 1
             self.feedback.append(why)
         else:
-            self.killswitch.trigger("command failed or denied")
+            self.killswitch.trigger(
+                f"type refused: over {WINDOWS_DRIVE_TYPE_CHARS} characters, too long for Windows Drive"
+            )
         return True
 
     async def report(self, timing):
@@ -634,6 +666,8 @@ class SessionBrain(Brain):
     async def report_updates(self):
         """Re-send clocks that gained app response or feedback since."""
         for t in self.timings:
+            if "cmd_id" not in t.extra:
+                continue  # refused before it got a command id: never reported
             if t.app_response_t is not None and t.extra.get("reported") != (
                 t.app_response_t,
                 t.feedback_t,
@@ -660,9 +694,19 @@ class SessionBrain(Brain):
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")
         self.task = "Direct commands"
+        # The gate reads the element under a pixel click from self.table
+        # (_plan), and a direct command has no task words for the offline
+        # decider to score: without the table here, a click on Send scored
+        # as an ordinary click and ran without asking.
+        self.table = table
         with self.acting():
             try:
                 for i, cmd in enumerate(commands, 1):
+                    if self.elements:
+                        # A line before this one may have opened a dialog:
+                        # judge the point against the newest table the
+                        # client pushed, not the one the batch started with.
+                        self.table = self.elements.for_frame(frame.width, frame.height)
                     t = self.clock.now()
                     await self._dispatch(cmd, ActionTiming(1, i, cmd.raw, frame.t, t, t, t, t), frame)
                     last = self.timings[-1].extra

@@ -35,6 +35,7 @@ _WINDOWS_SHORTCUTS = """- Press win to open Start, ctrl+l for the browser addres
 - On this computer ctrl is the shortcut key. win (also called cmd) is the Windows key: press it alone, never in a shortcut.
 - Use app menus by keyboard, never by clicking the menu bar: press the item's shortcut (ctrl+o, ctrl+s), or press alt to reach the menu bar, then the arrow keys and return.
 - Use ctrl+c and ctrl+v for the clipboard. press del removes the next character, press backspace the previous one.
+- In type "...", write each backslash of a path twice: type "C:\\\\Users\\\\me\\\\new.txt". A single \\n is a new line and \\t a tab.
 - Shift+Delete deletes files permanently and asks for confirmation. Never use destructive cmd or PowerShell commands."""
 _LINUX_SHORTCUTS = """- Press win (the Super key) to open the app search, ctrl+l for the browser address bar, ctrl+t for a new tab and alt+tab to switch apps.
 - On this computer ctrl is the shortcut key. win (also called cmd) is the Super key: press it alone, never in a shortcut.
@@ -143,6 +144,16 @@ BACKGROUND_HINT = (
     'Mission Control) do nothing: open or switch apps with open "Name", and click inside a window before '
     "typing or pressing keys there."
 )
+# The Windows background client refuses every key with a modifier and never
+# focuses an element (clients/windows/src/background.rs, uia.rs): without
+# this a model that writes ctrl+l stops the task with bad_command.
+BACKGROUND_HINT_WINDOWS = (
+    "Mode: background. You act inside one app's windows while the user keeps their own pointer and keyboard focus. "
+    "Shortcuts with ctrl, alt, shift or win (ctrl+l, ctrl+s, alt+tab, win) are refused in this mode, and so is "
+    "opening Start: use press #N on a button and type #N on a field where the turn lists elements, otherwise "
+    "click the control and type. Plain keys (return, tab, arrows, backspace) still work."
+)
+BACKGROUND_HINTS = {"macos": BACKGROUND_HINT, "windows": BACKGROUND_HINT_WINDOWS}
 
 GRID_NOTE = "coordinates are on a 0-1000 grid over the attached screenshot: 0 0 is top-left, 1000 1000 bottom-right"
 

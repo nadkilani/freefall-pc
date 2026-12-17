@@ -21,7 +21,7 @@ from freefall.brain.prompt import BACKGROUND_HINT, system_prompt
 from freefall.decide.fake import FakeDecider
 from freefall.providers.fake import FakeProvider
 from freefall.clock import ActionTiming
-from freefall.server.dispatch import CLIPBOARD_NOTICE, MAX_RECOVERIES, RECOVERY_HINTS, recoverable, refusal_reason
+from freefall.server.dispatch import CLIPBOARD_NOTICE, MAX_RECOVERIES, RECOVERY_HINTS, recoverable
 from freefall.server.session import HISTORY_END, HISTORY_START, HISTORY_TTL_S, history_hint
 from brain_host import as_brain_host
 from test_server import ack, client, send, until
@@ -449,26 +449,6 @@ def test_an_opened_apps_name_never_changes_the_shared_app_or_the_excluded_apps(m
     assert opened[0].opened_app == ("Other" if mode == "drive" else None)
 
 
-def test_refusal_reason_names_the_line_and_why_it_stopped():
-    # The stop used to say only "command failed or denied" in the overlay,
-    # the History note and brain.log.
-    def timing(extra):
-        at = ActionTiming(1, 1, "")
-        at.extra.update(extra)
-        return at
-
-    press = parse_line("press return")
-    denied = timing({"verdict": "deny", "verdict_reason": "the focused element is unknown (not confirmed)"})
-    assert refusal_reason(press, denied) == "press return denied: the focused element is unknown (not confirmed)"
-    # A client error keeps its code and drops the detail after the colon.
-    failed = timing({"error": "mystery_code: the words that were typed"})
-    assert refusal_reason(press, failed) == "press return failed (mystery_code)"
-    # Typed text never rides along: the verb stands alone for a type line.
-    typed = parse_line('type "my secret words"')
-    assert refusal_reason(typed, denied).startswith("type denied:")
-    assert "secret" not in refusal_reason(typed, failed)
-
-
 def test_an_unknown_client_error_stops_with_the_line_and_code_named(monkeypatch):
     as_brain_host(monkeypatch, "macos")
     seen = []
@@ -482,7 +462,52 @@ def test_an_unknown_client_error_stops_with_the_line_and_code_named(monkeypatch)
             await refuse(ws, c, "mystery_code: detail that stays out")
             error = await until(ws, "error")
             await until(ws, "task.updated", state="stopped")
-            assert "press cmd+l failed (mystery_code)" in error["message"]
+            assert "press failed (mystery_code)" in error["message"]
             assert "detail that stays out" not in error["message"]
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "platform, says, not_says",
+    [
+        ("windows", "ctrl+l, ctrl+s, alt+tab, win", "Spotlight"),
+        ("macos", "Spotlight", "are refused"),
+    ],
+)
+def test_background_hint_matches_what_the_client_refuses(monkeypatch, platform, says, not_says):
+    # The Windows background client refuses every shortcut with a modifier
+    # (clients/windows/src/background.rs) and never focuses an element: the
+    # model is told so on every turn, and never told to use focus #N.
+    as_brain_host(monkeypatch, platform)
+    seen = []
+    planner(monkeypatch, [['done "ok"']], seen)
+
+    async def run():
+        async with client("background", platform=platform) as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="open Safari and search for kites")
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+    _, context = seen[0]
+    assert "Mode: background." in context
+    assert says in context and not_says not in context
+    assert "focus #N" not in context
+
+
+def test_no_background_hint_outside_background_mode(monkeypatch):
+    as_brain_host(monkeypatch, "windows")
+    seen = []
+    planner(monkeypatch, [['done "ok"']], seen)
+
+    async def run():
+        async with client("dry-run", platform="windows") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="open Safari and search for kites")
+            await ack(ws, (await until(ws, "computer.commands"))["cmds"][0])
+            await until(ws, "task.updated", state="done")
+
+    asyncio.run(run())
+    assert "Mode: background." not in seen[0][1]
