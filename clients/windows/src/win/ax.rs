@@ -18,7 +18,7 @@
 
 use std::time::{Duration, Instant};
 
-use freefall_client_core::backend::{Accessibility, AxAction, DesktopRoot, DesktopTree, Focus};
+use freefall_client_core::backend::{Accessibility, AxAction, DesktopRoot, DesktopTree, Focus, FrontFocus};
 use freefall_client_core::plan::PlannedEvent;
 use freefall_client_core::privacy::{AxNode, TargetBinding};
 use freefall_client_core::protocol::AxElement;
@@ -304,6 +304,68 @@ impl WinAx {
             }
         }
     }
+
+    /// The focused element when it belongs to process `pid`: what Space or
+    /// Return would press. Only elements of that process are read: the walk
+    /// up stops at the first element of another process (the desktop, a
+    /// Store app's frame).
+    fn focus_in(&self, pid: u32) -> Option<Focus> {
+        // SAFETY: live reads on elements from this thread's UIA client, of
+        // process `pid` only.
+        unsafe {
+            let own = |e: &IUIAutomationElement| uia::is_targets(pid, e.CurrentProcessId().ok().map(|p| p as u32));
+            let flag = |e: &IUIAutomationElement, id: i32| {
+                e.GetCurrentPropertyValue(UIA_PROPERTY_ID(id))
+                    .ok()
+                    .and_then(|v| bool::try_from(&v).ok())
+                    .unwrap_or(false)
+            };
+            let node = |e: &IUIAutomationElement| FocusNode {
+                control_type: e.CurrentControlType().map(|c| c.0).unwrap_or(0),
+                name: e.CurrentName().map(|s| s.to_string()).unwrap_or_default(),
+                help_text: e.CurrentHelpText().map(|s| s.to_string()).unwrap_or_default(),
+                class_name: e.CurrentClassName().map(|s| s.to_string()).unwrap_or_default(),
+                is_password: e.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true), // unknown: treat as secret
+                is_dialog: flag(e, uia::IS_DIALOG),
+                has_text_pattern: flag(e, uia::IS_TEXT_PATTERN_AVAILABLE),
+            };
+            let focused = self.uia.GetFocusedElement().ok()?;
+            if !own(&focused) {
+                return None;
+            }
+            let walker = self.uia.ControlViewWalker().ok()?;
+            let mut above: Vec<IUIAutomationElement> = Vec::new();
+            let mut parent = walker.GetParentElement(&focused).ok();
+            while let Some(p) = parent {
+                if !uia::walks_up(above.len(), own(&p)) {
+                    break;
+                }
+                parent = walker.GetParentElement(&p).ok();
+                above.push(p);
+            }
+            let nodes: Vec<FocusNode> = above.iter().map(node).collect();
+            // The text in the dialog around it: its text elements, a bounded
+            // read, never a password field's.
+            let mut texts = Vec::new();
+            if let Some(i) = uia::dialog_around(&nodes)
+                && let Ok(is_text) = self
+                    .uia
+                    .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(uia::control::TEXT))
+                && let Ok(found) = above[i].FindAll(TreeScope_Descendants, &is_text)
+            {
+                for k in 0..found.Length().unwrap_or(0).min(uia::DIALOG_NODES as i32) {
+                    if let Ok(t) = found.GetElement(k)
+                        && own(&t)
+                        && !t.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true)
+                        && let Ok(name) = t.CurrentName()
+                    {
+                        texts.push(name.to_string());
+                    }
+                }
+            }
+            Some(uia::focus_report(&node(&focused), &nodes, &texts))
+        }
+    }
 }
 
 /// The element's own window, when it is a classic edit control of the target.
@@ -531,62 +593,35 @@ impl Accessibility for WinAx {
         if probe::start_time(target.pid) != Some(target.start_time) {
             return None;
         }
-        // SAFETY: live reads on elements from this thread's UIA client. Only
-        // elements of the target's process are read: the walk up stops at the
-        // first element of another process (the desktop, a Store app's frame).
-        unsafe {
-            let own =
-                |e: &IUIAutomationElement| uia::is_targets(target.pid, e.CurrentProcessId().ok().map(|p| p as u32));
-            let flag = |e: &IUIAutomationElement, id: i32| {
-                e.GetCurrentPropertyValue(UIA_PROPERTY_ID(id))
-                    .ok()
-                    .and_then(|v| bool::try_from(&v).ok())
-                    .unwrap_or(false)
-            };
-            let node = |e: &IUIAutomationElement| FocusNode {
-                control_type: e.CurrentControlType().map(|c| c.0).unwrap_or(0),
-                name: e.CurrentName().map(|s| s.to_string()).unwrap_or_default(),
-                help_text: e.CurrentHelpText().map(|s| s.to_string()).unwrap_or_default(),
-                class_name: e.CurrentClassName().map(|s| s.to_string()).unwrap_or_default(),
-                is_password: e.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true), // unknown: treat as secret
-                is_dialog: flag(e, uia::IS_DIALOG),
-                has_text_pattern: flag(e, uia::IS_TEXT_PATTERN_AVAILABLE),
-            };
-            let focused = self.uia.GetFocusedElement().ok()?;
-            if !own(&focused) {
-                return None;
-            }
-            let walker = self.uia.ControlViewWalker().ok()?;
-            let mut above: Vec<IUIAutomationElement> = Vec::new();
-            let mut parent = walker.GetParentElement(&focused).ok();
-            while let Some(p) = parent {
-                if !uia::walks_up(above.len(), own(&p)) {
-                    break;
-                }
-                parent = walker.GetParentElement(&p).ok();
-                above.push(p);
-            }
-            let nodes: Vec<FocusNode> = above.iter().map(node).collect();
-            // The text in the dialog around it: its text elements, a bounded
-            // read, never a password field's.
-            let mut texts = Vec::new();
-            if let Some(i) = uia::dialog_around(&nodes)
-                && let Ok(is_text) = self
-                    .uia
-                    .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(uia::control::TEXT))
-                && let Ok(found) = above[i].FindAll(TreeScope_Descendants, &is_text)
-            {
-                for k in 0..found.Length().unwrap_or(0).min(uia::DIALOG_NODES as i32) {
-                    if let Ok(t) = found.GetElement(k)
-                        && own(&t)
-                        && !t.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true)
-                        && let Ok(name) = t.CurrentName()
-                    {
-                        texts.push(name.to_string());
-                    }
-                }
-            }
-            Some(uia::focus_report(&node(&focused), &nodes, &texts))
+        self.focus_in(target.pid)
+    }
+
+    /// The app whose window is in front and its focused element, read as
+    /// [`WinAx::focus_in`] reads a bound target's: the Start menu's or the
+    /// taskbar search's box too, as their windows are in front while they
+    /// have focus. Nothing for an excluded app or this app's own window.
+    fn front_focus(&mut self) -> FrontFocus {
+        // SAFETY: no arguments; a null handle when no window is in front.
+        let h = unsafe { GetForegroundWindow() };
+        if h.is_invalid() {
+            return FrontFocus::default();
+        }
+        let (pid, _) = probe::owner_of(h);
+        let image = probe::image_path(pid);
+        let class = probe::class_name(h);
+        let Some(app) = desktop::front_app(
+            probe::pid_of(h),
+            pid,
+            &class,
+            image.as_deref(),
+            &self.excluded,
+            self.ui_pid,
+        ) else {
+            return FrontFocus::default();
+        };
+        FrontFocus {
+            app: Some(app),
+            focus: self.focus_in(pid),
         }
     }
 }

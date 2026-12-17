@@ -583,7 +583,7 @@ impl<T: Transport> Client<T> {
         let Some(pointer) = self.b.input.pointer() else {
             return Ok(());
         };
-        let state = self.state(self.b.input.held(), pointer, self.b.probe.frontmost(), None);
+        let state = self.state(self.b.input.held(), pointer, self.b.probe.frontmost(), None, None);
         self.last_state = None;
         self.send(ev::CLIENT_STATE, &state)
     }
@@ -1394,7 +1394,7 @@ impl<T: Transport> Client<T> {
         let Some(pointer) = self.b.input.pointer() else {
             return Ok(());
         };
-        let state = self.state(self.b.input.held(), pointer, self.b.probe.frontmost(), None);
+        let state = self.state(self.b.input.held(), pointer, self.b.probe.frontmost(), None, None);
         self.last_state = None;
         self.send(ev::CLIENT_STATE, &state)
     }
@@ -1407,7 +1407,7 @@ impl<T: Transport> Client<T> {
         pointer: Point,
         frontmost: Option<TargetBinding>,
     ) -> Result<(), String> {
-        let state = self.state(held, pointer, frontmost, None);
+        let state = self.state(held, pointer, frontmost, None, None);
         self.send(ev::CLIENT_STATE, &state)
     }
 
@@ -1416,11 +1416,13 @@ impl<T: Transport> Client<T> {
         held: Vec<String>,
         pointer: Point,
         frontmost: Option<TargetBinding>,
+        front_app: Option<String>,
         ax_focus: Option<AxFocus>,
     ) -> ClientState {
         ClientState {
             held,
             frontmost_app: privacy::frontmost_for_wire(frontmost, &self.cfg.scope),
+            frontmost_bundle: front_app,
             pointer,
             ax_focus,
             drive_consent: (self.cfg.mode == Mode::Drive).then_some(self.cfg.drive_consent),
@@ -1436,8 +1438,10 @@ impl<T: Transport> Client<T> {
     /// Send `client.state` when it changed: held keys, the pointer, whether
     /// the target is in front and, in Private mode, the focused element of
     /// the bound target (what Space or Return would press, for the brain's
-    /// safety gate). Without a bound target no app's focus is read, as for
-    /// element tables.
+    /// safety gate). On the whole desktop, from a backend that reads it
+    /// (as for element tables), the app in front (`frontmost_bundle`) and
+    /// its focused element, except in Background mode, where keys do not
+    /// follow the window in front.
     ///
     /// Nothing goes out while commands are queued, for [`STATE_LAG`] after
     /// the last one ran, or from a backend that cannot tell where the
@@ -1458,9 +1462,15 @@ impl<T: Transport> Client<T> {
             return Ok(());
         };
         let after_cmd = self.last_ran.as_ref().map(|(id, _)| id.clone());
-        let ax_focus = self
-            .binding()
-            .and_then(|target| self.b.ax.focus(target))
+        let (front_app, focus) = match self.binding() {
+            Some(target) => (None, self.b.ax.focus(target)),
+            None if self.desktop_elements() && self.cfg.mode != Mode::Background => {
+                let front = self.b.ax.front_focus();
+                (front.app, front.focus)
+            }
+            None => (None, None),
+        };
+        let ax_focus = focus
             .filter(|f| !f.role.is_empty())
             .map(|f| AxFocus {
                 role: f.role,
@@ -1468,7 +1478,8 @@ impl<T: Transport> Client<T> {
                 context: (!f.context.trim().is_empty()).then_some(f.context),
                 after_cmd,
             });
-        let state = self.state(self.b.input.held(), pointer, self.b.probe.frontmost(), ax_focus);
+        let front_app = front_app.filter(|a| !a.is_empty()).map(|a| a.chars().take(255).collect());
+        let state = self.state(self.b.input.held(), pointer, self.b.probe.frontmost(), front_app, ax_focus);
         let mut coarse = state.clone();
         coarse.pointer = Point {
             x: (pointer.x / POINTER_STEP).round() * POINTER_STEP,

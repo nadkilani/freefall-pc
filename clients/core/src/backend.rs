@@ -84,6 +84,25 @@ pub trait Accessibility {
     fn desktop(&mut self, _region: [f64; 4], _frame: [u32; 2]) -> Result<DesktopTree, String> {
         Err("this client reads no elements on the whole desktop".into())
     }
+    /// The whole desktop (no bound app): the app whose window is in front
+    /// and its focused element, read the way [`Accessibility::focus`] reads
+    /// a bound target's. Nothing for an excluded app or this app's own
+    /// window. Default: nothing known.
+    fn front_focus(&mut self) -> FrontFocus {
+        FrontFocus::default()
+    }
+}
+
+/// [`Accessibility::front_focus`]: `client.state` `frontmost_bundle` and
+/// `ax_focus` on the whole desktop.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FrontFocus {
+    /// The program of the window in front, as the platform names apps
+    /// (Windows: the image name, lowercase, without folder or `.exe`).
+    pub app: Option<String>,
+    /// Its focused element; None when the focus is in another process or
+    /// unknown.
+    pub focus: Option<Focus>,
 }
 
 /// One part of the desktop that was read: its accessibility tree and the

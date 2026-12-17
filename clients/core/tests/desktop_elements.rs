@@ -279,3 +279,75 @@ fn element_lines_stay_refused_on_the_whole_desktop() {
     assert_eq!(r["results"][0]["error"], json!("no_target_app"));
     assert!(h.acted.borrow().is_empty());
 }
+
+fn state(brain: &mut Brain) -> Value {
+    loop {
+        let (k, d) = brain.next();
+        if k == "client.state" {
+            return d;
+        }
+    }
+}
+
+#[test]
+fn the_whole_desktop_reports_the_app_in_front_and_its_focus() {
+    use freefall_client_core::backend::{Focus, FrontFocus};
+    let (mut c, mut brain, h, _) = desktop_session(Some(notepad()));
+    *h.pointer.borrow_mut() = Some(Point { x: 400.0, y: 300.0 });
+    *h.frontmost.borrow_mut() = Some(FRONT);
+    *h.front_focus.borrow_mut() = FrontFocus {
+        app: Some("notepad".into()),
+        focus: Some(Focus {
+            role: "document".into(),
+            title: "Text editor".into(),
+            context: String::new(),
+        }),
+    };
+    c.pump(T).unwrap();
+    let s = state(&mut brain);
+    assert_eq!(s["frontmost_bundle"], json!("notepad"));
+    assert_eq!(s["ax_focus"], json!({"role": "document", "title": "Text editor"}));
+    assert_eq!(
+        s["frontmost_app"],
+        Value::Null,
+        "frontmost_app stays the target's name only"
+    );
+    assert!(h.focus_reads.borrow().is_empty(), "no app is read as a bound target");
+    // The Start menu's search box: its own app and focus.
+    *h.front_focus.borrow_mut() = FrontFocus {
+        app: Some("startmenuexperiencehost".into()),
+        focus: Some(Focus {
+            role: "field".into(),
+            title: "Search box".into(),
+            context: String::new(),
+        }),
+    };
+    c.pump(T).unwrap();
+    let s = state(&mut brain);
+    assert_eq!(s["frontmost_bundle"], json!("startmenuexperiencehost"));
+    assert_eq!(s["ax_focus"], json!({"role": "field", "title": "Search box"}));
+    // An excluded app or this app's own window in front: the reader gives
+    // nothing, and nothing is named.
+    *h.front_focus.borrow_mut() = FrontFocus::default();
+    c.pump(T).unwrap();
+    let s = state(&mut brain);
+    assert!(
+        s.get("frontmost_bundle").is_none() && s.get("ax_focus").is_none(),
+        "{s}"
+    );
+
+    // A client that reads nothing on the whole desktop never asks.
+    let (mut c, mut brain, h, _) = desktop_session(None);
+    *h.pointer.borrow_mut() = Some(Point { x: 400.0, y: 300.0 });
+    *h.front_focus.borrow_mut() = FrontFocus {
+        app: Some("notepad".into()),
+        focus: None,
+    };
+    c.pump(T).unwrap();
+    let s = state(&mut brain);
+    assert!(
+        s.get("frontmost_bundle").is_none() && s.get("ax_focus").is_none(),
+        "{s}"
+    );
+    assert_eq!(*h.front_focus_reads.borrow(), 0);
+}

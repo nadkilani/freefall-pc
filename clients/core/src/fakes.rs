@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, DesktopTree, Focus, Frame, Input};
+use crate::backend::{Accessibility, AxAction, Backends, Capture, DesktopTree, Focus, Frame, FrontFocus, Input};
 use crate::open::OpenTarget;
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
@@ -112,6 +112,10 @@ pub struct FakeAccessibility {
     /// What `focus` answers, and for which target it was asked.
     pub focus: Rc<RefCell<Option<Focus>>>,
     pub focus_reads: Rc<RefCell<Vec<TargetBinding>>>,
+    /// What `front_focus` answers on the whole desktop, and how often it
+    /// was asked.
+    pub front_focus: Rc<RefCell<FrontFocus>>,
+    pub front_focus_reads: Rc<RefCell<u32>>,
     /// What `secure_fields` answers: these rects, or `secure_fail` as its
     /// error. `secure_next` answers first, one read each, when not empty.
     pub secure: Rc<RefCell<Vec<[f64; 4]>>>,
@@ -150,6 +154,10 @@ impl Accessibility for FakeAccessibility {
     fn focus(&mut self, target: TargetBinding) -> Option<Focus> {
         self.focus_reads.borrow_mut().push(target);
         self.focus.borrow().clone()
+    }
+    fn front_focus(&mut self) -> FrontFocus {
+        *self.front_focus_reads.borrow_mut() += 1;
+        self.front_focus.borrow().clone()
     }
     fn reads_desktop(&self) -> bool {
         self.desktop.borrow().is_some()
@@ -296,6 +304,8 @@ pub struct FakeHandles {
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
     pub focus: Rc<RefCell<Option<Focus>>>,
     pub focus_reads: Rc<RefCell<Vec<TargetBinding>>>,
+    pub front_focus: Rc<RefCell<FrontFocus>>,
+    pub front_focus_reads: Rc<RefCell<u32>>,
     pub pointer: Rc<RefCell<Option<Point>>>,
     pub frontmost: Rc<RefCell<Option<TargetBinding>>>,
     pub opened: Rc<RefCell<Vec<OpenTarget>>>,
@@ -343,6 +353,8 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         alive: probe.alive.clone(),
         focus: ax.focus.clone(),
         focus_reads: ax.focus_reads.clone(),
+        front_focus: ax.front_focus.clone(),
+        front_focus_reads: ax.front_focus_reads.clone(),
         pointer: input.pointer.clone(),
         frontmost: probe.frontmost.clone(),
         opened: input.opened.clone(),

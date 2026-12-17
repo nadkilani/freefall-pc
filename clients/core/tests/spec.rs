@@ -156,6 +156,7 @@ fn client_payloads_fit_the_spec() {
         &ClientState {
             held: vec![],
             frontmost_app: None,
+            frontmost_bundle: Some("notepad".into()),
             pointer: Point { x: 1.0, y: 2.0 },
             ax_focus: Some(AxFocus {
                 role: "button".into(),

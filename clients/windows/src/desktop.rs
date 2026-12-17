@@ -13,6 +13,9 @@
 //!   window, so a button that names an excluded app is not listed.
 //! - The windows of excluded apps, which full-screen frames black out:
 //!   nothing under them is listed.
+//!
+//! `client.state` names the app in front (`front_app`) and reads its
+//! focused element as for one app, never an excluded app's or this app's.
 
 use freefall_client_core::privacy::AxNode;
 
@@ -130,6 +133,34 @@ fn front_windows(
         }
     }
     Ok((pid, out))
+}
+
+/// `client.state` `frontmost_bundle` on the whole desktop: the program of
+/// the window in front as the brain knows Windows apps, its image name in
+/// lowercase without folder or `.exe` ("notepad", "startmenuexperiencehost",
+/// "searchhost", "explorer" for the taskbar and the desktop). `window_pid`
+/// is the foreground window's own process, `pid` the app it belongs to (a
+/// Store app's through its CoreWindow), `class` its window class. None for
+/// this app's own window, an excluded app's, or a program that cannot be
+/// read. The taskbar and the desktop count as explorer's even when File
+/// Explorer is excluded: full-screen frames do not black them out either.
+pub fn front_app(
+    window_pid: u32,
+    pid: u32,
+    class: &str,
+    image: Option<&str>,
+    excluded: &[String],
+    ui_pid: u32,
+) -> Option<String> {
+    if pid == 0 || (ui_pid != 0 && (window_pid == ui_pid || pid == ui_pid)) {
+        return None;
+    }
+    let image = image?;
+    if !winlist::is_shell_window(class) && mask::is_excluded(image, excluded) {
+        return None;
+    }
+    let name = winlist::app_name(image).to_ascii_lowercase();
+    (!name.is_empty()).then_some(name)
 }
 
 /// `text` names an excluded program (`KeePass - 1 running window` names
@@ -327,5 +358,30 @@ mod tests {
         drop_excluded_names(&mut nodes, &list);
         let left: Vec<_> = nodes[0].children.iter().map(|n| n.title.clone().unwrap()).collect();
         assert_eq!(left, ["Start", "Notepad - 1 running window"]);
+    }
+
+    #[test]
+    fn the_app_in_front_is_named_as_the_brain_knows_it_and_never_an_excluded_one() {
+        let list = vec!["KeePass".to_string(), "explorer".into()];
+        let name =
+            |window_pid, pid, class, ui_pid| front_app(window_pid, pid, class, image(pid).as_deref(), &list, ui_pid);
+        assert_eq!(name(10, 10, "Notepad", 40), Some("notepad".into()));
+        // A Store app: its own program, not the frame host's.
+        assert_eq!(name(50, 60, "ApplicationFrameWindow", 40), Some("calculator".into()));
+        assert_eq!(name(20, 20, "KeePass", 40), None, "excluded");
+        assert_eq!(name(30, 30, "CabinetWClass", 40), None, "File Explorer, excluded");
+        assert_eq!(
+            name(30, 30, "Shell_TrayWnd", 40),
+            Some("explorer".into()),
+            "the taskbar is not"
+        );
+        assert_eq!(name(40, 40, "JumpMaster", 40), None, "this app's own window");
+        assert_eq!(name(99, 99, "Unknown", 40), None, "a program that cannot be read");
+        assert_eq!(name(0, 0, "", 40), None);
+        let any = |path: &str| front_app(7, 7, "Windows.UI.Core.CoreWindow", Some(path), &[], 0);
+        assert_eq!(
+            any(r"C:\Windows\SystemApps\StartMenuExperienceHost.exe"),
+            Some("startmenuexperiencehost".into())
+        );
     }
 }

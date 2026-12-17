@@ -268,6 +268,11 @@ pub struct ClientState {
     pub held: Vec<String>,
     /// The target's name when it is frontmost, else null: never another app's name.
     pub frontmost_app: Option<String>,
+    /// The app keys go to, for the safety gate: on the whole desktop (no
+    /// target app) the program of the window in front, read with `ax_focus`.
+    /// Never an excluded app's or this client's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frontmost_bundle: Option<String>,
     pub pointer: Point,
     /// What Space or Return would press, for the brain's safety gate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
