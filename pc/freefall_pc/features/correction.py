@@ -95,7 +95,7 @@ def clean(text):
     if not isinstance(text, str):
         return None
     text = " ".join("".join(c if c.isprintable() else " " for c in text).split())
-    return text[:MAX_TEXT] if text else None
+    return text if 0 < len(text) <= MAX_TEXT else None
 
 
 def _lines(title, items):
@@ -298,7 +298,12 @@ def correct(ctx, msg):
     q = question._state(ctx)
     if ctx.stopping:
         return
-    if text is None:
+    if isinstance(msg.get("text"), str) and len(msg["text"].strip()) > MAX_TEXT:
+        # Older clients can bypass desktop validation. Never apply a prefix
+        # or let the prior plan continue after losing a possible constraint.
+        _refuse(ctx, token, "Stopping the task. Shorten your change to 500 characters or fewer.")
+        ctx.stop()
+    elif text is None:
         _refuse(ctx, token, "Type the change first.")
     elif not _enabled(ctx):
         _refuse(ctx, token, "This task cannot be changed while it runs. Stop it and start a new task.")
