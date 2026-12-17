@@ -44,7 +44,7 @@ The app sends you a numbered list of what is on screen ("[Screen list]"); it is 
 
 Tools:
 - act(lines): run Freefall command lines in order, one per item:
-    click #12          click @"target"     double @"target"    move @"target"    scroll @"target" 0 5
+    click #12          click @"target"     double @"target"    move @"target"    scroll @"target" 0 {scroll_px}
     type "text"        press enter         press {mod}+a       wait 300
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works.
   To fill a field: click it (#12 or @"the field"), then type "text", then press enter if it should submit.
@@ -70,6 +70,7 @@ This is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.
 - To open an app, a folder or a link, act with one line: open "Notepad", open "Downloads", open "https://example.com". If open fails, press win, then type "the app name", then press enter.
 - Shortcuts use ctrl: ctrl+c copy, ctrl+v paste, ctrl+n new, ctrl+s save, ctrl+w close a tab or document, ctrl+a select all.
 - alt+tab changes apps, alt+f4 closes a window, esc cancels, tab moves between fields.
+- Scroll over an item in the intended pane. Use its current list number and pixel distances, for example scroll #12 0 600 for down or scroll #12 0 -600 for up. Check the visible rows before reporting movement. A successful wheel event alone does not prove the page moved.
 - Open apps are on the taskbar at the bottom; files are in File Explorer (press win+e)."""
 
 
@@ -86,8 +87,8 @@ def live_prompt(platform: str | None = None, checks: bool = True) -> str:
     tool is not offered."""
     check = CHECK_LINE if checks else ""
     if resolve_platform(platform) == "windows":
-        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check)
-    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check)
+        return _PROMPT.format(computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check, scroll_px=600)
+    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check, scroll_px=5)
 
 
 def answers_checks(decider) -> bool:
@@ -1337,6 +1338,13 @@ class LiveAgent:
         wait) are never changed: their text is what the user wants typed."""
         m_verb = _VERB.match(line)
         verb = VERB_ALIASES.get(m_verb.group(1).lower(), m_verb.group(1).lower()) if m_verb else ""
+        if verb == "scroll" and line.strip().lower() in ("scroll up", "scroll down"):
+            if resolve_platform(getattr(self.s, "platform", None)) == "windows":
+                dy = -600 if line.strip().lower() == "scroll up" else 600
+                return None, (
+                    "Choose a visible item in the intended pane and use its current screen list number "
+                    f"in scroll #N 0 {dy}. Check the visible rows afterwards."
+                )
         resolved = line
         if verb in REF_VERBS:
             target_at = len(line) - len(line[m_verb.end() :].lstrip())
