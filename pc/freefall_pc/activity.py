@@ -26,8 +26,11 @@ class Activity:
         self.request = ws.request
         self.close = ws.close
         self._queue = asyncio.Queue()
-        ctx.activity = self
-        pending, ctx._pending = ctx._pending, []
+
+    def _adopt(self):
+        """The brain accepted this connection (owner proof checked): it is the task's client now."""
+        self.ctx.activity = self
+        pending, self.ctx._pending = self.ctx._pending, []
         for msg in pending:
             self.inject(msg)
 
@@ -54,6 +57,8 @@ class Activity:
             await self._queue.put((_END, None))
 
     async def __aiter__(self):
+        # The Hub reads on past session.create only once the owner proof is good.
+        self._adopt()
         if self.memory:
             yield json.dumps({"type":"memory.set", "data":{"text":self.memory}})
         pump = asyncio.ensure_future(self._pump())
