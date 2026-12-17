@@ -28,6 +28,7 @@ partial class Desktop {
         readonly WrapPanel actions=new WrapPanel();
         readonly TextBlock status=Ui.Note("");
         Notebook.Note active;
+        string editSource="Editor";
 
         public Workspace(Desktop parent,Notebook store){
             book=store;host=parent;Owner=parent.win;
@@ -118,6 +119,7 @@ partial class Desktop {
         void OpenNote(Notebook.Note note){
             if(!Discard())return;
             active=note;
+            editSource="Editor";
             title.Text=note==null?"":note.Title;
             editor.Text=note==null?"":note.Body;
             ResetUndo();
@@ -127,7 +129,7 @@ partial class Desktop {
         void Draft(string name,string body){
             if(body.Length>editor.MaxLength){Tell("This answer is too long for a note.");return;}
             if(!Discard())return;
-            active=null;title.Text=name;editor.Text=body;ResetUndo();
+            active=null;editSource="Imported draft";title.Text=name;editor.Text=body;ResetUndo();
             Tell("Review this draft and save it to keep it.");
         }
         void SaveNote(){
@@ -135,8 +137,9 @@ partial class Desktop {
             if(!Dirty()){Tell("No changes to save.");return;}
             if(!ReviewEdit())return;
             try{
-                active=book.Save(active,title.Text,editor.Text);
-                title.Text=active.Title;search.Clear();RefreshNotes();Tell("Saved on this PC.");
+                active=book.Save(active,title.Text,editor.Text,editSource);
+                editSource="Editor";
+                title.Text=active.Title;search.Clear();RefreshNotes();Tell("Saved version "+active.Number+" on this PC.");
             }catch(Exception){Tell("Could not save. Your draft is still open. Check storage or shorten the note.");}
         }
         bool ReviewEdit(){
@@ -150,7 +153,7 @@ partial class Desktop {
             if(!Ask(all?"Permanently delete all notes and their history?":"Permanently delete this note and its history?"))return;
             try{
                 book.Remove(all?null:active);
-                active=null;title.Clear();editor.Clear();ResetUndo();
+                active=null;editSource="Editor";title.Clear();editor.Clear();ResetUndo();
                 search.Clear();RefreshNotes();Tell("Deleted from the workspace.");
             }catch(Exception){Tell("Could not delete. Check storage and try again.");}
         }

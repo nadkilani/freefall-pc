@@ -60,3 +60,24 @@ def test_encrypted_recall_is_atomic_and_exclusive(tmp_path):
         try{using(var b=new Notebook(folder)){} }catch(System.Security.Cryptography.CryptographicException){rejected=true;}
         Expect(rejected && File.ReadAllText(file)=="broken");
     """)
+
+def test_restore_is_an_edit_and_stale_writes_are_rejected(tmp_path):
+    run_checks(tmp_path, """
+        using(var b=new Notebook(folder)){
+            var n=b.Save(null,"Draft","first");
+            var now=b.Save(n,"Revised","second");
+            bool stale=false;
+            try{b.Save(n,"Old","overwrite");}catch(InvalidOperationException){stale=true;}
+            Expect(stale);
+            var r=now.History.Single();
+            now=b.Save(now,r.Title,r.Body,"Restored version 1");
+            Expect(now.Number==3 && now.Body=="first" && now.History.First().Body=="second");
+            for(int i=0;i<25;i++)now=b.Save(now,"Draft",i.ToString());
+        }
+        using(var b=new Notebook(folder)){
+            var n=b.Find("Draft").Single();
+            Expect(n.Number==28 && n.History.Count==20 && n.History.First().Body=="23");
+            b.Remove(n);
+            Expect(!b.Find("").Any());
+        }
+    """)

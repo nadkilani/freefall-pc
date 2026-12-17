@@ -11,6 +11,13 @@ using System.Web.Script.Serialization;
 sealed partial class Notebook : IDisposable {
     public sealed partial class Note {
         public string Id, Title, Body, Updated;
+        public int Number=1;
+        public string Source="Editor";
+        public List<Revision> History=new List<Revision>();
+    }
+    public sealed class Revision {
+        public string Title, Body, Updated, Source;
+        public int Number;
     }
     public sealed partial class Data {
         public int Version=1;
@@ -56,12 +63,18 @@ sealed partial class Notebook : IDisposable {
         return current.Notes.Where(n=>words.All(w=>n.Title.IndexOf(w,StringComparison.OrdinalIgnoreCase)>=0 ||
             n.Body.IndexOf(w,StringComparison.OrdinalIgnoreCase)>=0));
     }
-    public Note Save(Note original,string title,string body){
+    public Note Save(Note original,string title,string body,string source="Editor"){
         title=title.Trim();
         if(title.Length==0 || title.Length>100 || body.Length>32000)throw new ArgumentException();
         var note=new Note{Id=original==null?Guid.NewGuid().ToString("N"):original.Id,
-            Title=title,Body=body,Updated=DateTime.UtcNow.ToString("o")};
+            Title=title,Body=body,Updated=DateTime.UtcNow.ToString("o"),Source=source};
         if(original!=null && !current.Notes.Contains(original))throw new InvalidOperationException();
+        if(original!=null){
+            note.Number=checked(original.Number+1);
+            note.History.Add(new Revision{Number=original.Number,Title=original.Title,Body=original.Body,
+                Updated=original.Updated,Source=original.Source});
+            note.History.AddRange(original.History.Take(19));
+        }
         Change(data=>{
             data.Notes.RemoveAll(n=>n.Id==note.Id);
             data.Notes.Insert(0,note);
