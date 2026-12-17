@@ -22,8 +22,8 @@ partial class Desktop {
     public partial class Profile { public bool UpdateDaily; }   // off unless the person turns it on
 
     const string AppVersion="0.5.0";                     // pc/VERSION and updates.VERSION say the same
-    const string UpdateInstaller="FreefallPC-Setup-x64.msi";
-    const string UpdateNotesPrefix="https://github.com/nadkilani/freefall-pc/releases/tag/v";   // the pinned feed
+    const string UpdateInstaller="JumpMaster-Setup-x64.msi";
+    const string UpdateNotesPrefix="https://github.com/nadkilani/jump-master/releases/tag/v";   // the pinned feed
     static readonly Regex UpdateVersionPattern=new Regex(@"^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$");
     static readonly Regex UpdateHashPattern=new Regex(@"^[0-9a-f]{64}$");
     static readonly string UpdateFolder=Path.Combine(Folder,"updates");
@@ -249,7 +249,7 @@ partial class Desktop {
         if(UpdateNotesUrl("0.4.0")!=UpdateNotesPrefix+"0.4.0" || UpdateNotesUrl("0.4.0/../x")!=null)throw new Exception("Release notes link failed");
 
         // The installer check, on a file in this account's temporary folder.
-        string dir=Path.Combine(Path.GetTempPath(),"freefall-update-check-"+Guid.NewGuid().ToString("N"));
+        string dir=Path.Combine(Path.GetTempPath(),"jump-master-update-check-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try{
             string file=Path.Combine(dir,UpdateInstaller);

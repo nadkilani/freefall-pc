@@ -92,7 +92,7 @@ def test_valid_release_is_offered_and_downloaded(gh, feed_dir, key, tmp_path):
         "status": "available",
         "current": updates.VERSION,
         "version": "9.9.0",
-        "notes_url": "https://github.com/nadkilani/freefall-pc/releases/tag/v9.9.0",
+        "notes_url": "https://github.com/nadkilani/jump-master/releases/tag/v9.9.0",
         "size": len(MSI),
     }
     dl = empty(tmp_path)
@@ -138,7 +138,7 @@ def duplicate_asset_field(feed_dir, priv, tmp_path):
 
 
 def not_an_msi(feed_dir, priv, tmp_path):
-    publish(feed_dir, "9.9.0", priv, m=manifest("9.9.0", name="FreefallPC-Setup-x64.exe"))
+    publish(feed_dir, "9.9.0", priv, m=manifest("9.9.0", name="JumpMaster-Setup-x64.exe"))
 
 
 @pytest.mark.parametrize(
@@ -151,7 +151,7 @@ def not_an_msi(feed_dir, priv, tmp_path):
         (oversized, "larger than allowed"),
         (duplicate_entry, "given twice"),
         (duplicate_asset_field, "given twice"),
-        (not_an_msi, "not FreefallPC-Setup-x64.msi"),
+        (not_an_msi, "not JumpMaster-Setup-x64.msi"),
     ],
 )
 def test_bad_release_is_refused_and_nothing_downloaded(gh, feed_dir, key, tmp_path, make, words):
@@ -320,7 +320,7 @@ def test_feed_and_keys_are_written_only_where_expected():
     notes link prefix in Updates.cs; keys only in update_keys.json."""
     cs = (ROOT / "pc" / "features" / "Updates.cs").read_text(encoding="utf-8")
     assert f'UpdateNotesPrefix="https://github.com/{update.FEED_REPO}/releases/tag/v"' in cs
-    assert updates.notes_url("1.2.3") == "https://github.com/nadkilani/freefall-pc/releases/tag/v1.2.3"
+    assert updates.notes_url("1.2.3") == "https://github.com/nadkilani/jump-master/releases/tag/v1.2.3"
     assert update.KEYS_FILE == ROOT / "src" / "freefall" / "update_keys.json"
     data = json.loads(update.KEYS_FILE.read_text())
     assert set(data) == {"schema", "keys"} and data["schema"] == 1
@@ -363,9 +363,9 @@ def msi(signed: bool) -> bytes:
 @pytest.fixture
 def dist(tmp_path):
     d = tmp_path / "dist"
-    (d / "FreefallPC").mkdir(parents=True)
+    (d / "JumpMaster").mkdir(parents=True)
     for n in pc_release.STAGED:
-        (d / "FreefallPC" / n).write_bytes(pe(True))
+        (d / "JumpMaster" / n).write_bytes(pe(True))
     (d / NAME).write_bytes(msi(True))
     (d / pc_release.ZIP).write_bytes(b"zip")
     return d
@@ -417,13 +417,13 @@ def test_release_is_built_signed_and_offered_by_the_app(dist, signing, tmp_path,
         assert got["status"] == "downloaded" and Path(got["path"]).read_bytes() == (out / NAME).read_bytes()
 
 
-@pytest.mark.parametrize("unsigned", ["FreefallPC.exe", "freefall-windows.exe", NAME])
+@pytest.mark.parametrize("unsigned", ["JumpMaster.exe", "freefall-windows.exe", NAME])
 def test_release_refused_when_a_binary_is_unsigned(dist, signing, tmp_path, unsigned):
     key_file, _ = signing
     if unsigned == NAME:
         (dist / NAME).write_bytes(msi(False))
     else:
-        (dist / "FreefallPC" / unsigned).write_bytes(pe(False))
+        (dist / "JumpMaster" / unsigned).write_bytes(pe(False))
     with pytest.raises(pc_release.ReleaseError, match=f"Not signed, so no release: {re.escape(unsigned)}"):
         pc_release.finish(dist, updates.VERSION, key_file, tmp_path / "release")
     assert not (tmp_path / "release").exists()

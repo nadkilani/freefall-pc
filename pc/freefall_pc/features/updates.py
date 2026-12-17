@@ -1,4 +1,4 @@
-"""Check for updates (issue 35): find, download and prove a newer Freefall PC.
+"""Check for updates (issue 35): find, download and prove a newer Jump Master.
 
 This module registers no hooks and does nothing in a task worker. The desktop
 app runs it on its own, only when the person presses "Check for updates" or
@@ -15,7 +15,7 @@ line, a setting or the environment.
 
 An update is offered only when the release's manifest is signed by a pinned
 key, its version is strictly newer than VERSION, its Windows installer is
-FreefallPC-Setup-x64.msi and no larger than MAX_INSTALLER_BYTES; a download
+JumpMaster-Setup-x64.msi and no larger than MAX_INSTALLER_BYTES; a download
 is kept only when its size and SHA-256 match the signed manifest. The app
 hashes the file again just before it hands it to Windows Installer.
 """
@@ -31,7 +31,7 @@ from freefall import update
 
 VERSION = "0.5.0"  # this build; pc/VERSION and pc/features/Updates.cs say the same (pc/tests/test_updates.py)
 PLATFORM = "windows-x64"
-INSTALLER = "FreefallPC-Setup-x64.msi"
+INSTALLER = "JumpMaster-Setup-x64.msi"
 MAX_INSTALLER_BYTES = 1 << 30  # 1 GiB; a manifest asking for more is refused before anything is downloaded
 
 
@@ -41,7 +41,8 @@ def notes_url(version: str) -> str:
 
 
 def _error(text: str) -> dict:
-    return {"status": "error", "current": VERSION, "error": text}
+    from freefall_pc.events import app_words  # the engine's messages say Freefall
+    return {"status": "error", "current": VERSION, "error": app_words(text)}
 
 
 def pinned_keys(feed: update.Feed | None = None) -> int:
