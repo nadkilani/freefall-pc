@@ -12,7 +12,7 @@ from fixture_test import bridge
 async def check():
     bridge.job_guard().Detach()
     child = await asyncio.create_subprocess_exec(
-        str(bridge.ROOT / "FreefallPractice.exe"), "--check",
+        str(bridge.ROOT / "JumpMasterPractice.exe"), "--check",
         stdout=asyncio.subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW,
     )
     original = bridge.report
@@ -28,7 +28,7 @@ async def check():
             )
         finally:
             ctypes.windll.kernel32.CloseHandle(ctypes.c_void_p(handle))
-        req = dict(approved=True, vendor="controls", model="controls", app="FreefallPractice",
+        req = dict(approved=True, vendor="controls", model="controls", app="JumpMasterPractice",
                    identity=f"{child.pid}-{times[0]}")
         for mode, task, approval in [
             ("guide", "Show me Add star", None),

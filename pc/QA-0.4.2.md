@@ -4,7 +4,7 @@ On December 17, 2026 I upgraded a Windows 11 x64 PC from the public 0.4.0 releas
 
 ## Buffered commands at the end of a reply
 
-[Issue #57](https://github.com/nadkilani/freefall-pc/issues/57) extends the [previous safety tests](QA-0.4.1.md). A loopback planner sent a syntactically valid button press without a final newline and ended the reply in several ways. The table counts presses observed by the disposable Windows button in one run per installed build.
+[Issue #57](https://github.com/nadkilani/jump-master/issues/57) extends the [previous safety tests](QA-0.4.1.md). A loopback planner sent a syntactically valid button press without a final newline and ended the reply in several ways. The table counts presses observed by the disposable Windows button in one run per installed build.
 
 | Reply ending | 0.4.1 | 0.4.2 |
 |---|---:|---:|

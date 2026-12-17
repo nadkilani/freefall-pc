@@ -44,7 +44,7 @@ partial class Desktop {
         CancelPreview();
         int version=revision;
         if(!CanPreview(version))return;
-        var match=Regex.Match(words.Trim(),@"^free\s?fall[\s,]+(?:find|show me|where is|click|select|open)\s+(?:the\s+)?(.{2,60})$",RegexOptions.IgnoreCase);
+        var match=Regex.Match(words.Trim(),@"^jump\s?master[\s,]+(?:find|show me|where is|click|select|open)\s+(?:the\s+)?(.{2,60})$",RegexOptions.IgnoreCase);
         if(!match.Success)return;
         hypothesis=words;
         string name=match.Groups[1].Value.Trim();
@@ -65,17 +65,17 @@ partial class Desktop {
     async Task CheckPreview(){
         StartPhrase();
         var late=new TaskCompletionSource<bool>();
-        var old=Prepare("Freefall find Export",name=>late.Task);
+        var old=Prepare("Jump Master find Export",name=>late.Task);
         await Task.Delay(360);
         if(lookups!=1)throw new Exception("No early lookup.");
-        await Prepare("Freefall find PDF",name=>Task.FromResult(name=="PDF"));
+        await Prepare("Jump Master find PDF",name=>Task.FromResult(name=="PDF"));
         late.SetResult(true);await old;
         if(caption.Text!="Found PDF" || Busy || Prompt.Text!="" || previewAt<stableAt)throw new Exception("Stale preview.");
-        await Hear("Freefall find PDF",1);
+        await Hear("Jump Master find PDF",1);
         if(!finished || currentTask!="find PDF" || dispatchAt<previewAt)throw new Exception("Final request mismatch.");
         System.IO.File.AppendAllText("live-check.txt",String.Format("\nSpeech onset 0 ms, stable {0} ms, preview {1} ms, dispatch {2} ms",stableAt,previewAt,dispatchAt));
         StartPhrase();
-        var cancelledPreview=Prepare("Freefall find Export",name=>Task.FromResult(true));
+        var cancelledPreview=Prepare("Jump Master find Export",name=>Task.FromResult(true));
         CancelPreview();await cancelledPreview;
         if(previewAt>=0 || Busy || dispatchAt>=0)throw new Exception("Cancelled preview survived.");
     }

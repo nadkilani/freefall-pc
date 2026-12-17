@@ -11,9 +11,15 @@ The public Windows preview still uses the Freefall PC name. The download links b
 > [!WARNING]
 > **Using the unsigned v0.4.0 preview? Stay in Dry run or Guide.** An interrupted or invalid model reply can cause an unintended click in Background. [PR #58](https://github.com/nadkilani/jump-master/pull/58) includes the fixes and [Windows test results](https://github.com/nadkilani/jump-master/blob/d770c316c5e0bbc89369df89fede119872f3a43d/pc/QA-0.4.2.md). Check the release notes before using Background. Keep Windows protections enabled.
 
-![Freefall PC companion in Offline demo, showing its task field, microphone and simulated screen](pc/screenshots/companion.png)
+![Jump Master companion in Offline demo, showing its task field, microphone and simulated screen](pc/screenshots/companion.png)
 
 [Setup and controls](pc/README.md) · [Compare Windows assistants](docs/windows-assistants.md) · [Build from source](pc/README.md#developer-rebuild) · [MIT license](LICENSE)
+
+## Jump Master builds
+
+Open **Jump Master** from Start or run `JumpMaster.exe` from the unpacked portable folder. The Windows MSI upgrades Freefall PC in place and reuses your encrypted settings. For hands-free sessions, say **“Jump Master, show me Cancel.”** The previous wake phrase no longer starts tasks.
+
+Choose **Local commands** and **Open practice window** to try pointing and single-use approval on a star counter. [See the practice steps](pc/README.md#practice-on-a-real-windows-control). No message leaves the practice window.
 
 ## Try the public preview without an account
 
@@ -21,8 +27,6 @@ The public Windows preview still uses the Freefall PC name. The download links b
 2. **Run the offline demo.** The scripted example simulates typing and clicking. It needs no network, microphone, model or desktop capture. Your own requests come next.
 3. **Find a real control.** Open a nonsensitive app with a clearly labeled button. In Freefall PC choose **Offline demo → Local commands**, save, refresh the app list and choose that app. Select **Guide**. If the button says Cancel, type `Show me Cancel`, then review the sharing prompt. Freefall looks for one enabled control with that exact label. Keep the window visible on your primary display.
 4. **Try voice when ready.** Open the companion with **Ctrl + Space** or **Open companion**. Use **Ctrl + D** for local Windows dictation and check the words before pressing Enter. [Hands-free mode](pc/README.md#hands-free-requests) requires separate approval.
-
-Want a disposable window for that third step? [The practice window in PR #59](https://github.com/nadkilani/jump-master/pull/59) lets you find a button, add a star and decline a simulated Send request. It is separate from the v0.4.0 download.
 
 <details>
 <summary>Check the downloaded file before opening it</summary>
@@ -51,7 +55,7 @@ Compare the full hash with the entry for that filename. Stop if they differ. A m
 
 **Background** acts in one approved app. A sensitive step may require one-time review. Manual input in that app pauses the task. Resuming asks again and reads a fresh screen. Stop with the square button or press **Esc twice** during a real task. Use the button if an elevated window has focus. Stopping cannot undo completed actions. Unrestricted Drive is disabled.
 
-![Windows dashboard showing Dry run, Guide and Background next to the capture selector](pc/screenshots/home.png)
+![Jump Master dashboard showing Dry run, Guide and Background next to the capture selector](pc/screenshots/home.png)
 
 ## How this Windows edition works
 

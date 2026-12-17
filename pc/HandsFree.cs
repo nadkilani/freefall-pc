@@ -68,7 +68,7 @@ partial class Desktop {
         caption.MaxWidth=live?128:Busy?170:205;
         if(live){
             Caption(LiveCaption);
-            launcher.Text="Say “Freefall” before each request  ·  "+Current;
+            launcher.Text="Say “Jump Master” before each request  ·  "+Current;
             actionMode.IsEnabled=target.IsEnabled=false;
             listen.IsEnabled=false;
         }else{
@@ -82,7 +82,7 @@ partial class Desktop {
         if(Scope.SelectedIndex<=0){Add("Voice","Select one running app before starting hands-free.");return;}
         if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Add("Voice","Add the model key in Settings first.");return;}
         string id=identities[Scope.SelectedIndex];
-        string details="Windows recognizes speech locally. While you speak, Freefall can look up control names locally in the selected window. No audio is sent to the provider. Say “Freefall” first. "+
+        string details="Windows recognizes speech locally. While you speak, Jump Master can look up control names locally in the selected window. No audio is sent to the provider. Say “Jump Master” first. "+
             "For up to ten minutes, "+Current+" ("+cfg.Models[cfg.Vendor]+") will receive each accepted request, visible windows and accessible controls of "+
             Scope.SelectedItem+", recent conversation and any saved instructions. "+
             (cfg.Vendor==7?"Local commands stay on this PC.":"Provider usage charges may apply.")+
@@ -118,6 +118,15 @@ partial class Desktop {
         try{old.RecognizeAsyncCancel();}catch{}
         old.Dispose();audioLevel=0;
     }
+    static void LoadLiveGrammar(SpeechRecognitionEngine engine){
+        // Keep unrestricted dictation alongside the addressed grammar so
+        // unrelated conversation can still match without a wake phrase.
+        engine.LoadGrammar(new DictationGrammar());
+        var addressed=new GrammarBuilder { Culture=engine.RecognizerInfo.Culture };
+        addressed.Append("Jump Master");
+        addressed.AppendDictation();
+        engine.LoadGrammar(new Grammar(addressed));
+    }
     void OpenStream(){
         if(!live || muted || stream!=null)return;
         if(!ScopeAlive()){Disconnect("Select the app again.");return;}
@@ -126,7 +135,7 @@ partial class Desktop {
             var info=SpeechRecognitionEngine.InstalledRecognizers().FirstOrDefault(r=>r.Culture.TwoLetterISOLanguageName=="en");
             if(info==null)throw new Exception("Install Windows English speech recognition.");
             var engine=stream=new SpeechRecognitionEngine(info);
-            engine.LoadGrammar(new DictationGrammar());
+            LoadLiveGrammar(engine);
             if(testing){
                 if(testStream==null)throw new Exception("Missing synthetic audio.");
                 engine.SetInputToAudioStream(testStream,testStream.Format);
@@ -155,15 +164,16 @@ partial class Desktop {
         using(var meter=new Playback())meter.Active();
         int missed=0, falseStarts=0;
         var clips=new[]{
-            Tuple.Create("Free fall scroll down.",false,true),
-            Tuple.Create("Free fall scroll up.",false,true),
+            Tuple.Create("Jump Master scroll down.",false,true),
+            Tuple.Create("Jump Master scroll up.",false,true),
             Tuple.Create("Please delete that draft.",false,false),
-            Tuple.Create("She said free fall scroll down.",false,false),
-            Tuple.Create("Free fall scroll down.",true,false)
+            Tuple.Create("Free fall scroll down.",false,false),
+            Tuple.Create("She said jump master scroll down.",false,false),
+            Tuple.Create("Jump Master scroll down.",true,false)
         };
         using(var synth=new System.Speech.Synthesis.SpeechSynthesizer())
         using(var engine=new SpeechRecognitionEngine(SpeechRecognitionEngine.InstalledRecognizers().First(r=>r.Culture.TwoLetterISOLanguageName=="en"))){
-            engine.LoadGrammar(new DictationGrammar());
+            LoadLiveGrammar(engine);
             foreach(var clip in clips){
                 using(var audio=new System.IO.MemoryStream()){
                     synth.SetOutputToWaveStream(audio);synth.Speak(clip.Item1);synth.SetOutputToNull();audio.Position=0;
@@ -181,26 +191,28 @@ partial class Desktop {
             }
         }
         string ignored;
-        if(Classify("Freefall approve",1,false,out ignored)!=Address.Uncertain ||
-           Classify("Freefall stop",1,true,out ignored)!=Address.Stop ||
-           Classify("Freefall mute",1,true,out ignored)!=Address.Mute)throw new Exception("Control routing failed.");
-        await Hear("Freefall mute",1);
+        if(Classify("Freefall scroll up",1,false,out ignored)!=Address.Unrelated ||
+           Classify("Jump scroll up",1,false,out ignored)!=Address.Unrelated ||
+           Classify("Jump Master approve",1,false,out ignored)!=Address.Uncertain ||
+           Classify("Jump Master stop",1,true,out ignored)!=Address.Stop ||
+           Classify("Jump Master mute",1,true,out ignored)!=Address.Mute)throw new Exception("Control routing failed.");
+        await Hear("Jump Master mute",1);
         if(!muted || stream!=null)throw new Exception("Mute failed.");
-        await Hear("Freefall scroll up",1);
+        await Hear("Jump Master scroll up",1);
         if(Busy || Prompt.Text!="")throw new Exception("Muted work accepted.");
         Prompt.Text="scroll down";await Run();
         if(!muted || !finished || failed)throw new Exception("Muted typed request failed.");
         muted=false;
-        await Hear("Freefall stop",1);
+        await Hear("Jump Master stop",1);
         if(live || stream!=null)throw new Exception("End failed.");
-        System.IO.File.WriteAllText("live-check.txt","Missed "+missed+" of 2, false activations "+falseStarts+" of 3");
+        System.IO.File.WriteAllText("live-check.txt","Missed "+missed+" of 2, false activations "+falseStarts+" of 4");
         live=true;disconnected=false;await CheckPreview();Disconnect("");
         if(missed+falseStarts!=0)throw new Exception("Speech regression. See live-check.txt.");
     }
     enum Address { Unrelated, Uncertain, Directed, Mute, Stop }
     static Address Classify(string words,float confidence,bool playback,out string request){
         request="";
-        var match=Regex.Match(words.Trim(),@"^free\s?fall\b[\s,.:!?-]*(.*)$",RegexOptions.IgnoreCase);
+        var match=Regex.Match(words.Trim(),@"^jump\s?master\b[\s,.:!?-]*(.*)$",RegexOptions.IgnoreCase);
         if(!match.Success)return Address.Unrelated;
         string body=match.Groups[1].Value.Trim().TrimEnd('.','!','?');
         if(confidence>=.5f && body.Equals("mute",StringComparison.OrdinalIgnoreCase))return Address.Mute;
@@ -223,7 +235,7 @@ partial class Desktop {
         if(intent==Address.Stop){Disconnect("");return;}
         if(Busy || reviewing || Prompt.Text.Length>0 || intent==Address.Unrelated)return;
         if(intent==Address.Uncertain){
-            response="Please repeat your request after “Freefall”, or type it here.";
+            response="Please repeat your request after “Jump Master”, or type it here.";
             Expand(true);return;
         }
         Prompt.Text=request;

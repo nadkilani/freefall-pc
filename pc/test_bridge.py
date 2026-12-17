@@ -4,7 +4,7 @@ import sys
 import unittest
 import subprocess
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"dist"/os.getenv("PC_STAGE","FreefallPC")/"runtime"))
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/"dist"/os.getenv("PC_STAGE","JumpMaster")/"runtime"))
 from bridge import configure, control_script
 
 

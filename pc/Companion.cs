@@ -41,7 +41,7 @@ partial class Desktop {
             TextTrimming=TextTrimming.CharacterEllipsis};
     }
     void CreateCompanion(){
-        bubble=new Window{Title="Freefall companion",Width=480,SizeToContent=SizeToContent.Height,
+        bubble=new Window{Title="Jump Master companion",Width=480,SizeToContent=SizeToContent.Height,
             WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,
             Background=null,Topmost=true,ShowInTaskbar=true,FontFamily=new FontFamily("Segoe UI")};
         bubble.SourceInitialized+=delegate{if(!Demo)SetWindowDisplayAffinity(new WindowInteropHelper(bubble).Handle,0x11);};
@@ -101,8 +101,8 @@ partial class Desktop {
         draft=new TextBox{Background=Brushes.Transparent,BorderThickness=new Thickness(0),FontSize=16,Foreground=Ink("#121C2C"),
             CaretBrush=Ink("#006899"),Padding=new Thickness(7),VerticalContentAlignment=VerticalAlignment.Center,
             TextWrapping=TextWrapping.Wrap,MaxHeight=103,MaxLength=3000,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-        System.Windows.Automation.AutomationProperties.SetName(draft,"Ask Freefall");
-        watermark=Label("Ask Freefall…",16,"#657184");watermark.Margin=new Thickness(10,0,0,0);watermark.IsHitTestVisible=false;
+        System.Windows.Automation.AutomationProperties.SetName(draft,"Ask Jump Master");
+        watermark=Label("Ask Jump Master…",16,"#657184");watermark.Margin=new Thickness(10,0,0,0);watermark.IsHitTestVisible=false;
         input.Children.Add(draft);input.Children.Add(watermark);
         draft.TextChanged+=delegate{
             watermark.Visibility=Show(draft.Text.Length==0);
@@ -113,11 +113,11 @@ partial class Desktop {
             BorderBrush=Ink("#DCE4EF"),BorderThickness=new Thickness(1)};
         panel.Children.Add(shell);
         var options=new DockPanel{Margin=new Thickness(0,6,0,0)};
-        var home=Tool("\uE8A7","Open Freefall PC",Restore);
+        var home=Tool("\uE8A7","Open Jump Master",Restore);
         DockPanel.SetDock(home,Dock.Right);options.Children.Add(home);
         var clear=Tool("\uE710","New conversation",delegate{if(!Busy){NewChat();Expand(true);}});
         DockPanel.SetDock(clear,Dock.Right);options.Children.Add(clear);
-        actionMode=Tool("Dry run","Choose how Freefall helps",ChooseMode,false);options.Children.Add(actionMode);
+        actionMode=Tool("Dry run","Choose how Jump Master helps",ChooseMode,false);options.Children.Add(actionMode);
         target=Tool("Screen","Choose sharing scope",ChooseTarget,false);target.MaxWidth=182;options.Children.Add(target);
         scopeName=Label("",12,"#586574");options.Children.Add(scopeName);
         panel.Children.Add(options);
@@ -241,7 +241,7 @@ partial class Desktop {
         actionMode.IsEnabled=target.IsEnabled=!Busy && !paused;
         result.Text=lastError!=""?lastError:response;result.Visibility=Show(result.Text.Length>0);
         result.Foreground=Ink(lastError!=""?"#9F3628":"#253446");
-        watermark.Text=Busy?"Change the request…":finished?"Ask a follow-up…":Demo?"Press Enter to try a demo…":"Ask Freefall…";
+        watermark.Text=Busy?"Change the request…":finished?"Ask a follow-up…":Demo?"Press Enter to try a demo…":"Ask Jump Master…";
         listen.Background=recording?Ink("#F7C7C5"):Brushes.Transparent;
         LiveControls();
         submit.ToolTip=Busy?"Replace the current task (Enter)":"Send request (Enter)";

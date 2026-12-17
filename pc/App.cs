@@ -20,13 +20,14 @@ using System.Threading;
 
 partial class Desktop {
     static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
+    // Keep the original encrypted settings path and cross-version single-instance handles.
     static readonly string Folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FreefallPC");
     static readonly string FileName = Path.Combine(Folder,"settings.dat");
     static readonly string[] Vendors = {"fake","openai","anthropic","gemini","openrouter","ollama","lmstudio","controls"};
     static readonly string[] Names = {"Offline demo","OpenAI","Anthropic","Google Gemini","OpenRouter","Ollama","LM Studio","Local commands"};
     static readonly string[] Models = {"demo","gpt-4.1-mini","claude-sonnet-4-6","gemini-2.5-flash","google/gemini-2.5-flash","qwen3-vl:8b","","controls"};
     static readonly string[] Modes = {"dry-run","guide","background"};
-    static readonly string LoginLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),"Freefall PC.lnk");
+    static readonly string LoginLink = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup),"Jump Master.lnk");
     bool closing;
     [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr w);
     CheckBox gestures;
@@ -131,7 +132,7 @@ partial class Desktop {
             return app.Run();
         } catch(Exception e) {
             if(test) File.WriteAllText("check.log",e.ToString());
-            else MessageBox.Show(e.Message,"Freefall PC");
+            else MessageBox.Show(e.Message,"Jump Master");
             return 1;
         }
     }
@@ -163,7 +164,7 @@ partial class Desktop {
                 if(profile.OpenShortcut<0 || profile.OpenShortcut>=OpenKeys.Length)profile.OpenShortcut=0;
                 profile.Models[7]="controls";cfg=profile;
             }
-        } catch {MessageBox.Show("Could not unlock the saved settings. Starting in demo mode.","Freefall PC");}
+        } catch {MessageBox.Show("Could not unlock the saved settings. Starting in demo mode.","Jump Master");}
         foreach(var name in Names) Vendor.Items.Add(name);
         foreach(var name in new[]{"Ctrl + Alt + Space","Ctrl + Alt + V","Ctrl + Alt + F","Button only"}) Shortcut.Items.Add(name);
         foreach(var item in OpenKeys)CompanionKey.Items.Add(item);
@@ -195,10 +196,10 @@ partial class Desktop {
         Back();
         if(!testing) {
             tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath);
-            tray.Text="Freefall PC"; tray.Visible=true;
+            tray.Text="Jump Master"; tray.Visible=true;
             tray.DoubleClick+=delegate{Restore();};
             var menu=new Forms.ContextMenuStrip();
-            menu.Items.Add("Open Freefall",null,delegate{Restore();});
+            menu.Items.Add("Open Jump Master",null,delegate{Restore();});
             companionItem=menu.Items.Add("Floating assistant",null,delegate{Compact();});
             menu.Items.Add("Stop task",null,delegate{Stop();});
             menu.Items.Add("Exit",null,delegate{win.Close();});
@@ -294,7 +295,7 @@ partial class Desktop {
         await OpenPractice();
         if(practiceWindow!=null || Prompt.Text!="Keep my draft")throw new Exception("Draft was replaced.");
         Prompt.Clear();
-        using(var other=Process.Start(Path.Combine(Root,"FreefallPractice.exe"))){
+        using(var other=Process.Start(Path.Combine(Root,"JumpMasterPractice.exe"))){
             try{
                 if(!other.WaitForInputIdle(5000))throw new Exception("Second sample did not open.");
                 await OpenPractice();
@@ -324,7 +325,7 @@ partial class Desktop {
             if(practiceWindow==null || practiceWindow.HasExited){
                 if(practiceWindow!=null)practiceWindow.Dispose();
                 practiceWindow=null;
-                practiceWindow=Process.Start(new ProcessStartInfo(Path.Combine(Root,"FreefallPractice.exe")){
+                practiceWindow=Process.Start(new ProcessStartInfo(Path.Combine(Root,"JumpMasterPractice.exe")){
                     UseShellExecute=false,WorkingDirectory=Root
                 });
             }
@@ -348,7 +349,7 @@ partial class Desktop {
             Add("Practice","Start with Guide. The practice window only counts stars. Bring it into view to see the pointer.");
             Prompt.Focus();
         }catch(Exception){
-            Add("Practice","Could not select the sample window. Check that FreefallPractice.exe is beside FreefallPC.exe and try again.");
+            Add("Practice","Could not select the sample window. Check that JumpMasterPractice.exe is beside JumpMaster.exe and try again.");
         }finally{openingPractice=false;}
     }
     void Apps(){
@@ -358,7 +359,7 @@ partial class Desktop {
         int selfId=Process.GetCurrentProcess().Id;
         foreach(var p in Process.GetProcesses()){
             using(p)try{
-                if(testing && p.ProcessName!="FreefallPractice")continue;
+                if(testing && p.ProcessName!="JumpMasterPractice")continue;
                 if(p.Id==selfId || p.MainWindowHandle==IntPtr.Zero ||
                     p.ProcessName.Equals("WindowsTerminal",StringComparison.OrdinalIgnoreCase)) continue;
                 string id=p.Id+"-"+p.StartTime.ToFileTimeUtc();
@@ -381,11 +382,11 @@ partial class Desktop {
     }
     void Add(string label,string message){
         if(label=="Issue" || label=="Voice"){lastError=message;if(Floating)Expand(true);}
-        if(label=="Freefall" || label=="Result" || label=="Preview" || label=="Plan" || label=="Action"){
-            if(label=="Freefall" || label=="Result" || label=="Preview")answer=message;
-            if((label!="Result" && label!="Preview") || String.IsNullOrEmpty(response) || !response.StartsWith("Freefall  ·  "))
+        if(label=="Jump Master" || label=="Result" || label=="Preview" || label=="Plan" || label=="Action"){
+            if(label=="Jump Master" || label=="Result" || label=="Preview")answer=message;
+            if((label!="Result" && label!="Preview") || String.IsNullOrEmpty(response) || !response.StartsWith("Jump Master  ·  "))
                 response=label+"  ·  "+message;
-            if(Floating && label=="Freefall")Expand(true);
+            if(Floating && label=="Jump Master")Expand(true);
             if(Busy && !expanded && (label=="Action" || label=="Plan"))Caption(currentTask);
         }
         if(Floating && expanded)UpdateFloat();
@@ -412,7 +413,7 @@ partial class Desktop {
     }
     bool ApproveTask(string task,string disclosure){
         var owner=Floating?bubble:win;
-        var review=new Window{Title="Freefall PC",Owner=owner,ShowInTaskbar=false,
+        var review=new Window{Title="Jump Master",Owner=owner,ShowInTaskbar=false,
             WindowStartupLocation=WindowStartupLocation.CenterScreen,Width=455,SizeToContent=SizeToContent.Height,
             ResizeMode=ResizeMode.NoResize,Background=Ink("#151A20"),Foreground=Brushes.White,FontSize=14};
         var stack=new StackPanel{Margin=new Thickness(22)};
@@ -471,9 +472,9 @@ partial class Desktop {
         if(!Demo && (!live || mode==2 || resume)){
             if(cfg.Vendor<5 && String.IsNullOrWhiteSpace(cfg.Keys[cfg.Vendor])){Restore();Edit();Secret.Focus();return;}
             string message=Current+" ("+cfg.Models[cfg.Vendor]+") will receive your request and "+(index==0?"screenshots of your entire primary display.":"visible windows and accessible controls of "+scope+".")+
-             "\n\n"+(mode==2?"Allow Freefall to click and type in this app for this task? Sensitive steps require separate approval.":"This session cannot click or type.")+
+             "\n\n"+(mode==2?"Allow Jump Master to click and type in this app for this task? Sensitive steps require separate approval.":"This session cannot click or type.")+
              "\n\nPress Esc twice or use Stop. Esc may not work while an administrator window has focus.";
-            if(cfg.Vendor==7)message="Freefall will read visible windows and controls in "+scope+
+            if(cfg.Vendor==7)message="Jump Master will read visible windows and controls in "+scope+
                 " on this PC. No model or network is used.\n\n"+(mode==2?"Allow this command to act in the selected app?":"No input will be sent.");
             if(cfg.Vendor!=7 && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
                 message+="\n\nIncludes "+(prior.Length>0?"recent requests and replies":"")+(prior.Length>0 && !String.IsNullOrEmpty(cfg.Instructions)?" and ":"")+(!String.IsNullOrEmpty(cfg.Instructions)?"custom instructions":"")+".";
@@ -530,7 +531,7 @@ partial class Desktop {
                         case "preview": Status.Text="Pointer preview  ·  "+msg; Caption(msg);break;
                         case "step": Add(mode==2?"Action":"Plan",msg); break;
                         case "summary": Add(mode==0?"Preview":"Result",Friendly(msg)); break;
-                        case "reply": Add("Freefall",msg); if(cfg.Speak)ReadAloud(msg); break;
+                        case "reply": Add("Jump Master",msg); if(cfg.Speak)ReadAloud(msg); break;
                         case "point": if(!Demo && cfg.Marks)Mark((int)data["x"],(int)data["y"],msg);break;
                         case "error": failed=true; Add("Issue",msg.Contains("stale_target")?"The screen or control changed. Check the app and try again.":msg);break;
                         case "stopped":cancelled=true;break;

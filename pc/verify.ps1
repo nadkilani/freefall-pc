@@ -9,8 +9,8 @@ if(Test-Path .tools/cargo/bin/cargo.exe) {
 cargo test --locked --manifest-path clients/Cargo.toml -p freefall-windows -p freefall-client-core --lib
 if ($LASTEXITCODE) {throw 'Rust tests failed'}
 $outDir=if($Channel -eq "main"){"$PWD\dist"}else{"$PWD\dist\$Channel"}
-$env:PC_STAGE="$outDir\FreefallPC"
-$runtime="$outDir\FreefallPC\runtime\python.exe"
+$env:PC_STAGE="$outDir\JumpMaster"
+$runtime="$outDir\JumpMaster\runtime\python.exe"
 & $runtime -I -B pc/test_bridge.py
 if ($LASTEXITCODE) {throw 'Policy tests failed'}
 if ($Fixture) {
@@ -35,7 +35,7 @@ if($Fixture) {
     try {
         & $runtime -I -B -u $practiceTest
         if($LASTEXITCODE){throw 'Practice control test failed'}
-        $launcher=Start-Process "$env:PC_STAGE\FreefallPC.exe" -ArgumentList '--check --practice-test' -WorkingDirectory $test -WindowStyle Hidden -PassThru
+        $launcher=Start-Process "$env:PC_STAGE\JumpMaster.exe" -ArgumentList '--check --practice-test' -WorkingDirectory $test -WindowStyle Hidden -PassThru
         if(!$launcher.WaitForExit(30000)){$launcher.Kill();throw 'Practice launcher timed out'}
         if($launcher.ExitCode){throw "Practice launcher failed. Check $test\check.log"}
     } finally { Pop-Location }
@@ -45,8 +45,8 @@ foreach ($line in (Get-Content "$outDir\SHA256SUMS.txt")) {
     if ((Get-FileHash -LiteralPath "$outDir\$name").Hash -ne $digest){throw "Wrong checksum for $name"}
 }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[IO.Compression.ZipFile]::ExtractToDirectory("$outDir\FreefallPC-Portable-x64.zip","$test\portable")
-$msi="$outDir\FreefallPC-Setup-x64.msi"
+[IO.Compression.ZipFile]::ExtractToDirectory("$outDir\JumpMaster-Portable-x64.zip","$test\portable")
+$msi="$outDir\JumpMaster-Setup-x64.msi"
 $pkg=New-Object -ComObject WindowsInstaller.Installer
 $db=$pkg.OpenDatabase($msi,0)
 $version=(Get-Content pc/VERSION -Raw).Trim()
@@ -56,23 +56,23 @@ if ($product.Fetch().StringData(1) -ne $version){throw "Expected MSI version $ve
 $product.Close()
 $query=$db.OpenView('SELECT `Target` FROM `Shortcut` WHERE `Directory_`=''ProgramMenuFolder''')
 $query.Execute()
-if ($query.Fetch().StringData(1) -ne '[INSTALLDIR]FreefallPC.exe'){throw 'Missing shortcut'}
+if ($query.Fetch().StringData(1) -ne '[INSTALLDIR]JumpMaster.exe'){throw 'Missing shortcut'}
 $query.Close()
 # Administrative extraction, without product registration.
 $p=Start-Process msiexec.exe -ArgumentList "/a ""$msi"" /qn TARGETDIR=""$test\admin"" /L*v ""$test\extract.log""" -WindowStyle Hidden -PassThru -Wait
 if($p.ExitCode){throw "MSI extraction failed ($($p.ExitCode)) in $test"}
 foreach ($flavor in 'admin','portable'){
-    $exe=@(Get-ChildItem "$test\$flavor" -Recurse -Filter FreefallPC.exe)
+    $exe=@(Get-ChildItem "$test\$flavor" -Recurse -Filter JumpMaster.exe)
     if($exe.Count -ne 1){throw "Missing $flavor executable"}
     $info=$exe[0].VersionInfo
-    if($info.ProductName -ne "Freefall PC" -or $info.FileDescription -ne "Freefall PC" -or
+    if($info.ProductName -ne "Jump Master" -or $info.FileDescription -ne "Jump Master" -or
        $info.FileVersion -ne "$version.0" -or $info.ProductVersion -ne $version){
         throw "Wrong $flavor desktop metadata for version $version"
     }
     $process=Start-Process -FilePath $exe[0].FullName -WorkingDirectory "$test\$flavor" -ArgumentList '--check' -WindowStyle Hidden -PassThru
     if(!$process.WaitForExit(30000)){$process.Kill();throw 'App test timed out'}
     if($process.ExitCode){throw "$flavor smoke test failed"}
-    if(!(Test-Path -LiteralPath (Join-Path $exe[0].DirectoryName 'FreefallPractice.exe'))){throw "Missing $flavor practice window"}
+    if(!(Test-Path -LiteralPath (Join-Path $exe[0].DirectoryName 'JumpMasterPractice.exe'))){throw "Missing $flavor practice window"}
     Write-Host "Passed $flavor desktop + demo, images in $test\$flavor"
     if($Voice){
         foreach($case in '--check-voice','--check-live','--check-session'){

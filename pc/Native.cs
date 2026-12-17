@@ -76,7 +76,7 @@ partial class Desktop {
         int index=CompanionKey.SelectedIndex;
         ShortcutNote.Text=!ShortcutAvailable(index)?OpenKeys[index]+" is unavailable in Windows.":
             index==0?"Automatic tries Ctrl + Space, Ctrl + Shift + Space and Alt + Shift + Space.":
-            index==4?"Freefall will leave these shortcuts available for other apps.":"Press again when idle to hide the companion.";
+            index==4?"Jump Master will leave these shortcuts available for other apps.":"Press again when idle to hide the companion.";
     }
     void RegisterTalk(){
         UnregisterHotKey(handle,102);
