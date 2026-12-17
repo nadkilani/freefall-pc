@@ -66,6 +66,7 @@ partial class Desktop {
         public int LiveProvider;              // LiveRules.Providers: 0 Gemini live
         public string LiveKey="";             // "" uses the saved Gemini or OpenAI key
         public bool LiveSpeak=true, LiveHeadphones;
+        public int LiveSilence;               // LiveRules.SilenceMs: 0 Balanced (700 ms)
     }
 
     bool liveStarting;                        // the next Run is a Live session
@@ -93,7 +94,7 @@ partial class Desktop {
     Func<ILiveSpeaker> newLiveSpeaker=delegate{return new WaveOutSpeaker();};
     Func<Dictionary<string,object>,bool> sendLiveAudio;
 
-    ComboBox liveProviderBox;
+    ComboBox liveProviderBox, liveSilenceBox;
     PasswordBox liveKeyBox;
     CheckBox liveSpeakBox, liveHeadphonesBox;
     TextBlock liveKeyWhy;
@@ -115,6 +116,7 @@ partial class Desktop {
         AddSettingsSection("Live voice",140,delegate{
             liveProviderBox=Ui.Choice("Live model service",LiveRules.ProviderNames);
             liveKeyBox=Ui.SecretField("Live key",1024);
+            liveSilenceBox=Ui.Choice("Pause before acting",LiveRules.SilenceNames);
             liveSpeakBox=Ui.Toggle("Speak replies");
             liveHeadphonesBox=Ui.Toggle("Headphones: talk over the reply");
             liveKeyWhy=Ui.Note(LiveRules.KeyNeeded);
@@ -122,20 +124,23 @@ partial class Desktop {
             liveKeyWhy.Visibility=Visibility.Collapsed;
             var key=Ui.Field("Live key",liveKeyBox,Ui.Note("Leave empty to use the saved Gemini or OpenAI key."));
             key.Children.Add(liveKeyWhy);
-            return Ui.Rows(Ui.Field("Live model service",liveProviderBox),key,liveSpeakBox,liveHeadphonesBox);
+            var pause=Ui.Field("Pause before acting",liveSilenceBox,Ui.Note("Longer pauses avoid cutting you off mid-sentence."));
+            return Ui.Rows(Ui.Field("Live model service",liveProviderBox),key,pause,liveSpeakBox,liveHeadphonesBox);
         },delegate(Profile p){
             liveProviderBox.SelectedIndex=LiveRules.ProviderIndex(p.LiveProvider);
             liveKeyBox.Password=p.LiveKey??"";
+            liveSilenceBox.SelectedIndex=LiveRules.SilenceIndex(p.LiveSilence);
             liveSpeakBox.IsChecked=p.LiveSpeak;liveHeadphonesBox.IsChecked=p.LiveHeadphones;
             liveKeyWhy.Visibility=Visibility.Collapsed;
         },delegate(Profile p){
             p.LiveProvider=Math.Max(0,liveProviderBox.SelectedIndex);
             p.LiveKey=liveKeyBox.Password.Trim();
+            p.LiveSilence=LiveRules.SilenceIndex(liveSilenceBox.SelectedIndex);
             p.LiveSpeak=liveSpeakBox.IsChecked==true;p.LiveHeadphones=liveHeadphonesBox.IsChecked==true;
         },null);
 
         AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){
-            if(plan.Live)LiveRules.AddLive(request,cfg.LiveProvider,"",cfg.LiveSpeak,LiveKeyNow);
+            if(plan.Live)LiveRules.AddLive(request,cfg.LiveProvider,"",cfg.LiveSpeak,LiveKeyNow,LiveRules.SilenceValue(cfg.LiveSilence));
         });
         // A mode that cannot use the scope says so before anything starts, without a dialog.
         AddRunCheck(delegate(RunPlan plan){return LiveRules.ScopeProblem(plan.Mode,!String.IsNullOrEmpty(plan.App),plan.Vendor);});

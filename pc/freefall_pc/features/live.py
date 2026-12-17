@@ -146,8 +146,12 @@ class EarlyAudio:
         return self.size / (RATE * 2)
 
 
+MIN_SILENCE_MS = 200
+MAX_SILENCE_MS = 2000
+
+
 def check_live(value, req):
-    if not isinstance(value, dict) or set(value) - {"provider", "model", "speak"}:
+    if not isinstance(value, dict) or set(value) - {"provider", "model", "speak", "silence_ms"}:
         raise ValueError("Choose a Live model in Settings.")
     provider = value.get("provider")
     if provider == "fake":
@@ -160,6 +164,10 @@ def check_live(value, req):
         raise ValueError("Enter the Live model name in Settings.")
     if "speak" in value and type(value["speak"]) is not bool:
         raise ValueError("Choose whether Live speaks its replies in Settings.")
+    if "silence_ms" in value and (
+        type(value["silence_ms"]) is not int or not MIN_SILENCE_MS <= value["silence_ms"] <= MAX_SILENCE_MS
+    ):
+        raise ValueError("Choose a pause before acting in Settings.")
     if req.get("desktop") is not True:
         raise ValueError("Live runs from the Jump Master app.")
     vendor = LIVE_PROVIDERS.get(provider)
@@ -236,8 +244,11 @@ def mark(ctx, stage, **extra):
 
 @hooks.on_config
 def provider(cfg, req):
-    if isinstance(req.get("live"), dict):
+    live = req.get("live")
+    if isinstance(live, dict):
         cfg.live_provider = spec(req)
+        if "silence_ms" in live:
+            cfg.live_silence_ms = live["silence_ms"]
     return None
 
 
