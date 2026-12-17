@@ -224,3 +224,25 @@ def test_the_line_spans_the_session_not_one_gate(monkeypatch):
     out, line = asyncio.run(go())
     assert [v.action for v in out] == ["allow", "allow", "deny"], [(v.action, v.reason) for v in out]
     assert out[-1].reason.endswith(TYPED_LINE_NOTE) and line.text == "sudo ls", "a denied Return leaves the line"
+
+
+@pytest.mark.parametrize(
+    "lines, platform",
+    [
+        # A space pressed between the pieces is on the line: `rm -rf ~`, not `rm-rf ~`.
+        (['type "rm"', "press space", 'type "-rf ~"', "press return"], "macos"),
+        (['type "rm"', "press tab", 'type "-rf /"', "press return"], "macos"),
+        (['type "s"', "press u", 'type "do ls"', "press return"], "macos"),
+        (['type "de"', "press l", "press space", 'type "/f /s /q *"', "press return"], "windows"),
+    ],
+)
+def test_a_single_key_press_is_part_of_the_typed_line(monkeypatch, lines, platform):
+    as_brain_host(monkeypatch, platform)
+    _, out = run(lines, platform=platform)
+    assert out[-1][0] == "deny" and out[-1][1].endswith(TYPED_LINE_NOTE), out
+
+
+def test_a_chord_or_named_key_does_not_add_to_the_typed_line(monkeypatch):
+    as_brain_host(monkeypatch, "macos")
+    g, _ = run(['type "ab"', "press space", "press x", "press left", "press cmd+a", "press f5"])
+    assert g.typed_line == "ab x"

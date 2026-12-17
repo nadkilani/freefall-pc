@@ -2073,6 +2073,17 @@ class SafetyGate:
             return Verdict("confirm", f"the typed line is over {TYPED_LINE_CAP} characters, too long to check")
         return None
 
+    def key_char(self, cmd: Command) -> str | None:
+        """The character a single-key `press` puts on the line (space, tab or
+        one printable character), or None. Under a held Cmd, Control or
+        Option the key is a chord, not text."""
+        if cmd.verb != "press" or len(cmd.args["keys"]) != 1 or self.chords():
+            return None
+        key = cmd.args["keys"][0]
+        if key in ("space", "tab"):
+            return " " if key == "space" else "\t"
+        return key if len(key) == 1 and key.isprintable() else None
+
     def track_line(self, cmd: Command) -> None:
         """Update `typed_line` after a line that runs (command order)."""
         if cmd.verb in TEXT_VERBS and not self.chords():
@@ -2087,6 +2098,10 @@ class SafetyGate:
             line = self.typed_line + "\n"  # a backslash continues the line
         elif cmd.verb == "press" and cmd.args["keys"] == ["delete"]:
             line = self.typed_line[:-1]
+        elif (ch := self.key_char(cmd)) is not None:
+            # `type "rm"`, `press space`, `type "-rf ~"` puts `rm -rf ~` on
+            # the line, not `rm-rf ~`.
+            line = self.typed_line + ch
         else:
             return
         if len(line) > TYPED_LINE_CAP:
