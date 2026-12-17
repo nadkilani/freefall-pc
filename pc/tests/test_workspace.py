@@ -28,6 +28,7 @@ class Driver {
     subprocess.run([str(CSC), "/nologo", "/r:System.Security.dll", "/r:System.Web.Extensions.dll",
                     "/out:" + str(exe), str(driver), str(PC / "features/workspace/Notebook.cs"),
                     str(PC / "features/workspace/Lessons.cs"),
+                    str(PC / "features/workspace/FileHistory.cs"),
                     *(str(PC / "features/workspace" / f) for f in sources)],
                    check=True, timeout=30, cwd=tmp_path)
     subprocess.run([str(exe)], check=True, cwd=tmp_path, timeout=15)
@@ -138,4 +139,75 @@ def test_blank_lines_and_later_edits_of_substituted_text(tmp_path):
         steps.Steps.Add(Notebook.Step.Learn("A\r\n\r\nB","A\r\nHello {{input}}\r\nB"));
         steps.Steps.Add(Notebook.Step.Learn("Hello {{input}}","Dear {{input}}"));
         Expect(steps.Rehearse("A\r\n\r\nB","Ana")=="A\r\nDear Ana\r\nB");
+    """)
+
+def test_file_checkpoint_conflicts_locks_and_restore(tmp_path):
+    run_checks(tmp_path, r"""
+        var name=Path.Combine(folder,"report.md");
+        File.WriteAllText(name,"Résumé\nA\n",new System.Text.UTF8Encoding(true));
+        var start=LocalText.Read(name);
+        var updated=LocalText.Encode("New\r\nline",start);
+        Expect(updated[0]==239 && LocalText.Decode(updated)=="New\nline");
+        using(var b=new Notebook(folder)){
+            File.WriteAllText(name,"newer");
+            bool refused=false;
+            try{b.WriteChecked(name,start,updated);}catch(InvalidOperationException){refused=true;}
+            Expect(refused && File.ReadAllText(name)=="newer" && !b.FileHistory().Any());
+            File.WriteAllBytes(name,start);
+            using(var held=File.OpenRead(name)){
+                bool busy=false;
+                try{b.WriteChecked(name,start,updated);}catch(IOException){busy=true;}
+                Expect(busy);
+            }
+            b.WriteChecked(name,start,updated);
+            Expect(File.ReadAllBytes(name).SequenceEqual(updated));
+        }
+        using(var b=new Notebook(folder)){
+            var old=b.FileHistory().Single();
+            b.WriteChecked(old.Path,old.After,old.Before);
+            Expect(File.ReadAllBytes(name).SequenceEqual(start));
+            Expect(b.FileHistory().Length==2);
+            b.ClearFiles();
+            Expect(b.FileHistory().Length==0);
+        }
+    """)
+
+def test_refuses_hardlinks_and_unsupported_or_binary_files(tmp_path):
+    (tmp_path/"safe.txt").write_bytes(b"sample")
+    os.link(tmp_path/"safe.txt",tmp_path/"other.txt")
+    (tmp_path/"binary.md").write_bytes(b"\0\0")
+    (tmp_path/"large.txt").write_bytes(b"x"*130000)
+    (tmp_path/"script.ps1").write_bytes(b"sample")
+    run_checks(tmp_path, """
+        foreach(var p in new[]{"safe.txt","other.txt","binary.md","large.txt","script.ps1"}){
+            bool refused=false;
+            try{LocalText.Read(Path.Combine(folder,p));}catch(IOException){refused=true;}
+            Expect(refused);
+        }
+    """)
+
+
+def test_disk_failure_blocks_the_write_and_interruption_preserves_recovery_text(tmp_path):
+    run_checks(tmp_path, """
+        var name=Path.Combine(folder,"report.txt");
+        File.WriteAllText(name,"original");
+        var before=LocalText.Read(name);
+        var after=LocalText.Encode("new report",before);
+        using(var b=new Notebook(folder)){
+            b.Save(null,"seed","seed");
+            using(var held=File.OpenRead(Path.Combine(folder,"workspace.dat"))){
+                bool locked=false;
+                try{b.WriteChecked(name,before,after);}catch(IOException){locked=true;}
+                Expect(locked && File.ReadAllText(name)=="original" && !b.FileHistory().Any());
+            }
+            b.WriteChecked(name,before,after);
+        }
+        File.WriteAllText(name,"new");
+        using(var b=new Notebook(folder)){
+            var item=b.FileHistory().Single();
+            Expect(LocalText.Decode(item.Before)=="original");
+            bool conflict=false;
+            try{b.WriteChecked(name,item.After,item.Before);}catch(InvalidOperationException){conflict=true;}
+            Expect(conflict && File.ReadAllText(name)=="new");
+        }
     """)

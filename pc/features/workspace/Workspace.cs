@@ -61,6 +61,7 @@ partial class Desktop {
             DockTop(sidebar,Ui.Field("Search notes",search));
             DockTop(sidebar,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
             DockTop(sidebar,Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief));
+            DockTop(sidebar,Ui.Secondary("Files","Import, update or restore a file",OpenFiles));
             var clear=Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);});
             DockPanel.SetDock(clear,Dock.Bottom);sidebar.Children.Add(clear);
             sidebar.Children.Add(ScrollArea(results));

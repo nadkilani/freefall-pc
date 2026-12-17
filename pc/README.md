@@ -204,3 +204,11 @@ The three text workers run as your Windows account. They have no desktop-control
 Saved notes, revisions and recipes share a Windows-account-encrypted file at `%LOCALAPPDATA%\FreefallPC\workspace.dat`. This follows the existing app data path. Software running as your Windows account may be able to read the data. Save deliberately. Text you teach, including example text replaced by a rule, can remain in a recipe even after a note is deleted. **Clear notes** removes saved notes and revisions. Delete recipes separately under **Recipes**. These controls do not erase backups. The file has a size limit of eight million serialized characters. A failed save keeps the draft open. Avoid opening preview data in earlier experimental builds.
 
 **Check draft** runs only in the open workspace and starts off every time. It flags repeated lines, unresolved inputs, simple decimal additions and dates written as YYYY-MM-DD followed by an English weekday. It can miss mistakes. Corrections require review.
+
+### File checkpoints
+
+Under Workspace, choose **Files**. **Read into draft** reads a selected local UTF-8 .txt or .md file of up to 32,000 characters. To update an existing file, choose **Update from draft**, select the destination, inspect both versions and confirm. No Save note operation writes to a source file.
+
+The app takes an exclusive handle and checks the bytes against the preview. It stores a Windows-encrypted checkpoint before writing through that same handle. This is an in-place write. A power loss can leave a partial file. Keep separate backups. If the bytes no longer match, use **Open original as draft** to inspect and recover earlier text. **Preview restore** requires an exact match and creates another checkpoint. Recovery of the original is byte for byte. History holds up to 20 changes within the shared storage limit. Each stored change includes the path and both versions. **Clear file history** clears all checkpoints without altering any external files. Removing a note does not clear file history.
+
+Use ordinary files on a fixed local drive. The workspace refuses multiple hard links, reparse points, alternate streams and unsupported formats. A local folder can still sync through other software. Close other editors and check that you trust the destination folder.
