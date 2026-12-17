@@ -29,6 +29,9 @@ CLOCKS = (("obs", "screen to model"), ("net", "request"), ("inf", "model"), ("li
           ("disp", "dispatch"), ("app", "app response"), ("fb", "feedback"))
 LEFT_OUT = "(text left out)"
 _NUMBER = re.compile(r"#?-?\d+(?:\.\d+)?")
+# Verbs whose arguments are text or key names, never coordinates (aliases included).
+_WORD_VERBS = {"type", "write", "say", "done", "finish", "note", "task", "open", "answer",
+               "press", "key", "hotkey", "keypress", "hold", "release"}
 _QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
 
 
@@ -37,13 +40,15 @@ def safe_step(line):
     parts = str(line).split()
     if not parts:
         return ""
-    verb, out, cut = parts[0][:24], [], False
-    for arg in parts[1:]:
-        if _NUMBER.fullmatch(arg):
-            out.append(arg)
-        elif not cut:
+    verb, out = parts[0][:24], []
+    words = verb.lower() in _WORD_VERBS
+    for i, arg in enumerate(parts[1:]):
+        # Numbers up to the first word only: after it they may be typed text.
+        # A typing or key line keeps only its element (#N): `type 4821`, `press 5`.
+        if not _NUMBER.fullmatch(arg) or (words and not (i == 0 and arg.startswith("#"))):
             out.append(LEFT_OUT)
-            cut = True
+            break
+        out.append(arg)
     return " ".join([verb] + out)
 
 
