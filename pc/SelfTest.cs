@@ -99,6 +99,8 @@ partial class Desktop {
             if(paused)throw new Exception("Paused stop failed.");
         }
 
+        await LookLive();
+
         if(full){
             await Run();
             if(!finished || failed)throw new Exception("Demo failed");
@@ -123,9 +125,52 @@ partial class Desktop {
 
     static async Task Settle(){await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);}
 
+    // Live on the home screen and in the companion's working bar, with no session and no
+    // worker: a silent WAV microphone and a null speaker (the seams Check_Live uses), what
+    // was heard and said as the worker sends it, two steps, and fixed meter levels.
+    async Task LookLive(){
+        Restore();Back();
+        var savedMic=newLiveMicrophone;var savedSpeaker=newLiveSpeaker;
+        try{
+            newLiveMicrophone=delegate{return new WavMicrophone(new byte[0],false);};
+            newLiveSpeaker=delegate{return new NullSpeaker();};
+            OpenLive();
+            if(!liveOn || liveWord!="Listening")throw new Exception("The Live look did not open Live");
+            Dispatch(new Dictionary<string,object>{{"kind","live_text"},{"role","user"},{"text","Open Notepad and write a shopping list"},{"final",true}});
+            Dispatch(new Dictionary<string,object>{{"kind","live_text"},{"role","agent"},{"text","Opening Notepad."},{"final",true}});
+            Add("Action","Opened Notepad");Add("Action","Typed \u201Cshopping list\u201D");
+            double[] levels={.3,.75,1,.45,.8};
+            for(int i=0;i<levels.Length;i++)liveLevels[i]=levels[i];
+            LiveMeterDraw(LiveMeter);
+            Status.Text=LiveSharing(0,"");
+            ShowHome();
+            await Settle();
+            if(SaidYou.Text!="Open Notepad and write a shopping list" || SaidReply.Text!="Opening Notepad." || !Said.IsVisible)throw new Exception("Live: what was heard and said is not on the home screen");
+            if(TaskField.IsVisible || TryBlock.IsVisible || !MuteLive.IsVisible || GoText.Text!="End")throw new Exception("Live: the home screen is not in its Live state");
+            Look("home-live",win,0,false,new FrameworkElement[]{Status,Dot,Go,LiveMeter});
+
+            Compact();
+            SetBarAside(true);
+            LiveMeterDraw(workMeter);
+            await Settle();
+            if(!workBar.IsVisible || barBody.IsVisible || workState.Text!="Listening")throw new Exception("Live: the companion does not show its working bar");
+            Look("companion-live",bubble,CompanionWords,false,new FrameworkElement[]{workEnd,workMeter});
+            SetBarAside(false);
+            Restore();
+        }finally{
+            CloseLive();
+            newLiveMicrophone=savedMic;newLiveSpeaker=savedSpeaker;
+            Back();
+        }
+        if(liveOn || LiveMeter.IsVisible || Said.IsVisible || !TryBlock.IsVisible)throw new Exception("Live: the home screen did not go back to its first state");
+    }
+
     // Snapshot a state and check its looks: one filled button, the word budget,
     // and where the signal colour is allowed.
-    void Look(string state,Window window,int budget,bool idle){
+    void Look(string state,Window window,int budget,bool idle){Look(state,window,budget,idle,null);}
+    // live: the elements allowed the signal colour while live (the main window: the status
+    // line, its dot and Go). One of them must be a filled button in the signal colour.
+    void Look(string state,Window window,int budget,bool idle,FrameworkElement[] live){
         string name=Theme.Look+"-"+Theme.Current.Name+"-"+state;
         Snapshot(name,window);
         int filled=FindAll<Button>(window).Count(b=>b.IsVisible && Ui.Filled(b));
@@ -136,9 +181,11 @@ partial class Desktop {
         var signal=SignalUsers(window);
         if(idle && signal.Count>0)throw new Exception(name+": the signal colour is used with nothing live, by "+Describe(signal));
         if(!idle){
-            var stray=signal.Where(e=>e!=Status && e!=Dot && e!=Go && !Go.IsAncestorOf(e)).ToList();
-            if(stray.Count>0)throw new Exception(name+": the signal colour is used by more than the status line and Stop: "+Describe(stray));
-            if(!signal.Contains(Status) || !(Go.Tag as string==Ui.RoleLive))throw new Exception(name+": the status line and Stop do not show the signal colour while live");
+            var allowed=live??new FrameworkElement[]{Status,Dot,Go};
+            var stray=signal.Where(e=>!allowed.Any(a=>a==e || a.IsAncestorOf(e))).ToList();
+            if(stray.Count>0)throw new Exception(name+": the signal colour is used by more than the status line, the meter and Stop: "+Describe(stray));
+            bool stop=allowed.OfType<Button>().Any(b=>b.IsVisible && b.Tag as string==Ui.RoleLive);
+            if(!stop || (allowed.Contains(Status) && !signal.Contains(Status)))throw new Exception(name+": the status line and Stop do not show the signal colour while live");
         }
     }
 

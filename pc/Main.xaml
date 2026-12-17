@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="Jump Master" Background="{DynamicResource Ground}" Foreground="{DynamicResource Ink}" FontFamily="{DynamicResource FontSans}" FontSize="{DynamicResource SizeBody}"
- Width="828" Height="686" MinWidth="730" MinHeight="604" WindowStartupLocation="CenterScreen" UseLayoutRounding="True">
+ Width="736" Height="510" MinWidth="640" MinHeight="510" WindowStartupLocation="CenterScreen" UseLayoutRounding="True">
  <!-- Colours, fonts, sizes and radii come from pc/Theme.cs (Theme.Install puts them in the application
       resources before this loads). These styles are copied to the application resources at startup,
       so the companion, dialogs, menus, tooltips and marks use them too. -->
@@ -167,59 +167,101 @@
    </Style.Triggers>
   </Style>
  </Window.Resources>
+ <!-- About 720 x 470 inside the frame (the 17 December mock-up, pc/DESIGN.md section 9). -->
  <Grid Margin="{DynamicResource WindowPad}">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-  <DockPanel LastChildFill="False" Margin="{DynamicResource BelowLarge}">
+  <DockPanel LastChildFill="False">
    <StackPanel Orientation="Horizontal">
     <Path Fill="{DynamicResource Ink}" Data="M0,1 L29,1 L24,8 L5,8 Z M7,11 L23,11 L18,18 L12,18 Z M13,21 L18,21 L15.5,25 Z" VerticalAlignment="Center"/>
     <TextBlock Text="Jump Master" Margin="{DynamicResource Before}" VerticalAlignment="Center" FontWeight="SemiBold"/>
    </StackPanel>
    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
     <Button Name="WorkspaceButton" Content="Workspace" Margin="{DynamicResource After}"/>
-    <Button Name="OpenBar" Content="Open companion" Margin="{DynamicResource After}"/>
     <Button Name="Settings" Content="&#xE713;"/>
    </StackPanel>
   </DockPanel>
+  <!-- Home. Before you start: the heading, Start Live, the task field, Try, the footer.
+       During Live: the state and the level meter, what was said, the activity, End and Mute.
+       ShowHome (App.cs) moves StartRow between rows 2 and 6 and shows what each state has. -->
   <Grid Name="Home" Grid.Row="1">
-   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-   <TextBlock Name="Headline" FontFamily="{DynamicResource FontSay}" FontSize="{DynamicResource SizeSayLarge}" Text="What can I help with?" Margin="{DynamicResource Below}"/>
-   <Border Grid.Row="1" Background="{DynamicResource Raised}" BorderThickness="{DynamicResource Hairline}" CornerRadius="{DynamicResource RadiusSurface}" Padding="{DynamicResource SurfacePad}">
+   <Grid.RowDefinitions>
+    <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+    <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+   </Grid.RowDefinitions>
+   <StackPanel Orientation="Horizontal" Margin="{DynamicResource HeadingGap}">
+    <StackPanel Name="LiveMeter" Orientation="Horizontal" Height="{DynamicResource MeterHeight}" Margin="{DynamicResource MeterGap}" VerticalAlignment="Center" Visibility="Collapsed"/>
+    <TextBlock Name="Headline" Text="What do you want done?" FontFamily="{DynamicResource FontDisplay}" FontSize="{DynamicResource SizeHeading}" FontWeight="SemiBold"
+     LineStackingStrategy="BlockLineHeight" LineHeight="{DynamicResource HeadingLine}" VerticalAlignment="Center"/>
+   </StackPanel>
+   <!-- During Live: the last thing heard and the last reply. -->
+   <Grid Grid.Row="1" Name="Said" Margin="{DynamicResource SaidGap}" Visibility="Collapsed">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <TextBlock Text="You" Width="{DynamicResource SaidLabel}" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Center"/>
+    <TextBlock Grid.Column="1" Name="SaidYou" FontSize="{DynamicResource SizeLarge}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    <TextBlock Grid.Row="1" Text="Jump Master" Width="{DynamicResource SaidLabel}" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Center"/>
+    <TextBlock Grid.Row="1" Grid.Column="1" Name="SaidReply" FontSize="{DynamicResource SizeLarge}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+   </Grid>
+   <!-- The one filled button: Start Live, or End (Live) and Stop (a task) in the signal colour. -->
+   <DockPanel Grid.Row="2" Name="StartRow" Margin="{DynamicResource StartGap}" LastChildFill="False">
+    <Button Name="Go" AutomationProperties.Name="Start Live">
+     <StackPanel Orientation="Horizontal">
+      <TextBlock Name="GoGlyph" Text="&#xE720;" FontFamily="{DynamicResource FontGlyphs}" FontSize="{DynamicResource SizeGoGlyph}" Margin="{DynamicResource GlyphGap}" VerticalAlignment="Center"/>
+      <TextBlock Name="GoText" Text="Start Live" VerticalAlignment="Center"/>
+     </StackPanel>
+    </Button>
+    <Button Name="MuteLive" Content="Mute" Visibility="Collapsed" Margin="{DynamicResource BeforeWide}"/>
+    <Button Name="PauseTask" Content="Pause" Visibility="Collapsed" Margin="{DynamicResource BeforeWide}"/>
+    <TextBlock Name="Hotkey" Margin="{DynamicResource BeforeWide}" VerticalAlignment="Center" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}"/>
+    <Button Name="Clear" DockPanel.Dock="Right" Content="Clear activity" Visibility="Collapsed"/>
+   </DockPanel>
+   <!-- Or type it: one line, Enter or the arrow runs it. -->
+   <Border Grid.Row="3" Name="TaskField" Height="{DynamicResource FieldHeight}" Margin="{DynamicResource FieldGap}" Background="{DynamicResource Raised}"
+    BorderThickness="{DynamicResource Hairline}" CornerRadius="{DynamicResource RadiusSurface}" Padding="{DynamicResource FieldInset}">
     <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
      <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource InkSoft}"/></Trigger></Style.Triggers>
     </Style></Border.Style>
-    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-     <TextBox Name="Prompt" Height="{DynamicResource PromptHeight}" FontFamily="{DynamicResource FontSay}" FontSize="{DynamicResource SizeSay}" Background="Transparent" Padding="{DynamicResource NoBorder}" BorderThickness="{DynamicResource NoBorder}" VerticalContentAlignment="Top" TextWrapping="Wrap" AcceptsReturn="True" MaxLength="3000" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Task"/>
-     <TextBlock Name="Hint" Text="Describe a task" IsHitTestVisible="False" FontFamily="{DynamicResource FontSay}" FontSize="{DynamicResource SizeSay}" Foreground="{DynamicResource InkFaint}" Margin="{DynamicResource CaretNudge}"/>
-     <DockPanel Grid.Row="1" LastChildFill="False">
-      <Button Name="Mic" Content="&#xE720;"/>
-      <TextBlock Name="Hotkey" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}" FontSize="{DynamicResource SizeSmall}"/>
-      <Button DockPanel.Dock="Right" Name="Go" MinWidth="{DynamicResource RowLabelWidth}"/>
-      <Button DockPanel.Dock="Right" Name="PauseTask" Content="Pause" Visibility="Collapsed" Margin="{DynamicResource After}"/>
+    <DockPanel>
+     <Button DockPanel.Dock="Right" Name="SendTask" Content="&#xE74A;" VerticalAlignment="Center"/>
+     <Button DockPanel.Dock="Right" Name="Mic" Content="&#xE720;" Visibility="Collapsed"/>
+     <Grid>
+      <TextBox Name="Prompt" FontSize="{DynamicResource SizeField}" Background="Transparent" Padding="{DynamicResource NoBorder}" BorderThickness="{DynamicResource NoBorder}"
+       VerticalContentAlignment="Center" TextWrapping="NoWrap" AcceptsReturn="False" MaxLength="3000" AutomationProperties.Name="Task"/>
+      <TextBlock Name="Hint" Text="Or type it here" IsHitTestVisible="False" FontSize="{DynamicResource SizeField}" Foreground="{DynamicResource InkFaint}" Margin="{DynamicResource CaretNudge}" VerticalAlignment="Center"/>
+     </Grid>
+    </DockPanel>
+   </Border>
+   <!-- Feature blocks (AddDashboardCard). Collapsed while empty. -->
+   <StackPanel Grid.Row="4" Name="Dashboard" Visibility="Collapsed" Margin="{DynamicResource FeedGap}"/>
+   <!-- Before anything happened: two example requests. After: the activity. -->
+   <StackPanel Grid.Row="5" Name="TryBlock" Margin="{DynamicResource TryGap}">
+    <TextBlock Text="Try" FontSize="{DynamicResource SizeSmall}" FontWeight="Medium" Foreground="{DynamicResource InkSoft}" Margin="{DynamicResource TryLabelGap}"/>
+    <Button Name="TryFirst" HorizontalAlignment="Left"/>
+    <Button Name="TrySecond" HorizontalAlignment="Left"/>
+   </StackPanel>
+   <ScrollViewer Grid.Row="5" Name="Scroll" VerticalScrollBarVisibility="Auto" Margin="{DynamicResource FeedGap}" Visibility="Collapsed"><StackPanel Name="Feed"/></ScrollViewer>
+   <!-- The current choices as plain words (each opens its picker), and what is shared. -->
+   <Border Grid.Row="7" Margin="{DynamicResource FootGap}" Padding="{DynamicResource FootPad}" BorderThickness="{DynamicResource RuleAbove}" BorderBrush="{DynamicResource Line}" TextElement.FontSize="{DynamicResource SizeFoot}">
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <DockPanel Name="Options" LastChildFill="False">
+      <Button Name="Provider" Padding="{DynamicResource NoBorder}"/>
+      <TextBlock Name="SepMode" Text="·" Margin="{DynamicResource Beside}" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}"/>
+      <Button Name="ModeMenu" Padding="{DynamicResource NoBorder}"/>
+      <TextBlock Name="SepScope" Text="·" Margin="{DynamicResource Beside}" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}"/>
+      <Button Name="AppMenu" Padding="{DynamicResource NoBorder}"/>
+      <ComboBox Name="Scope" Visibility="Collapsed" AutomationProperties.Name="Shared app"/>
+     </DockPanel>
+     <DockPanel Grid.Column="1" HorizontalAlignment="Right" Margin="{DynamicResource Before}">
+      <Ellipse Name="Dot" Fill="{DynamicResource InkFaint}" Width="{DynamicResource DotSize}" Height="{DynamicResource DotSize}" Margin="{DynamicResource After}" VerticalAlignment="Center" Visibility="Collapsed"/>
+      <TextBlock Name="Status" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
      </DockPanel>
     </Grid>
    </Border>
-   <!-- The model, the mode and the app, as one fact line. -->
-   <DockPanel Grid.Row="2" Name="Options" Margin="{DynamicResource Above}" LastChildFill="False">
-    <Button Name="Provider" Padding="{DynamicResource NoBorder}"/>
-    <TextBlock Text="·" Margin="{DynamicResource Between}" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}"/>
-    <Button Name="ModeMenu" Padding="{DynamicResource NoBorder}"/>
-    <TextBlock Text="·" Margin="{DynamicResource Between}" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}"/>
-    <Button Name="AppMenu" Padding="{DynamicResource NoBorder}"/>
-    <Button Name="Refresh" Content="&#xE72C;" Margin="{DynamicResource Before}"/>
-    <ComboBox Name="Scope" Visibility="Collapsed" AutomationProperties.Name="Shared app"/>
-   </DockPanel>
-   <!-- Feature blocks (AddDashboardCard). Collapsed while empty. -->
-   <StackPanel Grid.Row="3" Name="Dashboard" Visibility="Collapsed" Margin="{DynamicResource Above}"/>
-   <ScrollViewer Grid.Row="4" Name="Scroll" VerticalScrollBarVisibility="Auto" Margin="{DynamicResource Above}"><StackPanel Name="Feed"/></ScrollViewer>
-   <DockPanel Grid.Row="5" Margin="{DynamicResource Above}">
-    <Ellipse Name="Dot" Fill="{DynamicResource InkFaint}" Width="{DynamicResource DotSize}" Height="{DynamicResource DotSize}" Margin="{DynamicResource After}" VerticalAlignment="Center"/>
-    <Button Name="Clear" DockPanel.Dock="Right" Content="Clear activity" Visibility="Collapsed"/>
-    <TextBlock Name="Status" FontSize="{DynamicResource SizeSmall}" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Center"/>
-   </DockPanel>
   </Grid>
-  <ScrollViewer Grid.Row="1" Name="Prefs" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+  <ScrollViewer Grid.Row="1" Name="Prefs" Margin="{DynamicResource PageGap}" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
    <StackPanel MaxWidth="{DynamicResource PageWidth}" HorizontalAlignment="Stretch">
-    <TextBlock Text="Settings" FontFamily="{DynamicResource FontSay}" FontSize="{DynamicResource SizeSayLarge}" Margin="{DynamicResource BelowLarge}"/>
+    <TextBlock Text="Settings" FontFamily="{DynamicResource FontDisplay}" FontSize="{DynamicResource SizeSayLarge}" FontWeight="SemiBold" Margin="{DynamicResource BelowLarge}"/>
     <!-- Every setting is a section registered in code (AddSettingsSection). -->
     <StackPanel Name="Sections"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="{DynamicResource ActionsRow}">

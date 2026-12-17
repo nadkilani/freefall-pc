@@ -303,12 +303,12 @@ partial class Desktop {
         try{
             cfg.OpenChoice=3;cfg.OpenModifiers=(int)(ModCtrl|ModShift);cfg.OpenKey='K';
             RegisterTalk();
-            if(summon!="Ctrl + Shift + K" || !(OpenBar.ToolTip as string).Contains("Ctrl + Shift + K"))throw new Exception("Your own shortcut was not used: "+summon);
+            if(summon!="Ctrl + Shift + K")throw new Exception("Your own shortcut was not used: "+summon);
             cfg.OpenChoice=1;RegisterTalk();
             if(summon!="Ctrl + Shift + Space")throw new Exception("The chosen preset was not used: "+summon);
             if(trayOpenItem!=null && trayOpenItem.ShortcutKeyDisplayString!=summon)throw new Exception("The tray menu shows another shortcut");
             cfg.OpenChoice=4;RegisterTalk();
-            if(summon!="" || (OpenBar.ToolTip as string)!="Open the companion")throw new Exception("Tray only still has a shortcut: "+summon);
+            if(summon!="")throw new Exception("Tray only still has a shortcut: "+summon);
         }finally{cfg.OpenChoice=choice;cfg.OpenModifiers=omods;cfg.OpenKey=okey;RegisterTalk();}
 
         // One Esc in a draft with text neither hides the companion nor clears the draft.
