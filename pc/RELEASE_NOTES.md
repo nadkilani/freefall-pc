@@ -1,6 +1,16 @@
-Jump Master 0.5.2 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
+Jump Master 0.5.3 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
 
 Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. On that Windows machine a script in place of the model clicked, typed and scrolled in Chrome, Edge, Firefox, Notepad, File Explorer, Paint, the Run dialog and Settings through Live's own path. Nobody has tried Live voice or Drive by hand on a real PC yet. Use it on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+
+### New since 0.5.2
+
+- Live now waits 700 milliseconds of silence before it answers. With the old 300, Gemini Live cut a sentence at a half-second pause in 3 of 5 tries and then pressed buttons twice. At 700 it kept the sentence together in 5 of 5, and a plain request took 0.94 seconds against 0.96. Settings, Live voice, **Pause before acting** changes it.
+- A model that sent the same click once and twice in turn got through the repeat check, and one test run pressed a button 12 times. The same lines in a different count now count as the same action.
+- Page down pressed again after a scroll that moved the page now runs.
+- Muting while Live starts drops the audio that was waiting, and after End or Stop nothing that was still waiting arrives late.
+- A typed request over 2,000 characters stays in the box with a message. It used to be cut and sent.
+- The Live key field clears when you switch between Gemini and OpenAI.
+- Workspace: find in a note with Ctrl + F and in its past versions, filters on Team's source check, delete one file checkpoint, a Context button in Project recall, totals checked in pasted spreadsheet ranges, and recipes with up to eight named fields.
 
 ### New since 0.5.1
 
@@ -52,4 +62,4 @@ Its automated tests pass on Linux and on a Windows test machine in GitHub's clou
 - The installer is not signed, so Windows shows a warning. The update check stays off until releases are signed.
 - Speech and built-in commands are English only.
 
-See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.2/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
+See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.3/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.

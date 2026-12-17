@@ -336,6 +336,10 @@ LIST_MAX_LINES = 150
 LIST_MAX_CHARS = 6000
 LIST_NAME_CHARS = PROMPT_VALUE_CHARS  # 60
 LIST_KEEP = 5  # lists sent that a number is still looked up in
+# Off until it is measured against a real Live model: every accuracy and speed
+# figure we have was taken with whole lists, and a model that has to apply
+# changes to an earlier list in its head may pick the wrong number.
+LIST_DIFFS = False
 DIFF_MIN_ENTRIES = 12  # small lists are already cheap; real apps (12+ controls) stream diffs
 DIFF_MAX_STREAK = 8    # resend a full list periodically so context compression never drifts
 # Worth acting on or reading. A document is the text area of an editor
@@ -477,7 +481,8 @@ class ScreenList:
         """Return a compact `[Screen changes]` diff when the previous list was
         substantial and few controls changed; otherwise return `full_text`."""
         if (
-            not self.sent
+            not LIST_DIFFS
+            or not self.sent
             or not self._last_lines
             or len(entries) < DIFF_MIN_ENTRIES
             or len(self._last_lines) < DIFF_MIN_ENTRIES

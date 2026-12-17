@@ -474,8 +474,11 @@ def test_only_a_command_word_names_the_request_in_the_report():
     assert "Jev123" not in json.dumps(a.summary()["timings"])
 
 
-def test_screen_list_streams_compact_diff_on_small_change_and_resyncs():
+def test_screen_list_streams_compact_diff_on_small_change_and_resyncs(monkeypatch):
+    from freefall.live import resolve
     from freefall.live.resolve import DIFF_HEADER, DIFF_MAX_STREAK
+
+    monkeypatch.setattr(resolve, "LIST_DIFFS", True)  # off by default until measured with a real model
 
     screen = ScreenList()
     base = [el("button", f"Item {i}", 10, 10 + i * 30) for i in range(20)]
@@ -514,3 +517,9 @@ def test_screen_list_streams_compact_diff_on_small_change_and_resyncs():
     resync_mut = [el("link", "Result 0", 10, 10, value="resync"), *other_page[1:]]
     t_resync, e_resync = screen.build(resync_mut)
     assert screen.format_update(t_resync, e_resync) == t_resync
+
+
+def test_whole_lists_go_out_unless_list_diffs_are_switched_on():
+    from freefall.live import resolve
+
+    assert resolve.LIST_DIFFS is False
