@@ -31,7 +31,8 @@ use windows::Win32::UI::Accessibility::{
     UIA_ExpandCollapsePatternId, UIA_HelpTextPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
     UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId,
     UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId, UIA_SelectionItemPatternId,
-    UIA_TogglePatternId, UIA_ValuePatternId, UIA_WindowIsModalPropertyId,
+    UIA_TogglePatternId, UIA_ValuePatternId, UIA_WindowIsModalPropertyId, UIA_ClassNamePropertyId,
+    UIA_IsDialogPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GW_OWNER, GetForegroundWindow, GetWindow, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETTEXTLENGTH,
@@ -57,6 +58,8 @@ const _: () = {
     assert!(UIA_WindowIsModalPropertyId.0 == property::WINDOW_IS_MODAL);
     assert!(UIA_NativeWindowHandlePropertyId.0 == property::NATIVE_WINDOW_HANDLE);
     assert!(UIA_IsOffscreenPropertyId.0 == property::IS_OFFSCREEN);
+    assert!(UIA_ClassNamePropertyId.0 == property::CLASS_NAME);
+    assert!(UIA_IsDialogPropertyId.0 == uia::IS_DIALOG);
 };
 
 fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
@@ -120,6 +123,10 @@ impl WinAx {
             for id in property::CACHED {
                 cache.AddProperty(UIA_PROPERTY_ID(id)).map_err(err("cache property"))?;
             }
+            for id in property::DIALOG {
+                // An older system refuses IsDialog: the others still tell a dialog.
+                let _ = cache.AddProperty(UIA_PROPERTY_ID(id));
+            }
             cache.SetTreeScope(TreeScope_Subtree).map_err(err("tree scope"))?;
             cache
                 .SetTreeFilter(&uia.ControlViewCondition().map_err(err("control view"))?)
@@ -162,6 +169,13 @@ impl WinAx {
                 is_enabled: e.CachedIsEnabled().map(|b| b.as_bool()).unwrap_or(false),
                 is_password,
                 is_modal,
+                class_name: e.CachedClassName().map(|s| s.to_string()).unwrap_or_default(),
+                // Not cached (an older system) or not a boolean: not a dialog.
+                is_dialog: e
+                    .GetCachedPropertyValue(UIA_IsDialogPropertyId)
+                    .ok()
+                    .and_then(|v| bool::try_from(&v).ok())
+                    .unwrap_or(false),
                 process_id: e.CachedProcessId().unwrap_or(0) as u32,
                 // Screen rect for now; mapped to frame pixels by `tree`.
                 rect,

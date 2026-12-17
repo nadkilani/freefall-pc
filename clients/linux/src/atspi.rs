@@ -89,6 +89,8 @@ pub fn to_ax(a: &Accessible, app: TargetBinding) -> AxNode {
         owner: Some(app),
         rect: a.rect,
         layer: None,
+        // Not read on Linux yet: elements carry no `dialog` text.
+        dialog: false,
         children: if secure {
             Vec::new()
         } else {
