@@ -30,10 +30,20 @@ pub fn init() -> Result<(), String> {
     Ok(())
 }
 
-/// The app instance for `--private NAME`: the process of the topmost visible
-/// window whose executable is NAME.exe.
+/// Restrict the candidate list before resolving the executable name. This
+/// preserves the CLI's frontmost default and all of find_target's exclusions.
 pub fn find_target(name: &str) -> Result<TargetBinding, String> {
-    winlist::find_target(&probe::windows(), name, &probe::image_path)
+    let mut windows = probe::windows();
+    if let Some(expected) = std::env::var_os("FREEFALL_PC_TARGET") {
+        windows.retain(|(_, w)| {
+            let key = format!("{}-{}", w.owner.pid, w.owner.start_time);
+            w.on_screen && expected == std::ffi::OsStr::new(&key)
+        });
+        if windows.is_empty() {
+            return Err("The selected app closed, changed or is hidden. Restore it or choose a running app.".into());
+        }
+    }
+    winlist::find_target(&windows, name, &probe::image_path)
 }
 
 /// Capture, UI Automation, input and the process probe. `target` is the

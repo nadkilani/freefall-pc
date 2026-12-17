@@ -22,6 +22,8 @@ if ($Fixture) {
     if($LASTEXITCODE){throw 'Action review test failed'}
     & $runtime -I -B -u pc/review_test.py --confirm
     if($LASTEXITCODE){throw 'Confirm review test failed'}
+    & $runtime -I -B -u pc/scope_test.py
+    if($LASTEXITCODE){throw 'Same-name process selection failed'}
     & $runtime -I -B -u pc/qa_test.py
     if($LASTEXITCODE){throw 'Planner safety regression'}
 }
