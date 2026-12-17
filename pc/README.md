@@ -42,6 +42,8 @@ Settings, **Check setup**, checks what a task needs before anything is shared: t
 
 **Test model connection** sends one short text message to the model you chose, with no screenshot, and only when you click it. A hosted model may count a few tokens. The key never appears in its answer.
 
+New Google Gemini profiles start with `gemini-3.5-flash`. If your saved `gemini-2.5-flash` returns a model error, open **Choose a model**, select `gemini-3.5-flash`, then use **Test model connection** before saving. Jump Master keeps your existing selection until you change it. The direct Gemini setting is separate from OpenRouter and Live voice.
+
 An app that runs as administrator is marked "administrator" in the app list. Jump Master refuses a Background task in it, because Windows blocks its clicks and typing there and Esc twice may not be heard. Dry run and Guide still work.
 
 ## Notes for one app
