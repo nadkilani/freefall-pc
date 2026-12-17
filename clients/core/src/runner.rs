@@ -275,6 +275,22 @@ pub fn log_lines(prefix: &str, log: impl IntoIterator<Item = String>) -> Vec<Str
         .collect()
 }
 
+fn frame_interval(interval: Duration, refresh_due: bool) -> Duration {
+    if refresh_due {
+        interval.min(Duration::from_millis(250))
+    } else {
+        interval
+    }
+}
+
+// Wake for the next scheduled frame even when the socket is quiet. Still give
+// queued stop/completion messages priority when the frame is already due.
+fn poll_timeout(remaining: Duration, since_frame: Duration, due: Duration) -> Duration {
+    remaining
+        .min(Duration::from_millis(100))
+        .min(due.saturating_sub(since_frame).max(Duration::from_millis(1)))
+}
+
 /// Answer the brain until the task ends. `Ok` when it is done or the user
 /// pressed Esc twice (their own stop, reported as a line); an error when the
 /// brain stopped it or `budget` ran out. Polls take the remaining budget, so a
@@ -288,7 +304,8 @@ fn wait_for_task<T: Transport>(
     let mut idle = 0;
     let mut interval = c.refresh_interval(&mut idle);
     loop {
-        let remaining = budget.saturating_sub(elapsed());
+        let now = elapsed();
+        let remaining = budget.saturating_sub(now);
         if remaining.is_zero() {
             break;
         }
@@ -296,7 +313,12 @@ fn wait_for_task<T: Transport>(
         if c.stopped() {
             return Ok(());
         }
-        let event = c.pump(remaining.min(Duration::from_millis(100)))?;
+        let timeout = poll_timeout(
+            remaining,
+            now.saturating_sub(last_frame),
+            frame_interval(interval, c.refresh_due),
+        );
+        let event = c.pump(timeout)?;
         if c.stopped() {
             return Ok(()); // Esc twice while a batch ran
         }
@@ -312,7 +334,8 @@ fn wait_for_task<T: Transport>(
         if now >= budget {
             break;
         }
-        let due = if c.refresh_due { interval.min(Duration::from_millis(250)) } else { interval };
+        // Handling an action during pump can bring the deadline forward.
+        let due = frame_interval(interval, c.refresh_due);
         if now.saturating_sub(last_frame) >= due {
             c.refresh_due = false;
             interval = if c.capture_once()? {
@@ -353,6 +376,20 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn polls_respect_frame_deadlines_and_the_task_budget() {
+        let ms = Duration::from_millis;
+        let idle = frame_interval(ms(1500), false);
+        let active = frame_interval(ms(1500), true);
+        assert_eq!(idle, ms(1500));
+        assert_eq!(active, ms(250));
+        assert_eq!(poll_timeout(ms(500), ms(211), active), ms(39));
+        assert_eq!(poll_timeout(ms(500), ms(211), idle), ms(100));
+        assert_eq!(poll_timeout(ms(500), ms(1497), idle), ms(3));
+        assert_eq!(poll_timeout(ms(500), ms(251), active), ms(1));
+        assert_eq!(poll_timeout(ms(8), ms(211), active), ms(8));
     }
 
     #[test]
