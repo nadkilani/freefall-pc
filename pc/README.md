@@ -115,7 +115,7 @@ Choose Local commands, save, and pick one running app. This mode requires no mod
 
 This feature is available in builds that include **JumpMasterPractice.exe**. The published 0.4.0 preview only has the scripted demo.
 
-Choose **Local commands** in Settings, save and click **Open practice window** on the home screen with an empty draft. Jump Master selects the sample process, switches to Guide and fills in the first request. You still choose when to run it. Keep the sample visible beside Jump Master.
+In the offline demo, leave the draft empty and choose **Try real controls**. Confirm to save Local commands and Guide as your defaults. You can change them in Settings. If you already use Local commands, choose **Open practice window**. Jump Master selects the sample process and fills in the first request. You still choose when to run it. Keep the sample visible beside Jump Master.
 
 | Try this in Jump Master | What to look for |
 |---|---|

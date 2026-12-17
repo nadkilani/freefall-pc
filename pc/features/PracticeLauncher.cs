@@ -7,7 +7,7 @@ using Path = System.IO.Path;
 
 // The practice window (pull request 59): JumpMasterPractice.exe (pc/Practice.cs and
 // pc/Practice.xaml) is a separate sample app that only counts stars. In Local commands
-// the home screen's fact line has "Open practice window": it starts the sample, shares
+// the home screen's fact line has "Open practice window": it starts the sample, selects
 // it, picks Guide and puts "Show me Add star" in the task field. Nothing starts on its
 // own, and a draft the person typed is never replaced. pc/practice_test.py drives the
 // sample with Local commands; `JumpMaster.exe --check --practice-test` drives this
@@ -20,7 +20,7 @@ partial class Desktop {
 
     void Init_PracticeLauncher(){
         practiceButton=Ui.Plain("Open practice window","Try Local commands on a sample window. No task starts on its own.",
-            async delegate{await OpenPractice();});
+            async delegate{await PreparePractice(ConfirmLocalPractice);});
         DockPanel.SetDock(practiceButton,Dock.Right);
         Options.Children.Add(practiceButton);
         ShowPracticeButton();
@@ -31,12 +31,43 @@ partial class Desktop {
             if(p!=null)try{if(!p.HasExited)p.CloseMainWindow();p.Dispose();}catch(InvalidOperationException){}
         };
     }
-    // Only in Local commands: the sample needs no key, and no model sees it.
+    // The demo can offer a switch. Never offer a network provider the sample.
     void ShowPracticeButton(){
-        if(practiceButton!=null)practiceButton.Visibility=Show(cfg.Vendor==7);
+        if(practiceButton==null)return;
+        practiceButton.Visibility=Show(Demo || cfg.Vendor==7);
+        string label=Demo?"Try real controls":"Open practice window";
+        practiceButton.Content=label;
+        System.Windows.Automation.AutomationProperties.SetName(practiceButton,label);
+    }
+    bool ConfirmLocalPractice(){
+        return MessageBox.Show(win,
+            "Switch to Local commands and open a sample window?\n\n"+
+            "Jump Master will save Local commands and Guide as your defaults. No key or network is needed. "+
+            "The sample counts stars. You decide when to run the task.",
+            "Try real controls",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+    }
+    async Task PreparePractice(Func<bool> consent){
+        if(PracticeBusy() || !Home.IsVisible)return;
+        if(Demo){
+            if(!String.IsNullOrWhiteSpace(Prompt.Text)){
+                Add("Practice","Finish or clear the current draft before opening a practice window.");
+                return;
+            }
+            if(!consent() || !Demo || PracticeBusy() || !Home.IsVisible ||
+               !String.IsNullOrWhiteSpace(Prompt.Text))return;
+            cfg.Vendor=7;cfg.Mode=1;cfg.ScopeIdentity="";
+            Back();
+            SaveProfile();
+            WarmSoon();
+        }
+        await OpenPractice();
+    }
+    bool PracticeBusy(){
+        return openingPractice || closing || workspaceOpen || Busy || live || livePending ||
+            recording || paused || reviewing || speech!=null;
     }
     bool PracticeBlocked(){
-        return openingPractice || Busy || live || paused || reviewing || speech!=null || cfg.Vendor!=7;
+        return PracticeBusy() || cfg.Vendor!=7;
     }
     async Task OpenPractice(){
         if(PracticeBlocked())return;
@@ -83,7 +114,16 @@ partial class Desktop {
         int savedVendor=cfg.Vendor;
         try{
             cfg.Vendor=0;Back();
-            if(practiceButton.Visibility==Visibility.Visible)throw new Exception("The practice button shows outside Local commands");
+            if(practiceButton.Visibility!=Visibility.Visible)throw new Exception("Practice missing in the demo");
+            bool asked=false;
+            await PreparePractice(delegate{asked=true;return false;});
+            if(!asked || !Demo || practiceWindow!=null)throw new Exception("Practice ignored a decline");
+            Prompt.Text="My draft";
+            await PreparePractice(delegate{throw new Exception("Prompted with a draft");});
+            if(!Demo || Prompt.Text!="My draft")throw new Exception("Practice replaced the draft");
+            Prompt.Clear();
+            cfg.Vendor=3;Back();
+            if(practiceButton.Visibility==Visibility.Visible)throw new Exception("Practice appeared for a hosted service");
             cfg.Vendor=7;Back();
             if(practiceButton.Visibility!=Visibility.Visible)throw new Exception("The practice button is missing in Local commands");
             Prompt.Text="Keep my draft";
@@ -97,8 +137,7 @@ partial class Desktop {
     // sample beside the app, and a second copy of it that must never be chosen.
     async Task CheckPractice(){
         cfg.Vendor=0;Back();
-        if(practiceButton.Visibility==Visibility.Visible)throw new Exception("Practice must start in Local commands only.");
-        cfg.Vendor=7;Back();
+        if(practiceButton.Visibility!=Visibility.Visible)throw new Exception("Practice is missing in the demo");
         practiceOnly=true;
         try{
             Prompt.Text="Keep my draft";
@@ -108,8 +147,8 @@ partial class Desktop {
             using(var other=Process.Start(Path.Combine(Root,PracticeExe))){
                 try{
                     if(!other.WaitForInputIdle(5000))throw new Exception("Second sample did not open.");
-                    await OpenPractice();
-                    if(practiceWindow==null || Scope.SelectedIndex<1 || mode!=1 || Prompt.Text!="Show me Add star" ||
+                    await PreparePractice(delegate{return true;});
+                    if(cfg.Vendor!=7 || practiceWindow==null || Scope.SelectedIndex<1 || mode!=1 || Prompt.Text!="Show me Add star" ||
                        !identities[Scope.SelectedIndex].StartsWith(practiceWindow.Id+"-") || Busy)
                         throw new Exception("Wrong practice target, task or mode.");
                     Snapshot("practice-launcher");
