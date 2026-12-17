@@ -409,7 +409,7 @@ partial class Desktop {
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8 };
     }
     async Task Run(bool resume=false){
-        if(workspaceOpen)return;
+        if(WorkspaceHoldsRun(resume))return;
         if(paused && !resume)return;
         bool inSession=live;
         // A Live session (features/Live.cs) is a run with no task text.

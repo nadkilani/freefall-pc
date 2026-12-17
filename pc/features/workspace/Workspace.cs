@@ -1,9 +1,11 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 
 partial class Desktop {
     void Init_Workspace(){
@@ -22,7 +24,9 @@ partial class Desktop {
         };
         Ui.Role(WorkspaceButton,Ui.RolePlain);
         WorkspaceButton.Click+=delegate{
-            if(workspaceOpen || Busy || live || reviewing || paused){Add("Issue","Finish the current task before opening the workspace.");return;}
+            if(workspaceOpen || Busy || live || liveOn || livePending || recording || speech!=null || reviewing || paused){
+                Add("Issue","Finish the current task before opening the workspace.");return;
+            }
             try{
                 workspaceOpen=true;
                 using(var book=new Notebook(Folder)){
@@ -32,11 +36,36 @@ partial class Desktop {
                     room.ShowDialog();
                 }
             }catch(Exception){Add("Issue","Could not open the workspace. Close other copies and check the data folder.");}
-            finally{workspaceOpen=false;}
+            finally{
+                workspaceOpen=false;
+                var next=afterWorkspace;afterWorkspace=null;
+                if(next!=null)win.Dispatcher.BeginInvoke(next);
+            }
         };
     }
 
     bool workspaceOpen;
+    // A start (Live, a task, the companion) while the workspace is open closes the
+    // workspace first, with its usual question about unsaved edits, then starts.
+    Action afterWorkspace;
+    bool WorkspaceHolds(Action start){
+        if(!workspaceOpen)return false;
+        foreach(Window w in win.OwnedWindows){
+            var room=w as Workspace;
+            if(room!=null)room.Leave(start);
+        }
+        return true;
+    }
+    bool WorkspaceHoldsRun(bool resume){
+        if(!workspaceOpen)return false;
+        // An MCP client is answered at once; its task is not kept for later.
+        if(mcpTaskId>0){lastError="Jump Master has the workspace open. Ask again when it is closed.";return true;}
+        if(liveStarting)return WorkspaceHolds(StartOrEndLive);
+        return WorkspaceHolds(async delegate{
+            try{await Run(resume);}catch(Exception e){Add("Issue",e.Message);}
+        });
+    }
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
     sealed partial class Workspace : Window {
         readonly Desktop host;
         readonly Notebook book;
@@ -113,6 +142,27 @@ partial class Desktop {
             var b=Ui.Secondary(label,label,action);b.Margin=Theme.After;actions.Children.Add(b);
         }
         void Tell(string text){status.Text=text;}
+        bool leaving;
+        public void Leave(Action start){
+            if(leaving){host.afterWorkspace+=start;return;}
+            Window top=this;
+            while(top.OwnedWindows.Count>0)top=top.OwnedWindows[top.OwnedWindows.Count-1];
+            top.Activate();
+            // An open question or sheet needs its answer first.
+            if(!IsWindowEnabled(new WindowInteropHelper(top).Handle))return;
+            if(top!=this){
+                MessageBox.Show(top,"Finish or close this window first, then close the workspace to start.",Title);
+                return;
+            }
+            leaving=true;host.afterWorkspace=start;
+            Dispatcher.BeginInvoke(new Action(delegate{
+                try{Close();}finally{leaving=false;}
+                if(IsVisible){
+                    host.afterWorkspace=null;
+                    Tell("The workspace is still open. Save or close it to start.");
+                }
+            }));
+        }
         void SampleBrief(){
             Draft("Monday briefing","# Launch plan\r\nAction due tomorrow. Maya will review the budget.\r\n"+
                 "Risk. Venue approval is pending.\r\n\r\n# Budget\r\n120 + 80 = 210\r\n"+
