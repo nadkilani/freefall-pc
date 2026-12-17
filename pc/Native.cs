@@ -36,7 +36,7 @@ partial class Desktop {
             if(!paused){pausedKeys.Stop();return;}
             bool down=GetAsyncKeyState(27)<0;
             if(down && !escDown){
-                if((DateTime.UtcNow-lastEsc).TotalMilliseconds<650)Stop();
+                if((DateTime.UtcNow-lastEsc).TotalMilliseconds<=1000)Stop();
                 lastEsc=DateTime.UtcNow;
             }
             escDown=down;
@@ -68,6 +68,8 @@ partial class Desktop {
         string open=RegisterOpen();   // pc/features/Shortcuts.cs
         Hotkey.Text=talk;
         OpenBar.ToolTip=open==""?"Open the companion":"Open the companion ("+open+")";
+        // The tray menu shows it too (pc/features/Shortcuts.cs, trayOpenItem).
+        if(trayOpenItem!=null)trayOpenItem.ShortcutKeyDisplayString=open;
         summon=open;
         if(hideBar!=null)hideBar.ToolTip=open==""?"Hide the companion":"Hide the companion ("+open+" opens it again)";
     }

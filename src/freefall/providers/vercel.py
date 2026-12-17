@@ -139,6 +139,8 @@ class VercelProvider(OpenAICompatibleProvider):
                 wrote = True
                 yield "\n" + tool_call_line(call["name"], call["arguments"], tools) + "\n"
         self.timing.mark_done()
+        if cut_off:
+            self.timing.truncated = True
         if cut_off and wrote:  # an empty reply stays "no text"
             raise ReplyCutOff("vercel reply cut off at the token limit (finish_reason length)")
 

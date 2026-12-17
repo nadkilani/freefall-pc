@@ -140,6 +140,15 @@ fn refusal_hint(events: &[plan::PlannedEvent]) -> Option<&'static str> {
     }
 }
 
+/// The contiguous run of identical private observations. Keep only the latest
+/// image, even for a long review. A change and subsequent revert starts a new run.
+struct StableView {
+    first: u32,
+    mapping: Mapping,
+    table: u32,
+    jpeg: Vec<u8>,
+}
+
 pub struct Client<T: Transport> {
     pub cfg: ClientConfig,
     t: T,
@@ -152,7 +161,9 @@ pub struct Client<T: Transport> {
     /// Captures in a row the OS failed; a frame sent resets it.
     capture_failures: u32,
     pub(crate) refresh_due: bool,
-    observations: VecDeque<(u32, Vec<u8>, u32)>,
+    stable: Option<StableView>,
+    /// The size of the last frame of the shared app, for the capture caps.
+    last_frame_bytes: u64,
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
     last_table: Option<(Vec<AxElement>, [u32; 2])>,
@@ -219,7 +230,8 @@ impl<T: Transport> Client<T> {
             frames: VecDeque::new(),
             capture_failures: 0,
             refresh_due: false,
-            observations: VecDeque::new(),
+            stable: None,
+            last_frame_bytes: 0,
             guard,
             tables: VecDeque::new(),
             last_table: None,
@@ -362,6 +374,7 @@ impl<T: Transport> Client<T> {
         let (plan, secure) = match self.frame_plan(bounds, &windows) {
             Planned::Plan(plan, secure) => (plan, secure),
             Planned::Refused(why) => {
+                self.stable = None;
                 self.log.push(format!("no frame: {why:?}"));
                 return Ok(false);
             }
@@ -389,6 +402,7 @@ impl<T: Transport> Client<T> {
         };
         self.capture_failures = 0;
         if !self.guard.allow(frame.owner, self.b.probe.as_ref()) {
+            self.stable = None;
             self.log
                 .push(format!("capture stopped: {}", self.guard.tripped().unwrap_or("guard")));
             return Ok(false);
@@ -410,6 +424,8 @@ impl<T: Transport> Client<T> {
             };
             self.log
                 .push(format!("frame dropped: the screen changed while it was captured ({what})"));
+            // A change was seen: what was planned or reviewed before it is stale.
+            self.stable = None;
             self.refresh_due = true;
             return Ok(false);
         }
@@ -445,9 +461,18 @@ impl<T: Transport> Client<T> {
         }
         if let Some(target) = self.binding() {
             self.send_table(target, seq, plan.region, size)?;
-            self.observations.push_back((seq, frame.jpeg, self.table_serial));
-            while self.observations.len() > KEEP_FRAMES {
-                self.observations.pop_front();
+            let mapping = Mapping { region: plan.region, frame: size };
+            self.last_frame_bytes = frame.jpeg.len() as u64;
+            let same = self.stable.as_ref().is_some_and(|view| {
+                view.mapping == mapping && view.table == self.table_serial && view.jpeg == frame.jpeg
+            });
+            if !same {
+                self.stable = Some(StableView {
+                    first: seq,
+                    mapping,
+                    table: self.table_serial,
+                    jpeg: frame.jpeg,
+                });
             }
         }
         Ok(true)
@@ -520,6 +545,9 @@ impl<T: Transport> Client<T> {
         if changed {
             self.log.push(why);
         }
+        // Nothing is seen while frames are held: a review or a plan from
+        // before the hold needs a fresh view after it (#50).
+        self.stable = None;
         self.refresh_due = true;
         let since = self.hold.as_ref().map_or(now, |(_, since)| *since);
         if self.hold_reported && changed {
@@ -592,14 +620,14 @@ impl<T: Transport> Client<T> {
         self.geometry_from = self.seq + 1;
         self.tables.clear();
         self.last_table = None;
-        self.observations.clear();
+        self.stable = None;
+        self.last_frame_bytes = 0;
         self.refresh_due = true;
     }
 
     pub(crate) fn refresh_interval(&self, idle: &mut u32) -> Duration {
-        let mut recent = self.observations.iter().rev();
-        let Some((_, image, table)) = recent.next() else { return Duration::from_secs(1); };
-        let same = recent.next().is_some_and(|(_, before, prior)| image == before && prior == table);
+        let Some(view) = &self.stable else { return Duration::from_secs(1); };
+        let same = view.first < self.seq;
         *idle = if same { (*idle + 1).min(4) } else { 0 };
         // No capture queue. At most four scheduled grabs/s and roughly 2 MiB/s.
         let ms = [250, 350, 550, 900, 1500][*idle as usize];
@@ -609,7 +637,7 @@ impl<T: Transport> Client<T> {
     /// The shortest wait before the next scheduled frame, also after an
     /// action asked for a prompt one: the capture caps for the last frame's size.
     pub(crate) fn fastest_refresh(&self) -> Duration {
-        let bytes = self.observations.back().map_or(0, |(_, image, _)| image.len() as u64);
+        let bytes = self.last_frame_bytes;
         MIN_REFRESH.max(Duration::from_millis(bytes * 1000 / MAX_FRAME_BYTES_PER_SEC))
     }
 
@@ -832,6 +860,14 @@ impl<T: Transport> Client<T> {
         }
     }
 
+    /// Where frame `seq` maps pixels: from the frame history, or, once it is
+    /// evicted, from the run of unchanged views it belongs to (#50).
+    fn mapping_for(&self, seq: u32) -> Option<Mapping> {
+        self.frames.iter().find(|(s, _)| *s == seq).map(|(_, m)| *m).or_else(|| {
+            self.stable.as_ref().filter(|view| (view.first..=self.seq).contains(&seq)).map(|view| view.mapping)
+        })
+    }
+
     // Re-read only the private surface. A missing observation, different layout,
     // changed form value or replaced process invalidates a reviewed action.
     fn recheck(&mut self, seq: u32) -> Result<(), String> {
@@ -845,14 +881,16 @@ impl<T: Transport> Client<T> {
         let Planned::Plan(plan, _) = self.frame_plan(bounds, &windows) else {
             return Err("stale_target".into());
         };
-        let (_, mapping) = self.frames.iter().find(|(n, _)| *n == seq).ok_or("stale_target")?;
-        let (_, jpeg, serial) = self.observations.iter().find(|(n, ..)| *n == seq).ok_or("stale_target")?;
-        if mapping.region != plan.region || *serial != self.table_serial {
+        // The frame must belong to the current run of unchanged views (#50):
+        // it outlives the frame history, and a change that reverted ended it.
+        let view = self.stable.as_ref().ok_or("stale_target")?;
+        let mapping = view.mapping;
+        if !(view.first..=self.seq).contains(&seq) || mapping.region != plan.region || view.table != self.table_serial {
             return Err("stale_target".into());
         }
         let fresh = self.b.capture.grab(display, &plan);
         let fresh = fresh.map_err(|why| read_failed(&mut self.log, "grab", why))?;
-        if !self.guard.allow(fresh.owner, self.b.probe.as_ref()) || fresh.jpeg != *jpeg {
+        if !self.guard.allow(fresh.owner, self.b.probe.as_ref()) || fresh.jpeg != view.jpeg {
             return Err("stale_target".into());
         }
         let tree = self.b.ax.tree(target, plan.region, mapping.frame);
@@ -903,16 +941,11 @@ impl<T: Transport> Client<T> {
         if seq < self.geometry_from {
             return Err("stale_target".into());
         }
-        let mapping = self
-            .frames
-            .iter()
-            .find(|(s, _)| *s == seq)
-            .map(|(_, m)| *m)
-            .ok_or("no_frame_mapping")?;
+        let mapping = self.mapping_for(seq).ok_or("no_frame_mapping")?;
         // A reviewed step was rechecked on the screen the person reviewed:
         // its coordinates must mean the same place there.
         if let Some(reviewed) = c.reviewed_seq
-            && self.frames.iter().find(|(s, _)| *s == reviewed).map(|(_, m)| *m) != Some(mapping)
+            && self.mapping_for(reviewed) != Some(mapping)
         {
             return Err("stale_target".into());
         }
@@ -1118,8 +1151,8 @@ impl<T: Transport> Client<T> {
             let display = self.cfg.scope.display();
             let bounds = self.b.capture.display_bounds(display).ok_or("stale_target")?;
             let plan = privacy::plan_capture(&self.cfg.scope, bounds, &self.b.capture.windows()).map_err(|_| "stale_target")?;
-            let planned = self.frames.iter().find(|(seq, _)| Some(*seq) == c.frame_seq).ok_or("stale_target")?;
-            if planned.1.region != plan.region || m.region != plan.region {
+            let planned = c.frame_seq.and_then(|seq| self.mapping_for(seq)).ok_or("stale_target")?;
+            if planned.region != plan.region || m.region != plan.region {
                 return Err("stale_target".into());
             }
         }
@@ -1203,7 +1236,11 @@ impl<T: Transport> Client<T> {
     /// in every mode. Both let go of whatever the agent holds.
     pub fn on_user_event(&mut self, e: UserEvent) -> Result<Decision, String> {
         let interrupts = !matches!(self.cfg.mode, Mode::Background | Mode::Guide);
-        let busy = self.scoped_takeover || (interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty()));
+        // Background hooks deliver Escape from unrelated windows too.
+        // Keep the worker alive to observe the second tap.
+        let escape = matches!(e.kind, safety::UserEventKind::KeyDown { escape: true });
+        let busy = (self.scoped_takeover && !(escape && self.cfg.mode == Mode::Background))
+            || (interrupts && (!self.queue.is_empty() || !self.b.input.held().is_empty()));
         let d = self.arbiter.observe(e, busy);
         let scope = match d {
             Decision::Ignore => return Ok(d),
@@ -1379,6 +1416,89 @@ mod tests {
     use super::*;
 
     #[test]
+    fn review_survives_history_eviction_only_while_unchanged() {
+        let (transport, _peer) = crate::transport::mem_pair();
+        let target = crate::runner::FAKE_TARGET;
+        let (b, h) = crate::fakes::backends(Some(target));
+        let mut cfg = ClientConfig::new("windows");
+        cfg.mode = Mode::Background;
+        cfg.scope = CaptureScope::Private { display: 1, binding: target, name: "Test".into() };
+        let mut c = Client::new(cfg, transport, b);
+        h.tree.borrow_mut().push(privacy::AxNode {
+            role: "button".into(),
+            title: Some("Test".into()),
+            enabled: true,
+            owner: Some(target),
+            rect: [10, 10, 80, 30],
+            ..Default::default()
+        });
+        // Past the frame history (64 here, 16 in 0.4.0): frame 1 is evicted.
+        let n = KEEP_FRAMES as u32 + 24;
+        for _ in 0..n {
+            assert!(c.capture_once().unwrap());
+        }
+        assert!(c.frames.iter().all(|(s, _)| *s != 1));
+        assert!(c.mapping_for(1).is_some());
+        assert!(c.mapping_for(0).is_none() && c.mapping_for(n + 1).is_none());
+        c.recheck(1).unwrap();
+        let saved = h.tree.borrow().clone();
+        assert!(!saved.is_empty());
+        h.tree.borrow_mut().clear();
+        assert!(c.capture_once().unwrap());
+        *h.tree.borrow_mut() = saved;
+        assert!(c.capture_once().unwrap());
+        assert!(c.mapping_for(1).is_none());
+        assert_eq!(c.recheck(1).unwrap_err(), "stale_target");
+        c.recheck(n + 2).unwrap();
+    }
+
+    #[test]
+    fn a_hold_or_a_dropped_frame_ends_the_unchanged_run() {
+        // #50 with #17: while frames are held, or when a frame is dropped
+        // because the screen changed during the grab, nothing was seen, so a
+        // review from before needs a fresh, unchanged view after it.
+        let (transport, _peer) = crate::transport::mem_pair();
+        let target = crate::runner::FAKE_TARGET;
+        let (b, h) = crate::fakes::backends(Some(target));
+        let mut cfg = ClientConfig::new("windows");
+        cfg.mode = Mode::Background;
+        cfg.scope = CaptureScope::Private { display: 1, binding: target, name: "Test".into() };
+        let mut c = Client::new(cfg, transport, b);
+        assert!(c.capture_once().unwrap() && c.capture_once().unwrap());
+        c.recheck(1).unwrap();
+        *h.secure_fail.borrow_mut() = Some("busy".into());
+        assert!(!c.capture_once().unwrap(), "held");
+        *h.secure_fail.borrow_mut() = None;
+        assert_eq!(c.recheck(1).unwrap_err(), "stale_target");
+        assert!(c.capture_once().unwrap());
+        assert_eq!(c.recheck(1).unwrap_err(), "stale_target");
+        c.recheck(3).unwrap();
+        // The password-field read after the grab fails once: dropped.
+        h.secure_next.borrow_mut().extend([Ok(Vec::new()), Err("busy".to_string())]);
+        assert!(!c.capture_once().unwrap(), "dropped");
+        assert_eq!(c.recheck(3).unwrap_err(), "stale_target");
+        assert!(c.capture_once().unwrap());
+        assert_eq!(c.recheck(3).unwrap_err(), "stale_target");
+        c.recheck(4).unwrap();
+    }
+
+    #[test]
+    fn background_escape_needs_two_taps() {
+        let (transport, _peer) = crate::transport::mem_pair();
+        let (b, _) = crate::fakes::backends(Some(crate::runner::FAKE_TARGET));
+        let mut cfg = ClientConfig::new("windows");
+        cfg.mode = Mode::Background;
+        let mut c = Client::new(cfg, transport, b);
+        c.scoped_takeover();
+        let mut esc = UserEvent { kind: safety::UserEventKind::KeyDown { escape: true }, tag: 0, t: 1.0 };
+        assert_eq!(c.on_user_event(esc).unwrap(), Decision::Ignore);
+        assert!(!c.stopped());
+        esc.t = 1.9;
+        assert_eq!(c.on_user_event(esc).unwrap(), Decision::KillAll);
+        assert!(c.stopped());
+    }
+
+    #[test]
     fn scoped_takeover_ends_worker_and_discards_queued_input() {
         let (transport, _peer) = crate::transport::mem_pair();
         let target = crate::runner::FAKE_TARGET;
@@ -1407,6 +1527,7 @@ mod tests {
         cfg.scope = CaptureScope::Private { display: 1, binding: target, name: "Test".into() };
         let mut client = Client::new(cfg, transport, b);
         assert_eq!((MAX_CAPTURES_PER_MINUTE, MAX_FRAME_BYTES_PER_MINUTE), (240, 122_880_000));
+        let m = Mapping { region: [0.0, 0.0, 10.0, 10.0], frame: [10, 10] };
         // A changing screen (never idle) with an action asking for a prompt
         // frame every time: the fastest the runner may go (runner.rs
         // wait_for_task takes the shorter of the two). One simulated minute
@@ -1415,7 +1536,10 @@ mod tests {
             let (mut frames, mut bytes, mut t, mut n) = (0u64, 0u64, Duration::ZERO, 0u32);
             while t < Duration::from_secs(60) {
                 n += 1;
-                client.observations.push_back((n, vec![n as u8; size], n));
+                // A new view every frame: each starts its own run.
+                client.seq = n;
+                client.last_frame_bytes = size as u64;
+                client.stable = Some(StableView { first: n, mapping: m, table: n, jpeg: vec![n as u8; size] });
                 frames += 1;
                 bytes += size as u64;
                 let mut idle = 0;
@@ -1427,11 +1551,12 @@ mod tests {
             assert!(frames <= MAX_CAPTURES_PER_MINUTE, "{size}: {frames} frames");
             // The last frame may start just before the minute ends.
             assert!(bytes <= MAX_FRAME_BYTES_PER_MINUTE + size as u64, "{size}: {bytes} bytes");
-            client.observations.clear();
+            client.stable = None;
         }
         // A screen that stopped changing backs off to one frame every 1.5 s.
-        client.observations.push_back((1, vec![1; 1_000], 1));
-        client.observations.push_back((2, vec![1; 1_000], 1));
+        client.seq = 2;
+        client.last_frame_bytes = 1_000;
+        client.stable = Some(StableView { first: 1, mapping: m, table: 1, jpeg: vec![1; 1_000] });
         let mut idle = 4;
         assert_eq!(client.refresh_interval(&mut idle), Duration::from_millis(1500));
     }

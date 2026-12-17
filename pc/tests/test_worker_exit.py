@@ -1,8 +1,12 @@
 """The worker's exit status is what the desktop app reads to tell a finished
 task from one that ended early (pc/App.cs). On Windows the worker holds a
-kill-on-close job: letting Python's shutdown release it ended the process with
-status 0 after a failed or declined task (seen on the Windows runner with
-pc/review_test.py). worker.leave exits while the job is still held."""
+kill-on-close job: letting Python's shutdown release that handle ended the
+process with status 0 after a failed or declined task (issue 51; seen with
+pc/review_test.py and the bundled runtime). Every holder detaches the handle,
+so Windows closes it only after the process exited with its own status. The
+real job is exercised on Windows by test_policy.JobExit (also run by
+verify.ps1 with the packaged runtime)."""
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -15,28 +19,39 @@ sys.path.insert(0, {pc!r})
 from freefall_pc import worker
 atexit.register(lambda: print("handler ran"))
 sys.stdout.write("not yet flushed")
-worker.leave({code}, {guard})
+import os
+r, w = os.pipe()  # the request line is not JSON: the task fails before it starts
+os.write(w, b"not json\\n")
+os.close(w)
+os.dup2(r, 0)
+worker.main()
 """
 
 
-def run(code, guard):
-    return subprocess.run([sys.executable, "-c", PROGRAM.format(pc=str(PC), code=code, guard=guard)],
+def test_main_exits_with_status_1_after_handlers_and_a_flush():
+    done = subprocess.run([sys.executable, "-c", PROGRAM.format(pc=str(PC))],
                           capture_output=True, text=True, timeout=60)
+    assert done.returncode == 1, done.stderr
+    assert done.stdout.startswith("not yet flushed") and done.stdout.endswith("handler ran\n")
+    assert '"kind": "error"' in done.stdout
 
 
-def test_with_a_job_the_worker_leaves_with_its_status_after_handlers_and_a_flush():
-    for code in (0, 1):
-        done = run(code, "object()")
-        assert done.returncode == code
-        assert done.stdout == "not yet flushedhandler ran\n"
-
-
-def test_without_a_job_the_worker_exits_the_usual_way():
-    done = run(1, "None")
-    assert done.returncode == 1 and done.stdout == "not yet flushedhandler ran\n"
-
-
-def test_main_leaves_through_the_guarded_exit_on_every_path():
+def test_main_detaches_the_job_and_exits_with_the_task_status():
     source = (PC / "freefall_pc" / "worker.py").read_text(encoding="utf-8")
     main = source[source.index("def main():"):]
-    assert "sys.exit(" not in main and main.rstrip().endswith("leave(code, guard)")
+    assert "job_guard().Detach()" in main
+    assert main.rstrip().endswith("sys.exit(code)") and main.count("sys.exit(") == 1
+
+
+def test_every_script_that_takes_the_job_detaches_it():
+    # The fixture, review, scope and planner scripts run in the job too: one
+    # that kept the handle would pass whatever its assertions said.
+    callers = 0
+    for path in sorted(PC.glob("*.py")) + sorted((PC / "freefall_pc").rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        for call in re.finditer(r"job_guard\(\)(\.Detach\(\))?", text):
+            if text[:call.start()].rstrip().endswith("def"):
+                continue
+            callers += 1
+            assert call.group(1), f"{path.name} keeps the job handle"
+    assert callers >= 5

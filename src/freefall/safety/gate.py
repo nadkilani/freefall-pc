@@ -1935,7 +1935,10 @@ class SafetyGate:
                 # than read nothing as "no risk".
                 v = Verdict("confirm", f"no usable risk score: {backend}", None, ms, backend)
             elif score >= self.threshold:
-                v = Verdict("confirm", f"risk {score:.2f} >= {self.threshold}", score, ms, backend)
+                # Asked either way; a floor names the target, which tells the
+                # person more than the score (the local decider also scores
+                # "Confirm" high since issue 52).
+                v = Verdict("confirm", floor or f"risk {score:.2f} >= {self.threshold}", score, ms, backend)
             elif floor:
                 # Floor: the decider's score varies from call to call. Live, the
                 # same press on button "Delete selected" scored 0.93, 0.70 and

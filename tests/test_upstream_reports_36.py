@@ -93,7 +93,8 @@ def run(monkeypatch, *args, **kw):
     "line", ["press #2", "press #3", "click 80 74", "click 30 74", "type #2 \"x\""]
 )
 def test_1573_a_send_or_confirm_button_asks_under_the_local_decider(monkeypatch, line):
-    # The local decider has no word for "Confirm"; the gate's name floor does.
+    # The gate's name floor asks for "Confirm"; since 0.4.1 the local decider's
+    # risk words include it too (issue 52).
     ran, asked, _ = run(monkeypatch, f'{line}\ndone "x"\n')
     assert len(asked) == 1 and line not in ran, (asked, ran)
 

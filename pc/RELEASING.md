@@ -40,7 +40,7 @@ in this build" and offers nothing. That is on purpose.
 2. On the release PC, in PowerShell 7 in the checkout root, with the developer tools in
    pc/README.md installed:
 
-       ./pc/release.ps1 -Version 0.4.0 -UpdateKey D:\keys\freefall-update.pem -Thumbprint <thumbprint>
+       ./pc/release.ps1 -Version 0.4.1 -UpdateKey D:\keys\freefall-update.pem -Thumbprint <thumbprint>
 
    (`FREEFALL_SIGN_THUMBPRINT` may give the thumbprint instead.) It builds, signs the two
    executables before they are packaged, builds the MSI and zip, signs the MSI, checks
@@ -48,7 +48,7 @@ in this build" and offers nothing. That is on purpose.
    valid, timestamped and from this certificate, checks that the copies inside the MSI
    and the zip are the signed ones, then signs `freefall-update.json` with the update key
    and checks it against the keys pinned in `update_keys.json`.
-3. Create the GitHub release `v0.4.0` in nadkilani/freefall-pc (not a draft, not a
+3. Create the GitHub release `v0.4.1` in nadkilani/freefall-pc (not a draft, not a
    prerelease) and upload every file in `dist\release`, unchanged:
    `FreefallPC-Setup-x64.msi`, `FreefallPC-Portable-x64.zip`, `SHA256SUMS.txt`,
    `freefall-update.json`, `freefall-update.json.sig`.

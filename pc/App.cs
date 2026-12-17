@@ -48,7 +48,7 @@ partial class Desktop {
     string Current { get {return Names[cfg.Vendor];} }
 
     [STAThread] static int Main(string[] args) {
-        bool test = args.Contains("--check-live") || args.Contains("--check") || args.Contains("--check-voice");
+        bool test = args.Contains("--check-session") || args.Contains("--check-live") || args.Contains("--check") || args.Contains("--check-voice");
         try {
             if(!test) {
                 bool first;
@@ -64,6 +64,9 @@ partial class Desktop {
             if (test) {
                 d.win.Dispatcher.BeginInvoke(new Action(async delegate {
                     try {
+                        if(args.Contains("--check-session")){
+                            await d.CheckContinuous();app.Shutdown(0);return;
+                        }
                         if(args.Contains("--check-live")){
                             await d.CheckLive();app.Shutdown(0);return;
                         }
@@ -116,6 +119,8 @@ partial class Desktop {
             var profile=json.Deserialize<Profile>(Encoding.UTF8.GetString(data));
             if(profile.Vendor>=0 && profile.Vendor<Vendors.Length && profile.Models.Length>=7 && profile.Keys.Length>=7){
                 Array.Resize(ref profile.Models,Vendors.Length);Array.Resize(ref profile.Keys,Vendors.Length);
+                if(profile.Shortcut<0 || profile.Shortcut>3)profile.Shortcut=0;
+                if(profile.OpenChoice<0 || profile.OpenChoice>=OpenChoices.Length)profile.OpenChoice=0;
                 profile.Models[7]="controls";cfg=profile;
             }
         } catch {MessageBox.Show("Could not read the saved settings, so Freefall starts with the offline demo.","Freefall PC");}
@@ -157,7 +162,8 @@ partial class Desktop {
             tray.DoubleClick+=delegate{Restore();};
             var menu=new Forms.ContextMenuStrip();
             menu.Items.Add("Open Freefall",null,delegate{Restore();});
-            menu.Items.Add("Open companion",null,delegate{Compact();});
+            trayOpenItem=menu.Items.Add("Open companion",null,delegate{Compact();}) as Forms.ToolStripMenuItem;
+            if(trayOpenItem!=null)trayOpenItem.ShortcutKeyDisplayString=summon;
             menu.Items.Add("Stop task",null,delegate{Stop();});
             foreach(var item in trayItems){var click=item.Item2;menu.Items.Add(item.Item1,null,delegate{click();});}
             menu.Items.Add("Exit",null,delegate{win.Close();});

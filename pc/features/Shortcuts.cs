@@ -12,8 +12,10 @@ using System.Windows.Threading;
 // - "Shortcut to open the companion" in Settings: three presets, your own
 //   (recorded from the keys you press) or tray and button only. A shortcut
 //   that would take Esc, Ctrl + Enter, Ctrl + D, the talk shortcut or a common
-//   Windows shortcut is refused with one line saying why. When another program
-//   already owns the chosen one, the home screen says so.
+//   Windows shortcut is refused with one line saying why. A shortcut another
+//   program already owns is refused when you save (the owner's 0.4.1 check),
+//   and if one is taken later the home screen says so. The tray menu shows the
+//   shortcut next to "Open companion".
 // - Esc: twice within 1 second always stops a running task, in the main window
 //   and the companion (the native client's own Esc twice keeps working too).
 //   One Esc in a text field that holds text does not close anything: press it
@@ -36,6 +38,7 @@ partial class Desktop {
     TextBlock openNote;
     uint recordedMods; int recordedKey;
     string openProblem="";   // why the shortcut is not working, for Settings
+    System.Windows.Forms.ToolStripMenuItem trayOpenItem;   // App.cs tray menu; RegisterTalk sets its shortcut text
 
     void Init_Shortcuts(){
         AddSettingsSection("Shortcut to open the companion",210,delegate{
@@ -56,9 +59,16 @@ partial class Desktop {
             p.OpenChoice=openChoice.SelectedIndex;
             if(openChoice.SelectedIndex==3){p.OpenModifiers=(int)recordedMods;p.OpenKey=recordedKey;}
         },delegate{
-            if(openChoice.SelectedIndex!=3)return null;
-            if(recordedKey==0)return "Press the keys for your shortcut to open the companion, or choose another option.";
-            return ShortcutProblem(recordedMods,recordedKey,Shortcut.SelectedIndex);
+            int choice=openChoice.SelectedIndex;
+            if(choice==3){
+                if(recordedKey==0)return "Press the keys for your shortcut to open the companion, or choose another option.";
+                string why=ShortcutProblem(recordedMods,recordedKey,Shortcut.SelectedIndex);
+                if(why!=null)return why;
+                return ShortcutTaken(recordedMods,recordedKey);
+            }
+            if(choice==1)return ShortcutTaken(ModCtrl|ModShift,32);
+            if(choice==2)return ShortcutTaken(ModAlt|ModShift,32);
+            return null;
         });
 
         // Esc runs before the windows' own Esc handling (class handlers run first).
@@ -210,6 +220,18 @@ partial class Desktop {
         return "";
     }
 
+    // A shortcut another program owns right now, before it is saved (issue 24,
+    // from 0.4.1): try it under a spare id and let it go again. The one this app
+    // holds already is not taken. Null when it is free.
+    string ShortcutTaken(uint mods,int vk){
+        string name=ShortcutName(mods,vk);
+        if(testing || name==summon)return null;
+        if(!RegisterHotKey(handle,104,ModNoRepeat|mods,(uint)vk))
+            return "Another program already uses "+name+". Choose another shortcut, or open the companion from the tray.";
+        UnregisterHotKey(handle,104);
+        return null;
+    }
+
     // ---- Esc
     DateTime shortcutEsc=DateTime.MinValue;
     object lastEscWindow;
@@ -282,6 +304,9 @@ partial class Desktop {
             cfg.OpenChoice=3;cfg.OpenModifiers=(int)(ModCtrl|ModShift);cfg.OpenKey='K';
             RegisterTalk();
             if(summon!="Ctrl + Shift + K" || !(OpenBar.ToolTip as string).Contains("Ctrl + Shift + K"))throw new Exception("Your own shortcut was not used: "+summon);
+            cfg.OpenChoice=1;RegisterTalk();
+            if(summon!="Ctrl + Shift + Space")throw new Exception("The chosen preset was not used: "+summon);
+            if(trayOpenItem!=null && trayOpenItem.ShortcutKeyDisplayString!=summon)throw new Exception("The tray menu shows another shortcut");
             cfg.OpenChoice=4;RegisterTalk();
             if(summon!="" || (OpenBar.ToolTip as string)!="Open the companion")throw new Exception("Tray only still has a shortcut: "+summon);
         }finally{cfg.OpenChoice=choice;cfg.OpenModifiers=omods;cfg.OpenKey=okey;RegisterTalk();}
@@ -298,11 +323,14 @@ partial class Desktop {
         NewChat();
         Restore();
 
-        // Esc twice within a second stops a running task, from the main window.
+        // Esc twice within a second stops a running task, from the main window;
+        // one Esc does not (the owner's 0.4.1 self-test, on this Esc handling).
         shortcutEsc=DateTime.MinValue;
         var pending=Run();
         if(!Busy)throw new Exception("The demo did not start");
-        PressEsc(win);PressEsc(win);
+        PressEsc(win);
+        if(cancelled || !Busy)throw new Exception("One Esc stopped the task");
+        PressEsc(win);
         await pending;
         if(!cancelled)throw new Exception("Esc twice did not stop the task");
         Prompt.Clear();

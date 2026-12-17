@@ -2040,6 +2040,16 @@ class Brain:
                 # The provider yielded all it had, then said the model hit its
                 # output limit. The lines that finished have been handled.
                 cut_off = True
+            if not stopped and not cut_off:
+                # A provider that ends the stream normally may still report the
+                # limit: through `timing.truncated`, or only through its token
+                # count. With an unfinished last line, that is a cut too.
+                pt = getattr(self.provider, "timing", None)
+                out = getattr(pt, "output_tokens", None)
+                cut_off = bool(guard.text.strip()) and (
+                    getattr(pt, "truncated", False) is True
+                    or (isinstance(out, int) and out >= self.cfg.max_tokens and bool(parser.buffer.strip()))
+                )
             if not stopped:
                 if guard.missing:
                     # A gap that was never filled: the lines after it never run.

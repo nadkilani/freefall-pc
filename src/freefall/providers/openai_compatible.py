@@ -127,6 +127,8 @@ class OpenAICompatibleProvider:
                 raise ProviderError(f"{self.vendor} error: {redact_provider_text(msg)[:200]}")
             for choice in ev.get("choices") or []:
                 cut_off = cut_off or choice.get("finish_reason") in CUT_OFF_REASONS
+                if cut_off:
+                    self.timing.truncated = True
                 text = (choice.get("delta") or {}).get("content")
                 if text:
                     self.timing.mark_token()
