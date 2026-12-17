@@ -69,8 +69,14 @@ static class Program {
         Expect(lv.Tokens()=="5,900 tokens by the model's count",lv.Tokens());
         lv.Start("l-1",1);lv.End("l-1",10,2);
         Expect(lv.Requests==2 && lv.InputTokens==5010 && lv.Images==41,"a task's request beside the Live session");
+        Expect(lv.LiveEstimate()==null,"no live cost without a reported cost");
+        Expect(lv.Live("l-live",5000,900,40,0.00004m) && lv.LiveEstimate()=="Live estimate under $0.0001 USD","tiny live cost rounds honestly");
+        Expect(lv.Live("l-live",6000,1000,45,0.0125m) && lv.LiveEstimate()=="Live estimate $0.0125 USD","live cost updates to newest total");
+        Expect(!lv.Live("l-live",6000,1000,45,0.0125m),"same live cost changes nothing");
+        Expect(lv.Live("l-live-2",100,20,2,0.0025m) && lv.LiveEstimate()=="Live estimate $0.0150 USD","multiple live sessions sum their costs");
+        Expect(Array.IndexOf(lv.Facts("Gemini live"),"Live estimate $0.0150 USD")>=0,"live estimate appears in Facts");
         lv.Reset(0,0);
-        Expect(lv.Live("l-live",1,1,1) && lv.Requests==1 && lv.InputTokens==1,"a reset forgets the Live totals");
+        Expect(lv.LiveEstimate()==null && lv.Live("l-live",1,1,1) && lv.Requests==1 && lv.InputTokens==1,"a reset forgets the Live totals and cost");
 
         // A request limit: warning before, pause at, nothing past it until the person allows more.
         var r=new UsageMeter(5,0);
