@@ -234,6 +234,16 @@ pub struct UiaElement {
     pub children: Vec<UiaElement>,
 }
 
+/// How long one UI Automation call waits for the target app
+/// (IUIAutomation2 TransactionTimeout; Windows' default is 20 s). A hung
+/// app otherwise holds the session thread, and with it Esc twice and a
+/// takeover, for that long. A call that runs out fails: the tree read gives
+/// an empty table, the password scan holds the frame.
+pub const TRANSACTION_TIMEOUT_MS: u32 = 3_000;
+/// How long connecting to the app's UI Automation provider may take
+/// (IUIAutomation2 ConnectionTimeout).
+pub const CONNECTION_TIMEOUT_MS: u32 = 2_000;
+
 /// Bounds of one read, so a huge app cannot stall the session: it ends once
 /// MAX_NODES elements are kept, or MAX_SEEN were looked at (kept or not).
 pub const MAX_NODES: usize = 3000;
@@ -643,6 +653,15 @@ mod tests {
             control_type,
             name: name.into(),
             ..Default::default()
+        }
+    }
+
+    /// Review_7 (d50bdaa3) and upstream pull request 1782: a hung app holds a
+    /// UI Automation call for seconds, not Windows' default 20 s.
+    #[test]
+    fn ui_automation_calls_wait_seconds_not_twenty() {
+        for ms in [TRANSACTION_TIMEOUT_MS, CONNECTION_TIMEOUT_MS] {
+            assert!((1_000..=5_000).contains(&ms), "{ms} ms");
         }
     }
 

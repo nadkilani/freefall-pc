@@ -24,7 +24,8 @@ use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Variant::{VARIANT, VT_BOOL, VariantClear};
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
+    CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationElement,
+    IUIAutomationExpandCollapsePattern,
     IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
     IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Descendants, TreeScope_Subtree,
     UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
@@ -35,9 +36,10 @@ use windows::Win32::UI::Accessibility::{
     UIA_IsDialogPropertyId,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GW_OWNER, GetForegroundWindow, GetWindow, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETTEXTLENGTH,
+    GW_OWNER, GetForegroundWindow, GetWindow, IsHungAppWindow, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
+    WM_GETTEXTLENGTH,
 };
-use windows::core::BSTR;
+use windows::core::{BSTR, Interface};
 
 use super::probe;
 use crate::background::{self, Msg};
@@ -117,8 +119,16 @@ impl WinAx {
     pub fn new(background: bool) -> Result<WinAx, String> {
         // SAFETY: COM is initialized (MTA) by win::init.
         unsafe {
-            let uia: IUIAutomation =
-                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).map_err(err("CUIAutomation"))?;
+            // CUIAutomation8 gives IUIAutomation2, which takes time limits:
+            // a hung target app holds a call for seconds, not 20 s
+            // (review_7 d50bdaa3, upstream pull request 1782).
+            let uia2: IUIAutomation2 =
+                CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER).map_err(err("CUIAutomation8"))?;
+            uia2.SetConnectionTimeout(uia::CONNECTION_TIMEOUT_MS)
+                .map_err(err("connection time limit"))?;
+            uia2.SetTransactionTimeout(uia::TRANSACTION_TIMEOUT_MS)
+                .map_err(err("transaction time limit"))?;
+            let uia: IUIAutomation = uia2.cast().map_err(err("IUIAutomation"))?;
             let cache = uia.CreateCacheRequest().map_err(err("cache request"))?;
             for id in property::CACHED {
                 cache.AddProperty(UIA_PROPERTY_ID(id)).map_err(err("cache property"))?;
@@ -309,6 +319,12 @@ impl Accessibility for WinAx {
             let (pid, root) = probe::owner_of(probe::hwnd(hwnd));
             if pid != target.pid {
                 continue; // changed owner between the list and the read
+            }
+            // Windows already calls it "not responding": do not wait on it.
+            // The session sends an empty table for this frame.
+            // SAFETY: a plain query on a window handle.
+            if unsafe { IsHungAppWindow(probe::hwnd(root)) }.as_bool() {
+                return Err("uia: the target app is not responding".into());
             }
             // SAFETY: a window of the target, checked just above.
             let root = match unsafe { self.uia.ElementFromHandleBuildCache(probe::hwnd(root), &self.cache) } {
@@ -567,6 +583,11 @@ impl WinAx {
                 .CreatePropertyCondition(UIA_IsPasswordPropertyId, &VARIANT::from(true))
                 .map_err(|_| mask::HOLD_SCAN_FAILED.to_string())?;
             for (root, _) in &key.roots {
+                // A hung window cannot be searched: hold the frame now
+                // rather than after the time limit.
+                if IsHungAppWindow(probe::hwnd(*root)).as_bool() {
+                    return Err(mask::HOLD_SCAN_FAILED.into());
+                }
                 // A window that closed since the list adds nothing; the
                 // session drops the frame when the layout changed meanwhile.
                 let Ok(window) = self.uia.ElementFromHandle(probe::hwnd(*root)) else {
