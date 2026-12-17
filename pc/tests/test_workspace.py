@@ -281,6 +281,26 @@ def test_recipe_exchange_round_trip_rejects_unexpected_operations(tmp_path):
     ""","RecipeFormat.cs")
 
 
+def test_large_recipe_file_joiner_and_literal_placeholder(tmp_path):
+    run_checks(tmp_path, r"""
+        var l=new Notebook.Lesson{Name="Brief"};
+        string before=new string('a',17000), after=new string('b',17000)+"\ud83d\udc69\u200d\ud83d\udcbb";
+        l.Steps.Add(Notebook.Step.Learn(before,after));
+        string path=Path.Combine(folder,"example.txt");
+        RecipeFormat.Write(path,l);
+        Expect(RecipeFormat.Read(path).Rehearse(before,"")==after);
+        bool refused=false;
+        try{RecipeFormat.Write(path,l);}catch(IOException){refused=true;}
+        Expect(refused);
+        var step=Notebook.Step.Learn("{{input}}","Final");
+        Expect(step.Apply("\n{{input}}\n","")=="\nFinal\n");
+        File.WriteAllBytes(path,new byte[524289]);
+        refused=false;
+        try{RecipeFormat.Read(path);}catch(IOException){refused=true;}
+        Expect(refused);
+    ""","RecipeFormat.cs")
+
+
 def test_recall_ranks_late_matches_and_distinguishes_duplicate_names(tmp_path):
     run_checks(tmp_path, r"""
         var a=Path.Combine(folder,"review.txt");

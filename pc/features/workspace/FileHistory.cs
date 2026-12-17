@@ -74,24 +74,27 @@ static class LocalText {
         return String.Format("{0:X8}-{1:X8}-{2:X8}-{3:X8}-{4:X8}",info.Volume,info.IndexHigh,info.IndexLow,
             info.CreatedHigh,info.CreatedLow);
     }
-    public static FileStream Open(string path,bool write){
+    public static void ValidatePath(string path,bool creating){
         if(String.IsNullOrEmpty(path) || path.Length<4 || path[1]!=':' || path[2]!='\\' ||
             path.IndexOf(':',2)>=0 || !String.Equals(Path.GetFullPath(path),path,StringComparison.Ordinal) ||
             !new[]{".txt",".md"}.Contains(Path.GetExtension(path),StringComparer.OrdinalIgnoreCase) ||
             new DriveInfo(Path.GetPathRoot(path)).DriveType!=DriveType.Fixed)throw new IOException();
-        for(string p=path;p!=null;p=Path.GetDirectoryName(p))
+        for(string p=creating?Path.GetDirectoryName(path):path;p!=null;p=Path.GetDirectoryName(p))
             if((File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new IOException();
+    }
+    public static FileStream Open(string path,bool write,int limit=MaxBytes){
+        ValidatePath(path,false);
         var stream=new FileStream(path,FileMode.Open,write?FileAccess.ReadWrite:FileAccess.Read,
             write?FileShare.None:FileShare.Read);
         try{
             Identity(stream,path);
-            if(stream.Length>MaxBytes || !stream.CanSeek)throw new IOException();
+            if(stream.Length>limit || !stream.CanSeek)throw new IOException();
             return stream;
         }catch{stream.Dispose();throw;}
     }
-    public static byte[] Bytes(FileStream file){
+    public static byte[] Bytes(FileStream file,int limit=MaxBytes){
         file.Position=0;
-        if(file.Length>MaxBytes)throw new IOException();
+        if(file.Length>limit)throw new IOException();
         var data=new byte[(int)file.Length];
         int offset=0;
         while(offset<data.Length){

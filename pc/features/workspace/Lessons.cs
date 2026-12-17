@@ -36,7 +36,7 @@ sealed partial class Notebook {
             string replacement=After.Replace("{{input}}",value);
             if(Before==null)return replacement+text;
             if(!WholeLine && Before=="")return text+replacement;
-            string target=Before.Replace("{{input}}",value);
+            string target=String.IsNullOrWhiteSpace(value)?Before:Before.Replace("{{input}}",value);
             int match=Locate(text,target);
             if(target!=Before){
                 int literal=Locate(text,Before);
