@@ -68,6 +68,7 @@ def test_every_shape_parses_to_a_canonical_line():
         "erase 0 0 10 10": ("erase", {"x": 0, "y": 0, "w": 10, "h": 10}),
         'answer "## Steps\\n1. Open\\n2. Click"': ("answer", {"text": "## Steps\n1. Open\n2. Click"}),
         "answer the search is at the top": ("answer", {"text": "the search is at the top"}),
+        "answer see C:\\temp\\new file": ("answer", {"text": "see C:\\temp\\new file"}),
         "ink box 1 1 5 5": ("box", {"x": 1, "y": 1, "w": 5, "h": 5}),
     }
     for line, (verb, args) in cases.items():
@@ -208,6 +209,16 @@ def test_answer_and_card_links_become_plain_text():
     assert "](" not in a.raw and "<https" not in a.raw
     assert cmd('card 5 5 "See [here](javascript:alert(1)"').args["text"] == "See here"
     assert draw.strip_links("no [link] here (ok)") == "no [link] here (ok)"
+
+
+def test_answer_and_card_reject_links_that_leave_only_blank_text():
+    # "[](https://example.org)" strips to nothing: the blank check must see
+    # the link-free text.
+    assert isinstance(parse_line('answer "[](https://example.org)"'), Rejected)
+    assert isinstance(parse_line('card 5 5 "[](https://example.org) "'), Rejected)
+    a = parse_line('answer "[doc](https://example.org)"')
+    assert isinstance(a, Command) and a.args["text"] == "doc"
+    assert parse_line(a.raw).args == a.args
 
 
 def test_drawn_words_never_ask_for_a_secret():

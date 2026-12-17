@@ -81,6 +81,28 @@ def test_element_lines_parse_against_the_table():
     assert parse_line("- press #2", elements=t).verb == parse_line("`press #2`", elements=t).verb == "el_press"
 
 
+@pytest.mark.parametrize("line", [r'type #1 "say \"hi\"', r'type #1 "end\\\"', r"write #1: 'it's done\'"])
+@pytest.mark.parametrize("ending", ["", "\n", "\r\n"])
+def test_element_type_rejects_an_escaped_closing_quote(line, ending):
+    parser = LineParser(elements=table(FIELD))
+    for char in line:
+        assert parser.feed(char) == []
+    result = parser.feed(ending) if ending else parser.flush()
+    assert result == [Rejected(line, "unterminated quoted string")]
+    [retry] = parser.feed('type #1 "fixed"\n')
+    assert retry.index == 1 and retry.verb == "el_type" and retry.args["text"] == "fixed"
+
+
+def test_element_type_can_end_with_a_literal_quote_or_backslash():
+    parser = LineParser(elements=table(FIELD))
+    assert parser.feed(r'type #1 "say \"hi\"') == []
+    quoted, path = parser.feed('"\n' + r'type #1 "C:\\Temp\\"' + "\n")
+    assert quoted.args["text"] == 'say "hi"'
+    assert path.args["text"] == "C:\\Temp\\"
+    # Text after the closing quote is not a cut-off line.
+    assert parse_line('type #1 "hi";', elements=table(FIELD)).reason == 'type #N needs quoted text: type #N "text"'
+
+
 def test_element_lines_are_rejected_without_a_usable_table():
     t = table(FIELD, dict(SEARCH, enabled=False))
     for line, why in [
@@ -99,6 +121,17 @@ def test_element_lines_are_rejected_without_a_usable_table():
     # Pixel lines are unchanged.
     assert parse_line("press return", elements=t).verb == "press"
     assert parse_line('type "#1 hello"', elements=t).args["text"] == "#1 hello"
+
+
+def test_press_with_a_bare_element_id_names_the_element_line():
+    t = table(FIELD, dict(SEARCH, n=35))
+    p = parse_line("press 35", elements=t)
+    assert isinstance(p, Rejected) and p.reason == "unknown key in '35'; to press element #35 write press #35"
+    # No such id, no table, more than the id, or non-ASCII digits: the reason is unchanged.
+    for line, els in [("press 36", t), ("press 35", None), ("press 35 left", t), ("press \u0663\u0665", t)]:
+        p = parse_line(line, elements=els)
+        assert isinstance(p, Rejected) and p.reason == f"unknown key in {line[6:]!r}", line
+    assert parse_line("press 1", elements=t).args["keys"] == ["1"]  # a digit is still a key
 
 
 def test_line_parser_threads_the_table_in_grid_space():

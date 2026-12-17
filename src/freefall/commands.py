@@ -29,7 +29,9 @@ parser has the element table the model was shown (`elements=`); the id must
 be in it. They carry no coordinates: the client acts on the element itself. The parser is lenient with what models
 actually write: bullets, numbering, backticks, code fences, commas between
 numbers, `click(10, 20)` and smart quotes are accepted. Prose lines that do
-not start with a verb are ignored (kept in `LineParser.prose`).
+not start with a verb are ignored (kept in `LineParser.prose`). A reasoning
+model's inline thinking (`<think>` to `</think>`) is skipped whole: the lines
+written inside it never run.
 """
 
 from __future__ import annotations
@@ -220,8 +222,30 @@ class Rejected:
 Parsed = Union[Command, Rejected]
 
 _PREFIX = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?")
+# A key line whose key is still missing: "press", "press cmd+" (not "press cmd++").
+_KEY_MISSING = re.compile(r"^(?:press|key|hotkey|keypress|hold|release)(?:\s+(?:[^+]+\+)+)?$", re.I)
 _NUM = r"-?\d+(?:\.\d+)?"
 _SMART = str.maketrans({"“": '"', "”": '"', "„": '"', "‘": "'", "’": "'"})
+_MARKS = "\"'“”„‘’"
+
+
+def quote_mark(ch: str) -> str | None:
+    """The straight quote a quote mark stands for (`“` -> `"`), or None."""
+    return ch.translate(_SMART) if len(ch) == 1 and ch in _MARKS else None
+
+
+def wrapped(text: str, *, escapes: bool = True) -> str | None:
+    """The text between the quote marks when `text` is one quoted string: a
+    quote mark first and one of the same kind last (`"..."`, `“...”`,
+    `‘...’`), else None. With `escapes`, a closing mark after an odd run of
+    backslashes is part of the text (`"say \\"hi\\"`), so the string is not
+    closed. Escapes are not read here (`_unquote` reads them)."""
+    s = text.strip()
+    if len(s) < 2 or quote_mark(s[0]) is None or quote_mark(s[-1]) != quote_mark(s[0]):
+        return None
+    if escapes and (len(s) - 1 - len(s[:-1].rstrip("\\"))) % 2:
+        return None
+    return s[1:-1]
 
 
 def _unquote(text: str) -> str:
@@ -260,11 +284,73 @@ def _unterminated_quote(text: str) -> bool:
 
 def _clean(line: str) -> str:
     s = line.translate(_SMART).strip()
-    s = _PREFIX.sub("", s, count=1)
-    s = s.rstrip("`").strip()
+    unprefixed = _PREFIX.sub("", s, count=1)
+    opened = s[: len(s) - len(unprefixed)].count("`")
+    s = unprefixed.rstrip("`")
+    closed = len(unprefixed) - len(s)
+    s = s.strip()
+    if closed > opened and _KEY_MISSING.match(s):
+        # The backtick is the key itself (ctrl+` opens the terminal in VS
+        # Code, cmd+` switches windows on macOS), not the end of inline code.
+        s += "`" if s.endswith("+") else " `"
     # click(10, 20) / click 10,20 -> click 10 20
     s = re.sub(r"^([A-Za-z_]+)\((.*)\)\s*;?$", r"\1 \2", s)
     return s
+
+
+def _strip_notes(text: str) -> str:
+    """Remove balanced [bracket] and (parenthesis) notes, respecting nested
+    brackets and quotes (an element name may itself contain parentheses)."""
+    out: list[str] = []
+    stack: list[str] = []
+    quote: str | None = None
+    escaped = False
+    for ch in text:
+        if quote is not None:
+            if not stack:
+                out.append(ch)
+            if quote == '"' and escaped:
+                escaped = False
+            elif quote == '"' and ch == "\\":
+                escaped = True
+            elif ch == quote:
+                quote = None
+            continue
+        if stack:
+            if ch in "\"'":
+                quote = ch
+            elif ch in "([":
+                stack.append(ch)
+            elif ch == ")" and stack[-1] == "(":
+                stack.pop()
+            elif ch == "]" and stack[-1] == "[":
+                stack.pop()
+            continue
+        if ch in "\"'":
+            quote = ch
+            out.append(ch)
+        elif ch in "([":
+            stack.append(ch)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _trailing_command(tokens: list[str]) -> bool:
+    """True when tokens after a verb's own arguments include another command
+    word ("scroll 10 20 0 -5 click 30 40"), so the line is rejected instead of
+    silently dropping the tail. Balanced bracket/parenthesis notes the brain
+    appends ("[release where pressed]", "(button \"Delete selected\")") are
+    not commands and keep parsing.
+    """
+    if not tokens:
+        return False
+    text = _strip_notes(" ".join(tokens))
+    # "press enter key": the word key names the key, it is no second command.
+    return any(
+        word[:1].isalpha() and word.lower() != "key" and VERB_ALIASES.get(word.lower(), word.lower()) in VERBS
+        for word in text.split()
+    )
 
 
 def _nums(tokens: list[str], n: int) -> list[int] | None:
@@ -327,7 +413,10 @@ def _element_line(verb: str, verb_raw: str, verb_word: str, rest: str, raw: str,
     else:
         if tail.startswith(":"):
             tail = tail[1:].strip()
-        if not (len(tail) >= 2 and tail[0] in "\"'" and tail[-1] == tail[0]):
+        if wrapped(tail) is None:
+            # Cut off, or the last quote is escaped (`"say \\"hi\\"`): not closed.
+            if _unterminated_quote(tail) or (len(tail) >= 2 and tail[0] in "\"'" and tail[-1] == tail[0]):
+                return bad("unterminated quoted string")
             return bad('type #N needs quoted text: type #N "text"')
         text = _unquote(tail)
         if not text:
@@ -444,6 +533,8 @@ def parse_line(
             return bad(f"{verb} needs X Y") if tokens and re.match(_NUM, tokens[0]) else None
         if not in_bounds(*xy):
             return bad(f"point {xy[0]},{xy[1]} outside screenshot")
+        if _trailing_command(tokens[2:]):
+            return bad(f"{verb} takes X Y and nothing after it: send one command per line")
         return Command(verb, {"x": xy[0], "y": xy[1]}, raw, index)
 
     if verb == "click":
@@ -472,6 +563,8 @@ def parse_line(
             return bad("drag needs X1 Y1 X2 Y2")
         if not (in_bounds(v[0], v[1]) and in_bounds(v[2], v[3])):
             return bad("drag point outside screenshot")
+        if _trailing_command(tokens[4:]):
+            return bad("drag takes X1 Y1 X2 Y2 and nothing after it: send one command per line")
         return Command("drag", {"x1": v[0], "y1": v[1], "x2": v[2], "y2": v[3]}, raw, index)
 
     if verb == "scroll":
@@ -480,6 +573,8 @@ def parse_line(
             return bad("scroll needs X Y DX DY")
         if not in_bounds(v[0], v[1]):
             return bad("scroll point outside screenshot")
+        if _trailing_command(tokens[4:]):
+            return bad("scroll takes X Y DX DY and nothing after it: send one command per line")
         return Command("scroll", {"x": v[0], "y": v[1], "dx": v[2], "dy": v[3]}, raw, index)
 
     if verb == "inspect":
@@ -488,6 +583,8 @@ def parse_line(
             return bad("inspect needs X Y W H")
         if v[2] <= 0 or v[3] <= 0:
             return bad("inspect needs positive W H")
+        if _trailing_command(tokens[4:]):
+            return bad("inspect takes X Y W H and nothing after it: send one command per line")
         return Command("inspect", {"x": v[0], "y": v[1], "w": v[2], "h": v[3]}, raw, index)
 
     if verb == "copy":
@@ -498,13 +595,22 @@ def parse_line(
             return bad(f"copy needs W and H of at least {MIN_COPY_PX}")
         if not in_bounds(v[0], v[1]):
             return bad("copy region starts outside screenshot")
+        if _trailing_command(tokens[4:]):
+            return bad("copy takes X Y W H and nothing after it: send one command per line")
         return Command("copy", {"x": v[0], "y": v[1], "w": v[2], "h": v[3]}, raw, index)
 
     if verb == "press":
         if not tokens:
             return bad("press needs KEY[+KEY]")
+        if _trailing_command(tokens[1:]):
+            return bad("press takes one combo and nothing after it: send one command per line")
         combo = parse_combo(rest.replace(" ", "")) if "+" in rest else parse_combo(tokens[0])
         if combo is None:
+            # An element id without its "#": small models write `press 35` and
+            # repeat it while the reason only says "unknown key".
+            n = int(rest) if re.fullmatch(r"[0-9]{1,6}", rest) else 0
+            if elements is not None and 1 <= n <= MAX_ELEMENT_ID and isinstance(elements.get(n), dict):
+                return bad(f"unknown key in {rest!r}; to press element #{n} write press #{n}")
             return bad(f"unknown key in {rest!r}")
         return Command("press", {"keys": combo}, raw, index)
 
@@ -517,12 +623,18 @@ def parse_line(
             button = tokens[1].lower() if len(tokens) > 1 else "left"
             if button not in {"left", "right", "middle"}:
                 return bad(f"unknown mouse button {tokens[1]!r}")
+            if _trailing_command(tokens[2:]):
+                return bad(f"{verb} mouse takes a button and nothing after it: send one command per line")
             return Command(verb, {"key": "mouse", "button": button, "modifier": False}, raw, index)
         key = normalize_key(tokens[0])
         if key is None:
             if verb == "release" and tokens[0].lower() == "all":
+                if _trailing_command(tokens[1:]):
+                    return bad("release all takes nothing after it: send one command per line")
                 return Command("release", {"key": "all"}, raw, index)
             return bad(f"unknown key {tokens[0]!r}")
+        if _trailing_command(tokens[1:]):
+            return bad(f"{verb} takes one key and nothing after it: send one command per line")
         return Command(verb, {"key": key, "modifier": key in MODIFIERS}, raw, index)
 
     if verb == "wait":
@@ -531,6 +643,8 @@ def parse_line(
             return bad("wait needs MS")
         if not 0 <= v[0] <= MAX_WAIT_MS:
             return bad(f"wait must be 0-{MAX_WAIT_MS} ms")
+        if _trailing_command(tokens[1:]):
+            return bad("wait takes MS and nothing after it: send one command per line")
         return Command("wait", {"ms": v[0]}, raw, index)
 
     if verb == "task":
@@ -556,7 +670,7 @@ def parse_line(
 # --------------------------------------------------------------- coordinates
 # How a model writes X and Y. "pixels": screenshot pixels (the grammar's
 # native space). "norm1000": a 0-1000 grid over the screenshot, x then y,
-# used by Gemini and Qwen3-VL. Lines in "norm1000" are
+# used by Gemini, Qwen3-VL, Qwen3.5 and DeepSeek. Lines in "norm1000" are
 # validated on the grid, then converted to the frame's pixels (the whole
 # display or the app crop, whichever the frame is) and rewritten, so the
 # safety gate, the logs and the client only ever see pixels.
@@ -626,6 +740,25 @@ def grid_to_frame(cmd: Command, width: int, height: int) -> Parsed:
     return out
 
 
+# A reasoning model's thinking, when the reply text carries it between
+# THINK_OPEN and THINK_CLOSE instead of a separate reasoning field: a model
+# that writes both tags itself (Qwen3 in thinking mode) on a server that does
+# not split the thinking out (vLLM started without a reasoning parser, LM
+# Studio when reasoning is not separated), or a host that returns the whole
+# output. There the model talks to itself: it drafts lines for later turns,
+# writes lines it then decides against, and writes done before anything is
+# done. None of that is its reply.
+# Not covered: a chat template that puts THINK_OPEN in the prompt (DeepSeek
+# R1, QwQ-32B). Such a reply starts inside the thinking and carries only
+# THINK_CLOSE; its lines have run by the time that tag arrives, so it is read
+# as before.
+THINK_OPEN, THINK_CLOSE = "<think>", "</think>"
+THINK_UNCLOSED = (
+    "the reply ended inside this thinking block, so nothing after it ran. Keep the thinking short, "
+    f"close it with {THINK_CLOSE}, then write the command lines"
+)
+
+
 @dataclass
 class LineParser:
     """Feed streamed text; get complete, validated commands back immediately.
@@ -639,6 +772,7 @@ class LineParser:
     buffer: str = ""
     count: int = 0
     in_fence: bool = False
+    thinking: bool = field(default=False, init=False)  # inside a thinking block (THINK_OPEN): not the reply
     prose: list[str] = field(default_factory=list)
     space: str = PIXELS
     elements: Any = None  # the element table shown to the model this turn
@@ -661,9 +795,25 @@ class LineParser:
 
     def flush(self) -> list[Parsed]:
         line, self.buffer = self.buffer, ""
-        return self._line(line) if line.strip() else []
+        out = self._line(line) if line.strip() else []
+        if self.thinking:
+            # The reply ended inside its thinking (cut off at the output
+            # limit, or never closed). Nothing of the block ran; the model is
+            # told why, like for any other line it cannot use.
+            self.thinking = False
+            out.append(Rejected(raw=THINK_OPEN, reason=THINK_UNCLOSED, index=self.count))
+            self.count += 1
+        return out
 
     def _line(self, line: str) -> list[Parsed]:
+        while self.thinking or line.lstrip().startswith(THINK_OPEN):
+            # Thinking is skipped whole: not run, not rejected, not prose.
+            # Text after the closing tag on the same line is read as a line.
+            end = line.find(THINK_CLOSE)
+            self.thinking = end < 0
+            if self.thinking:
+                return []
+            line = line[end + len(THINK_CLOSE) :]
         stripped = line.strip()
         if stripped.startswith("```"):
             self.in_fence = not self.in_fence
@@ -708,8 +858,14 @@ def coordinate_space(provider, override: str | None = None) -> str:
 def model_space(model: str) -> str:
     """Convention by model id, for adapters that serve many vendors' models."""
     model = model.lower()
-    # Qwen3-VL uses relative coordinates. Qwen2.5-VL uses pixels.
+    # Qwen3-VL and Qwen3.5 (not Omni) use relative coordinates. Qwen2.5-VL
+    # and the text Qwen3 models use pixels. Later Qwen versions are not
+    # matched until one is tested.
     name = model.rsplit("/", 1)[-1]
-    if re.match(r"qwen3-vl(?:$|[:-])", name):
+    if re.match(r"qwen3(?:-vl|\.5(?!-omni))(?:$|[:-])", name):
+        return NORM1000
+    # DeepSeek misses vertically in pixels and lands on the 0-1000 grid, as
+    # its own provider plans (providers/deepseek.py); routed ids do the same.
+    if re.match(r"deepseek(?:$|[-:.])", name):
         return NORM1000
     return NORM1000 if "gemini" in model else PIXELS

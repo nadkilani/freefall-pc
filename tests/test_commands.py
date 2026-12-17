@@ -56,12 +56,75 @@ def test_lenient_forms():
     assert cmd("doubleclick 3 4").verb == "double"
 
 
+def test_backtick_key_is_kept():
+    # ctrl+` opens the terminal in VS Code; cmd+` switches windows on macOS.
+    for line in ("press cmd+`", "press cmd + `", "press(cmd+`)", "- press cmd+`", "`press cmd+``"):
+        assert cmd(line).args["keys"] == ["cmd", "`"], line
+    assert cmd("press ctrl+`").args["keys"] == ["control", "`"]
+    assert cmd("press `").args["keys"] == ["`"]
+    assert cmd("hold `").args["key"] == "`"
+    assert cmd("release `").args["key"] == "`"
+    # A backtick that only closes inline code is still dropped.
+    assert cmd("press cmd+l`").args["keys"] == ["cmd", "l"]
+    assert cmd("`press cmd++`").args["keys"] == ["cmd", "+"]
+    assert isinstance(parse_line("`press cmd+`"), Rejected)
+    assert isinstance(parse_line("`press`"), Rejected)
+
+
 def test_prose_is_ignored():
     assert parse_line("I will open the browser now.") is None
     assert parse_line("Move the mouse to the search box") is None
     assert parse_line("Type the query into the box") is None
     assert parse_line("") is None
     assert parse_line("# comment") is None
+
+
+def test_a_second_command_on_the_same_line_is_rejected():
+    """A model that drops the newline between commands writes both on one
+    line. The parser used to keep the first command and silently drop the
+    rest, so the second command never ran and the model was never told."""
+    for line in (
+        "move 10 20 click 30 40",
+        "move 10 20 type hello",
+        "double 10 20 press return",
+        "drag 1 2 3 4 click 5 6",
+        "scroll 10 20 0 -5 click 30 40",
+        "wait 500 click 10 20",
+        "press return click 10 20",
+        "hold shift click 10 20",
+        "release shift click 10 20",
+        "release all click 10 20",
+        "hold mouse left click 10 20",
+        "inspect 10 10 20 20 click 1 1",
+        "copy 10 10 20 20 click 1 1",
+    ):
+        out = parse_line(line, width=1280, height=800)
+        assert isinstance(out, Rejected), line
+        assert "one command per line" in out.reason
+    # The same commands with nothing after them still parse.
+    assert cmd("move 10 20").verb == "move"
+    assert cmd("scroll 100 200 0 300").args["dy"] == 300
+    assert cmd("wait 500").args == {"ms": 500}
+    assert cmd("press return").args == {"keys": ["return"]}
+    assert cmd("hold shift").args["key"] == "shift"
+    assert cmd("release all").args == {"key": "all"}
+    assert cmd("inspect 10 10 20 20").args == {"x": 10, "y": 10, "w": 20, "h": 20}
+    assert cmd("copy 10 10 20 20").args["h"] == 20
+    # Commas between numbers, spaced chords and key sequences still parse.
+    assert cmd("scroll 100, 200, 0, 300").args == {"x": 100, "y": 200, "dx": 0, "dy": 300}
+    assert cmd("press cmd + l").args["keys"] == ["cmd", "l"]
+    assert cmd("press command shift t").args == {"keys": ["cmd"]}
+    assert cmd("press enter key").args == {"keys": ["return"]}
+    assert cmd("hold shift key").args["key"] == "shift"
+    # Balanced bracket/parenthesis notes the brain appends are not commands.
+    assert cmd("move 10 72 [release where pressed]").args == {"x": 10, "y": 72}
+    assert cmd('drag 10 16 70 74 (button "Delete selected")').args["y2"] == 74
+    assert cmd('drag 10 16 70 74 (button "Open (PDF)" in dialog "Save")').args["y2"] == 74
+    assert cmd("move 10 72 [release where pressed, click is noted]").args["x"] == 10
+    assert cmd("hold shift  [keep held]").args["key"] == "shift"
+    assert cmd("release mouse left  [release where pressed]").args["button"] == "left"
+    assert cmd("inspect 1 2 3 4  [box]").args == {"x": 1, "y": 2, "w": 3, "h": 4}
+    assert cmd('copy 10 10 20 20 (button "Save")').args["h"] == 20
 
 
 def test_rejections():

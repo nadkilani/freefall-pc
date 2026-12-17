@@ -227,6 +227,9 @@ def _text(raw: str, verb: str) -> str | Bad:
         if any(not (c.isprintable() or c in "\n\t") for c in text):
             return Bad(f"{verb} text has control characters")
         text = strip_links(text)
+        if not text.strip():
+            # Only a link ("[](https://example.org)"): nothing is left to show.
+            return Bad(f"{verb} needs text")
     else:
         text = " ".join(text.split())
         limit = MAX_TEXT if verb == "text" else MAX_LABEL
@@ -315,7 +318,7 @@ def parse(verb: str, verb_word: str, rest: str, raw: str, index: int, in_bounds,
     )
     if verb == "answer" and toks and not starts and not prose_ok:
         # `answer The menu is at the top` (lowercase verb): the rest is the text.
-        body = rest.lstrip(":").strip().replace('"', '\\"')
+        body = rest.lstrip(":").strip().replace("\\", "\\\\").replace('"', '\\"')
         toks, starts = ['"' + body + '"'], True
     if not starts:
         return None

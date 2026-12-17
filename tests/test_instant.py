@@ -70,6 +70,13 @@ from ws_test_server import APP_OWNER_TOKEN, owner_fields, socket_dir, ws_connect
         ("right\u2003click", "click", dict(button="right")),
         ("type hello world", "type", dict(text="hello world")),
         ('type "see you at 5, ok"', "type", dict(text="see you at 5, ok")),
+        ('type "Meet at 5, then call"', "type", dict(text="Meet at 5, then call")),
+        ('type "She said "then press Tab" twice"', "type", dict(text='She said "then press Tab" twice')),
+        ("type 'Don't stop, we'll call'", "type", dict(text="Don't stop, we'll call")),
+        ('type "Say "yes" and "no""', "type", dict(text='Say "yes" and "no"')),
+        ('type "["yes", "no"]"', "type", dict(text='["yes", "no"]')),
+        ("type ‘hello’", "type", dict(text="hello")),
+        ("type “hello, then bye”", "type", dict(text="hello, then bye")),
         ("type\thello", "type", dict(text="hello")),
         ("type\u00a0hello", "type", dict(text="hello")),
         ("open Safari", "open", dict(text="Safari")),
@@ -95,6 +102,14 @@ def test_grammar_matches(text, kind, extra):
         "open the file in Preview",
         "type a reply to Anna",
         "type thanks, see you then",
+        'type "Ada" then press Tab and type "Lovelace"',
+        'type "Ada" into "First Name"',
+        'type "Ada" into First Name',
+        "type 'O'Neil' in James' 'Last Name'",
+        "type 'Ada' into John's 'First Name'",
+        r'type "Say \"yes\"" then type "no"',
+        "type “Ada”, THEN type “Lovelace”",
+        "type ‘Ada’ and then ‘Lovelace’",
         "press the blue button",
         "scroll down and click buy",
         "scroll down 500",
@@ -134,6 +149,24 @@ def test_padded_requests_match_or_fall_through_promptly():
         assert instant.match(f"scroll down,{gap}please continue") is None
         elapsed.append(time.perf_counter() - start)
     assert min(elapsed) < 0.05, elapsed
+
+
+@pytest.mark.parametrize(
+    "text,dy",
+    [
+        ("scroll down 2 lines", 80),
+        ("scroll up 3 lines", -120),
+        ("scroll down 1 line", 40),
+        ("scroll down by 2 lines", 80),
+        ("Scroll Down 2 Lines", 80),
+        ("scroll down 2", 240),
+        ("scroll down 2 notches", 240),
+    ],
+)
+def test_scroll_units(text, dy):
+    intent = instant.match(text)
+    assert intent == instant.Intent("scroll", dy=dy)
+    assert instant.plan(intent, 200, 100) == [f"scroll 100 50 0 {dy}"]
 
 
 def test_again_and_a_little_more_only_within_15_s_of_a_scroll():

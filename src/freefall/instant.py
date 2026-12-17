@@ -33,14 +33,15 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
-from .act.keys import parse_combo
+from .act.keys import command_key, parse_combo
 from .platforms import resolve_platform
-from .commands import MAX_TYPE_CHARS, quote
+from .commands import MAX_TYPE_CHARS, quote, quote_mark, wrapped
 from .commands import MAX_OPEN_CHARS as MAX_LINK_CHARS
 from .open_links import instant_link, link_error
 
 REPEAT_WINDOW_S = 15.0
 NOTCH_PX = 120  # one scroll notch: 3 lines of 40 px in screenshot space
+LINE_PX = NOTCH_PX // 3
 DEFAULT_NOTCHES = 3
 MAX_NOTCHES = 30
 MAX_OPEN_CHARS = 60
@@ -58,7 +59,7 @@ _POLITE = re.compile(r"^(?:please\s+|hey\s+freefall[,\s]+|freefall[,\s]+|can you
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
 _PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
 _SCROLL = re.compile(
-    r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(?:times|notches|steps|lines))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$",
+    r"^scroll\s+(up|down)(?:\s+(?:by\s+)?(\d{1,3})(?:\s+(times|notches|steps|lines?))?|\s+(a\s+(?:little\s+)?bit|a\s+little|a\s+lot|more))?$",
     re.I,
 )
 _NUM = {"a": 1, "one": 1, "1": 1, "two": 2, "three": 3, "four": 4, "five": 5}
@@ -159,6 +160,12 @@ _REPEAT = re.compile(
 )
 
 
+# These keys also mean something in the command grammar (a "+" separates
+# keys, a comma separates numbers, a trailing backtick closes inline code):
+# a planned press names them, so the line parses back to the same keys.
+_PRESS_NAMES = {",": "comma", "`": "backtick", "+": "plus"}
+
+
 class InstantError(ValueError):
     """A matched command that cannot run here; the message is for the user."""
 
@@ -177,12 +184,23 @@ class Intent:
 
 
 def _quoted(s: str) -> str | None:
-    s = s.strip()
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'“":
-        return s[1:-1]
-    if len(s) >= 2 and s[0] == "“" and s[-1] == "”":
-        return s[1:-1]
-    return None
+    """The text inside one pair of quote marks ("...", '...', “...”, ‘...’)."""
+    return wrapped(s, escapes=False)
+
+
+def _task_between_quotes(body: str, mark: str) -> bool:
+    """`type "Ada" then press Tab and type "Lovelace"`: the outer marks wrap
+    two quoted values with a task between them, not one text to type."""
+    # Ignore escapes and word apostrophes only for this check.
+    body = "".join(quote_mark(c) or c for c in re.sub(r"\\.", "", body))
+    if mark == "'":
+        body = re.sub(r"(?<=\w)'(?=\w)", "", body)
+    # With the outer quotes removed, only the first and last marks can
+    # separate two values. Searching every gap would split 'Say "yes" and "no"'.
+    _, _, tail = body.partition(mark)
+    gap, _, _ = tail.rpartition(mark)
+    separators = " ,;:!?"
+    return bool(gap and gap[0] in separators and gap.endswith(" ") and _TASKY.match(gap.lstrip(separators)))
 
 
 def match(
@@ -262,6 +280,8 @@ def match(
     if verb == "type" and rest:
         q = _quoted(rest)
         if q is not None:
+            if _task_between_quotes(q, quote_mark(rest[0])):
+                return None  # two values and a task: the model's job
             body = q
         else:
             # Unquoted: literal text only when it does not read like a task
@@ -292,15 +312,16 @@ def match(
     m = _SCROLL.match(low)
     if m:
         sign = 1 if m.group(1) == "down" else -1
-        notches = DEFAULT_NOTCHES
+        count = DEFAULT_NOTCHES
         if m.group(2):
-            notches = int(m.group(2))
-            if not 1 <= notches <= MAX_NOTCHES:
+            count = int(m.group(2))
+            if not 1 <= count <= MAX_NOTCHES:
                 return None
-        elif m.group(3):
-            word = m.group(3)
-            notches = 8 if "lot" in word else DEFAULT_NOTCHES if word == "more" else 1
-        return Intent("scroll", dy=sign * notches * NOTCH_PX)
+        elif m.group(4):
+            word = m.group(4)
+            count = 8 if "lot" in word else DEFAULT_NOTCHES if word == "more" else 1
+        unit = LINE_PX if m.group(3) in ("line", "lines") else NOTCH_PX
+        return Intent("scroll", dy=sign * count * unit)
 
     m = _PAGE_SCROLL.match(low)
     if m:
@@ -341,7 +362,13 @@ def match(
         words = chord.replace("+", " ").split()
         if not words or len(words) > 5:
             return None
-        keys = parse_combo("+".join(words))
+        if "+" in chord:
+            # parse_combo owns "+"-separated chords including the trailing-"++"
+            # literal-plus syntax; the replace-roundtrip dropped a requested "+"
+            # (typed "press cmd++" produced plain cmd).
+            keys = parse_combo(chord)
+        else:
+            keys = parse_combo("+".join(words))
         if keys is None:
             return None
         return Intent("press", keys=tuple(keys))
@@ -392,7 +419,7 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
     if k == "repeat":
         return [f"scroll {x} {y} {_scaled(intent.dx, intent.scale)} {_scaled(intent.dy, intent.scale)}"]
     if k == "press":
-        return ["press " + "+".join(intent.keys)]
+        return ["press " + "+".join(_PRESS_NAMES.get(key) or command_key(key) for key in intent.keys)]
     if k == "type":
         return ["type " + quote(intent.text)]
     if k == "open":

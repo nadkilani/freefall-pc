@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use freefall_pycompat::pattern::Flags;
 use freefall_pycompat::re::{PyRe, group};
-use freefall_pycompat::text::{self, is_printable, len, lower, prefix, repr, round, strip, suffix};
+use freefall_pycompat::text::{self, is_printable, len, lower, lstrip, prefix, repr, round, strip, suffix};
 use serde_json::{Map, Value, json};
 
 use crate::draw;
@@ -159,6 +159,7 @@ pub(crate) use args;
 pub(crate) struct Res {
     pub prefix: PyRe,
     pub call: PyRe,
+    pub key_missing: PyRe,
     pub verb: PyRe,
     pub num: PyRe,
     pub element: PyRe,
@@ -181,6 +182,14 @@ pub(crate) fn res() -> &'static Res {
         Res {
             prefix: PyRe::plain(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?"),
             call: PyRe::plain(r"^([A-Za-z_]+)\((.*)\)\s*;?$"),
+            // A key line whose key is still missing: "press", "press cmd+" (not "press cmd++").
+            key_missing: PyRe::new(
+                r"(?:press|key|hotkey|keypress|hold|release)(?:\s+(?:[^+]+\+)+)?",
+                Flags {
+                    ignore_case: true,
+                    ..Flags::default()
+                },
+            ),
             verb: PyRe::plain(r"([A-Za-z_]+)\b(.*)$"),
             num: PyRe::plain(NUM),
             element: PyRe::new(r"#(\d{1,6})\b(.*)$", dotall),
@@ -206,6 +215,13 @@ pub fn quote(text: &str) -> String {
 fn quoted(s: &str) -> bool {
     let c: Vec<char> = s.chars().collect();
     c.len() >= 2 && (c[0] == '"' || c[0] == '\'') && c[c.len() - 1] == c[0]
+}
+
+/// `wrapped(text) is not None` for a tail `_clean` has made straight: quoted,
+/// and the closing quote not escaped by an odd run of backslashes.
+fn closed(text: &str) -> bool {
+    let s = strip(text);
+    quoted(s) && (s.chars().count() - 1 - s[..s.len() - 1].trim_end_matches('\\').chars().count()) % 2 == 0
 }
 
 /// `_unquote`: strip, then drop matching quotes and read the escapes.
@@ -272,10 +288,78 @@ fn clean(line: &str) -> String {
         .collect();
     let r = res();
     let s = strip(&s).to_string();
-    let s = r.prefix.sub(&s, 1, |_| String::new());
-    let s = strip(s.trim_end_matches('`')).to_string();
+    let unprefixed = r.prefix.sub(&s, 1, |_| String::new());
+    let opened = s[..s.len() - unprefixed.len()].matches('`').count();
+    let s = unprefixed.trim_end_matches('`');
+    let closed = unprefixed.len() - s.len();
+    let mut s = strip(s).to_string();
+    if closed > opened && r.key_missing.is_full(&s) {
+        // The backtick is the key itself (ctrl+` opens the terminal in VS
+        // Code, cmd+` switches windows on macOS), not the end of inline code.
+        s.push_str(if s.ends_with('+') { "`" } else { " `" });
+    }
     // click(10, 20) / click 10,20 -> click 10 20
     r.call.sub(&s, 0, |c| format!("{} {}", group(c, 1), group(c, 2)))
+}
+
+/// `_strip_notes`: drop balanced [bracket] and (parenthesis) notes, minding
+/// nested brackets and quotes (an element name may contain parentheses).
+fn strip_notes(text: &str) -> String {
+    let mut out = String::new();
+    let mut stack: Vec<char> = vec![];
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for ch in text.chars() {
+        if let Some(q) = quote {
+            if stack.is_empty() {
+                out.push(ch);
+            }
+            if q == '"' && escaped {
+                escaped = false;
+            } else if q == '"' && ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        if !stack.is_empty() {
+            match ch {
+                '"' | '\'' => quote = Some(ch),
+                '(' | '[' => stack.push(ch),
+                ')' if stack.last() == Some(&'(') => {
+                    stack.pop();
+                }
+                ']' if stack.last() == Some(&'[') => {
+                    stack.pop();
+                }
+                _ => {}
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' => {
+                quote = Some(ch);
+                out.push(ch);
+            }
+            '(' | '[' => stack.push(ch),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// `_trailing_command`: another command word after a verb's own arguments
+/// ("scroll 10 20 0 -5 click 30 40"); the brain's own notes do not count.
+fn trailing_command(tokens: &[&str]) -> bool {
+    if tokens.is_empty() {
+        return false;
+    }
+    let text = strip_notes(&tokens.join(" "));
+    text::split(&text).into_iter().any(|word| {
+        let w = lower(word);
+        w != "key" && is_verb(&alias(&w))
+    })
 }
 
 /// A number token: `float()` then `round()`, within a 32-bit int, or None.
@@ -385,7 +469,11 @@ fn element_line(
         if let Some(t) = tail.strip_prefix(':') {
             tail = strip(t);
         }
-        if !quoted(tail) {
+        if !closed(tail) {
+            // Cut off, or the last quote is escaped (`"say \\"hi\\"`): not closed.
+            if unterminated_quote(tail) || quoted(tail) {
+                return bad("unterminated quoted string".into());
+            }
             return bad("type #N needs quoted text: type #N \"text\"".into());
         }
         let t = unquote(tail);
@@ -579,6 +667,11 @@ pub fn parse_line(
             if !bounds.contains(xy[0], xy[1]) {
                 return bad(format!("point {},{} outside screenshot", xy[0], xy[1]));
             }
+            if trailing_command(&tokens[2..]) {
+                return bad(format!(
+                    "{verb} takes X Y and nothing after it: send one command per line"
+                ));
+            }
             cmd(&verb, args! {"x" => xy[0], "y" => xy[1]})
         }
         "click" => {
@@ -623,6 +716,9 @@ pub fn parse_line(
             if !(bounds.contains(v[0], v[1]) && bounds.contains(v[2], v[3])) {
                 return bad("drag point outside screenshot".into());
             }
+            if trailing_command(&tokens[4..]) {
+                return bad("drag takes X1 Y1 X2 Y2 and nothing after it: send one command per line".into());
+            }
             cmd("drag", args! {"x1" => v[0], "y1" => v[1], "x2" => v[2], "y2" => v[3]})
         }
         "scroll" => {
@@ -632,6 +728,9 @@ pub fn parse_line(
             if !bounds.contains(v[0], v[1]) {
                 return bad("scroll point outside screenshot".into());
             }
+            if trailing_command(&tokens[4..]) {
+                return bad("scroll takes X Y DX DY and nothing after it: send one command per line".into());
+            }
             cmd("scroll", args! {"x" => v[0], "y" => v[1], "dx" => v[2], "dy" => v[3]})
         }
         "inspect" => {
@@ -640,6 +739,9 @@ pub fn parse_line(
             };
             if v[2] <= 0 || v[3] <= 0 {
                 return bad("inspect needs positive W H".into());
+            }
+            if trailing_command(&tokens[4..]) {
+                return bad("inspect takes X Y W H and nothing after it: send one command per line".into());
             }
             cmd("inspect", args! {"x" => v[0], "y" => v[1], "w" => v[2], "h" => v[3]})
         }
@@ -653,11 +755,17 @@ pub fn parse_line(
             if !bounds.contains(v[0], v[1]) {
                 return bad("copy region starts outside screenshot".into());
             }
+            if trailing_command(&tokens[4..]) {
+                return bad("copy takes X Y W H and nothing after it: send one command per line".into());
+            }
             cmd("copy", args! {"x" => v[0], "y" => v[1], "w" => v[2], "h" => v[3]})
         }
         "press" => {
             if tokens.is_empty() {
                 return bad("press needs KEY[+KEY]".into());
+            }
+            if trailing_command(&tokens[1..]) {
+                return bad("press takes one combo and nothing after it: send one command per line".into());
             }
             let combo = if rest.contains('+') {
                 parse_combo(&rest.replace(' ', ""), windows_keys)
@@ -666,7 +774,23 @@ pub fn parse_line(
             };
             match combo {
                 Some(keys) => cmd("press", args! {"keys" => keys}),
-                None => bad(format!("unknown key in {}", repr(&rest))),
+                None => {
+                    // An element id without its "#": `press 35` for element #35.
+                    let n = if (1..=6).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_digit()) {
+                        rest.parse::<i64>().unwrap_or(0)
+                    } else {
+                        0
+                    };
+                    if (1..=MAX_ELEMENT_ID).contains(&n)
+                        && elements.and_then(|e| e.get(n)).is_some_and(Value::is_object)
+                    {
+                        return bad(format!(
+                            "unknown key in {}; to press element #{n} write press #{n}",
+                            repr(&rest)
+                        ));
+                    }
+                    bad(format!("unknown key in {}", repr(&rest)))
+                }
             }
         }
         "hold" | "release" => {
@@ -678,14 +802,27 @@ pub fn parse_line(
                 if !["left", "right", "middle"].contains(&button.as_str()) {
                     return bad(format!("unknown mouse button {}", repr(tokens[1])));
                 }
+                if trailing_command(tokens.get(2..).unwrap_or(&[])) {
+                    return bad(format!(
+                        "{verb} mouse takes a button and nothing after it: send one command per line"
+                    ));
+                }
                 return cmd(&verb, args! {"key" => "mouse", "button" => button, "modifier" => false});
             }
             match normalize_key(tokens[0], windows_keys) {
+                Some(_) if trailing_command(&tokens[1..]) => bad(format!(
+                    "{verb} takes one key and nothing after it: send one command per line"
+                )),
                 Some(key) => {
                     let m = is_modifier(&key);
                     cmd(&verb, args! {"key" => key, "modifier" => m})
                 }
-                None if verb == "release" && lower(tokens[0]) == "all" => cmd("release", args! {"key" => "all"}),
+                None if verb == "release" && lower(tokens[0]) == "all" => {
+                    if trailing_command(&tokens[1..]) {
+                        return bad("release all takes nothing after it: send one command per line".into());
+                    }
+                    cmd("release", args! {"key" => "all"})
+                }
                 None => bad(format!("unknown key {}", repr(tokens[0]))),
             }
         }
@@ -695,6 +832,9 @@ pub fn parse_line(
             };
             if !(0..=MAX_WAIT_MS).contains(&v[0]) {
                 return bad(format!("wait must be 0-{MAX_WAIT_MS} ms"));
+            }
+            if trailing_command(&tokens[1..]) {
+                return bad("wait takes MS and nothing after it: send one command per line".into());
             }
             cmd("wait", args! {"ms" => v[0]})
         }
@@ -797,6 +937,12 @@ pub fn grid_to_frame(cmd: Command, width: i64, height: i64) -> Parsed {
     Parsed::Command(out)
 }
 
+/// A reasoning model's thinking, when the reply text carries it between
+/// these tags (a local server that does not split it out). Its lines never run.
+pub const THINK_OPEN: &str = "<think>";
+pub const THINK_CLOSE: &str = "</think>";
+pub const THINK_UNCLOSED: &str = "the reply ended inside this thinking block, so nothing after it ran. Keep the thinking short, close it with </think>, then write the command lines";
+
 /// Feed streamed text; get complete, validated commands back immediately.
 #[derive(Debug, Clone)]
 pub struct LineParser {
@@ -805,6 +951,8 @@ pub struct LineParser {
     pub buffer: String,
     pub count: i64,
     pub in_fence: bool,
+    /// Inside a thinking block (THINK_OPEN): not the reply.
+    pub thinking: bool,
     pub prose: Vec<String>,
     pub space: String,
     pub elements: Option<Elements>,
@@ -839,6 +987,7 @@ impl LineParser {
             buffer: String::new(),
             count: 0,
             in_fence: false,
+            thinking: false,
             prose: vec![],
             space: space.into(),
             elements,
@@ -859,16 +1008,40 @@ impl LineParser {
 
     pub fn flush(&mut self) -> Vec<Parsed> {
         let line = std::mem::take(&mut self.buffer);
-        if strip(&line).is_empty() {
+        let mut out = if strip(&line).is_empty() {
             vec![]
         } else {
             self.line(&line)
+        };
+        if self.thinking {
+            // The reply ended inside its thinking: nothing of the block ran.
+            self.thinking = false;
+            out.push(Parsed::Rejected(Rejected {
+                raw: THINK_OPEN.into(),
+                reason: THINK_UNCLOSED.into(),
+                index: self.count,
+            }));
+            self.count += 1;
         }
+        out
     }
 
     fn line(&mut self, line: &str) -> Vec<Parsed> {
-        let stripped = strip(line).to_string();
         let mut line = line.to_string();
+        // Thinking is skipped whole; text after the closing tag is a line.
+        while self.thinking || lstrip(&line).starts_with(THINK_OPEN) {
+            match line.find(THINK_CLOSE) {
+                None => {
+                    self.thinking = true;
+                    return vec![];
+                }
+                Some(end) => {
+                    self.thinking = false;
+                    line = line[end + THINK_CLOSE.len()..].to_string();
+                }
+            }
+        }
+        let stripped = strip(&line).to_string();
         if stripped.starts_with("```") {
             self.in_fence = !self.in_fence;
             let rest = strip(stripped.trim_start_matches('`')).to_string();
