@@ -20,7 +20,7 @@ sealed partial class Notebook : IDisposable {
         public int Number;
     }
     public sealed partial class Data {
-        public int Version=4;
+        public int Version=5;
         public List<Note> Notes=new List<Note>();
     }
     readonly JavaScriptSerializer serializer=new JavaScriptSerializer{MaxJsonLength=8000000};
@@ -36,7 +36,7 @@ sealed partial class Notebook : IDisposable {
             if(File.Exists(path)){
                 var bytes=ProtectedData.Unprotect(File.ReadAllBytes(path),null,DataProtectionScope.CurrentUser);
                 current=serializer.Deserialize<Data>(Encoding.UTF8.GetString(bytes));
-                if(current==null || current.Version<1 || current.Version>4 || current.Notes==null ||
+                if(current==null || current.Version<1 || current.Version>5 || current.Notes==null ||
                    current.Notes.Any(n=>n==null || n.Title==null || n.Body==null || n.Id==null))
                     throw new InvalidDataException();
             }
@@ -45,7 +45,7 @@ sealed partial class Notebook : IDisposable {
     public void Dispose(){lease.Dispose();}
     void Change(Action<Data> change,bool keepNotes=false){
         var next=serializer.Deserialize<Data>(serializer.Serialize(current));
-        next.Version=4;
+        next.Version=5;
         change(next);
         if(keepNotes)next.Notes=current.Notes;
         var bytes=ProtectedData.Protect(Encoding.UTF8.GetBytes(serializer.Serialize(next)),null,DataProtectionScope.CurrentUser);

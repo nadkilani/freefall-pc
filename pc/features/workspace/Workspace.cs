@@ -57,11 +57,12 @@ partial class Desktop {
             var sidebar=new DockPanel{Width=Theme.CardWidth-Theme.S8*2,Margin=Theme.After};
             DockPanel.SetDock(sidebar,Dock.Left);root.Children.Add(sidebar);
             DockTop(sidebar,Ui.Text("Project memory",Theme.Say,Token.Ink));
-            DockTop(sidebar,Ui.Note("Only saved notes are kept, encrypted for this Windows account."));
+            DockTop(sidebar,Ui.Note("Saved on this PC and encrypted for your Windows account."));
             DockTop(sidebar,Ui.Field("Search notes",search));
             DockTop(sidebar,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
             DockTop(sidebar,Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief));
             DockTop(sidebar,Ui.Secondary("Files","Import, update or restore a file",OpenFiles));
+            DockTop(sidebar,Ui.Secondary("Project recall","Search selected files",Recall));
             var clear=Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);});
             DockPanel.SetDock(clear,Dock.Bottom);sidebar.Children.Add(clear);
             sidebar.Children.Add(ScrollArea(results));

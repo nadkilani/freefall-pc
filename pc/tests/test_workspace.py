@@ -29,6 +29,7 @@ class Driver {
                     "/out:" + str(exe), str(driver), str(PC / "features/workspace/Notebook.cs"),
                     str(PC / "features/workspace/Lessons.cs"),
                     str(PC / "features/workspace/FileHistory.cs"),
+                    str(PC / "features/workspace/Sources.cs"),
                     *(str(PC / "features/workspace" / f) for f in sources)],
                    check=True, timeout=30, cwd=tmp_path)
     subprocess.run([str(exe)], check=True, cwd=tmp_path, timeout=15)
@@ -209,5 +210,32 @@ def test_disk_failure_blocks_the_write_and_interruption_preserves_recovery_text(
             bool conflict=false;
             try{b.WriteChecked(name,item.After,item.Before);}catch(InvalidOperationException){conflict=true;}
             Expect(conflict && File.ReadAllText(name)=="new");
+        }
+    """)
+
+def test_recall_is_explicit_refreshable_and_forgettable(tmp_path):
+    run_checks(tmp_path, r"""
+        string a=Path.Combine(folder,"group.md"),b=Path.Combine(folder,"other.txt");
+        File.WriteAllText(a,"Budget\r\nMaya will review the brief.\r\nVenue booked.");
+        File.WriteAllText(b,"Maya will review a different project.");
+        using(var book=new Notebook(folder)){
+            book.SetSources(new[]{a,a},100);
+            int missed;
+            var hits=SourceLine.Search(book.Sources(99),"group MAYA",false,out missed);
+            Expect(hits.Length==1 && hits[0].Line==2 && hits[0].File==a);
+            File.WriteAllText(a,"New version\nAction due now");
+            Expect(SourceLine.Search(book.Sources(99),"Maya",false,out missed).Length==0);
+            Expect(SourceLine.Search(book.Sources(99),"",true,out missed).Single().Text=="Action due now");
+            Expect(!book.Sources(100).Any());
+        }
+        using(var book=new Notebook(folder)){
+            Expect(!book.Sources(101).Any());
+            book.SetSources(new[]{a,b},150);
+            book.Unlink(a);
+            Expect(book.Sources(110).Single()==b);
+            int missed;
+            var hits=SourceLine.Search(new[]{b,b+"missing"},"maya",false,out missed);
+            Expect(hits.Length==1 && missed==1);
+            Expect(File.ReadAllText(a).Contains("New version"));
         }
     """)
