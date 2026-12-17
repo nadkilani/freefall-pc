@@ -2,6 +2,26 @@
 
 These checks compare the public v0.4.0 installer with the QA branch on one Windows 11 x64 PC. The branch includes the contributor's [draft patch](https://github.com/nadkilani/freefall-pc/pull/47) at `1cbd751`. The release and main branch have not been updated by this test.
 
+## Four-hour Windows test
+
+The run lasted **4 h 1 min 3 s**, from 06:48:51 to 10:49:54 UTC on December 17, 2026. I installed the public v0.4.0 MSI after verifying SHA-256. Windows Installer reported success and still identified the installed product as 0.4.0 after testing. I left the candidate separate.
+
+The supervisor ran 164 cycles. The counts below exclude the first six cycles because of the exit status defect in #51. A final standalone demo check passed and is omitted from the table. Each counted cycle includes the desktop demo, Windows capture and action fixture, review, synthetic dictation, addressed speech, and a planner suite. One failed suite counts as one failed check.
+
+| Build | Complete cycles | Passed checks | Failed checks |
+|---|---:|---:|---:|
+| Installed v0.4.0 | 79 | 395 | 79 |
+| QA builds during development | 79 | 474 | 0 |
+
+The installed build failed the planner suite every time. Across these tests, it made **312 unexpected button presses** in the disposable window. The candidate made **zero** unexpected presses in the planner suite. The loopback planner sent deliberately malformed or truncated replies. These counts describe the test cases and do not estimate how frequently a real provider would send such replies.
+
+The test suite grew during the run. Gemini cases joined after the first four counted runs on the installed build. The candidate changed as fixes landed. The last 19 complete candidate cycles from cycle 128 onward used the final desktop executable with version metadata. Windows Installer and portable ZIP extraction checks separately passed on that build.
+
+- All 882 worker checks passed with no surviving native child observed after the two-second deadline. The totals exclude an earlier monitor that counted Windows console hosts as workers.
+- Each of the 158 addressed speech checks recognized both intended samples and ignored three distractors. All 47 additional continuous synthetic sessions passed, including mute, typing, unmute and end.
+- The final package verification passed 92 Rust tests, six desktop policy tests, the Windows fixtures, and the demo and three speech modes from each extracted package.
+- The targeted Python run passed 188 tests. The first broader run passed 885 of 886. A pattern timing test exceeded its ratio limit at 1.14 versus 3.85 ms. It passed unchanged in isolation and the full rerun passed 886 of 886. Treat this timing result as sensitive to load.
+
 ## Reproduced defects
 
 | Issue | Installed v0.4.0 | Candidate |
