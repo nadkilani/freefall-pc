@@ -59,8 +59,9 @@ static class LiveRules {
 
     // ---- the microphone while the reply plays
     // Muted: nothing is sent. Headphones: full duplex, the person can talk over
-    // the reply. Otherwise speakers: the microphone would hear the reply, so
-    // nothing is sent while it plays (and for a short tail after it).
+    // the reply. Otherwise speakers: the microphone would hear the reply, so it
+    // is held back while the reply plays (and for a short tail after it) unless
+    // the person talks over it (BargeIn in LiveAudio.cs decides).
     public static bool SendMicrophone(bool muted,bool headphones,bool replyPlaying){
         return !muted && (headphones || !replyPlaying);
     }
@@ -72,13 +73,30 @@ static class LiveRules {
     }
 
     // ---- starting and ending
-    public const int Start=0, End=1, Ignore=2;
-    // What the Live control or the talk shortcut does now. While a start is
-    // under way (from the press until the worker runs) a repeated press does
-    // nothing: it can neither start a second session nor end the one starting.
+    public const int Start=0, End=1;
+    // What the Live control, the talk shortcut, End and Esc twice do now. While
+    // a start is under way (from the press until the worker runs) a press ends
+    // the start: what was heard goes, the worker stops, nothing is left running.
     public static int Press(bool sessionOn,bool starting){
-        if(starting)return Ignore;
-        return sessionOn?End:Start;
+        return sessionOn || starting?End:Start;
+    }
+    // The model service (App.cs Vendors) a Live session's request names. Live
+    // needs no planner: with the offline demo (0), local commands (7) or a
+    // service whose key is missing it names the service of the Live key, and
+    // that serves only the Live model's `task` tool.
+    public static int Planner(int vendor,bool vendorUsable,int provider){
+        if(vendor!=0 && vendor!=7 && vendorUsable)return vendor;
+        return KeyVendor[ProviderIndex(provider)];
+    }
+    // The line Settings shows when Live is pressed with no key it can use.
+    public const string KeyNeeded="Live voice needs a Google Gemini or OpenAI key.";
+    // Before a run: a mode that cannot use the chosen scope, in plain words, or
+    // null. Background acts inside one app's window; the whole desktop and a
+    // display have none. Local commands (7) say it their own way; the demo (0)
+    // runs on its simulated screen.
+    public static string ScopeProblem(int mode,bool appChosen,int vendor){
+        if(mode==2 && !appChosen && vendor!=0 && vendor!=7)return "Background works inside one app. Choose an app, or switch to Drive.";
+        return null;
     }
     // The last start, after the press, as one plain line for the Live
     // control's tooltip: each stage that was reached, in ms. Null when none.

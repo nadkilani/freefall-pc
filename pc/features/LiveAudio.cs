@@ -169,14 +169,19 @@ sealed class EarlyAudio {
 
 // What the speaker has queued, by the clock: the voice plays until `Until`.
 // The echo rule asks it whether the reply is still playing (plus a short tail
-// for the room), and an interrupt sets it back to now.
+// for the room), and an interrupt sets it back to now. `Began` is when the
+// reply that plays now started: a reply starts when voice comes after the
+// last one and its tail are over.
 sealed class VoiceClock {
-    public const double TailMs=700;
+    public const double TailMs=BargeIn.TailMs;
     double until;
     public int Queued {get; private set;}       // chunks queued since the last drop
     public long Dropped {get; private set;}     // chunks dropped by interrupts
+    public double Began {get; private set;}     // ms; -1 before the first reply
+    public VoiceClock(){Began=-1;}
     public double Until{get{return until;}}
     public void Add(int bytes,double nowMs){
+        if(!Playing(nowMs))Began=nowMs;
         until=Math.Max(until,nowMs)+LivePcm.Milliseconds(bytes);
         Queued++;
     }
@@ -185,7 +190,7 @@ sealed class VoiceClock {
         until=nowMs;Queued=0;
     }
     // Still playing, or within the tail after it.
-    public bool Playing(double nowMs){return nowMs<until+TailMs;}
+    public bool Playing(double nowMs){return Began>=0 && nowMs<until+TailMs;}
 }
 
 // The speaker side of a Live session: the device and its clock. One per session.
@@ -193,17 +198,102 @@ sealed class LiveVoice : IDisposable {
     readonly ILiveSpeaker speaker;
     readonly Func<double> now;
     public readonly VoiceClock Clock=new VoiceClock();
+    double hushUntil=-1;
     public long Played {get; private set;}
+    public int Hushed {get; private set;}      // chunks dropped after a barge-in (they were on the way)
     public LiveVoice(ILiveSpeaker speaker,Func<double> now){this.speaker=speaker;this.now=now;}
     public void Play(byte[] pcm){
         if(pcm==null || pcm.Length<2)return;
-        Clock.Add(pcm.Length,now());Played+=pcm.Length;
+        double t=now();
+        if(t<hushUntil){Hushed++;return;}
+        Clock.Add(pcm.Length,t);Played+=pcm.Length;
         speaker.Play(pcm);
     }
-    // `live_activity interrupted`: what is queued goes at once.
-    public void Interrupt(){speaker.Drop();Clock.Drop(now());}
+    // `live_activity interrupted`: what is queued goes at once, and voice plays again.
+    public void Interrupt(){speaker.Drop();Clock.Drop(now());hushUntil=-1;}
+    // The person talked over the reply (BargeIn): it stops at once, and the
+    // voice still on its way is dropped until the model says it was
+    // interrupted, or for BargeIn.InFlightMs.
+    public void Cut(){Interrupt();hushUntil=now()+BargeIn.InFlightMs;}
     public bool Playing{get{return Clock.Playing(now());}}
     public void Dispose(){try{speaker.Drop();}finally{speaker.Dispose();}}
+}
+
+// Barge-in on speakers (Headphones off). While the reply plays the microphone
+// hears it, so what it hears is held back, not sent. It is kept in a small
+// ring, and the first LearnMs of each reply give the level of that echo (a
+// running estimate over the session). When the microphone then stays above
+// Ratio times the echo, and above FloorRms, for SustainMs, the person is
+// talking over the reply: the reply stops (LiveVoice.Cut), the last KeepMs
+// that were held back go out in order, and everything after goes out too
+// until the next reply. Pure arithmetic: pc/check/live checks it on any OS.
+sealed class BargeIn {
+    // The numbers need tuning on real hardware (laptop speakers and microphone,
+    // a desk microphone, a webcam): count barge-ins in a real session (`Count`,
+    // reported in the Live usage line) before changing them.
+    public const double LearnMs=300;      // the start of each reply: its level is the echo
+    public const double Ratio=2.5;        // speech is this many times the echo level
+    public const double FloorRms=600;     // and at least this level (PCM16 RMS, about -35 dBFS)
+    public const double SustainMs=150;    // without a break for this long
+    public const double KeepMs=500;       // what was held back that is sent on a barge-in
+    public const double InFlightMs=1500;  // after a barge-in, voice still arriving is dropped this long at most
+    public const double TailMs=250;       // after the reply ends the room still echoes this long
+    public const double EchoWeight=0.3;   // how far each reply moves the running echo estimate
+
+    readonly Queue<byte[]> held=new Queue<byte[]>();
+    int heldBytes;
+    double reply=-2, learnSum, learnedMs, aboveMs;
+    bool open;
+    public double Echo {get; private set;}  // the running echo level; -1 before the first reply was measured
+    public int Count {get; private set;}    // barge-ins this session
+    public bool Fired {get; private set;}   // the last Hear was a barge-in
+    public BargeIn(){Echo=-1;}
+
+    public static double Rms(byte[] pcm){
+        int n=pcm==null?0:pcm.Length/2;
+        if(n==0)return 0;
+        double sum=0;
+        for(int i=0;i<n;i++){double v=(short)(pcm[2*i]|(pcm[2*i+1]<<8));sum+=v*v;}
+        return Math.Sqrt(sum/n);
+    }
+    // The level the microphone must stay above to count as the person speaking.
+    public double Threshold{get{return Math.Max(FloorRms,Echo<0?0:Echo*Ratio);}}
+    public int HeldBytes{get{return heldBytes;}}
+
+    // One microphone chunk. `playing`: the reply plays (or is in its tail);
+    // `began`: when that reply started (VoiceClock.Began). Returns what to send
+    // now, oldest first: the chunk when no reply plays, nothing while it is
+    // held back, the held audio and the chunk on a barge-in.
+    public List<byte[]> Hear(byte[] pcm,bool playing,double began){
+        Fired=false;
+        var send=new List<byte[]>();
+        if(pcm==null || pcm.Length<2)return send;
+        if(!playing){Forget();send.Add(pcm);return send;}
+        if(began!=reply){Forget();reply=began;learnSum=learnedMs=0;}
+        if(open){send.Add(pcm);return send;}
+        double ms=LivePcm.Milliseconds(pcm.Length), rms=Rms(pcm);
+        Keep(pcm);
+        if(learnedMs<LearnMs){
+            learnSum+=rms*ms;learnedMs+=ms;
+            if(learnedMs>=LearnMs){
+                double level=learnSum/learnedMs;
+                Echo=Echo<0?level:Echo*(1-EchoWeight)+level*EchoWeight;
+            }
+            return send;
+        }
+        aboveMs=rms>Threshold?aboveMs+ms:0;
+        if(aboveMs<SustainMs)return send;
+        open=true;Fired=true;Count++;
+        send.AddRange(held);
+        held.Clear();heldBytes=0;aboveMs=0;
+        return send;
+    }
+    void Keep(byte[] pcm){
+        held.Enqueue(pcm);heldBytes+=pcm.Length;
+        int limit=(int)(LivePcm.BytesPerSecond*KeepMs/1000);
+        while(heldBytes>limit && held.Count>1){heldBytes-=held.Dequeue().Length;}
+    }
+    void Forget(){held.Clear();heldBytes=0;aboveMs=0;open=false;}
 }
 
 // ---- stand-ins for machines with no audio devices (the self-test, CI)

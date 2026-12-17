@@ -29,6 +29,7 @@ static class LiveRuleChecks {
     public static void Run(Action<bool,string> expect){
         Audio(expect);
         Voice(expect);
+        Barge(expect);
         Early(expect);
         Requests(expect);
         Shared(expect);
@@ -97,6 +98,62 @@ static class LiveRuleChecks {
         expect(LiveRules.MicState(false,false)=="Live","with no microphone open it does not say it is listening");
     }
 
+    public static byte[] Level(int value,int ms){
+        var b=new byte[LivePcm.BytesPerSecond*ms/1000];
+        for(int i=0;i<b.Length;i+=2){b[i]=(byte)(value&0xFF);b[i+1]=(byte)((value>>8)&0xFF);}
+        return b;
+    }
+    // Talking over the reply on speakers: held back while it plays, sent once the person clearly speaks.
+    static void Barge(Action<bool,string> expect){
+        expect(Math.Abs(BargeIn.Rms(Level(1000,40))-1000)<0.01 && Math.Abs(BargeIn.Rms(Level(-1000,40))-1000)<0.01 && BargeIn.Rms(new byte[0])==0,"the level of a chunk");
+        expect(VoiceClock.TailMs==250,"the tail after the reply is 250 ms: "+VoiceClock.TailMs);
+        var b=new BargeIn();
+        expect(b.Hear(Level(300,40),false,-1).Count==1,"no reply: the microphone goes out");
+        // The first 300 ms of a reply: its echo.
+        int sent=0;
+        for(int i=0;i<8;i++)sent+=b.Hear(Level(300,40),true,0).Count;
+        expect(sent==0 && Math.Abs(b.Echo-300)<0.01,"the start of the reply is held and measured as the echo: "+b.Echo);
+        expect(Math.Abs(b.Threshold-750)<0.01,"speech must be 2.5 times the echo: "+b.Threshold);
+        for(int i=0;i<10;i++)sent+=b.Hear(Level(700,40),true,0).Count;
+        expect(sent==0 && b.Count==0,"louder echo below the threshold stays held back");
+        for(int i=0;i<3;i++)sent+=b.Hear(Level(2000,40),true,0).Count;
+        expect(sent==0 && !b.Fired,"120 ms of speech is not yet a barge-in");
+        var out1=b.Hear(Level(2000,40),true,0);
+        expect(b.Fired && b.Count==1,"150 ms of speech over the reply is a barge-in");
+        expect(out1.Count==12 && out1.Sum(c=>c.Length)==12*LivePcm.ChunkBytes && BargeIn.Rms(out1[out1.Count-1])==2000 && BargeIn.Rms(out1[7])==700,
+            "the last 480 ms held back go out, oldest first: "+out1.Count+" chunks");
+        expect(b.Hear(Level(10,40),true,0).Count==1 && !b.Fired,"after the barge-in everything goes out while the reply's tail lasts");
+        expect(b.Hear(Level(10,40),false,0).Count==1,"after the reply everything goes out");
+        // The next reply: the echo estimate moves, the floor still holds.
+        for(int i=0;i<8;i++)sent+=b.Hear(Level(100,40),true,5000).Count;
+        expect(sent==0 && Math.Abs(b.Echo-240)<0.01,"a running estimate over the replies: "+b.Echo);
+        expect(Math.Abs(b.Threshold-BargeIn.FloorRms)<0.01,"a quiet room uses the floor: "+b.Threshold);
+        for(int i=0;i<10;i++)sent+=b.Hear(Level(500,40),true,5000).Count;
+        expect(sent==0 && b.Count==1,"below the floor is never speech");
+        expect(b.HeldBytes<=LivePcm.BytesPerSecond*BargeIn.KeepMs/1000,"the ring keeps 500 ms at most: "+b.HeldBytes);
+        // Speech while the echo is still measured does not cut the reply.
+        for(int i=0;i<7;i++)sent+=b.Hear(Level(4000,40),true,9000).Count;
+        expect(sent==0 && b.Count==1,"nothing fires while the echo is measured");
+
+        // The voice after a barge-in: dropped until the model says it was interrupted.
+        double now=0;
+        var sink=new NullSpeaker();
+        var voice=new LiveVoice(sink,()=>now);
+        voice.Play(new byte[LivePcm.ChunkBytes*5]);
+        now=50;
+        voice.Cut();
+        expect(sink.Drops==1 && voice.Clock.Until==50,"a barge-in stops the reply at once");
+        voice.Play(new byte[LivePcm.ChunkBytes]);
+        expect(sink.Chunks==1 && voice.Hushed==1,"voice still on its way is dropped");
+        voice.Interrupt();
+        voice.Play(new byte[LivePcm.ChunkBytes]);
+        expect(sink.Chunks==2,"after the model's interrupt the next reply plays");
+        voice.Cut();
+        now+=BargeIn.InFlightMs+1;
+        voice.Play(new byte[LivePcm.ChunkBytes]);
+        expect(sink.Chunks==3,"with no interrupt from the model voice plays again after "+BargeIn.InFlightMs+" ms");
+    }
+
     // Audio heard before the session is up: kept in order, bounded, sent as soon as it can be.
     static void Early(Action<bool,string> expect){
         var early=new EarlyAudio();
@@ -125,10 +182,10 @@ static class LiveRuleChecks {
         early.Add(new byte[100]);early.Clear();
         expect(early.Bytes==0 && early.Drain(100).Count==0,"Clear lets everything go");
 
-        // Starting: a repeated press while a start is under way does nothing.
+        // Starting: a press while a start is under way ends the start.
         expect(LiveRules.Press(false,false)==LiveRules.Start,"a press with no session starts one");
         expect(LiveRules.Press(true,false)==LiveRules.End,"a press during a session ends it");
-        expect(LiveRules.Press(false,true)==LiveRules.Ignore && LiveRules.Press(true,true)==LiveRules.Ignore,"a press while one is starting neither starts a second nor ends it");
+        expect(LiveRules.Press(false,true)==LiveRules.End && LiveRules.Press(true,true)==LiveRules.End,"a press while one is starting ends the start, it never starts a second");
         var ms=new Dictionary<string,double>{{"listening",3.4},{"worker_ready",182},{"live_on",705.6},{"first_audio",707}};
         expect(LiveRules.StartSummary(ms)=="Last start, after the press: microphone open 3 ms, worker ready 182 ms, Live connected 706 ms, model hearing you 707 ms.","the start in one line: "+LiveRules.StartSummary(ms));
         expect(LiveRules.StartSummary(new Dictionary<string,double>())==null && LiveRules.StartSummary(null)==null,"no line before a start");
@@ -142,6 +199,17 @@ static class LiveRuleChecks {
         expect(LiveRules.KeyFor(2," own ",keys)=="own","a live key of its own comes first");
         expect(LiveRules.KeyFor(0,"",new string[12])=="","no key without one");
         expect(LiveRules.KeyFor(9,"",keys)=="gem-key","an unknown saved provider is Gemini live");
+
+        // A Live key alone starts Live: the request names a service that can take it.
+        expect(LiveRules.Planner(0,true,0)==3 && LiveRules.Planner(0,true,2)==1,"the offline demo: Live names the Live key's service");
+        expect(LiveRules.Planner(7,true,0)==3,"local commands: Live names the Live key's service");
+        expect(LiveRules.Planner(1,false,0)==3,"OpenAI with no key and Gemini live: Gemini");
+        expect(LiveRules.Planner(2,true,0)==2 && LiveRules.Planner(5,true,2)==5,"a service that can run keeps planning");
+        expect(LiveRules.KeyNeeded.Contains("Gemini") && LiveRules.KeyNeeded.Contains("OpenAI"),"the missing key line names both services");
+        // Background needs one app; said before it starts.
+        expect(LiveRules.ScopeProblem(2,false,1)=="Background works inside one app. Choose an app, or switch to Drive.","Background on the whole desktop or a display");
+        expect(LiveRules.ScopeProblem(2,true,1)==null && LiveRules.ScopeProblem(3,false,1)==null && LiveRules.ScopeProblem(0,false,1)==null,"Background in an app, Drive and dry run anywhere");
+        expect(LiveRules.ScopeProblem(2,false,7)==null && LiveRules.ScopeProblem(2,false,0)==null,"local commands and the demo say it their own way");
 
         var r=new Dictionary<string,object>{{"task","old text"},{"mode","drive"}};
         LiveRules.AddLive(r,0,"",true,"gem-key");
