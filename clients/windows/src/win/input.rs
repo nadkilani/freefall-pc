@@ -154,7 +154,10 @@ fn focus_window(
             .map(|(_, raw)| probe::hwnd(raw))
             .filter(|&h| IsWindow(Some(h)).as_bool() && owned_by(h, target) && (h == top || IsChild(top, h).as_bool()))
             .map(|h| h.0 as isize);
-        let children = if focus.iter().all(|&h| h == 0) {
+        // The children matter when no control has focus: nothing has it, or
+        // only the frame does.
+        let frame = |h: isize| h == top.0 as isize || h == active;
+        let children = if focus.iter().all(|&h| h == 0 || frame(h)) {
             child_windows(top, target, clicked)
         } else {
             Vec::new()

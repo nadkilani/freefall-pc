@@ -1425,7 +1425,43 @@ fn background_typing_goes_to_the_apps_text_control_when_nothing_has_focus() {
     ];
     b.input.post(&click, Mode::Background, Some(target)).unwrap();
     b.input.post(&typed("xy"), Mode::Background, Some(target)).unwrap();
-    assert_eq!(text_becomes(w.extra, "xy"), "xy");
+    let got = text_becomes(w.extra, "xy");
+    // On a miss, say where the text and the focus went.
+    let state = || {
+        use windows::Win32::UI::WindowsAndMessaging::{GUITHREADINFO, GetGUIThreadInfo, GetWindowThreadProcessId};
+        let mut gui = GUITHREADINFO {
+            cbSize: std::mem::size_of::<GUITHREADINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: plain reads on our own window's thread.
+        let read = unsafe { GetGUIThreadInfo(GetWindowThreadProcessId(w.main, None), &mut gui).is_ok() };
+        let name = |h: windows::Win32::Foundation::HWND| {
+            [
+                (w.main, "main"),
+                (w.rich, "rich"),
+                (w.password, "password"),
+                (w.read_only, "read_only"),
+                (w.extra, "extra"),
+            ]
+            .iter()
+            .find(|(c, _)| *c == h)
+            .map_or(if h.0.is_null() { "none" } else { "other" }, |(_, n)| n)
+        };
+        format!(
+            "rich={:?} extra={:?} read_only={:?} gui_read={read} focus={} caret={} active={} click=({x},{y}) extra_rect=({},{},{},{})",
+            text_of(w.rich),
+            text_of(w.extra),
+            text_of(w.read_only),
+            name(gui.hwndFocus),
+            name(gui.hwndCaret),
+            name(gui.hwndActive),
+            r.left,
+            r.top,
+            r.right,
+            r.bottom,
+        )
+    };
+    assert_eq!(got, "xy", "{}", state());
     assert_eq!(text_of(w.rich), "Hello");
     assert_eq!(text_of(w.read_only), "fixed");
 }

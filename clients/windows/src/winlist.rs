@@ -288,9 +288,15 @@ pub fn background_key_target(
     active: isize,
     top: isize,
 ) -> KeyTarget {
-    if let Some(h) = focus_candidates.iter().copied().find(|h| *h != 0) {
+    // Focus on a control wins. Focus on the frame itself (`top` or `active`)
+    // is weaker: a posted click on a text field makes the field ask for
+    // focus, and while the app is in the background Windows can leave the
+    // frame holding it. The clicked field is then where the text belongs.
+    let frame = |h: isize| h == top || h == active;
+    if let Some(h) = focus_candidates.iter().copied().find(|h| *h != 0 && !frame(*h)) {
         return KeyTarget::Focus(h);
     }
+    let frame_focus = focus_candidates.iter().copied().find(|h| *h != 0);
     let writable: Vec<&ChildWindow> = children.iter().filter(|c| c.is_writable_text()).collect();
     if let Some(clicked) = last_clicked {
         if let Some(exact) = writable.iter().find(|c| c.hwnd == clicked) {
@@ -300,6 +306,9 @@ pub fn background_key_target(
         if under.len() == 1 {
             return KeyTarget::ClickedText(under[0]);
         }
+    }
+    if let Some(h) = frame_focus {
+        return KeyTarget::Focus(h);
     }
     if writable.len() == 1 {
         return KeyTarget::UniqueText(writable[0].hwnd);
@@ -770,6 +779,47 @@ mod tests {
         };
         assert_eq!(find_target(&list, "powershell", &image).unwrap(), shell);
         assert_eq!(find_target(&list, "PowerShell.exe", &image).unwrap(), shell);
+    }
+
+    #[test]
+    fn a_clicked_text_field_outranks_focus_on_the_frame_but_not_focus_on_a_control() {
+        let child = |hwnd: isize| ChildWindow {
+            hwnd,
+            class: "Edit".into(),
+            visible: true,
+            enabled: true,
+            has_area: true,
+            password: false,
+            read_only: false,
+            under_clicked: false,
+        };
+        let two = [child(30), child(31)];
+        // The frame (top 1, active 1) holds focus after a posted click on field 31.
+        assert_eq!(
+            background_key_target(&[1, 0], Some(31), &two, 1, 1),
+            KeyTarget::ClickedText(31)
+        );
+        // The active window differs from the top one: still a frame.
+        assert_eq!(
+            background_key_target(&[5, 0], Some(31), &two, 5, 1),
+            KeyTarget::ClickedText(31)
+        );
+        // Nothing clicked: the frame keeps the keys, as before.
+        assert_eq!(background_key_target(&[1, 0], None, &two, 1, 1), KeyTarget::Focus(1));
+        // The click was on something that is no text field: the frame keeps them.
+        assert_eq!(
+            background_key_target(&[1, 0], Some(77), &two, 1, 1),
+            KeyTarget::Focus(1)
+        );
+        // A control has focus: it wins over an older click.
+        assert_eq!(
+            background_key_target(&[30, 0], Some(31), &two, 1, 1),
+            KeyTarget::Focus(30)
+        );
+        assert_eq!(
+            background_key_target(&[0, 30], Some(31), &two, 1, 1),
+            KeyTarget::Focus(30)
+        );
     }
 
     #[test]
