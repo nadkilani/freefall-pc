@@ -60,6 +60,19 @@ def scrub_environment():
             del os.environ[name]
 
 
+def brain_keys(ctx):
+    """ctx.state["brain_keys"]: provider key variables a feature set for the brain.
+    Only provider key names; never FREEFALL_* settings, never for the native client."""
+    keys = {k for names in DEFAULT_KEY_ENVS.values() for k in names}
+    wanted = ctx.state.get("brain_keys") or {}
+    out = {}
+    for name, value in wanted.items():
+        if name not in keys or name.startswith("FREEFALL_") or not isinstance(value, str) or not value.strip():
+            raise ValueError("A feature set an invalid key.")
+        out[name] = value.strip()
+    return out
+
+
 def kill_children():
     for pid in list(_children):
         try:
@@ -125,6 +138,9 @@ async def session(req, ctx, cfg, stop):
     child_env = os.environ.copy()
     if req["vendor"] in CLOUD:
         os.environ[DEFAULT_KEY_ENVS[req["vendor"]][0]] = req["key"].strip()
+    # Keys a feature adds in on_start (a second model's key): for the brain only.
+    for name, value in brain_keys(ctx).items():
+        os.environ[name] = value
     token, nonce = secrets.token_hex(32), secrets.token_hex(32)
     child_env["FREEFALL_PC_PROOFS"] = json.dumps(
         [nonce, owner_proof(token, OWNER_APP_ROLE, nonce), owner_proof(token, OWNER_BRAIN_ROLE, nonce)])

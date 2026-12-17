@@ -4,6 +4,7 @@ import json
 from time import perf_counter
 
 from ..providers.base import Message, Provider
+from ..providers.cutoff import ReplyCutOff
 from .base import Answer, MalformedDecision, Question
 
 
@@ -124,10 +125,17 @@ class StructuredDecider:
             ],
         }
         messages = [Message("system", _PROMPT), Message("user", json.dumps(payload))]
-        chunks = [
-            chunk
-            async for chunk in self.provider.stream(messages, images=images, max_tokens=max(800, 128 * len(questions)))
-        ]
+        try:
+            chunks = [
+                chunk
+                async for chunk in self.provider.stream(
+                    messages, images=images, max_tokens=max(800, 128 * len(questions))
+                )
+            ]
+        except ReplyCutOff:
+            # The answer stopped at the token limit: its JSON is incomplete. It
+            # answered with nothing usable, so the safety gate asks (fail closed).
+            raise MalformedDecision("decision reply cut off at the token limit") from None
         raw = "".join(chunks).strip()
         if raw.startswith("```") and raw.endswith("```"):
             raw = raw[3:-3].removeprefix("json").strip()

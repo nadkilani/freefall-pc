@@ -58,11 +58,8 @@ partial class Desktop {
     void SelectVendor(){
         int v=Vendor.SelectedIndex; if(v<0)return;
         Model.Text=cfg.Models[v]; Secret.Password=cfg.Keys[v]??"";
-        Model.IsEnabled=v!=0 && v!=7; Secret.IsEnabled=v>0 && v<5;
-        Privacy.Text=v==0?"Offline demo runs a fixed example on a simulated screen, with no key or network.":
-          v==7?"Local commands read the app you choose on this PC, with no model or network.":
-          v>=5?"Start your model on this PC at 127.0.0.1 port "+(v==5?"11434":"1234")+", then enter its exact name above.":
-          Names[v]+" receives your task and what you share. Use may cost money. Windows encrypts the saved key for your account.";
+        Model.IsEnabled=v!=0 && v!=7; Secret.IsEnabled=TakesKey(v);
+        Privacy.Text=VendorNote(v);
     }
     void Store(){
         try{

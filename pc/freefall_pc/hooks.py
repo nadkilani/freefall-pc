@@ -55,6 +55,8 @@ class Registry:
         self.start = []           # fn(ctx)
         self.end = []             # fn(ctx, outcome)
         self.client_args = []     # fn(ctx) -> list of CLIENT_FLAGS
+        self.core = []            # fn(cfg, req): owns a guarded setting (on_core_config)
+        self.queries = {}         # name -> fn(args) for `bridge.py --query` (settings_query)
 
     def refuse_unknown(self, req):
         """Refuse fields nobody declared."""
@@ -166,6 +168,27 @@ def extra_client_args(ctx):
             if flag not in out:
                 out.append(flag)
     return out
+
+
+def on_core_config(fn):
+    """`fn(cfg, req)` sets a guarded setting this feature owns and validates itself
+    (the decision model), as part of the core checks, before the guarded settings
+    are fixed. It may return a new Config. It must fail closed: raise ValueError to
+    refuse the request. Not for anything an on_config hook can do."""
+    _registry.core.append(fn)
+    return fn
+
+
+def settings_query(name):
+    """`fn(args)` answers `bridge.py --query <name> [args]` for the settings page
+    (a model list, a sign-in check) with one JSON object. No task, no request and no
+    key: the worker environment is scrubbed first."""
+    def register(fn):
+        if name in _registry.queries:
+            raise ValueError("settings query already registered: " + name)
+        _registry.queries[name] = fn
+        return fn
+    return register
 
 
 async def call(fn, *args):

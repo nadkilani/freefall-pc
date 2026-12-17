@@ -52,7 +52,7 @@ Add a row when you add an op or a kind.
 | worker to UI | `mark` | `text` (label), `op` add/erase/clear, `shape` circle/box/step, `x`, `y`, `w`, `h`, `n`, `id`, `keep`, `seq` | A Guide mark in frame pixels | marks |
 | UI to worker | `marks` | `event` cleared/dismissed, `ids` | The person removed marks; told to the brain as a `draw.event` | marks |
 
-Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
+Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Features add `decider decider_key model_speed pointer_url` (decisions.py), `base_url key_for` (endpoints.py), `setup_ping`, `app_notes` and `marks`. Any other field is refused unless a Python feature declares it with `hooks.request_field`.
 
 ## Where the 0.4.0 features live
 
@@ -87,10 +87,12 @@ One feature is one Python file and one C# file, both new:
 | `@on_start` | `fn(ctx)` | The request is accepted, before the client starts |
 | `@on_end` | `fn(ctx, outcome)` | `"done"`, `"stopped"` or `"error"` |
 | `@client_args` | `fn(ctx)` returns a list of flags or `None` | Extra client flags, only those in `hooks.CLIENT_FLAGS` (today `--marks`) |
+| `@on_core_config` | `fn(cfg, req)`, may return a new `Config` | Runs before `@on_config` and may set guarded fields. Only for a feature that owns one (decisions.py: `decider`; endpoints.py: base URLs). Fail closed with `ValueError` |
+| `@settings_query("name")` | `fn(args)` returns a dict, raises `ValueError` | Answer `bridge.py --query name args...` with one JSON line (`{"ok": true, ...}`). No task, no client; the environment is scrubbed first |
 
 A message hook returns `None` to pass the event on, `hooks.DROP` (or `[]`) to drop it, a dict to replace it, or a list of dicts to replace it with several (inject before or after). To hold a message, drop it, keep it in `ctx.state`, and send it later. Binary frames and the first `session.create` are never hooked. A hook that raises is logged and the message goes on unchanged, so a safety hook must not raise: catch and return `DROP`.
 
-The context (`freefall_pc.context.TaskContext`): `ctx.request`, `ctx.config`, `ctx.state` (a dict; use your feature name as the key), `ctx.task_id`, `ctx.stopping`, `ctx.emit(kind, text, **fields)`, `ctx.send_to_brain(type, data)`, `ctx.send_to_client(type, data)` (returns an awaitable) and `ctx.stop()`.
+The context (`freefall_pc.context.TaskContext`): `ctx.request`, `ctx.config`, `ctx.state` (a dict; use your feature name as the key; `ctx.state["brain_keys"]` set in `on_start` adds provider key variables for the brain only, never the native client), `ctx.task_id`, `ctx.stopping`, `ctx.emit(kind, text, **fields)`, `ctx.send_to_brain(type, data)`, `ctx.send_to_client(type, data)` (returns an awaitable) and `ctx.stop()`.
 
 Worked example, `pc/freefall_pc/features/step_limit.py`:
 

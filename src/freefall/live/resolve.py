@@ -213,6 +213,7 @@ class ProviderGrounder:
 
     async def locate(self, target: str, frame: Frame) -> tuple[int, int] | None:
         from ..commands import GRID, NORM1000, coordinate_space, grid_to_frame
+        from ..providers.cutoff import ReplyCutOff
 
         grid = coordinate_space(self.provider) == NORM1000  # e.g. Gemini models point on a 0-1000 grid
         units = (
@@ -230,8 +231,13 @@ class ProviderGrounder:
         ]
         text = ""
         self.calls += 1
-        async for chunk in self.provider.stream(msgs, images=[frame], max_tokens=200):
-            text += chunk
+        try:
+            async for chunk in self.provider.stream(msgs, images=[frame], max_tokens=200):
+                text += chunk
+        except ReplyCutOff:
+            # Cut at the token limit: the last line may be unfinished (`click 41`
+            # for `click 412 230`), so only the complete lines count.
+            text = text.rpartition("\n")[0]
         t = getattr(self.provider, "timing", None)
         self.input_tokens += getattr(t, "input_tokens", 0) or 0
         self.output_tokens += getattr(t, "output_tokens", 0) or 0
