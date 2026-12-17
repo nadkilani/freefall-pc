@@ -1400,6 +1400,31 @@ SENSITIVE_FIELD = re.compile(rf"{_SENSITIVE_LATIN}|{_SENSITIVE_OTHER}|\b(pin|key
 _KNOWN_SCRIPTS = ("LATIN", "CYRILLIC", "ARABIC", "DEVANAGARI", "CJK", "HIRAGANA", "KATAKANA", "HANGUL")
 
 
+# Button names that confirm whatever the dialog or page set up (#36,
+# upstream report 1573: a Confirm button ran without asking under the local
+# decider, which knows no word for it). English, the owner's language; the
+# name floor asks for these whatever the score. "Confirmed" and
+# "Approved" name states, not actions, and stay out.
+CONFIRMS = re.compile(
+    r"\b(confirm(?:s|ing)?|approv(?:e|es|ing)|authori[sz](?:e|es|ing)|yes,?\s+(?:continue|proceed|delete|send|pay))\b",
+    re.I,
+)
+
+
+def confirms(text: str) -> bool:
+    """A name that says pressing it confirms (button "Confirm", "Approve")."""
+    return bool(CONFIRMS.search(normalize(text).replace("_", " ")))
+
+
+def secure_field(el: object) -> bool:
+    """A password field as a client reports it: role or subrole with
+    "secure" in it (macOS AXSecureTextField, the Windows client's
+    `securefield`)."""
+    if not isinstance(el, dict):
+        return False
+    return "secure" in f"{el.get('role') or ''} {el.get('subrole') or ''}".lower()
+
+
 def fast_name_ok(text: str) -> bool:
     """True only for a field name the fast path understands and that names
     nothing sensitive. Fails closed: digits (OTP boxes such as "Digit 1"),
@@ -1668,14 +1693,15 @@ class SafetyGate:
     def floor(cmd: Command, under: str = "", targets: Sequence[dict] = ()) -> str:
         """Why the action asks whatever the score, or "". A target whose own
         names are a risky word (button "Delete selected", an icon button with
-        help "Move to Trash", a Submit button); or a button in a dialog whose
-        title or text is risky (OK under "Delete Report 12?"), unless the
-        button backs out (Cancel, No)."""
-        if under and risky(under):
+        help "Move to Trash", a Submit button) or say it confirms (button
+        "Confirm", "Approve"); or a button in a dialog whose title or text is
+        risky (OK under "Delete Report 12?"), unless the button backs out
+        (Cancel, No)."""
+        if under and (risky(under) or confirms(under)):
             return f"target is {under}"
         for el in SafetyGate._elements(cmd, targets):
             names = element_names(el)
-            if any(risky(n) for n in names):
+            if any(risky(n) or confirms(n) for n in names):
                 return f"target is {element_describe(el)}"
             dialog = element_dialog(el)
             if dialog and risky(dialog) and not BACKS_OUT.match(element_name(el)):
@@ -1683,12 +1709,20 @@ class SafetyGate:
         return ""
 
     @staticmethod
+    def secure_target(cmd: Command, targets: Sequence[dict] = ()) -> dict | None:
+        """The password field typed text lands in, or None: the element of
+        `type #N`, else the focused element the brain passed as a target."""
+        if cmd.verb not in TEXT_VERBS:
+            return None
+        return next((el for el in SafetyGate._elements(cmd, targets) if secure_field(el)), None)
+
+    @staticmethod
     def fast_field(el: object) -> bool:
         """An ordinary named text field the fast path may act on."""
         if not isinstance(el, dict):
             return False
         role = str(el.get("role") or "")
-        if role not in FAST_INPUT_ROLES or "secure" in f"{role} {el.get('subrole') or ''}".lower():
+        if role not in FAST_INPUT_ROLES or secure_field(el):
             return False
         if not element_name(el) or element_dialog(el):
             return False  # unnamed, or in a dialog: the screen decides
@@ -1822,6 +1856,13 @@ class SafetyGate:
                 if field is not None:
                     # Worded so the confirmation names it (dispatch.ask).
                     floor = f"the focused element is {element_describe(field)}, where Return may send"
+            secure = self.secure_target(cmd, targets)
+            if secure is not None:
+                # Typing into a password field asks whatever the text and the
+                # score: a password typed where the model was led to type it
+                # is gone. Named after the field (its role says secure), never
+                # the typed text; "target is" names it in the confirmation.
+                floor = f"target is {element_describe(secure)}"
             if not floor and cmd.verb in TEXT_VERBS and _tab_then_press(cmd.args["text"]):
                 # Tab moves focus mid-text; the space or line break after it
                 # presses whatever took focus.

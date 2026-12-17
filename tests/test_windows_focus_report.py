@@ -72,12 +72,29 @@ def test_typed_text_with_a_space_into_a_secure_field_asks(monkeypatch):
 
 
 def test_a_secure_focus_never_lets_through_what_unknown_focus_would_stop(monkeypatch):
-    # Text with no space or line break presses nothing, so the gate does not
-    # ask about focus for it: it runs today with no report, and the same with
-    # a securefield report. The report changes nothing here.
-    for focus in (None, dict(role="securefield", title="Password")):
-        ran, asked = replay(monkeypatch, 'type "hunter2"', focus)
-        assert (asked, 'type "hunter2"' in ran) == ([], True), focus
+    # Text with no space or line break presses nothing, so with no report it
+    # runs as before. A securefield report makes it ask, whatever the text:
+    # the report only ever asks more.
+    ran, asked = replay(monkeypatch, 'type "hunter2"', None)
+    assert (asked, 'type "hunter2"' in ran) == ([], True)
+    ran, asked = replay(monkeypatch, 'type "hunter2"', dict(role="securefield", title="Password"))
+    assert asked == ['type "hunter2" (securefield "Password")'] and not any("hunter2" in r for r in ran)
+
+
+@pytest.mark.parametrize("title", ["Password", "PIN", "Code", None])
+@pytest.mark.parametrize("text", ["hunter2", "x", "1234", "a b"])
+def test_any_text_typed_into_a_focused_secure_field_asks(monkeypatch, title, text):
+    # The name does not matter: an unnamed secure field, or one named like
+    # nothing risky ("Code"), asks the same as "Password".
+    focus = dict(role="securefield") if title is None else dict(role="securefield", title=title)
+    ran, asked = replay(monkeypatch, f'type "{text}"', focus)
+    assert len(asked) == 1 and not any(r.startswith("type") for r in ran), (asked, ran)
+
+
+@pytest.mark.parametrize("focus", [dict(role="field", title="Name"), dict(role="document", title="Notes")])
+def test_text_with_no_space_into_an_ordinary_field_still_runs(monkeypatch, focus):
+    ran, asked = replay(monkeypatch, 'type "hunter2"', focus)
+    assert asked == [] and 'type "hunter2"' in ran
 
 
 # ---------------------------------- no usable report: today's "unknown"
