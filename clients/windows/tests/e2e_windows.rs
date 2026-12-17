@@ -874,6 +874,102 @@ fn drive_clicks_the_fixture_button_with_the_real_pointer() {
     assert!(b.input.held().is_empty(), "nothing is left held after a click");
 }
 
+/// The whole desktop (`--desktop`), with the fixture in front: the table
+/// pushed with the first frame lists the fixture's "Press me" button, its
+/// centre inside the fixture's window on the frame the brain has. The
+/// fixture as this app's own window (`--ui-pid`), or on the exclusion list,
+/// gives no element of it.
+#[test]
+fn the_whole_desktop_lists_the_window_in_front() {
+    if !enabled() {
+        return;
+    }
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
+    win::init().unwrap();
+    let fx = fixture();
+    let _ = target_of(&fx);
+    let (top, at) = fixture_button();
+    fixture_in_front(&fx, top, at);
+    let mut r = RECT::default();
+    // SAFETY: the fixture's window; the rect is an out value.
+    unsafe { GetWindowRect(top, &mut r) }.unwrap();
+    // One frame on the whole desktop: the frame's metadata and the table.
+    use freefall_client_core::protocol::brain::{self as wire, ClientEvent};
+    let first = |backends| {
+        let (client_end, mut brain) = mem_pair();
+        brain
+            .send_text(
+                r#"{"type":"session.created","id":"evt_b","session":"s_1","ts":1.0,"data":{"session":"s_1","brain":"freefall/0.2"}}"#
+                    .into(),
+            )
+            .unwrap();
+        let mut cfg = ClientConfig::new(CLIENT_NAME);
+        cfg.mode = Mode::Drive;
+        cfg.drive_consent = true;
+        cfg.follow_front = true;
+        let mut c = Client::new(cfg, client_end, backends);
+        c.start(Duration::from_secs(5)).unwrap();
+        assert!(c.capture_once().unwrap(), "the first whole-desktop frame: {:?}", c.log);
+        let (mut meta, mut table) = (None, None);
+        while let Ok(Some(event)) = brain.recv(Duration::from_millis(200)) {
+            let Incoming::Text(t) = event else { continue };
+            match wire::Incoming::parse(&t).unwrap().event {
+                ClientEvent::SessionCreate(s) => {
+                    assert!(s.capabilities.unwrap_or_default().iter().any(|c| c == "ax.elements"))
+                }
+                ClientEvent::FrameMeta(m) => meta = Some(m),
+                ClientEvent::AxElements(t) => table = Some(t),
+                _ => {}
+            }
+        }
+        (
+            meta.expect("frame metadata"),
+            table.expect("an element table"),
+            c.log.clone(),
+        )
+    };
+    let pressable = |table: &wire::AxElements| -> Vec<wire::AxElement> {
+        let all = table.elements.clone().unwrap_or_default();
+        all.into_iter()
+            .filter(|e| e.title.as_deref() == Some("Press me"))
+            .collect()
+    };
+    let (meta, table, log) = first(win::backends(None, false).unwrap());
+    let found = pressable(&table);
+    assert_eq!(found.len(), 1, "the fixture's button, once: {table:?} {log:?}");
+    let e = &found[0];
+    assert_eq!(e.role, "button");
+    // Frame pixels back to the screen: the region the frame shows, at its size.
+    let region = meta.region.expect("whole-desktop frames say where they are");
+    let (w, h) = (meta.width.unwrap() as f64, meta.height.unwrap() as f64);
+    let cx = e.x as f64 + e.w as f64 / 2.0;
+    let cy = e.y as f64 + e.h as f64 / 2.0;
+    let (sx, sy) = (region[0] + cx * region[2] / w, region[1] + cy * region[3] / h);
+    assert!(
+        sx >= r.left as f64 && sx < r.right as f64 && sy >= r.top as f64 && sy < r.bottom as f64,
+        "the centre ({sx}, {sy}) is inside the fixture's window {:?}",
+        (r.left, r.top, r.right, r.bottom)
+    );
+    let slack = 3.0 * region[2] / w;
+    assert!(
+        (sx - at.0 as f64).abs() <= slack && (sy - at.1 as f64).abs() <= slack,
+        "the centre ({sx}, {sy}) is the button's {at:?}"
+    );
+    // This app's own window, and an excluded app: nothing of the fixture.
+    let (_, own, log) = first(win::backends_for(None, false, &[], false, fx.pid).unwrap());
+    assert!(
+        pressable(&own).is_empty(),
+        "the app's own window is never read: {own:?} {log:?}"
+    );
+    let excluded = ["freefall-fixture".to_string()];
+    let (_, hidden, log) = first(win::backends_for(None, false, &excluded, false, 0).unwrap());
+    assert!(
+        pressable(&hidden).is_empty(),
+        "an excluded app is never read: {hidden:?} {log:?}"
+    );
+}
+
 /// A session in Drive mode over the full screen, with real backends and
 /// the real hooks, talking to an in-memory brain. Returns the client and
 /// the brain's end.

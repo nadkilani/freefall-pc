@@ -161,6 +161,13 @@ pub trait ProcessProbe {
     fn frontmost(&self) -> Option<TargetBinding> {
         None
     }
+    /// The window in front, as an opaque number that changes when another
+    /// window comes to the front (alt+tab between two windows of one app
+    /// too). Cheap: asked about ten times a second on the whole desktop.
+    /// None when the backend cannot tell.
+    fn front_window(&self) -> Option<u64> {
+        None
+    }
 }
 
 /// Checks every frame before it is sent. In Private mode the first frame from
@@ -291,53 +298,106 @@ const CONTENT: [&str; 2] = ["text", "image"];
 /// dimensions and a centre inside the frame to be listed, but its children
 /// can qualify independently.
 pub fn element_table(roots: &[AxNode], binding: TargetBinding, frame: [u32; 2]) -> (Vec<AxElement>, bool) {
-    type Found<'a> = Vec<(u8, Option<&'a str>, &'a AxNode, Option<Rc<str>>)>;
-    let mut found: Found = Vec::new();
-    /// `dialog`: the text of the innermost dialog `n` sits in. A dialog with
-    /// no text keeps the one around it: the field is never dropped.
-    fn walk<'a>(
-        n: &'a AxNode,
-        layer: Option<&'a str>,
-        dialog: Option<&Rc<str>>,
-        binding: TargetBinding,
-        frame: [u32; 2],
-        out: &mut Found<'a>,
-    ) {
-        if n.secure || n.owner != Some(binding) {
-            return; // the whole subtree
-        }
-        let layer = n.layer.as_deref().or(layer);
-        let [x, y, w, h] = n.rect;
-        let (cx, cy) = (x + w / 2, y + h / 2);
-        let inside = w > 0 && h > 0 && cx >= 0 && cy >= 0 && cx < frame[0] as i64 && cy < frame[1] as i64;
-        let group = if CONTROLS.contains(&n.role.as_str()) {
-            Some(if n.enabled { 0 } else { 1 })
-        } else if CONTENT.contains(&n.role.as_str()) {
-            Some(2)
-        } else {
-            None
-        };
-        if let (Some(g), true) = (group, inside) {
-            out.push((g, layer, n, dialog.cloned()));
-        }
-        let own: Option<Rc<str>> = n
-            .dialog
-            .then(|| dialog_text(n, binding))
-            .filter(|t| !t.is_empty())
-            .map(Rc::from);
-        let inner = own.as_ref().or(dialog);
-        for c in &n.children {
-            walk(c, layer, inner, binding, frame, out);
-        }
-    }
+    let mut found = Vec::new();
     for r in roots {
-        walk(r, None, None, binding, frame, &mut found);
+        walk(r, None, None, binding, frame, &[], &mut found);
     }
+    number(found, MAX_ELEMENTS)
+}
+
+/// Rows the taskbar may take of a whole-desktop table, so a busy window
+/// never pushes "open X from the taskbar" off it, nor the taskbar the window.
+pub const TASKBAR_ROWS: usize = 40;
+
+/// The whole desktop's table: the window in front and the taskbar, each
+/// part read only for its own app instance (`DesktopRoot::owner`), with the
+/// same rules as [`element_table`]. An element whose centre is in a
+/// `hidden` rect (frame pixels: an excluded app's window, blacked out of the
+/// frame) is not listed either. The parts that are not the window in front
+/// take at most [`TASKBAR_ROWS`]; the window in front the rest. Also
+/// returns how many rows the window in front gave.
+pub fn desktop_table(
+    roots: &[crate::backend::DesktopRoot],
+    hidden: &[[i64; 4]],
+    frame: [u32; 2],
+) -> (Vec<AxElement>, bool, usize) {
+    let (mut front, mut other) = (Vec::new(), Vec::new());
+    for r in roots {
+        let out = if r.front { &mut front } else { &mut other };
+        for n in &r.nodes {
+            walk(n, None, None, r.owner, frame, hidden, out);
+        }
+    }
+    sort(&mut other);
+    let mut truncated = other.len() > TASKBAR_ROWS;
+    other.truncate(TASKBAR_ROWS);
+    sort(&mut front);
+    let room = MAX_ELEMENTS - other.len();
+    truncated |= front.len() > room;
+    front.truncate(room);
+    let front_rows = front.len();
+    front.extend(other);
+    let (table, more) = number(front, MAX_ELEMENTS);
+    (table, truncated || more, front_rows)
+}
+
+/// One listed node: its group (0 enabled control, 1 disabled, 2 content),
+/// the open layer it sits in, the node and the dialog text around it.
+type Found<'a> = (u8, Option<&'a str>, &'a AxNode, Option<Rc<str>>);
+
+fn sort(found: &mut [Found<'_>]) {
     found.sort_by_key(|(g, layer, n, _)| (layer.is_none(), *g, n.rect[1], n.rect[0]));
-    let truncated = found.len() > MAX_ELEMENTS;
+}
+
+/// `dialog`: the text of the innermost dialog `n` sits in. A dialog with
+/// no text keeps the one around it: the field is never dropped.
+fn walk<'a>(
+    n: &'a AxNode,
+    layer: Option<&'a str>,
+    dialog: Option<&Rc<str>>,
+    binding: TargetBinding,
+    frame: [u32; 2],
+    hidden: &[[i64; 4]],
+    out: &mut Vec<Found<'a>>,
+) {
+    if n.secure || n.owner != Some(binding) {
+        return; // the whole subtree
+    }
+    let layer = n.layer.as_deref().or(layer);
+    let [x, y, w, h] = n.rect;
+    let (cx, cy) = (x + w / 2, y + h / 2);
+    let inside = w > 0 && h > 0 && cx >= 0 && cy >= 0 && cx < frame[0] as i64 && cy < frame[1] as i64;
+    let covered = hidden
+        .iter()
+        .any(|r| cx >= r[0] && cy >= r[1] && cx < r[0] + r[2] && cy < r[1] + r[3]);
+    let group = if CONTROLS.contains(&n.role.as_str()) {
+        Some(if n.enabled { 0 } else { 1 })
+    } else if CONTENT.contains(&n.role.as_str()) {
+        Some(2)
+    } else {
+        None
+    };
+    if let (Some(g), true, false) = (group, inside, covered) {
+        out.push((g, layer, n, dialog.cloned()));
+    }
+    let own: Option<Rc<str>> = n
+        .dialog
+        .then(|| dialog_text(n, binding))
+        .filter(|t| !t.is_empty())
+        .map(Rc::from);
+    let inner = own.as_ref().or(dialog);
+    for c in &n.children {
+        walk(c, layer, inner, binding, frame, hidden, out);
+    }
+}
+
+/// Number the rows in order, at most `cap` (`truncated` when more).
+fn number(mut found: Vec<Found<'_>>, cap: usize) -> (Vec<AxElement>, bool) {
+    sort(&mut found);
+    let truncated = found.len() > cap;
     let table = found
         .into_iter()
-        .take(MAX_ELEMENTS)
+        .take(cap)
         .enumerate()
         .map(|(i, (_, layer, n, dialog))| AxElement {
             n: Some(i as u32 + 1),
@@ -728,6 +788,76 @@ mod tests {
             assert_eq!(table.len(), 1);
             assert_eq!(table[0].title.as_deref(), Some("Child"));
         }
+    }
+
+    #[test]
+    fn the_desktop_table_reads_each_part_for_its_own_app_and_keeps_room_for_the_taskbar() {
+        use crate::backend::DesktopRoot;
+        const SHELL: TargetBinding = TargetBinding { pid: 9, start_time: 9 };
+        let mut window = node("window", "Report", APP, [0, 0, 1000, 700]);
+        let mut pw = node("field", "Password", APP, [10, 90, 100, 20]);
+        pw.secure = true;
+        pw.children.push(node("text", "hunter2", APP, [10, 90, 20, 20]));
+        window.children = vec![
+            node("button", "Save", APP, [10, 10, 60, 20]),
+            node("button", "Taskbar button in the app's tree", SHELL, [10, 40, 60, 20]),
+            pw,
+            node("button", "Under a blacked-out window", APP, [500, 500, 60, 20]),
+        ];
+        let bar = AxNode {
+            children: vec![
+                node("button", "Start", SHELL, [400, 760, 40, 40]),
+                node("button", "The app's own node in the taskbar", APP, [460, 760, 40, 40]),
+            ],
+            ..node("group", "Taskbar", SHELL, [0, 752, 1000, 48])
+        };
+        let roots = [
+            DesktopRoot {
+                owner: APP,
+                nodes: vec![window],
+                front: true,
+            },
+            DesktopRoot {
+                owner: SHELL,
+                nodes: vec![bar],
+                front: false,
+            },
+        ];
+        let hidden = [[480, 480, 100, 100]];
+        let (table, truncated, front) = desktop_table(&roots, &hidden, [1000, 800]);
+        let names: Vec<_> = table.iter().map(|e| (e.n.unwrap(), e.title.clone().unwrap())).collect();
+        assert_eq!(names, vec![(1, "Save".to_string()), (2, "Start".to_string())]);
+        assert_eq!((truncated, front), (false, 1));
+
+        // A busy window and a full taskbar: the taskbar keeps its rows.
+        let busy: Vec<AxNode> = (0..300)
+            .map(|i| node("cell", "c", APP, [i % 20 * 40, i / 20 * 20, 30, 10]))
+            .collect();
+        let pinned: Vec<AxNode> = (0..60)
+            .map(|i| node("button", "app", SHELL, [i * 15, 770, 14, 20]))
+            .collect();
+        let roots = [
+            DesktopRoot {
+                owner: APP,
+                nodes: busy,
+                front: true,
+            },
+            DesktopRoot {
+                owner: SHELL,
+                nodes: pinned,
+                front: false,
+            },
+        ];
+        let (table, truncated, front) = desktop_table(&roots, &[], [1000, 800]);
+        assert_eq!(
+            (table.len(), truncated, front),
+            (MAX_ELEMENTS, true, MAX_ELEMENTS - TASKBAR_ROWS)
+        );
+        assert_eq!(table.iter().filter(|e| e.role == "button").count(), TASKBAR_ROWS);
+        // Numbered once, in order.
+        assert!(table.iter().enumerate().all(|(i, e)| e.n == Some(i as u32 + 1)));
+        // Nothing read: an empty table.
+        assert_eq!(desktop_table(&[], &[], [1000, 800]), (Vec::new(), false, 0));
     }
 
     #[test]

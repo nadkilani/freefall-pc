@@ -563,6 +563,8 @@ class LiveAgent:
         if self.lists_ok:
             self._list_wake.set()  # one list as soon as elements are known
             self.loops.append(asyncio.create_task(self._lists()))
+            if self.resolver.elements is not None:
+                self.loops.append(asyncio.create_task(self._tables()))
 
     async def close(self) -> None:
         self.closed = True
@@ -694,6 +696,16 @@ class LiveAgent:
                 raise
             except Exception as exc:
                 self.metrics.errors.append(f"screen list: {type(exc).__name__}: {exc}"[:200])
+
+    async def _tables(self) -> None:
+        """A new element table from the client wakes the list as a frame
+        sent does: another window in front (alt+tab, an app that just
+        opened) gets its list within LIST_GAP_S, even when its frame is not
+        sent to the model yet."""
+        store, table = self.resolver.elements, None
+        while self.lists_ok:
+            table = await store.next_table(table)
+            self._list_wake.set()
 
     async def refresh_list(self) -> bool:
         """Read the elements and send a list if it changed. A table the

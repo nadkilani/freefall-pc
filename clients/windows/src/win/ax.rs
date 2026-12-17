@@ -1,6 +1,8 @@
 //! UI Automation on the bound target only: ElementFromHandleBuildCache on each
 //! of the target's top-level windows with one cache request (control view,
-//! subtree), then `uia::to_ax`. Field values are read afterwards for plain
+//! subtree), then `uia::to_ax`. Without a bound target (the whole desktop),
+//! the same read of the windows `desktop::plan` picks: the window in front
+//! and the taskbar. Field values are read afterwards for plain
 //! text fields only; a password field, and anything under one, is never read.
 //! What is scrolled or collapsed out of view is not kept (`uia::read_subtree`).
 //!
@@ -16,7 +18,7 @@
 
 use std::time::{Duration, Instant};
 
-use freefall_client_core::backend::{Accessibility, AxAction, Focus};
+use freefall_client_core::backend::{Accessibility, AxAction, DesktopRoot, DesktopTree, Focus, FrontFocus};
 use freefall_client_core::plan::PlannedEvent;
 use freefall_client_core::privacy::{AxNode, TargetBinding};
 use freefall_client_core::protocol::AxElement;
@@ -43,6 +45,7 @@ use windows::core::{BSTR, Interface};
 
 use super::probe;
 use crate::background::{self, Msg};
+use crate::desktop;
 use crate::mask::{self, FocusedRead, ScanKey};
 use crate::uia::{self, FocusNode, Patterns, UiaAct, UiaElement, property};
 use crate::winlist;
@@ -113,6 +116,10 @@ pub struct WinAx {
     last: Vec<UiaElement>,
     /// The last scan for password fields: when, under which key, the rects.
     secure_scan: Option<(Instant, ScanKey, Vec<[f64; 4]>)>,
+    /// The whole desktop: programs never read (`--exclude-app`), and this
+    /// app's own process (`--ui-pid`, 0: none).
+    excluded: Vec<String>,
+    ui_pid: u32,
 }
 
 impl WinAx {
@@ -148,8 +155,62 @@ impl WinAx {
                 store: Vec::new(),
                 last: Vec::new(),
                 secure_scan: None,
+                excluded: Vec::new(),
+                ui_pid: 0,
             })
         }
+    }
+
+    /// On the whole desktop, never read these programs' windows nor this
+    /// app's own (`desktop::plan`).
+    pub fn desktop_scope(mut self, excluded: &[String], ui_pid: u32) -> WinAx {
+        self.excluded = excluded.to_vec();
+        self.ui_pid = ui_pid;
+        self
+    }
+
+    /// Read top-level windows of process `pid`, given bottom first as
+    /// (window, UI Automation root), with one budget: each root's cached
+    /// subtree, rects mapped to the frame that shows `region` at `frame`.
+    /// A window that closed meanwhile adds nothing; a window Windows calls
+    /// not responding ends the read.
+    fn read_windows(
+        &mut self,
+        pid: u32,
+        windows: &[(isize, isize)],
+        region: [f64; 4],
+        frame: [u32; 2],
+    ) -> Result<Vec<UiaElement>, String> {
+        let mut budget = uia::Budget::default();
+        let mut out = Vec::new();
+        for (hwnd, root) in windows {
+            if probe::pid_of(probe::hwnd(*root)) != pid {
+                continue; // changed owner between the list and the read
+            }
+            // Windows already calls it "not responding": do not wait on it.
+            // SAFETY: a plain query on a window handle.
+            if unsafe { IsHungAppWindow(probe::hwnd(*root)) }.as_bool() {
+                return Err(format!("uia: {}", desktop::NOT_RESPONDING));
+            }
+            // SAFETY: a window of `pid`, checked just above.
+            let element = match unsafe { self.uia.ElementFromHandleBuildCache(probe::hwnd(*root), &self.cache) } {
+                Ok(r) => r,
+                Err(_) => continue, // closed between the list and the read
+            };
+            let mut read = |e: &CachedElement, under_password| self.read(e, under_password);
+            if let Some(mut e) = uia::read_subtree(&CachedElement(element), false, 0, None, &mut budget, &mut read) {
+                // For uia::layer: a popup menu is a top-level window of its own,
+                // and a dialog of another window has that window as its owner.
+                e.top_level = true;
+                // SAFETY: a top-level window handle; GetWindow only reads it.
+                e.owned = unsafe { GetWindow(probe::hwnd(*hwnd), GW_OWNER) }.is_ok_and(|o| !o.is_invalid());
+                map_rects(&mut e, region, frame);
+                out.push(e);
+            }
+        }
+        // An owned dialog can also be listed under its owner: read it once.
+        uia::drop_nested_windows(&mut out);
+        Ok(out)
     }
 
     /// One cached element to the pure struct; its value read only when allowed.
@@ -243,6 +304,68 @@ impl WinAx {
             }
         }
     }
+
+    /// The focused element when it belongs to process `pid`: what Space or
+    /// Return would press. Only elements of that process are read: the walk
+    /// up stops at the first element of another process (the desktop, a
+    /// Store app's frame).
+    fn focus_in(&self, pid: u32) -> Option<Focus> {
+        // SAFETY: live reads on elements from this thread's UIA client, of
+        // process `pid` only.
+        unsafe {
+            let own = |e: &IUIAutomationElement| uia::is_targets(pid, e.CurrentProcessId().ok().map(|p| p as u32));
+            let flag = |e: &IUIAutomationElement, id: i32| {
+                e.GetCurrentPropertyValue(UIA_PROPERTY_ID(id))
+                    .ok()
+                    .and_then(|v| bool::try_from(&v).ok())
+                    .unwrap_or(false)
+            };
+            let node = |e: &IUIAutomationElement| FocusNode {
+                control_type: e.CurrentControlType().map(|c| c.0).unwrap_or(0),
+                name: e.CurrentName().map(|s| s.to_string()).unwrap_or_default(),
+                help_text: e.CurrentHelpText().map(|s| s.to_string()).unwrap_or_default(),
+                class_name: e.CurrentClassName().map(|s| s.to_string()).unwrap_or_default(),
+                is_password: e.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true), // unknown: treat as secret
+                is_dialog: flag(e, uia::IS_DIALOG),
+                has_text_pattern: flag(e, uia::IS_TEXT_PATTERN_AVAILABLE),
+            };
+            let focused = self.uia.GetFocusedElement().ok()?;
+            if !own(&focused) {
+                return None;
+            }
+            let walker = self.uia.ControlViewWalker().ok()?;
+            let mut above: Vec<IUIAutomationElement> = Vec::new();
+            let mut parent = walker.GetParentElement(&focused).ok();
+            while let Some(p) = parent {
+                if !uia::walks_up(above.len(), own(&p)) {
+                    break;
+                }
+                parent = walker.GetParentElement(&p).ok();
+                above.push(p);
+            }
+            let nodes: Vec<FocusNode> = above.iter().map(node).collect();
+            // The text in the dialog around it: its text elements, a bounded
+            // read, never a password field's.
+            let mut texts = Vec::new();
+            if let Some(i) = uia::dialog_around(&nodes)
+                && let Ok(is_text) = self
+                    .uia
+                    .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(uia::control::TEXT))
+                && let Ok(found) = above[i].FindAll(TreeScope_Descendants, &is_text)
+            {
+                for k in 0..found.Length().unwrap_or(0).min(uia::DIALOG_NODES as i32) {
+                    if let Ok(t) = found.GetElement(k)
+                        && own(&t)
+                        && !t.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true)
+                        && let Ok(name) = t.CurrentName()
+                    {
+                        texts.push(name.to_string());
+                    }
+                }
+            }
+            Some(uia::focus_report(&node(&focused), &nodes, &texts))
+        }
+    }
 }
 
 /// The element's own window, when it is a classic edit control of the target.
@@ -311,41 +434,76 @@ impl Accessibility for WinAx {
             return Err("uia: the target app exited".into());
         }
         // Only the target's own top-level windows: no other process is read.
-        let mut budget = uia::Budget::default();
-        let windows = probe::windows();
-        for (hwnd, _) in winlist::paint_order(&windows, target).into_iter().rev() {
-            // A Store app is read from its CoreWindow: the frame around it
-            // belongs to the frame host, and to_ax drops other processes' nodes.
-            let (pid, root) = probe::owner_of(probe::hwnd(hwnd));
-            if pid != target.pid {
-                continue; // changed owner between the list and the read
-            }
-            // Windows already calls it "not responding": do not wait on it.
-            // The session sends an empty table for this frame.
-            // SAFETY: a plain query on a window handle.
-            if unsafe { IsHungAppWindow(probe::hwnd(root)) }.as_bool() {
-                return Err("uia: the target app is not responding".into());
-            }
-            // SAFETY: a window of the target, checked just above.
-            let root = match unsafe { self.uia.ElementFromHandleBuildCache(probe::hwnd(root), &self.cache) } {
-                Ok(r) => r,
-                Err(_) => continue, // closed between the list and the read
-            };
-            let mut read = |e: &CachedElement, under_password| self.read(e, under_password);
-            if let Some(mut e) = uia::read_subtree(&CachedElement(root), false, 0, None, &mut budget, &mut read) {
-                // For uia::layer: a popup menu is a top-level window of its own,
-                // and a dialog of another window has that window as its owner.
-                e.top_level = true;
-                // SAFETY: a window handle of the target; GetWindow only reads it.
-                e.owned = unsafe { GetWindow(probe::hwnd(hwnd), GW_OWNER) }.is_ok_and(|o| !o.is_invalid());
-                map_rects(&mut e, region, frame);
-                self.last.push(e);
-            }
-        }
-        // An owned dialog can also be listed under its owner: read it once.
-        uia::drop_nested_windows(&mut self.last);
+        // A Store app is read from its CoreWindow: the frame around it
+        // belongs to the frame host, and to_ax drops other processes' nodes.
+        let windows: Vec<(isize, isize)> = winlist::paint_order(&probe::windows(), target)
+            .into_iter()
+            .filter_map(|(hwnd, _)| {
+                let (pid, root) = probe::owner_of(probe::hwnd(hwnd));
+                (pid == target.pid).then_some((hwnd, root))
+            })
+            .collect();
+        // A target Windows calls not responding: the session sends an
+        // empty table for this frame.
+        self.last = self
+            .read_windows(target.pid, &windows, region, frame)
+            .map_err(|_| "uia: the target app is not responding".to_string())?;
         let start = probe::memo_start_time();
         Ok(self.last.iter().map(|e| uia::to_ax(e, &start)).collect())
+    }
+
+    fn reads_desktop(&self) -> bool {
+        true
+    }
+
+    /// The whole desktop: the window in front and the taskbar, as
+    /// `desktop::plan` picks them, each read for its own app instance.
+    fn desktop(&mut self, region: [f64; 4], frame: [u32; 2]) -> Result<DesktopTree, String> {
+        self.store.clear();
+        self.last.clear();
+        let raws = probe::raw_windows();
+        // SAFETY: no arguments; a null handle when no window is in front.
+        let front = unsafe { GetForegroundWindow() }.0 as isize;
+        let images = std::cell::RefCell::new(std::collections::HashMap::new());
+        let image = |pid: u32| {
+            images
+                .borrow_mut()
+                .entry(pid)
+                .or_insert_with(|| probe::image_path(pid))
+                .clone()
+        };
+        // SAFETY: GetWindow only reads a window handle; an error means no owner.
+        let owner_of = |h: isize| unsafe { GetWindow(probe::hwnd(h), GW_OWNER) }.map_or(0, |o| o.0 as isize);
+        let plan = desktop::plan(&raws, front, region, &image, &self.excluded, self.ui_pid, &owner_of);
+        let start = probe::memo_start_time();
+        let mut out = DesktopTree {
+            hidden: plan.hidden.iter().map(|r| uia::frame_rect(*r, region, frame)).collect(),
+            ..Default::default()
+        };
+        let mut part = |ax: &mut WinAx, pid: u32, windows: &[(isize, isize)], front: bool| -> Result<(), String> {
+            let start_time = start(pid).ok_or("the app exited")?;
+            let read = ax.read_windows(pid, windows, region, frame)?;
+            let mut nodes: Vec<AxNode> = read.iter().map(|e| uia::to_ax(e, &start)).collect();
+            if !front {
+                desktop::drop_excluded_names(&mut nodes, &ax.excluded);
+            }
+            let owner = TargetBinding { pid, start_time };
+            out.roots.push(DesktopRoot { owner, nodes, front });
+            Ok(())
+        };
+        match &plan.front {
+            Ok((pid, windows)) => {
+                if let Err(why) = part(self, *pid, windows, true) {
+                    out.front_refused = Some(why);
+                }
+            }
+            Err(why) => out.front_refused = Some((*why).to_string()),
+        }
+        for (pid, hwnd) in &plan.taskbars {
+            // A taskbar that cannot be read leaves the window in front.
+            let _ = part(self, *pid, &[(*hwnd, *hwnd)], false);
+        }
+        Ok(out)
     }
 
     fn act(&mut self, target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
@@ -435,62 +593,35 @@ impl Accessibility for WinAx {
         if probe::start_time(target.pid) != Some(target.start_time) {
             return None;
         }
-        // SAFETY: live reads on elements from this thread's UIA client. Only
-        // elements of the target's process are read: the walk up stops at the
-        // first element of another process (the desktop, a Store app's frame).
-        unsafe {
-            let own =
-                |e: &IUIAutomationElement| uia::is_targets(target.pid, e.CurrentProcessId().ok().map(|p| p as u32));
-            let flag = |e: &IUIAutomationElement, id: i32| {
-                e.GetCurrentPropertyValue(UIA_PROPERTY_ID(id))
-                    .ok()
-                    .and_then(|v| bool::try_from(&v).ok())
-                    .unwrap_or(false)
-            };
-            let node = |e: &IUIAutomationElement| FocusNode {
-                control_type: e.CurrentControlType().map(|c| c.0).unwrap_or(0),
-                name: e.CurrentName().map(|s| s.to_string()).unwrap_or_default(),
-                help_text: e.CurrentHelpText().map(|s| s.to_string()).unwrap_or_default(),
-                class_name: e.CurrentClassName().map(|s| s.to_string()).unwrap_or_default(),
-                is_password: e.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true), // unknown: treat as secret
-                is_dialog: flag(e, uia::IS_DIALOG),
-                has_text_pattern: flag(e, uia::IS_TEXT_PATTERN_AVAILABLE),
-            };
-            let focused = self.uia.GetFocusedElement().ok()?;
-            if !own(&focused) {
-                return None;
-            }
-            let walker = self.uia.ControlViewWalker().ok()?;
-            let mut above: Vec<IUIAutomationElement> = Vec::new();
-            let mut parent = walker.GetParentElement(&focused).ok();
-            while let Some(p) = parent {
-                if !uia::walks_up(above.len(), own(&p)) {
-                    break;
-                }
-                parent = walker.GetParentElement(&p).ok();
-                above.push(p);
-            }
-            let nodes: Vec<FocusNode> = above.iter().map(node).collect();
-            // The text in the dialog around it: its text elements, a bounded
-            // read, never a password field's.
-            let mut texts = Vec::new();
-            if let Some(i) = uia::dialog_around(&nodes)
-                && let Ok(is_text) = self
-                    .uia
-                    .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(uia::control::TEXT))
-                && let Ok(found) = above[i].FindAll(TreeScope_Descendants, &is_text)
-            {
-                for k in 0..found.Length().unwrap_or(0).min(uia::DIALOG_NODES as i32) {
-                    if let Ok(t) = found.GetElement(k)
-                        && own(&t)
-                        && !t.CurrentIsPassword().map(|b| b.as_bool()).unwrap_or(true)
-                        && let Ok(name) = t.CurrentName()
-                    {
-                        texts.push(name.to_string());
-                    }
-                }
-            }
-            Some(uia::focus_report(&node(&focused), &nodes, &texts))
+        self.focus_in(target.pid)
+    }
+
+    /// The app whose window is in front and its focused element, read as
+    /// [`WinAx::focus_in`] reads a bound target's: the Start menu's or the
+    /// taskbar search's box too, as their windows are in front while they
+    /// have focus. Nothing for an excluded app or this app's own window.
+    fn front_focus(&mut self) -> FrontFocus {
+        // SAFETY: no arguments; a null handle when no window is in front.
+        let h = unsafe { GetForegroundWindow() };
+        if h.is_invalid() {
+            return FrontFocus::default();
+        }
+        let (pid, _) = probe::owner_of(h);
+        let image = probe::image_path(pid);
+        let class = probe::class_name(h);
+        let Some(app) = desktop::front_app(
+            probe::pid_of(h),
+            pid,
+            &class,
+            image.as_deref(),
+            &self.excluded,
+            self.ui_pid,
+        ) else {
+            return FrontFocus::default();
+        };
+        FrontFocus {
+            app: Some(app),
+            focus: self.focus_in(pid),
         }
     }
 }

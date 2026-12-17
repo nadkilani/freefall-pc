@@ -434,14 +434,13 @@ def test_denied_element_text_never_reaches_the_client():
     asyncio.run(run())
 
 
-def test_tables_only_from_a_target_app_client():
+def test_a_whole_desktop_table_is_kept_but_element_commands_need_a_target_app():
     async def run():
         async with client(target=None) as (ws, s):
-            await send(ws, "ax.elements", **payload(FIELD))
-            err = await until(ws, "error")
-            assert s.elements.latest is None and err
+            await send_table(ws, s, FIELD)  # Live's screen list reads it
+            assert s.elements.latest.table == "t1"
             with pytest.raises(ValueError):
-                await s.call("act", lines=["press #1"])  # no table: rejected, nothing sent
+                await s.call("act", lines=["press #1"])  # no target app: rejected, nothing sent
 
     asyncio.run(run())
 

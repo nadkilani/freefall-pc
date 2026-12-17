@@ -70,6 +70,64 @@ pub trait Accessibility {
     fn secure_fields_fresh(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
         self.secure_fields(target)
     }
+    /// Whether [`Accessibility::desktop`] reads anything. Default: no, and
+    /// the session then sends no element tables on the whole desktop and
+    /// answers `ax.query` there with none.
+    fn reads_desktop(&self) -> bool {
+        false
+    }
+    /// The whole desktop (no bound app): what a screen reader would read
+    /// of the window in front and of the taskbar, rects in pixels of the
+    /// frame that shows `region` at `frame`. Never a window that is not on
+    /// the frame, an excluded app's or this app's own. Err: nothing could
+    /// be read at all.
+    fn desktop(&mut self, _region: [f64; 4], _frame: [u32; 2]) -> Result<DesktopTree, String> {
+        Err("this client reads no elements on the whole desktop".into())
+    }
+    /// The whole desktop (no bound app): the app whose window is in front
+    /// and its focused element, read the way [`Accessibility::focus`] reads
+    /// a bound target's. Nothing for an excluded app or this app's own
+    /// window. Default: nothing known.
+    fn front_focus(&mut self) -> FrontFocus {
+        FrontFocus::default()
+    }
+}
+
+/// [`Accessibility::front_focus`]: `client.state` `frontmost_bundle` and
+/// `ax_focus` on the whole desktop.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct FrontFocus {
+    /// The program of the window in front, as the platform names apps
+    /// (Windows: the image name, lowercase, without folder or `.exe`).
+    pub app: Option<String>,
+    /// Its focused element; None when the focus is in another process or
+    /// unknown.
+    pub focus: Option<Focus>,
+}
+
+/// One part of the desktop that was read: its accessibility tree and the
+/// app instance it belongs to. Nodes of any other process under it are
+/// never listed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesktopRoot {
+    pub owner: TargetBinding,
+    pub nodes: Vec<AxNode>,
+    /// The window in front (and its own menus and dialogs), not the taskbar.
+    pub front: bool,
+}
+
+/// What [`Accessibility::desktop`] read.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DesktopTree {
+    /// The window in front first, then the taskbar.
+    pub roots: Vec<DesktopRoot>,
+    /// Frame-pixel rects blacked out of the frame (the windows of excluded
+    /// apps): no element whose centre is in one is listed.
+    pub hidden: Vec<[i64; 4]>,
+    /// Why the window in front gave nothing (no window, an excluded app,
+    /// this app's own window, not on the frame, not responding). Local
+    /// only: it can name nothing, and it never goes to the brain.
+    pub front_refused: Option<String>,
 }
 
 /// The focused element as `client.state` reports it (`ax_focus`): its role,

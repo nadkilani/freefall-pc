@@ -39,7 +39,7 @@ from ..safety import egress
 from ..safety.gate import TypedLine
 from ..tasks import TaskStore
 from ..tasks.routines import Recording
-from ..elements import ElementStore
+from ..elements import ElementStore, ax_answer
 from ..types import Frame
 from .dispatch import DryRunOnly, MissingKey, SessionBrain, WireGate, WireSink, scripted
 from . import routines
@@ -817,10 +817,12 @@ class Session:
             case "ax.result":
                 self.resolve(d["query_id"], d)
             case "ax.elements":
-                # Only from a client bound to one target app: its tables hold
-                # that app's elements and nothing else (PROTOCOL.md).
-                if not self.target_app or self.local:
-                    raise ValueError("element tables need a client with a target app")
+                # From a client bound to one target app (that app's elements
+                # only), or sharing the whole desktop (the window in front and
+                # the taskbar, never an excluded app's window). parse_table
+                # checks every rect against the frame size the table names.
+                if self.local:
+                    raise ValueError("element tables come from a remote client")
                 self.elements.receive(d)
             case "task.activate" | "task.dismiss" | "task.finish":
                 key = int(d["task_id"])
@@ -956,6 +958,9 @@ class Session:
             gate=WireGate(self, decision),
             printer=lambda _: None,
             pointer=None if guide else self.pointer(),  # the pointer lane clicks: never in Guide
+            # Element commands (press #12) need a client bound to one app; a
+            # whole-desktop client refuses them, so the planner gets no table
+            # there (Live clicks listed elements by their centre instead).
             elements=self.elements if self.target_app and not self.local else None,
             app_notes=AppNotes.in_data_dir(cfg.data_dir) if self.app_notes and getattr(cfg, "data_dir", "") else None,
             telemetry=self.telemetry,
@@ -1453,7 +1458,9 @@ class Session:
                         grounder = None
                 ax = self.ax_query if "ax.query" in self.capabilities else None
                 decider = get_decider(cfg.decider, cfg)
-                elements = self.elements if self.target_app and not self.local else None
+                # Pushed tables: of the target app, or on the whole desktop of
+                # the window in front and the taskbar.
+                elements = self.elements if not self.local else None
                 resolver = Resolver(ax, grounder, self.ring.newest, chooser=decider, elements=elements, ring=self.ring)
                 agent = LiveAgent(self, backend, resolver, decider, speak=speak)
                 await agent.start()
@@ -1498,7 +1505,9 @@ class Session:
 
     async def ax_query(self):
         """Actionable elements of the session's target app (only that app when
-        one is set; the frontmost app only without a target), in frame px."""
+        one is set; the window in front and the taskbar without a target), in
+        frame px. None when the client cannot give any (ax_answer), and marked
+        `final` when it cannot give the window in front's."""
         key = "ax_" + uuid.uuid4().hex
         reply = await self.request(key, "ax.query", 2.0, query_id=key)
         if not reply:
@@ -1508,7 +1517,7 @@ class Session:
         self.ax_frame = reply.get("frame")
         if self.frame_guard is not None:
             self.frame_guard.learn(self.ax_frame, self.ax_windows)
-        return [e for e in reply.get("elements", []) if isinstance(e, dict)]
+        return ax_answer(reply)
 
     async def refresh_guard(self):
         """Fetch window rects for the client's newest frame size; the guard

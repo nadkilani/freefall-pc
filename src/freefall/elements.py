@@ -7,10 +7,16 @@ element by id (`press #12`, `type #7 "Jev"`, `focus #3`) instead of guessing
 pixels. The client re-reads the element before acting and refuses with
 `stale_target` when its role, name or frame changed since the table.
 
-Privacy: tables are accepted only from a client that limits capture and input
-to one target app; the client reads only that app's process. Elements whose
-centre is outside the frame are dropped here as well, so nothing the
-screenshot does not show reaches a model through the table.
+Privacy: a client bound to one target app reads only that app's process. A
+client sharing the whole desktop reads the window in front and the taskbar,
+never an excluded app's window or its own (clients/windows/src/desktop.rs);
+the screenshot shows the same screen. Elements whose centre is outside the
+frame are dropped here as well, so nothing the screenshot does not show
+reaches a model through the table.
+
+Element commands (`press #12`) need a client bound to one app: only then is
+the planner given the table (server/session.py). Live clicks a listed
+element by its centre, so it uses whole-desktop tables too.
 """
 
 from __future__ import annotations
@@ -202,6 +208,28 @@ def parse_table(data: dict) -> ElementTable:
             break
     capped = len(out) >= MAX_ELEMENTS and len(els) > len(out)
     return ElementTable(table, seq, w, h, out, truncated=data.get("truncated") is True or capped)
+
+
+class AxAnswer(list):
+    """The elements an `ax.query` answer holds. `final`: the client said it
+    cannot give the elements of the window in front (`unreadable`: a game, an
+    excluded app, nothing to read on the whole desktop), so asking again finds
+    no more; what it holds (the taskbar) is all there is."""
+
+    final = False
+
+
+def ax_answer(reply: dict) -> AxAnswer | None:
+    """An `ax.result` payload's elements. None when the client gives none
+    and cannot (`unreadable`), or gives none with no frame size, as a client
+    from before `unreadable` does on the whole desktop: asking again is no use."""
+    els = reply.get("elements")
+    out = AxAnswer(e for e in els if isinstance(e, dict)) if isinstance(els, list) else AxAnswer()
+    unreadable = reply.get("unreadable") is True
+    if not out and (unreadable or reply.get("frame") is None):
+        return None
+    out.final = unreadable
+    return out
 
 
 class ElementStore:

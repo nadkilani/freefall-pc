@@ -164,6 +164,7 @@ pub struct ClientState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frontmost_app: Option<String>,
     /// The bundle id of the app `frontmost_app` names (macOS), same rule.
+    /// Windows, whole desktop: the program of the window in front.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frontmost_bundle: Option<String>,
     pub pointer: Point,
@@ -274,6 +275,8 @@ pub struct AxResult {
     pub windows: Option<Vec<[i64; 4]>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<[u32; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unreadable: Option<bool>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
-use crate::backend::{Accessibility, AxAction, Backends, Capture, Focus, Frame, Input};
+use crate::backend::{Accessibility, AxAction, Backends, Capture, DesktopTree, Focus, Frame, FrontFocus, Input};
 use crate::open::OpenTarget;
 use crate::plan::{Held, PlannedEvent};
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
@@ -18,6 +18,8 @@ pub const FIXTURE_SIZE: [u32; 2] = [1280, 800];
 
 /// One answer of `secure_fields`: password field rects, or why it failed.
 pub type SecureRead = Result<Vec<[f64; 4]>, String>;
+/// The `[region, frame]` one `desktop` read was asked for.
+pub type DesktopRead = ([f64; 4], [u32; 2]);
 
 pub struct FakeCapture {
     pub display: DisplayInfo,
@@ -110,6 +112,10 @@ pub struct FakeAccessibility {
     /// What `focus` answers, and for which target it was asked.
     pub focus: Rc<RefCell<Option<Focus>>>,
     pub focus_reads: Rc<RefCell<Vec<TargetBinding>>>,
+    /// What `front_focus` answers on the whole desktop, and how often it
+    /// was asked.
+    pub front_focus: Rc<RefCell<FrontFocus>>,
+    pub front_focus_reads: Rc<RefCell<u32>>,
     /// What `secure_fields` answers: these rects, or `secure_fail` as its
     /// error. `secure_next` answers first, one read each, when not empty.
     pub secure: Rc<RefCell<Vec<[f64; 4]>>>,
@@ -119,6 +125,11 @@ pub struct FakeAccessibility {
     pub secure_reads: Rc<RefCell<Vec<Option<TargetBinding>>>>,
     /// The next this many tree reads fail, as a hung app's would.
     pub fail_trees: Rc<RefCell<u32>>,
+    /// What `desktop` answers on the whole desktop. None (the default):
+    /// this backend reads nothing there, as before.
+    pub desktop: Rc<RefCell<Option<Result<DesktopTree, String>>>>,
+    /// The `[region, frame]` of each `desktop` read.
+    pub desktop_reads: Rc<RefCell<Vec<DesktopRead>>>,
 }
 
 impl Accessibility for FakeAccessibility {
@@ -143,6 +154,20 @@ impl Accessibility for FakeAccessibility {
     fn focus(&mut self, target: TargetBinding) -> Option<Focus> {
         self.focus_reads.borrow_mut().push(target);
         self.focus.borrow().clone()
+    }
+    fn front_focus(&mut self) -> FrontFocus {
+        *self.front_focus_reads.borrow_mut() += 1;
+        self.front_focus.borrow().clone()
+    }
+    fn reads_desktop(&self) -> bool {
+        self.desktop.borrow().is_some()
+    }
+    fn desktop(&mut self, region: [f64; 4], frame: [u32; 2]) -> Result<DesktopTree, String> {
+        self.desktop_reads.borrow_mut().push((region, frame));
+        self.desktop
+            .borrow()
+            .clone()
+            .unwrap_or_else(|| Err("no desktop reader (fake)".into()))
     }
     fn secure_fields(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
         self.secure_reads.borrow_mut().push(target);
@@ -242,6 +267,7 @@ impl FakeInput {
 pub struct FakeProbe {
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
     pub frontmost: Rc<RefCell<Option<TargetBinding>>>,
+    pub front_window: Rc<RefCell<Option<u64>>>,
 }
 
 impl ProcessProbe for FakeProbe {
@@ -250,6 +276,9 @@ impl ProcessProbe for FakeProbe {
     }
     fn frontmost(&self) -> Option<TargetBinding> {
         *self.frontmost.borrow()
+    }
+    fn front_window(&self) -> Option<u64> {
+        *self.front_window.borrow()
     }
 }
 
@@ -275,11 +304,16 @@ pub struct FakeHandles {
     pub alive: Rc<RefCell<HashMap<u32, u64>>>,
     pub focus: Rc<RefCell<Option<Focus>>>,
     pub focus_reads: Rc<RefCell<Vec<TargetBinding>>>,
+    pub front_focus: Rc<RefCell<FrontFocus>>,
+    pub front_focus_reads: Rc<RefCell<u32>>,
     pub pointer: Rc<RefCell<Option<Point>>>,
     pub frontmost: Rc<RefCell<Option<TargetBinding>>>,
     pub opened: Rc<RefCell<Vec<OpenTarget>>>,
     pub opened_in_front: Rc<RefCell<Vec<bool>>>,
     pub fail_trees: Rc<RefCell<u32>>,
+    pub desktop: Rc<RefCell<Option<Result<DesktopTree, String>>>>,
+    pub desktop_reads: Rc<RefCell<Vec<DesktopRead>>>,
+    pub front_window: Rc<RefCell<Option<u64>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -319,11 +353,16 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         alive: probe.alive.clone(),
         focus: ax.focus.clone(),
         focus_reads: ax.focus_reads.clone(),
+        front_focus: ax.front_focus.clone(),
+        front_focus_reads: ax.front_focus_reads.clone(),
         pointer: input.pointer.clone(),
         frontmost: probe.frontmost.clone(),
         opened: input.opened.clone(),
         opened_in_front: input.opened_in_front.clone(),
         fail_trees: ax.fail_trees.clone(),
+        desktop: ax.desktop.clone(),
+        desktop_reads: ax.desktop_reads.clone(),
+        front_window: probe.front_window.clone(),
     };
     (
         Backends {
