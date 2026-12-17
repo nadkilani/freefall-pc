@@ -55,6 +55,10 @@ WARM_VENDORS = {"chatgpt", "codex"}
 TASK_HISTORY = 6  # earlier requests and how they ended, for follow-ups ("that game", "under that")
 HISTORY_TTL_S = 30 * 60  # an earlier task is context for half an hour
 MAX_MEMORY_CHARS = 2000
+# expect_recheck: lines per call, characters per line, lines kept per session.
+RECHECK_MAX = 20
+RECHECK_LINE_MAX = 2000
+RECHECK_KEPT = 60
 
 
 class LiveStartError(ValueError):
@@ -351,6 +355,10 @@ class Session:
         self.displays = {}  # display id -> session.create display info (origin, size in points)
         self.last_scroll = None  # (brain clock, dx, dy) of the last scroll that ran: "again"
         self.request_pointer = None  # {x, y} global points sent with the current request
+        # Command lines (as the client gets them) that the client may or may
+        # not have run before the task was changed mid-run (expect_recheck).
+        # Repeating one asks first (WireGate.ordered_verdict); it only adds questions.
+        self.recheck: set[str] = set()
         self.telemetry = None  # also set by the bench for planner runs
         if getattr(cfg, "log_sessions", False):
             from ..telemetry import Telemetry
@@ -986,6 +994,24 @@ class Session:
         _ = self.history  # expire first
         self._history.append((self.clock.now(), self.mode, t.title[:300], outcome[:400], t.id in self.user_tasks))
         del self._history[:-TASK_HISTORY]
+
+    def expect_recheck(self, lines):
+        """Steps that were sent but never acknowledged before the person changed
+        the running task (the Freefall PC worker, issue 7). Their effect is
+        unknown, so an exact repeat of one asks the person first, whatever the
+        risk and even with confirmations off. Only ever adds a question; a
+        malformed list is refused whole."""
+        if (
+            not isinstance(lines, list)
+            or len(lines) > RECHECK_MAX
+            or not all(isinstance(x, str) and 0 < len(x) <= RECHECK_LINE_MAX for x in lines)
+        ):
+            raise ValueError("invalid recheck lines")
+        wanted = self.recheck | {x.strip() for x in lines if x.strip()}
+        if len(wanted) > RECHECK_KEPT:
+            # Never drop one to make room: the caller ends the task instead.
+            raise ValueError("too many steps to recheck")
+        self.recheck = wanted
 
     def turn_busy(self):
         """True while a planner task or a Live `act` owns the single turn."""

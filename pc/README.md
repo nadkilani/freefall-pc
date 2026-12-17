@@ -107,7 +107,11 @@ Windows English speech recognition runs locally. The provider gets accepted requ
 
 ## Pause and resume
 
-Click **Pause** during Background, or click, scroll or type directly in the target app. The worker exits, dropping queued input and stopping screen sharing. **Resume** requests fresh approval and starts again with the same process identity, current screen and recent acknowledged steps. Review any changes that happened before the pause. A model can still repeat a step. **Stop** discards the paused request. Already completed changes stay in place.
+Click **Pause** during Background, or click, scroll or type directly in the target app. The worker exits, dropping queued input and stopping screen sharing. **Resume** requests fresh approval and starts again with the same process identity, current screen and recent acknowledged steps. Review any changes that happened before the pause. A model can still repeat a step. **Stop** discards the paused request. Already completed changes stay in place. If the app was closed or replaced (opened again, even with the same name) while paused, Resume does not continue in it: Freefall says so and asks you to choose the app again, then shows the usual approval, which says the earlier steps may not show in the new one.
+
+## Change a running task
+
+While a task runs in Background or Dry run, type in the companion and press Enter to change the steps still to come, such as "put the legend on the right instead". In a hands-free session, say "Freefall" and the change. Freefall holds the next step at once, says "Changing the task", and continues from the current screen with your task and the change together. Steps that already ran stay done and are not repeated. A step that went out but was not confirmed is checked on screen, and if it would run again you review it first. Steps the old plan had not run are dropped; a late reply from the old plan is ignored. Afterwards the activity list says what was kept, checked and dropped. A change cannot pick another app or mode, share more, or approve anything: for that, stop and start a new task. Up to 5 changes per task.
 
 ## Action pace
 
