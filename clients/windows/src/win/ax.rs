@@ -174,6 +174,21 @@ impl WinAx {
             {
                 out.value = Some(uia::clip_value(&v.to_string()));
             }
+            // On or off, for Guide's pointer and its follow-up (issue 9). A
+            // failed read leaves the value out: unknown, never off.
+            if uia::reads_state(control_type, is_password, under_password) {
+                out.value = if control_type == uia::control::RADIO_BUTTON {
+                    e.GetCurrentPatternAs::<IUIAutomationSelectionItemPattern>(UIA_SelectionItemPatternId)
+                        .and_then(|p| p.CurrentIsSelected())
+                        .ok()
+                        .map(|b| uia::selected_value(b.as_bool()))
+                } else {
+                    e.GetCurrentPatternAs::<IUIAutomationTogglePattern>(UIA_TogglePatternId)
+                        .and_then(|p| p.CurrentToggleState())
+                        .ok()
+                        .and_then(|t| uia::toggle_value(t.0))
+                };
+            }
             out
         }
     }
