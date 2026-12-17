@@ -129,6 +129,40 @@ def test_demonstration_round_trip_and_safe_rehearsal(tmp_path):
         }
     """)
 
+def test_recipe_named_fields_rehearse_without_carrying_values_into_exports(tmp_path):
+    run_checks(tmp_path, r"""
+        const string before="Draft";
+        const string sample="Draft\r\nClient {{input:client}} due {{input:due_date}}";
+        const string next="Draft\r\nFor {{input:client}} by {{input:due_date}}\r\nOwner {{input}}";
+        var lesson=new Notebook.Lesson{Name="Follow up"};
+        lesson.Steps.Add(Notebook.Step.Learn(before,sample));
+        lesson.Steps.Add(Notebook.Step.Learn(sample,next));
+        Expect(lesson.Fields().SequenceEqual(new[]{"{{input:client}}","{{input:due_date}}","{{input}}"}));
+        var values=lesson.Fields().ToDictionary(key=>key,key=>key);
+        Expect(lesson.RehearseFields(before,values)==next);
+        values["{{input:client}}"]="A $1 {{input:due_date}}";
+        values["{{input:due_date}}"]="Friday";
+        values["{{input}}"]="Maya";
+        string exported=RecipeFormat.Export(lesson);
+        var copy=RecipeFormat.Parse(exported);
+        Expect(copy.RehearseFields("Plan",values)=="Plan\r\nFor A $1 {{input:due_date}} by Friday\r\nOwner Maya");
+        Expect(RecipeFormat.Export(copy)==exported && !exported.Contains("Maya"));
+        values.Remove("{{input:due_date}}");
+        try{copy.RehearseFields(before,values);Expect(false);}catch(ArgumentException){}
+        try{copy.Rehearse(before,"Maya");Expect(false);}catch(ArgumentException){}
+        var hint=EditorHint.Check(sample,0);
+        Expect(sample.Substring(hint.Start,hint.Length)=="{{input:client}}");
+        hint=EditorHint.Check(sample,hint.Start+hint.Length);
+        Expect(sample.Substring(hint.Start,hint.Length)=="{{input:due_date}}");
+        foreach(var invalid in new[]{"{{input:bad name}}","{{input:}}",
+            String.Join(" ",Enumerable.Range(1,9).Select(i=>"{{input:x"+i+"}}"))}){
+            var bad=new Notebook.Lesson();
+            bad.Steps.Add(Notebook.Step.Learn("A","A\n"+invalid));
+            try{bad.Fields();Expect(false);}catch(ArgumentException){}
+        }
+    ""","EditorHints.cs","RecipeFormat.cs")
+
+
 def test_coach_reasons_and_exact_replacement_spans(tmp_path):
     run_checks(tmp_path, r"""
         string body="Draft\r\nDraft\r\n  1.20 + 3 = 5\r\n2026-12-17 Friday\r\n{{input}}";
@@ -145,6 +179,30 @@ def test_coach_reasons_and_exact_replacement_spans(tmp_path):
         Expect(EditorHint.Check("\n\néééé\néééé",0).Start==7);
         Expect(EditorHint.Check("١ + ٣ = 5\n1\u00a0+ 3 = 7\nTitle\n  Title",0)==null);
         Expect(EditorHint.Check("{{input}} {{input}}",9).Start==10);
+    ""","EditorHints.cs")
+
+
+def test_coach_locates_pasted_totals_and_skips_ambiguous_ranges(tmp_path):
+    run_checks(tmp_path, r"""
+        const string header="Project\tHours\tCost\r\n";
+        const string data="West\t2\t10.50\r\nEast\t3\t-2.25\r\n";
+        const string body="Report\r\n"+header+data+"Total\t  6 \t 9.00 \r\nDone";
+        var first=EditorHint.Check(body,0);
+        Expect(first.Reason.Contains("Column 2") && first.Reason.Contains("lines 3 to 4"));
+        Expect(first.Replacement=="5" && body.Substring(first.Start,first.Length)=="6");
+        var second=EditorHint.Check(body,first.Start+first.Length);
+        Expect(second.Replacement=="8.25" && body.Substring(second.Start,second.Length)=="9.00");
+        Expect(EditorHint.Check(body,second.Start+second.Length)==null);
+        var fixedText=body.Remove(second.Start,second.Length).Insert(second.Start,second.Replacement)
+            .Remove(first.Start,first.Length).Insert(first.Start,first.Replacement);
+        Expect(fixedText.EndsWith("Total\t  5 \t 8.25 \r\nDone") && EditorHint.Check(fixedText,0)==null);
+        foreach(var cell in new[]{"","$20","1,200","=A1+A2","3%","1e3","12:00"})
+            Expect(EditorHint.Check(header+data.Replace("10.50",cell)+"Total\t5\t0",0)==null);
+        Expect(EditorHint.Check(header+data+"Total\t0\t0\nNext\t3\t2",0)==null);
+        Expect(EditorHint.Check(header+data.Replace("West","Subtotal")+"Total\t0\t0",0)==null);
+        Expect(EditorHint.Check(header+data.Replace("East\t3","East")+"Total\t0\t0",0)==null);
+        Expect(EditorHint.Check("Team\tCount\nRed\t2\nRed\t2\nTotal\t4",0)==null);
+        Expect(EditorHint.Check("Report\nReport",0).Replacement=="");
     ""","EditorHints.cs")
 
 
