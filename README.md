@@ -84,7 +84,19 @@ Jump Master sends the model a short numbered list of what is on screen alongside
 
 Starting is quick too. On GitHub's Windows test machine, with a stand-in for the Live service, Live was on 30 milliseconds after the press and the first picture of the screen reached the model at 82 milliseconds (medians of 5 runs, 17 December 2026). Jump Master keeps a worker loaded in the background to get that. Without it the same start took 375 and 428 milliseconds. Connecting to the real Gemini service added about 0.35 seconds in our cloud test.
 
-The click timings have not been repeated on a real Windows PC. The driver and the raw results are on the [`bench/live`](https://github.com/nadkilani/jump-master/tree/bench/live) branch.
+We also ran Live's acting path against real apps on GitHub's Windows test machine on 17 December 2026. A script stood in for the model, and everything after the model was real: the screen list, the pointer and the keyboard.
+
+| App | What it did | Time |
+|---|---|---|
+| Microsoft Edge, a local web page | Clicked a button on the page after the model asked | 23 milliseconds |
+| Microsoft Edge | The screen list showed the result of that click | 0.16 seconds later |
+| Notepad | Opened it by name | 0.45 seconds |
+| File Explorer | Clicked a file in a folder | 34 milliseconds |
+| Run dialog | Typed a path into the box | 0.22 seconds |
+
+The web page's button, text box, tick box and link all appeared in the screen list, so the model can press them by number. Each row is one run.
+
+Nobody has timed the whole chain, from a voice to a click, on a real Windows PC yet. The driver and the raw results for the Gemini test are on the [`bench/live`](https://github.com/nadkilani/jump-master/tree/bench/live) branch.
 
 ## How it compares with OpenAI Skydive
 
