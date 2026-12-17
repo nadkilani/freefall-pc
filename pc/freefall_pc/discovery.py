@@ -2,7 +2,9 @@
 from collections import Counter
 import re
 
-FIELDS = ("label", "title", "placeholder")
+# Windows maps the UI Automation name to title and help text to label.
+# Never read edit values, document content, rows or automation ids.
+FIELDS = ("title", "label", "placeholder")
 ROLES = {"button", "link", "tab", "menuitem", "checkbox", "radio", "combobox", "slider", "field"}
 LIMIT = 5
 
@@ -33,15 +35,13 @@ def discover(text, elements):
     for el in controls:
         if el.get("role") not in ROLES:
             continue
-        # A field's title can contain the current edit. Never enumerate it,
-        # values, document content, rows, descriptions or automation ids.
-        fields = ("label", "placeholder") if el["role"] == "field" else FIELDS
-        for field in fields:
+        for field in FIELDS:
             value = el.get(field)
             if not isinstance(value, str):
                 continue
             name = value.strip()
-            if (not name or len(name) > 48 or not name.isprintable()
+            # Match WPF string.Length so a dropped emoji never shifts the numbers.
+            if (not name or not name.isprintable() or len(name.encode("utf-16-le")) > 96
                     or name.endswith((".", "!", "?")) or counts[name.casefold()] != 1
                     or query not in name.casefold()):
                 continue

@@ -76,6 +76,13 @@ def main():
                 lists = [call.kwargs["items"] for call in report.call_args_list if call.args[0]=="control_list"]
                 assert lists == [[{"name":"Press me", "role":"button"}]], lists
                 assert any(call.args[:2]==("point", "1") for call in report.call_args_list)
+                req.update(task="List controls")
+                with patch.object(events, "report", wraps=events.report) as report:
+                    assert asyncio.run(asyncio.wait_for(bridge.run(req),15))==0
+                items = next(c.kwargs["items"] for c in report.call_args_list if c.args[0]=="control_list")
+                assert {"name":"Name","role":"field"} in items and "freefall test" not in str(items), items
+                assert [c.args[1] for c in report.call_args_list if c.args[0]=="point"] == [
+                    str(i+1) for i in range(len(items))]
                 req.update(mode="background",task="Click Press me")
                 assert asyncio.run(asyncio.wait_for(bridge.run(req),15))==0
                 assert not seen
