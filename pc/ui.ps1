@@ -14,8 +14,8 @@ Add-Type -AssemblyName System.Drawing
 $img=[Drawing.Bitmap]::new(64,64)
 $g=[Drawing.Graphics]::FromImage($img)
 $g.SmoothingMode="AntiAlias"
-$g.Clear([Drawing.Color]::FromArgb(18,26,34))
-$fill=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(117,235,212))
+$g.Clear([Drawing.Color]::FromArgb(17,18,16))
+$fill=[Drawing.SolidBrush]::new([Drawing.Color]::FromArgb(236,237,232))
 foreach ($coords in @('7 11 57 11 49 23 15 23','18 28 46 28 38 40 26 40','27 45 37 45 32 54')){
     $a=$coords.Split(' ')
     $points=for($i=0;$i -lt $a.Count;$i+=2){ [Drawing.Point]::new([int]$a[$i],[int]$a[$i+1]) }

@@ -119,8 +119,8 @@ All in `pc/Extensions.cs` unless noted. Call the `Add*` methods from your `Init_
 | Before a run | `AddRunCheck(Func<RunPlan,string>)` | Return an error to show as an Issue and not start; may change `plan.Task` |
 | Worker events | `On("kind", Action<WorkerEvent>)` | `e.Kind`, `e.Text`, `e.Data` (the whole line) |
 | Control lines | `bool Send(string op, Dictionary<string,object> fields = null)` | To the running worker; false when idle |
-| Dashboard | `AddDashboardCard(int order, Func<FrameworkElement> build)` | Between the mode buttons and Session activity. Wrap in `Ui.Card` |
-| Companion | `AddCompanionCard(int order, Func<FrameworkElement> build)` | Under the reply in the expanded companion; built when it first opens. Wrap in `Ui.Card(x, Theme.Float)` |
+| Dashboard | `AddDashboardCard(int order, Func<FrameworkElement> build)` | Between the fact line and the activity rows. Wrap in `Ui.Card` (a ruled row, no box) |
+| Companion | `AddCompanionCard(int order, Func<FrameworkElement> build)` | Under the reply in the expanded companion; built when it first opens. Wrap in `Ui.Card` |
 | Caption | `SetState(source, text, priority)`, `ClearState(source)` | The companion caption shows the highest state. Core: `StateIdle` 0, `StateAttention` 100, `StateBusy` 200, `StateListening` 300 |
 | Tray | `AddTrayItem(string text, Action click)` | Above Exit. No tray in `--check` |
 | Lifecycle | `TaskStarting` (`RunPlan`), `TaskEnded` (`TaskResult`: Task, Mode, Answer, Outcome done/stopped/failed), `ScopeChanged`, `SettingsSaved`, `AppClosing` | C# events: `TaskEnded += r => ...` |
@@ -187,7 +187,7 @@ Harness helpers (`harness.py`):
 | `w.commands()`, `w.results()`, `w.trace(direction, type)` | What the brain sent the client, what the client answered, every message both ways |
 | `w.ended()` | Outcome and the names of `FREEFALL_*` and key variables left in the worker |
 
-A Python feature test usually looks like `test_a_test_feature_sees_both_directions` in test_worker.py. A C# feature adds `Check_<Name>()`; the Windows CI runs it in `FreefallPC.exe --check` after the home, settings, companion, demo and stop checks. Snapshots (home.png, settings.png, companion.png, result.png) from that run are uploaded by CI: that is how a look is reviewed.
+A Python feature test usually looks like `test_a_test_feature_sees_both_directions` in test_worker.py. A C# feature adds `Check_<Name>()`; the Windows CI runs it in `FreefallPC.exe --check` (pc/SelfTest.cs) after the home, settings, companion, approval, demo and stop checks, which run in the dark and the light palette. Each state is saved as `<look>-<palette>-<state>.png` (states: `home-idle`, `home-running`, `home-done`, `settings-top`, `settings-end`, `companion`, `approval`), and check.log gets the visible word count of each. CI renders looks A, B and C (`verify.ps1 -Look B`) and uploads them in `shots/`: that is how a look is reviewed.
 
 ## C# 5 only
 
@@ -204,29 +204,33 @@ Many features are built in parallel and merged. To keep merges clean:
 
 ## Looks and words
 
-The look is set in two files. Feature code never writes a colour, font, font size, spacing value, radius or shadow.
+pc/DESIGN.md decides the look and the words; this is how the code applies it. Feature code never writes a colour, font, font size, spacing value, radius or shadow.
 
-- **Tokens** (`pc/Theme.cs`), named by job: `Theme.Desk` is the main window palette (dark), `Theme.Float` the companion and screen-mark palette (light). Brushes are frozen and shared. Type: `Theme.Title`, `Heading`, `Body`, `Label`, `Entry`, `Small`, `Caption`, `Tiny`, `Mono` and the `Size*` constants. Spacing scale `S1`=4, `S2`=8, `S3`=12, `S4`=16, `S6`=24, `S8`=32; radii `Radius*`. Today's exact layout values are named too; new work uses the scale. `Theme.Startup` picks the palettes: `"default"` today, `"system"` maps every token to Windows `SystemColors` for contrast themes. Main.xaml reads tokens as `{DynamicResource Name}`.
-- **Kit** (`pc/Ui.cs`): `Ui.Primary`, `Ui.Secondary`, `Ui.Plain`, `Ui.Glyph` (every button takes an accessible name), `Ui.TextField`, `Ui.TextArea`, `Ui.SecretField`, `Ui.Toggle`, `Ui.Choice`, `Ui.Section`, `Ui.Card`, `Ui.FactLine`, `Ui.Facts`, `Ui.Note`, `Ui.Text`, `Ui.FieldLabel`. Pass `Theme.Float` for companion controls.
-- **At most one Primary button is visible in a window at a time.** It is the one main action. Everything else is Secondary or Plain.
-- `pc/tests/test_tokens.py` fails on a literal anywhere else. `token_allowlist.txt` lists what could not move yet, with counts that only go down. It is empty: keep it that way.
+- **Tokens** (`pc/Theme.cs`). Eight colours, named by job: `Ground`, `Raised`, `Line`, `Ink`, `InkSoft`, `InkFaint`, `Signal`, `OnSignal` (names in `Token`). One palette at a time for every window, `Theme.Current`: dark or light from the Windows app theme setting (`Theme.Startup`), switched live with `Theme.Use("dark"|"light")`. Code paints with resource references, `Ui.Paint(element, property, Token.InkSoft)`, never with a brush object, so a palette switch reaches every control; Main.xaml uses `{DynamicResource Ink}`. Type: `Theme.SayLarge`, `Say` (serif: what Freefall tells you), `Body`, `BodyStrong`, `Small`, `Figure` (tabular). Spacing `S1`=4, `S2`=8, `S3`=12, `S4`=16, `S6`=24, `S8`=32; radii `RadiusControl` (4) and `RadiusSurface` (8); duration `Motion` (120 ms). Named layout values (`RowPad`, `After`, `Above`, ...) are built from the scale. `Theme.TextOn` lists every text colour and its background; tests hold them to 4.5 to 1.
+- **Looks.** `FREEFALL_PC_LOOK=A|B|C` (read once at startup; a design-review switch, not a setting) picks A Checklist (default), B Margin note or C Windows native. A look changes token values only: `LookB` and `LookC` in Theme.cs override `LookA`.
+- **Styles** for Button, TextBox, PasswordBox, CheckBox, ComboBox, ContextMenu, MenuItem, ToolTip, ScrollBar and the focus ring (`Focus`) are in Main.xaml and are copied to the application resources at startup, so every window uses them.
+- **Kit** (`pc/Ui.cs`): `Ui.Primary` (ink fill), `Ui.Secondary` (bordered), `Ui.Plain`, `Ui.Glyph`, `Ui.Role(button, role)` for buttons declared in XAML or that change role (`RoleLive` is Stop in the signal colour), `Ui.TextField`, `Ui.TextArea`, `Ui.SecretField`, `Ui.Toggle`, `Ui.Choice`, `Ui.Field` (label, control, note), `Ui.Section` and `Ui.Rows` (ruled rows, no box), `Ui.Card`, `Ui.Row` (activity: label, text, optional figure; planned steps in `InkSoft`), `Ui.FactLine`, `Ui.Facts`, `Ui.Note`, `Ui.Text`, `Ui.FieldLabel`.
+- **One filled button in view.** Primary is the one main action; while a task is live it is Stop in `Signal`. `Signal` is used only while live: the status line, its dot, Stop and the screen marks. The self-test fails a snapshot with two filled buttons or with the signal colour on an idle screen.
+- `pc/tests/test_tokens.py` fails on a literal anywhere else and on low contrast. `token_allowlist.txt` lists what could not move yet, with counts that only go down. It is empty: keep it that way.
 
-Words (from the design brief):
+Words (DESIGN.md section 4; `pc/tests/test_words.py` checks every string in pc/):
 
-- Sentence case. Numerals for counts ("3 steps"). No exclamation marks. No em dashes.
-- Buttons say what they do ("Save settings", "Stop task", never "OK"). Labels say what the value is ("Most steps per task", not "Limit").
-- One word per thing: a task is a task everywhere, not a job in one place and a run in another.
+- Sentence case. Numerals for counts ("3 steps"). No exclamation marks, em dashes or ellipses for mood.
+- Buttons say what they do ("Save settings", "Share notepad", never "OK"). Labels say what the value is ("Shortcut to talk", not "Hold to dictate").
+- One word per thing: task, app, share, model, key, step. A task is a task everywhere.
 - Plain and friendly, not hyped and not clipped. No "AI-powered", no "insights".
+- First-screen budgets: 40 words on home, 12 in the companion (the self-test counts them).
 
 Less text, fewer boxes:
 
 - Prefer one `Ui.FactLine` ("This task · 3 steps · Guide") to a grid of labelled tiles or chips.
 - No helper line that only repeats what the screen shows. A note stays only if it changes a choice the person makes.
-- No heading over a single item. No card inside a card (`Ui.Card` with `Theme.Float` draws no box for that reason).
+- No heading over a single item. No box inside a box: the task field and the companion are the only boxes.
 - Show less, done fully. A thin section is hidden, not left half empty.
 
 Honesty:
 
-- A sample looks like a sample. The Demo stays visibly marked as a simulation ("Simulated screen", "Running offline demo").
+- A sample looks like a sample. Every row of a demo task carries "Simulated" in its figure slot, and the status line says "Running offline demo".
+- Planned steps are `InkSoft`; steps that ran are `Ink`. A time or count appears only when the worker reports one.
 - Unknown is never shown as zero or as done. Leave a value out, or say it is unknown.
-- An estimate looks like an estimate, and loading names the real work. No invented percentages.
+- What is shared is said in words: "Nothing shared" when nothing is.

@@ -1,0 +1,179 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+
+// FreefallPC.exe --check: drives the app with the offline demo, asserts what it
+// does and how it looks, and writes <look>-<palette>-<state>.png snapshots and
+// check.log in the working folder. pc/verify.ps1 runs it on the Windows runner.
+partial class Desktop {
+    const int HomeWords=40, CompanionWords=12;   // first-screen budgets, DESIGN.md section 4
+
+    static void CheckLog(string line){File.AppendAllText("check.log",line+Environment.NewLine);}
+    // The failure first (CI shows the start of check.log), then what was logged before it.
+    static void CheckFailed(Exception e){
+        string before=File.Exists("check.log")?File.ReadAllText("check.log"):"";
+        File.WriteAllText("check.log","FAILED "+e+Environment.NewLine+Environment.NewLine+before);
+    }
+
+    async Task SelfTest(){
+        if(File.Exists("check.log"))File.Delete("check.log");
+        string first=Theme.Current.Name, second=first=="dark"?"light":"dark";
+        CheckLog("look "+Theme.Look+", startup palette "+first);
+        await Pass(first,true);
+        await Pass(second,false);
+        await RunChecks();
+        CheckLog("passed");
+    }
+
+    // One palette: every snapshot state. The first pass also runs the behaviour checks.
+    async Task Pass(string palette,bool full){
+        Theme.Use(palette);
+        Chrome(win);
+        CheckTokens();
+        Restore();Back();
+        await Settle();
+        Look("home-idle",win,HomeWords,true);
+
+        Edit();
+        await Settle();
+        Look("settings-top",win,0,true);
+        Prefs.ScrollToEnd();
+        await Settle();
+        Look("settings-end",win,0,true);
+        Prefs.ScrollToHome();
+        if(full){
+            Vendor.SelectedIndex=5;
+            if(!Model.IsEnabled || Secret.IsEnabled)throw new Exception("Local settings failed");
+        }
+        Back();
+
+        Compact();
+        await Settle();
+        Look("companion",bubble,CompanionWords,true);
+        if(full){
+            draft.Text="scroll down";
+            await SubmitBar();
+            if(!finished || failed || !response.Contains("Would scroll down."))throw new Exception("Companion submission failed: "+response);
+            NewChat();
+        }
+        Restore();
+
+        Button accept;
+        var review=Approval("Find where this document is saved",Ui.Facts("Background","notepad · 4312","OpenAI gpt-4.1-mini"),
+            "OpenAI (gpt-4.1-mini) will receive your task and the visible windows and controls of notepad · 4312.\n\n"+
+            "Freefall will click and type in this app for this task only. Steps that need a separate approval are blocked.\n\n"+
+            "To stop, press Esc twice or use Stop. Esc may not work while an administrator window is in front.","Share and act in notepad",out accept);
+        review.Show();
+        await Settle();
+        Look("approval",review,0,true);
+        if(!FindAll<Button>(review).Any(b=>b.IsDefault && b.IsCancel && b.Tag as string==Ui.RoleSecondary))
+            throw new Exception("The safe choice in the approval dialog is not the default bordered button");
+        review.Close();
+
+        if(full){Mark(120,120,"Name");ClearMark();}
+
+        if(full){
+            await Run();
+            if(!finished || failed)throw new Exception("Demo failed");
+            await Settle();
+            Look("home-done",win,0,true);
+            // Running: caught before the worker's first line, so it is the same every time.
+            var pending=Run();
+            Look("home-running",win,0,false);
+            Stop();await pending;
+            if(!cancelled || Busy)throw new Exception("Stop failed");
+            await Run();
+            if(!finished || failed)throw new Exception("Demo failed after a stop");
+        }else{
+            var pending=Run();
+            Look("home-running",win,0,false);
+            await pending;
+            if(!finished || failed)throw new Exception("Demo failed in the "+palette+" palette");
+            await Settle();
+            Look("home-done",win,0,true);
+        }
+    }
+
+    static async Task Settle(){await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);}
+
+    // Snapshot a state and check its looks: one filled button, the word budget,
+    // and where the signal colour is allowed.
+    void Look(string state,Window window,int budget,bool idle){
+        string name=Theme.Look+"-"+Theme.Current.Name+"-"+state;
+        Snapshot(name,window);
+        int filled=FindAll<Button>(window).Count(b=>b.IsVisible && Ui.Filled(b));
+        if(filled!=1)throw new Exception(name+": "+filled+" filled buttons in view, want 1");
+        int words=Words(window);
+        CheckLog(name+": "+words+" words"+(budget>0?" (budget "+budget+")":""));
+        if(budget>0 && words>budget)throw new Exception(name+": "+words+" words, over the budget of "+budget);
+        var signal=SignalUsers(window);
+        if(idle && signal.Count>0)throw new Exception(name+": the signal colour is used with nothing live, by "+Describe(signal));
+        if(!idle){
+            var stray=signal.Where(e=>e!=Status && e!=Dot && e!=Go && !Go.IsAncestorOf(e)).ToList();
+            if(stray.Count>0)throw new Exception(name+": the signal colour is used by more than the status line and Stop: "+Describe(stray));
+            if(!signal.Contains(Status) || !(Go.Tag as string==Ui.RoleLive))throw new Exception(name+": the status line and Stop do not show the signal colour while live");
+        }
+    }
+
+    // Every token is a resource, and every text colour reads on its background.
+    void CheckTokens(){
+        foreach(var t in Theme.Current.Tokens())
+            if(!(Application.Current.Resources[t.Key] is SolidColorBrush))throw new Exception("Token "+t.Key+" is not a resource");
+        for(int i=0;i<Theme.TextOn.GetLength(0);i++){
+            double c=Theme.Contrast(Theme.Current.Get(Theme.TextOn[i,0]).Color,Theme.Current.Get(Theme.TextOn[i,1]).Color);
+            if(c<Theme.MinContrast)throw new Exception(Theme.Current.Name+": "+Theme.TextOn[i,0]+" on "+Theme.TextOn[i,1]+" is "+c.ToString("0.00")+" to 1");
+        }
+    }
+
+    static List<T> FindAll<T>(DependencyObject root) where T:DependencyObject{
+        var found=new List<T>();
+        var stack=new Stack<DependencyObject>();stack.Push(root);
+        while(stack.Count>0){
+            var node=stack.Pop();
+            if(node is T)found.Add((T)node);
+            if(node is Visual)for(int i=0;i<VisualTreeHelper.GetChildrenCount(node);i++)stack.Push(VisualTreeHelper.GetChild(node,i));
+        }
+        return found;
+    }
+    // Visible words: text on screen, not what the person typed (text boxes are skipped).
+    static int Words(Window window){
+        int n=0;
+        foreach(var t in FindAll<TextBlock>(window)){
+            if(!t.IsVisible || IsInside<TextBoxBase>(t) || IsInside<PasswordBox>(t))continue;
+            n+=(t.Text??"").Split((char[])null,StringSplitOptions.RemoveEmptyEntries).Count(w=>w.Any(Char.IsLetterOrDigit));
+        }
+        return n;
+    }
+    static bool IsInside<T>(DependencyObject e) where T:DependencyObject{
+        for(var p=VisualTreeHelper.GetParent(e);p!=null;p=VisualTreeHelper.GetParent(p))if(p is T)return true;
+        return false;
+    }
+    // Visible elements drawn with the signal colour.
+    static List<FrameworkElement> SignalUsers(Window window){
+        var signal=Theme.Current.Signal.Color;
+        Func<Brush,bool> isSignal=b=>b is SolidColorBrush && ((SolidColorBrush)b).Color==signal;
+        var users=new List<FrameworkElement>();
+        foreach(var e in FindAll<FrameworkElement>(window)){
+            if(!e.IsVisible)continue;
+            var brushes=new List<Brush>();
+            var c=e as Control; if(c!=null){brushes.Add(c.Foreground);brushes.Add(c.Background);brushes.Add(c.BorderBrush);}
+            var t=e as TextBlock; if(t!=null){brushes.Add(t.Foreground);brushes.Add(t.Background);}
+            var b=e as Border; if(b!=null){brushes.Add(b.Background);brushes.Add(b.BorderBrush);}
+            var p=e as Panel; if(p!=null)brushes.Add(p.Background);
+            var s=e as Shape; if(s!=null){brushes.Add(s.Fill);brushes.Add(s.Stroke);}
+            if(brushes.Any(isSignal))users.Add(e);
+        }
+        return users;
+    }
+    static string Describe(IEnumerable<FrameworkElement> elements){
+        return String.Join(", ",elements.Take(6).Select(e=>e.GetType().Name+(String.IsNullOrEmpty(e.Name)?"":" "+e.Name)));
+    }
+}

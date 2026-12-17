@@ -16,108 +16,86 @@ partial class Desktop {
     bool expanded, reviewing, syncing, replacing;
     string summon="", currentTask="", response="", lastError="";
     TextBox draft;
-    TextBlock launcher, caption, result, watermark, scopeName;
-    StackPanel orbStack, panel;
-    Button listen, submit, halt, actionMode, target;
+    TextBlock caption, result, watermark;
+    StackPanel panel;
+    Button listen, submit, halt, actionMode, target, hideBar;
     Border card;
-    DispatcherTimer animation;
+    Ellipse liveDot;
     volatile int audioLevel;
-    double phase;
     Button chevron;
-    readonly Path[] lobes=new Path[4];
     Point dragStart;
+    bool dragArmed;
     int dock=1;
 
-    // Companion buttons: a glyph (symbol) or a short label, always Plain, in the Float palette.
-    Button Tool(string glyph,string tip,Action click,bool symbol=true){
-        return symbol?Ui.Glyph(glyph,tip,click,Theme.Float):Ui.Plain(glyph,tip,click,Theme.Float);
-    }
-    static TextBlock Label(string text,TextStyle style,SolidColorBrush ink){
-        return Ui.Text(text,style,ink);
-    }
+    // The companion: a single bar (the live dot, the field, send), a fact line
+    // under it (state, mode, app) and, when expanded, the reply and feature blocks.
+    // Same palette as the main window. No orb, no shadow.
     void CreateCompanion(){
-        var ink=Theme.Float;
         bubble=new Window{Title="Freefall companion",Width=Theme.CompanionWidth,SizeToContent=SizeToContent.Height,
             WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,
-            Background=null,Topmost=true,ShowInTaskbar=true,FontFamily=Theme.Text};
+            Background=null,Topmost=true,ShowInTaskbar=true,UseLayoutRounding=true};
+        bubble.SetResourceReference(Window.FontFamilyProperty,"FontSans");bubble.FontSize=Theme.SizeBody;
+        Ui.Paint(bubble,Window.ForegroundProperty,Token.Ink);
         bubble.SourceInitialized+=delegate{if(!Demo)SetWindowDisplayAffinity(new WindowInteropHelper(bubble).Handle,0x11);};
-        orbStack=new StackPanel{HorizontalAlignment=HorizontalAlignment.Center,Margin=Theme.OrbStack};
-        bubble.Content=orbStack;
-        var orb=new Canvas{Width=62,Height=56,Background=Brushes.Transparent,HorizontalAlignment=HorizontalAlignment.Center,
-            Cursor=Cursors.Hand,ToolTip="Click to expand or collapse. Drag to a top corner."};
-        var glow=new Ellipse{Width=56,Height=50,Fill=ink.OrbGlow,Effect=Theme.OrbBlur()};
-        Canvas.SetLeft(glow,3);Canvas.SetTop(glow,4);orb.Children.Add(glow);
-        for(int j=0;j<4;j++){
-            var fill=new RadialGradientBrush{GradientOrigin=new Point(.26,.14),Center=new Point(.45,.4),RadiusX=.7,RadiusY=.7};
-            fill.GradientStops.Add(new GradientStop((j==0?ink.OrbCoreLight:ink.OrbLobeLight).Color,0));
-            fill.GradientStops.Add(new GradientStop((j==0?ink.OrbCoreMid:ink.OrbLobeMid).Color,.5));
-            fill.GradientStops.Add(new GradientStop((j==0?ink.OrbCoreDeep:ink.OrbLobeDeep).Color,1));
-            lobes[j]=new Path{Fill=fill,Stroke=ink.OrbEdge,StrokeThickness=.8};
-            orb.Children.Add(lobes[j]);
-        }
-        orbStack.Children.Add(orb);
-        orb.MouseLeftButtonDown+=(s,e)=>{dragStart=System.Windows.Forms.Cursor.Position.ToPoint();orb.CaptureMouse();};
-        orb.MouseMove+=(s,e)=>{
-            if(!orb.IsMouseCaptured || e.LeftButton!=MouseButtonState.Pressed)return;
+        card=new Border{CornerRadius=Theme.RadiusSurface,BorderThickness=Theme.Hairline,Padding=Theme.SurfacePad,Cursor=Cursors.SizeAll};
+        Ui.Paint(card,Border.BackgroundProperty,Token.Raised);Ui.Paint(card,Border.BorderBrushProperty,Token.Line);
+        bubble.Content=card;
+        var body=new StackPanel{Cursor=Cursors.Arrow};card.Child=body;
+        // Drag the bar by any empty part of it to dock at the left, middle or right of the top edge.
+        // No mouse capture, so clicks on the reply and the buttons still arrive.
+        card.MouseLeftButtonDown+=(s,e)=>{dragStart=System.Windows.Forms.Cursor.Position.ToPoint();dragArmed=true;};
+        card.MouseMove+=(s,e)=>{
+            if(!dragArmed)return;
+            if(e.LeftButton!=MouseButtonState.Pressed){dragArmed=false;return;}
             var p=System.Windows.Forms.Cursor.Position.ToPoint();
             if((p-dragStart).Length<6)return;
-            orb.ReleaseMouseCapture();bubble.DragMove();
+            dragArmed=false;bubble.DragMove();
             var area=SystemParameters.WorkArea;
             dock=Math.Max(0,Math.Min(2,(int)((bubble.Left+bubble.ActualWidth/2-area.Left)/area.Width*3)));
             PositionBar();
         };
-        orb.MouseLeftButtonUp+=delegate{if(orb.IsMouseCaptured){orb.ReleaseMouseCapture();Expand(!expanded);}};
-        card=new Border{CornerRadius=Theme.RadiusCard,Background=ink.Paper,BorderBrush=ink.LineRaised,
-            BorderThickness=Theme.Hairline,HorizontalAlignment=HorizontalAlignment.Center,Effect=Theme.CardShadow()};
-        orbStack.Children.Add(card);
-        var body=new StackPanel(); card.Child=body;
-        var cap=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,Margin=Theme.CaptionRow};
-        caption=Label("Ready",Theme.Small,ink.Ink);caption.MaxWidth=Theme.CaptionMax;caption.Margin=Theme.CaptionText;caption.FontWeight=FontWeights.SemiBold;
-        caption.Cursor=Cursors.Hand;caption.MouseLeftButtonUp+=delegate{Expand(!expanded);};cap.Children.Add(caption);
-        halt=Tool("■","Stop task",delegate{Stop();},false);
-        halt.Background=ink.Halt;halt.Foreground=ink.InkOnHalt;halt.FontSize=Theme.SizeTiny;halt.Padding=Theme.HaltPad;
-        cap.Children.Add(halt);
-        chevron=Tool("\uE70D","Expand or collapse",delegate{Expand(!expanded);});cap.Children.Add(chevron);
-        cap.Children.Add(Tool("\uE711","Minimize to tray",HideCompanion));
-        body.Children.Add(cap);
-        panel=new StackPanel{Margin=Theme.CardBody,Width=Theme.CardWidth};body.Children.Add(panel);
-        result=Label("",Theme.Body,ink.InkBody);result.TextWrapping=TextWrapping.Wrap;result.MaxHeight=Theme.ResultMax;
-        result.Margin=Theme.CardResult;result.Cursor=Cursors.Hand;result.ToolTip="Open the full activity view";
-        result.MouseLeftButtonUp+=delegate{Restore();};panel.Children.Add(result);
-        // Feature cards (AddCompanionCard), under the reply.
-        companionHost=new StackPanel();panel.Children.Add(companionHost);FillCompanion();
-        var editor=new DockPanel();
-        listen=Tool("\uE720","Toggle microphone (Ctrl+D)",ToggleTalk);
-        submit=Tool("\uE74A","Send request (Enter)",async delegate{await SubmitBar();});
-        submit.Background=ink.Strong;submit.Foreground=ink.InkOnStrong;
-        foreach(var b in new[]{submit,listen}){DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.ToolGap;editor.Children.Add(b);}
-        var input=new Grid();editor.Children.Add(input);
-        draft=new TextBox{Background=Brushes.Transparent,BorderThickness=Theme.NoBorder,FontSize=Theme.SizeSubhead,Foreground=ink.InkField,
-            CaretBrush=ink.Caret,Padding=Theme.DraftPad,VerticalContentAlignment=VerticalAlignment.Center,
+        card.MouseLeftButtonUp+=delegate{dragArmed=false;};
+
+        var bar=new DockPanel();body.Children.Add(bar);
+        liveDot=new Ellipse{Width=Theme.DotSize,Height=Theme.DotSize,Margin=Theme.After,VerticalAlignment=VerticalAlignment.Center};
+        bar.Children.Add(liveDot);
+        hideBar=Ui.Glyph("\uE711","Hide the companion",HideCompanion);
+        chevron=Ui.Glyph("\uE70D","Show or hide the reply",delegate{Expand(!expanded);});
+        submit=Ui.AsGlyph(Ui.Primary("\uE74A","Send",async delegate{await SubmitBar();}),"Send (Enter)");
+        listen=Ui.Glyph("\uE720","Talk (Ctrl + D)",ToggleTalk);
+        halt=Ui.Role(Ui.Primary("Stop","Stop task",delegate{Stop();}),Ui.RoleLive);
+        foreach(var b in new[]{hideBar,chevron,halt,submit,listen}){DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;bar.Children.Add(b);}
+        var input=new Grid();bar.Children.Add(input);
+        draft=new TextBox{Background=Brushes.Transparent,BorderThickness=Theme.NoBorder,Padding=Theme.NoBorder,
             TextWrapping=TextWrapping.Wrap,MaxHeight=Theme.DraftMax,MaxLength=3000,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         System.Windows.Automation.AutomationProperties.SetName(draft,"Ask Freefall");
-        watermark=Label("Ask Freefall…",Theme.Entry,ink.InkHint);watermark.Margin=Theme.DraftHint;watermark.IsHitTestVisible=false;
+        watermark=Ui.Text("Ask Freefall",Theme.Body,Token.InkFaint);watermark.Margin=Theme.CaretNudge;watermark.IsHitTestVisible=false;
         input.Children.Add(draft);input.Children.Add(watermark);
         draft.TextChanged+=delegate{
             watermark.Visibility=Show(draft.Text.Length==0);
             if(syncing)return;
             Prompt.Text=draft.Text;
         };
-        var shell=new Border{Background=ink.PaperRaised,CornerRadius=Theme.RadiusField,Child=editor,Padding=Theme.ShellPad,
-            BorderBrush=ink.Line,BorderThickness=Theme.Hairline};
-        panel.Children.Add(shell);
-        var options=new DockPanel{Margin=Theme.CardOptions};
-        var home=Tool("\uE8A7","Open Freefall PC",Restore);
+
+        panel=new StackPanel();body.Children.Add(panel);
+        result=Ui.Text("",Theme.Say,Token.Ink);result.TextWrapping=TextWrapping.Wrap;result.TextTrimming=TextTrimming.CharacterEllipsis;
+        result.MaxHeight=Theme.ReplyMax;result.Margin=Theme.NoteGap;result.Cursor=Cursors.Hand;result.ToolTip="Open the full activity";
+        result.MouseLeftButtonUp+=delegate{Restore();};panel.Children.Add(result);
+        // Feature blocks (AddCompanionCard), under the reply.
+        companionHost=new StackPanel();panel.Children.Add(companionHost);FillCompanion();
+
+        var options=new DockPanel{Margin=Theme.NoteGap};body.Children.Add(options);
+        var home=Ui.Glyph("\uE8A7","Open Freefall PC",Restore);
         DockPanel.SetDock(home,Dock.Right);options.Children.Add(home);
-        var clear=Tool("\uE710","New conversation",delegate{if(!Busy){NewChat();Expand(true);}});
+        var clear=Ui.Glyph("\uE710","New task",delegate{if(!Busy){NewChat();Expand(true);}});
         DockPanel.SetDock(clear,Dock.Right);options.Children.Add(clear);
-        actionMode=Tool("Dry run","Choose how Freefall helps",ChooseMode,false);options.Children.Add(actionMode);
-        target=Tool("Screen","Choose sharing scope",ChooseTarget,false);target.MaxWidth=182;options.Children.Add(target);
-        scopeName=Label("",Theme.Caption,ink.InkMuted);options.Children.Add(scopeName);
-        panel.Children.Add(options);
-        launcher=Label("",Theme.Tiny,ink.InkSubtle);launcher.HorizontalAlignment=HorizontalAlignment.Center;
-        launcher.Text=summon==""?"Use tray to open":"Open with "+summon;
-        launcher.Margin=Theme.CardFoot;panel.Children.Add(launcher);
+        caption=Ui.Text("Ready",Theme.Small,Token.InkSoft);caption.MaxWidth=Theme.CompanionWidth/3;caption.Margin=Theme.After;
+        options.Children.Add(caption);
+        actionMode=Ui.Plain("Dry run","Choose how Freefall helps",ChooseMode);actionMode.Padding=Theme.NoBorder;
+        target=Ui.Plain("Screen","Choose the app to share",ChooseTarget);target.Padding=Theme.NoBorder;target.MaxWidth=Theme.CompanionWidth/3;
+        options.Children.Add(Sep());options.Children.Add(actionMode);options.Children.Add(Sep());options.Children.Add(target);
+        foreach(var b in new[]{actionMode,target})b.FontSize=Theme.SizeSmall;
+        hideBar.ToolTip=summon==""?"Hide the companion":"Hide the companion ("+summon+" opens it again)";
         bubble.PreviewKeyDown+=async(s,e)=>{
             if(e.Key==Key.D && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;if(!e.IsRepeat)ToggleTalk();}
             if(e.Key==Key.Enter && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}
@@ -127,42 +105,28 @@ partial class Desktop {
             }
         };
         bubble.Closing+=(s,e)=>{if(!closing){e.Cancel=true;HideCompanion();}};
-        animation=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(50)};
-        animation.Tick+=delegate{PaintOrb();};
-        bubble.IsVisibleChanged+=delegate{if(Floating && SystemParameters.ClientAreaAnimation)animation.Start();else animation.Stop();};
-        PaintOrb();
     }
-    void PaintOrb(){
-        phase+=Busy?.15:.054;
-        for(int j=0;j<4;j++){
-            var blob=new StreamGeometry();
-            using(var path=blob.Open()){
-                for(int k=0;k<64;k++){
-                    double a=k*Math.PI/32, t=phase*(j%2==0?1:-1)+j*1.7;
-                    double r=21-j*1.25+2.5*Math.Sin(3*a+t)+1.5*Math.Sin(5*a-2*t)+Math.Sin(t*.8);
-                    if(recording)r+=Math.Min(4,audioLevel*.09);
-                    var pt=new Point(31+r*Math.Cos(a),28+r*Math.Sin(a));
-                    if(k==0)path.BeginFigure(pt,true,true);else path.LineTo(pt,true,true);
-                }
-            }
-            blob.Freeze();lobes[j].Data=blob;
-        }
+    static TextBlock Sep(){
+        var t=Ui.Text("·",Theme.Small,Token.InkSoft);t.Margin=Theme.Between;
+        return t;
     }
     void PositionBar(){
         var area=SystemParameters.WorkArea;
         bubble.Top=area.Top+6;
         bubble.Left=area.Left+(area.Width-bubble.Width)*dock/2;
     }
-    void ChooseMode(){
+    void ChooseMode(){ChooseMode(actionMode);}
+    void ChooseTarget(){ChooseTarget(target);}
+    void ChooseMode(UIElement at){
         if(Demo){Restore();Edit();return;}
         var menu=new ContextMenu();
         foreach(int i in Enumerable.Range(0,3)){
-            var item=new MenuItem{Header=new[]{"Dry run","Guide","Background"}[i],IsChecked=i==mode};
+            var item=new MenuItem{Header=ModeNames[i],IsChecked=i==mode};
             item.Click+=delegate{SetMode(i);UpdateFloat();};menu.Items.Add(item);
         }
-        menu.PlacementTarget=actionMode;menu.IsOpen=true;
+        menu.PlacementTarget=at;menu.IsOpen=true;
     }
-    void ChooseTarget(){
+    void ChooseTarget(UIElement at){
         if(Demo){Restore();Edit();return;}
         string identity=Scope.SelectedIndex>0?identities[Scope.SelectedIndex]:"";
         Apps();
@@ -170,10 +134,10 @@ partial class Desktop {
         UpdateFloat();
         var menu=new ContextMenu{MaxHeight=410};
         foreach(int i in Enumerable.Range(0,identities.Count)){
-            var item=new MenuItem{Header=Scope.Items[i].ToString(),IsChecked=i==Scope.SelectedIndex};
+            var item=new MenuItem{Header=Scope.Items[i].ToString().Replace("   ·   "," · "),IsChecked=i==Scope.SelectedIndex};
             item.Click+=delegate{Scope.SelectedIndex=i;UpdateFloat();};menu.Items.Add(item);
         }
-        menu.PlacementTarget=target;menu.IsOpen=true;
+        menu.PlacementTarget=at;menu.IsOpen=true;
     }
     void ToggleTalk(){
         if(recording)EndVoice();else if(speech==null){Expand(true);BeginVoice(false);}
@@ -212,20 +176,22 @@ partial class Desktop {
     void UpdateFloat(){
         if(bubble==null || closing)return;
         SyncDraft();
-        Caption(Captioned(recording?"Listening…":Busy?currentTask:lastError!=""?"Needs attention":cancelled?"Stopped":finished?"Done":"Ready",
+        Caption(Captioned(recording?"Listening":Busy?currentTask:lastError!=""?"Problem":cancelled?"Stopped":finished?"Done":"Ready",
             recording?StateListening:Busy?StateBusy:lastError!=""?StateAttention:StateIdle));
+        // Live: the dot, the state and Stop take the signal colour; Stop is the one filled button.
         halt.Visibility=Show(Busy);
-        actionMode.Content=Demo?"Offline demo  ⌄":new[]{"Dry run  ⌄","Guide  ⌄","Background  ⌄"}[mode];
+        Ui.Role(submit,Busy?Ui.RolePlain:Ui.RolePrimary);
+        Ui.Paint(liveDot,Shape.FillProperty,Busy?Token.Signal:Token.InkFaint);
+        Ui.Paint(caption,TextBlock.ForegroundProperty,Busy?Token.Signal:Token.InkSoft);
+        actionMode.Content=Demo?"Offline demo":ModeNames[mode]+"  ⌄";
         string scope=(Scope.SelectedItem??"Choose app").ToString().Split('·')[0].Trim();
-        target.Content=(scope.Length>17?scope.Substring(0,16)+"…":scope)+"  ⌄";
-        target.ToolTip=Scope.SelectedItem??"Choose app";
-        scopeName.Text=Demo?"":Current;
-        actionMode.IsEnabled=target.IsEnabled=!Busy;
+        target.Content=Demo?scope:(scope.Length>17?scope.Substring(0,16)+"…":scope)+"  ⌄";
+        target.ToolTip=Demo?"The offline demo uses a simulated screen":"Choose the app to share";
+        actionMode.IsEnabled=target.IsEnabled=!Busy && !Demo;
         result.Text=lastError!=""?lastError:response;result.Visibility=Show(result.Text.Length>0);
-        result.Foreground=lastError!=""?Theme.Float.Danger:Theme.Float.InkBody;
-        watermark.Text=Busy?"Change the request…":finished?"Ask a follow-up…":Demo?"Press Enter to try a demo…":"Ask Freefall…";
-        listen.Background=recording?Theme.Float.Recording:Brushes.Transparent;
-        submit.ToolTip=Busy?"Replace the current task (Enter)":"Send request (Enter)";
+        watermark.Text=Busy?"Change the task":finished?"Ask a follow-up":"Ask Freefall";
+        if(recording)Ui.Paint(listen,Control.BackgroundProperty,Token.Line);else listen.Background=Brushes.Transparent;
+        submit.ToolTip=Busy?"Replace the current task (Enter)":"Send (Enter)";
     }
 }
 

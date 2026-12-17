@@ -44,14 +44,14 @@ def core_config(req):
     vendor, mode = req["vendor"], req["mode"]
     demo = vendor == "fake"
     if vendor not in CLOUD | LOCAL | {"fake","controls"} or mode not in ("dry-run", "guide", "background"):
-        raise ValueError("Choose a supported provider and mode.")
+        raise ValueError("Choose a supported model service and mode.")
     scope = req.get("app", "")
     if vendor == "controls" and not scope:
-        raise ValueError("Local commands require one selected application.")
+        raise ValueError("Local commands need one app. Choose it from the list.")
     if demo and (mode != "dry-run" or scope):
-        raise ValueError("Demo requires a simulated dry run.")
+        raise ValueError("The offline demo only runs a dry run on the simulated screen.")
     if not demo and req.get("approved") is not True:
-        raise ValueError("Confirm the provider and screen access first.")
+        raise ValueError("Confirm the model and what is shared first.")
     if mode == "background" and not scope:
         raise ValueError("Choose a single app for Background.")
     if scope and (not re.fullmatch(r"\d+-\d+", req.get("identity", "")) or
@@ -59,9 +59,9 @@ def core_config(req):
         raise ValueError("Select a running app again.")
     model = "demo" if demo else req["model"].strip()
     if not re.fullmatch(r"[a-zA-Z0-9_./:@+-]{1,160}", model):
-        raise ValueError("Enter the model ID from your provider.")
+        raise ValueError("Enter the model name in Settings.")
     if vendor in CLOUD and not req.get("key", "").strip():
-        raise ValueError("Add your API key in Settings.")
+        raise ValueError("Add your key in Settings.")
     if not req["task"].strip() or len(req["task"]) > 3000 or "\0" in req["task"]:
         raise ValueError("Enter a task of up to 3,000 characters.")
     provider = "fake:controls" if vendor == "controls" else vendor + ":" + model
@@ -73,7 +73,7 @@ def configure(req):
     """Validate the request and build the brain Config: the core checks, then the
     feature field validators, then the feature config hooks."""
     if not isinstance(req, dict):
-        raise ValueError("Invalid request.")
+        raise ValueError("This task could not be read. Try again.")
     registry = hooks.registry()
     registry.refuse_unknown(req)
     cfg = core_config(req)

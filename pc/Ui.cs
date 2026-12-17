@@ -6,63 +6,73 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 
-// The component kit. Feature files build their controls here instead of
-// setting colours, fonts or spacing themselves (pc/ARCHITECTURE.md, "Looks and words").
-// Every builder takes an optional palette: Theme.Desk (main window, the
-// default) or Theme.Float (companion). Rules: at most one Primary button is
-// visible in a window at a time; every button has an accessible name.
+// The component kit (pc/DESIGN.md section 3, "Components"). Feature files build
+// their controls here instead of setting colours, fonts or spacing themselves.
+// Colours are resource references to the tokens, so a palette change reaches
+// every control. Rules: one filled button in view (Primary, or Stop while live);
+// every button has an accessible name; no box inside a box.
 static class Ui {
-    // The Button style of Main.xaml, set once the window is loaded.
-    public static Style ButtonStyle;
+    // Button roles, kept in Button.Tag. The self-test counts the filled ones.
+    public const string RolePrimary="primary", RoleLive="live", RoleSecondary="secondary", RolePlain="plain";
 
-    static Palette Of(Palette p){return p??Theme.Desk;}
+    // Colour an element with a token: Paint(text, TextBlock.ForegroundProperty, Token.InkSoft).
+    public static void Paint(FrameworkElement e,DependencyProperty property,string token){e.SetResourceReference(property,token);}
+    public static void Paint(FrameworkContentElement e,DependencyProperty property,string token){e.SetResourceReference(property,token);}
 
-    static Button Make(object content,string name,Action click){
+    public static bool Filled(Button b){var r=b.Tag as string;return r==RolePrimary || r==RoleLive;}
+
+    // Give a button (built here or declared in Main.xaml) its look.
+    // primary: ink fill. live: signal fill (Stop while a task runs). secondary: bordered. plain: text only.
+    public static Button Role(Button b,string role){
+        b.Tag=role;
+        if(role==RolePrimary || role==RoleLive){
+            Paint(b,Control.BackgroundProperty,role==RoleLive?Token.Signal:Token.Ink);
+            Paint(b,Control.ForegroundProperty,role==RoleLive?Token.OnSignal:Token.Ground);
+            b.BorderThickness=Theme.NoBorder;b.FontWeight=FontWeights.SemiBold;
+        }else{
+            b.Background=Brushes.Transparent;
+            Paint(b,Control.ForegroundProperty,Token.Ink);
+            Paint(b,Control.BorderBrushProperty,Token.Line);
+            b.BorderThickness=role==RoleSecondary?Theme.Hairline:Theme.NoBorder;
+            b.FontWeight=role==RoleSecondary?FontWeights.SemiBold:FontWeights.Normal;
+        }
+        return b;
+    }
+    static Button Make(object content,string name,Action click,string role){
         var b=new Button{Content=content};
-        if(ButtonStyle!=null)b.Style=ButtonStyle;
         AutomationProperties.SetName(b,name);
         if(click!=null)b.Click+=delegate{click();};
-        return b;
+        return Role(b,role);
     }
-
-    // The one main action in view: filled with the Strong token.
-    public static Button Primary(string text,string name,Action click,Palette palette=null){
-        var p=Of(palette);var b=Make(text,name,click);
-        b.Background=p.Strong;b.Foreground=p.InkOnStrong;
-        return b;
-    }
-    // Any other action with a label.
-    public static Button Secondary(string text,string name,Action click,Palette palette=null){
-        var p=Of(palette);var b=Make(text,name,click);
-        b.Background=p.Control;b.Foreground=p.InkControl;
-        return b;
-    }
-    // A quiet action without a fill: a short label, shown with its name as a tooltip.
-    public static Button Plain(string text,string name,Action click,Palette palette=null){
-        var p=Of(palette);var b=Make(text,name,click);
-        b.Background=Brushes.Transparent;b.Foreground=p.InkControl;
-        b.FontFamily=Theme.Text;b.FontSize=Theme.SizeSmall;b.Padding=Theme.ToolPad;
+    // The one main action in view.
+    public static Button Primary(string text,string name,Action click){return Make(text,name,click,RolePrimary);}
+    // Any other action: bordered.
+    public static Button Secondary(string text,string name,Action click){return Make(text,name,click,RoleSecondary);}
+    // A quiet action: text only. The name is its tooltip when it differs from the text.
+    public static Button Plain(string text,string name,Action click){
+        var b=Make(text,name,click,RolePlain);
         if(name!=text)b.ToolTip=name;
         return b;
     }
     // A Plain button showing one Segoe MDL2 Assets glyph; the name is its tooltip and accessible name.
-    public static Button Glyph(string glyph,string name,Action click,Palette palette=null){
-        var b=Plain(glyph,name,click,palette);
-        b.FontFamily=Theme.Glyphs;b.FontSize=Theme.SizeGlyph;b.ToolTip=name;
+    public static Button Glyph(string glyph,string name,Action click){
+        return AsGlyph(Plain(glyph,name,click),name);
+    }
+    public static Button AsGlyph(Button b,string name){
+        b.FontFamily=Theme.Glyphs;b.FontSize=Theme.SizeGlyph;b.Padding=Theme.GlyphPad;b.MinWidth=Theme.ControlHeight;
+        b.ToolTip=name;AutomationProperties.SetName(b,name);
         return b;
     }
 
-    public static TextBox TextField(string name,int maxLength,Palette palette=null){
+    public static TextBox TextField(string name,int maxLength){
         var t=new TextBox{MaxLength=maxLength};
         AutomationProperties.SetName(t,name);
-        if(palette!=null && palette!=Theme.Desk){
-            t.Background=palette.Field;t.Foreground=palette.InkField;t.BorderBrush=palette.Line;t.CaretBrush=palette.Caret;
-        }
         return t;
     }
-    public static TextBox TextArea(string name,int maxLength,Palette palette=null){
-        var t=TextField(name,maxLength,palette);
+    public static TextBox TextArea(string name,int maxLength){
+        var t=TextField(name,maxLength);
         t.TextWrapping=TextWrapping.Wrap;t.AcceptsReturn=true;t.Height=Theme.AreaHeight;
+        t.VerticalContentAlignment=VerticalAlignment.Top;
         t.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;
         return t;
     }
@@ -75,46 +85,90 @@ static class Ui {
         return new CheckBox{Content=text};
     }
     public static ComboBox Choice(string name,IEnumerable<string> items){
-        var c=new ComboBox{Height=Theme.ChoiceHeight};
+        var c=new ComboBox();
         AutomationProperties.SetName(c,name);
         if(items!=null)foreach(var item in items)c.Items.Add(item);
         return c;
     }
 
-    // Text in one of the Theme text styles.
-    public static TextBlock Text(string text,TextStyle style,SolidColorBrush ink){
-        var t=new TextBlock{Text=text,FontFamily=style.Family,FontSize=style.Size,FontWeight=style.Weight,Foreground=ink,
-            VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis};
+    // Text in one of the Theme text styles and a colour token.
+    public static TextBlock Text(string text,TextStyle style,string token){
+        var t=style.Apply(new TextBlock{Text=text,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis});
+        Paint(t,TextBlock.ForegroundProperty,token);
         return t;
     }
     // The label above a field: says what the value is.
     public static TextBlock FieldLabel(string text){
-        return new TextBlock{Text=text,Margin=Theme.FieldGap};
+        var t=Text(text,Theme.Small,Token.InkSoft);t.Margin=Theme.LabelGap;
+        return t;
     }
-    // Muted helper text. Only for a line that changes a choice the person makes.
-    public static TextBlock Note(string text,Palette palette=null){
-        return new TextBlock{Text=text,Foreground=Of(palette).InkNote,TextWrapping=TextWrapping.Wrap,Margin=Theme.NoteGap};
+    // A label, its control and at most one sentence under it.
+    public static StackPanel Field(string label,FrameworkElement control,TextBlock note=null){
+        var s=new StackPanel();
+        s.Children.Add(FieldLabel(label));s.Children.Add(control);
+        if(note!=null)s.Children.Add(note);
+        return s;
+    }
+    // One sentence the person must know to choose. No box.
+    public static TextBlock Note(string text){
+        var t=Text(text,Theme.Small,Token.InkSoft);
+        t.TextWrapping=TextWrapping.Wrap;t.TextTrimming=TextTrimming.None;t.Margin=Theme.NoteGap;
+        return t;
     }
     // One line of facts joined by " · " (empty facts are left out). Prefer this to a grid of labelled tiles.
-    public static TextBlock FactLine(params string[] facts){return FactLine(null,facts);}
-    public static TextBlock FactLine(Palette palette,params string[] facts){
-        return new TextBlock{Text=Facts(facts),Foreground=Of(palette).InkMuted,TextWrapping=TextWrapping.Wrap};
+    public static TextBlock FactLine(params string[] facts){
+        var t=Text(Facts(facts),Theme.Small,Token.InkSoft);t.TextWrapping=TextWrapping.Wrap;
+        return t;
     }
     public static string Facts(params string[] facts){
         return String.Join(" · ",facts.Where(f=>!String.IsNullOrWhiteSpace(f)).Select(f=>f.Trim()));
     }
-    // A titled group of controls (the settings page is a list of these). No title: no heading.
-    public static StackPanel Section(string title,bool first,params UIElement[] body){
-        var s=new StackPanel();
-        if(!String.IsNullOrEmpty(title))s.Children.Add(new TextBlock{Text=title,Margin=first?Theme.SectionFirst:Theme.SectionTitle});
-        foreach(var e in body)if(e!=null)s.Children.Add(e);
+
+    // Ruled rows: each child above a 1 px Line rule.
+    class RuledRows:StackPanel{}
+    public static StackPanel Rows(params UIElement[] body){
+        var s=new RuledRows();
+        foreach(var e in body)if(e!=null)s.Children.Add(Ruled(e));
         return s;
     }
-    // A feature's block on the dashboard (a sunken panel) or in the companion
-    // (no box of its own: the companion is already a card, and cards never nest).
-    public static FrameworkElement Card(UIElement child,Palette palette=null){
-        var p=Of(palette);
-        if(p==Theme.Float && Theme.Float!=Theme.Desk)return new Border{Child=child,Margin=Theme.CardResult};
-        return new Border{Child=child,Background=p.PaperSunken,CornerRadius=Theme.RadiusField,Padding=Theme.CardPad,Margin=Theme.HostGap};
+    static Border Ruled(UIElement e){
+        var b=new Border{Child=e,BorderThickness=Theme.Rule,Padding=Theme.RowPad};
+        Paint(b,Border.BorderBrushProperty,Token.Line);
+        return b;
+    }
+    // A group of settings: a heading and ruled rows, no box. No title: no heading,
+    // and the rows continue the section above.
+    public static StackPanel Section(string title,bool first,params UIElement[] body){
+        var s=new StackPanel();
+        if(!String.IsNullOrEmpty(title)){
+            var h=Text(title,Theme.BodyStrong,Token.Ink);h.Margin=first?Theme.SectionFirst:Theme.SectionGap;
+            s.Children.Add(h);
+        }
+        foreach(var e in body){
+            if(e==null)continue;
+            if(e is RuledRows)s.Children.Add(e);else s.Children.Add(Ruled(e));
+        }
+        return s;
+    }
+    // A feature's block on the home screen or in the companion: a ruled row, never a box.
+    public static FrameworkElement Card(UIElement child){return Ruled(child);}
+
+    // A step in a task: label, text, optional figure (a time or count the worker
+    // reported, or "Simulated" for the demo). Planned steps are InkSoft; steps
+    // that ran are Ink. What Freefall says is in the Say style.
+    public static FrameworkElement Row(string label,string text,string figure=null,bool planned=false,TextStyle style=null){
+        var g=new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(Theme.RowLabelWidth)});
+        g.ColumnDefinitions.Add(new ColumnDefinition());
+        g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        var l=Text(label,Theme.Small,Token.InkSoft);l.VerticalAlignment=VerticalAlignment.Top;l.Margin=Theme.RowLabelNudge;
+        var body=Text(text,style??Theme.Body,planned?Token.InkSoft:Token.Ink);
+        body.TextWrapping=TextWrapping.Wrap;body.TextTrimming=TextTrimming.None;body.VerticalAlignment=VerticalAlignment.Top;
+        Grid.SetColumn(body,1);g.Children.Add(l);g.Children.Add(body);
+        if(!String.IsNullOrEmpty(figure)){
+            var f=Text(figure,Theme.Figure,Token.InkSoft);f.VerticalAlignment=VerticalAlignment.Top;f.Margin=Theme.FigureGap;
+            Grid.SetColumn(f,2);g.Children.Add(f);
+        }
+        return Ruled(g);
     }
 }

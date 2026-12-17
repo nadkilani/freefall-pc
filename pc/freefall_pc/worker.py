@@ -180,7 +180,7 @@ async def session(req, ctx, cfg, stop):
         stopped = False
         for line in out.decode(errors="replace").splitlines():
             if line.startswith("log: confirm false"):
-                report("error", "Action declined because it requires separate approval.")
+                report("error", "A step was declined because it needs a separate approval.")
             elif line.startswith("stopped:"):
                 stopped = True
             elif " ok=false" in line or line.startswith(("capture:", "first capture", "log: error")):
@@ -192,7 +192,7 @@ async def session(req, ctx, cfg, stop):
         elif stopped:
             report("stopped", "Stopped with Esc.")
             return "stopped"
-        report("done", "Session finished.")
+        report("done", "Task finished.")
         return "done"
 
 
@@ -219,5 +219,5 @@ def main():
     except TimeoutError:
         report("error", "The task timed out.")
     except Exception as exc:
-        report("error", "Could not start the session (" + type(exc).__name__ + "). Check the installed files.")
+        report("error", "Could not start the task (" + type(exc).__name__ + "). Check the installed files.")
     sys.exit(1)
