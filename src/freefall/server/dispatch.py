@@ -384,7 +384,6 @@ RECOVERY_HINTS = {
     "https link. Never a shell, a script, a file, a network path or another kind of link.",
     "open_unavailable": "this session cannot open apps, folders or links. Do the task in the shared app, or "
     "tell the user with say what to open.",
-    "open_failed": "Windows could not open it. Check the name, or tell the user with say what to open.",
     # Windows keys: "delete" means Backspace in some places and Delete in others.
     "ambiguous_key": "write backspace to remove the character before the cursor, or del for the one after it.",
 }
