@@ -352,6 +352,23 @@ def test_recall_ranks_late_matches_and_distinguishes_duplicate_names(tmp_path):
     """)
 
 
+def test_result_review_uses_original_lines_and_flags_unseen_figures(tmp_path):
+    run_checks(tmp_path, r"""
+        var source=new BriefEvidence("Status\r\n\rBudget 12.50\r\nBudget 12.50\nCut by 5%");
+        var results=source.Review(" Budget 12.50  \nSpend 12.50\nCut by 50%\nLost -12.50");
+        Expect(source.Numbered.Contains("3   Budget 12.50"));
+        Expect(results.Contains("Line 3\r\nBudget 12.50") && !results.Contains("Line 4"));
+        Expect(results.Contains("Check wording\r\nSpend 12.50"));
+        Expect(results.Contains("New figure 50%") && results.Contains("New figure -12.50"));
+        foreach(var amount in new[]{".5%","-.5%","\u2212.5%","+.5%"}){
+            Expect(source.Review("Cut by "+amount).Contains("New figure "+amount));
+            Expect(!new BriefEvidence("Cut by "+amount).Review("Raise by "+amount).Contains("New figure"));
+        }
+        Expect(!results.Contains("New figure 12.50"));
+        Expect(source.Review("  \r\n")=="");
+    ""","BriefEvidence.cs")
+
+
 def test_team_evidence_filters_count_lines_without_matching_report_labels(tmp_path):
     run_checks(tmp_path, r"""
         var source=new BriefEvidence("New figure 20%\r\nBudget 40\r\nBudget 40");
@@ -367,21 +384,4 @@ def test_team_evidence_filters_count_lines_without_matching_report_labels(tmp_pa
         Expect(count==2 && exact.Contains("Line 2\r\nBudget 40") && !exact.Contains("Check wording"));
         Expect(source.Review("Budget 40",BriefEvidence.Filter.NewFigures,out count)=="" && count==0);
         Expect(source.Review(outputs,BriefEvidence.Filter.All,out count)==source.Review(outputs) && count==5);
-    ""","BriefEvidence.cs")
-
-
-def test_result_review_uses_original_lines_and_flags_unseen_figures(tmp_path):
-    run_checks(tmp_path, r"""
-        var source=new BriefEvidence("Status\r\n\rBudget 12.50\r\nBudget 12.50\nCut by 5%");
-        var results=source.Review(" Budget 12.50  \nSpend 12.50\nCut by 50%\nLost -12.50");
-        Expect(source.Numbered.Contains("3   Budget 12.50"));
-        Expect(results.Contains("Line 3\r\nBudget 12.50") && !results.Contains("Line 4"));
-        Expect(results.Contains("Check wording\r\nSpend 12.50"));
-        Expect(results.Contains("New figure 50%") && results.Contains("New figure -12.50"));
-        foreach(var amount in new[]{".5%","-.5%","\u2212.5%","+.5%"}){
-            Expect(source.Review("Cut by "+amount).Contains("New figure "+amount));
-            Expect(!new BriefEvidence("Cut by "+amount).Review("Raise by "+amount).Contains("New figure"));
-        }
-        Expect(!results.Contains("New figure 12.50"));
-        Expect(source.Review("  \r\n")=="");
     ""","BriefEvidence.cs")
