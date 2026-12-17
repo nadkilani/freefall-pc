@@ -11,6 +11,13 @@ from bridge import configure, control_script
 class DesktopPolicy(unittest.TestCase):
     req = dict(task="Example", vendor="ollama", mode="dry-run", approved=True, model="vision")
 
+    def test_offline_startup_skips_http_stack(self):
+        subprocess.run(
+            [sys.executable, "-I", "-B", "-c",
+             "import bridge, sys; assert 'httpx' not in sys.modules"],
+            check=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+
     def reject(self, **change):
         with self.assertRaises(ValueError):
             configure(self.req | change)

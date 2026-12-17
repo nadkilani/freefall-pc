@@ -26,13 +26,15 @@ import math
 import re
 import time
 import wave
-from typing import Protocol
-
-import httpx
+from typing import TYPE_CHECKING, Protocol
 
 from ..config import Config, split_spec
-from ..providers._http import _safe_error_text, client
 from .local_speech import LocalSpeechError, LocalTranscription, is_local
+
+# Text-only desktop tasks import the speech interfaces on every launch.
+# Leave HTTP setup to the transcribers that actually use it.
+if TYPE_CHECKING:
+    import httpx
 
 LOCAL_VENDOR = "whisper-local"
 LOCAL_RATE = 16000  # what Whisper models take; resampling here keeps the server simple
@@ -120,6 +122,20 @@ def pcm_to_wav(pcm: bytes, rate: int) -> bytes:
 KEYLESS_VENDORS = {"openai-compatible"}
 
 
+def client(base_url: str = "") -> httpx.AsyncClient:
+    """Use the shared provider pool only when speech needs an HTTP request."""
+    from ..providers._http import client as pooled_client
+
+    return pooled_client(base_url)
+
+
+def _check_response(resp: httpx.Response) -> None:
+    if resp.status_code >= 400:
+        from ..providers._http import _safe_error_text
+
+        raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
+
+
 class OpenAITranscription:
     def __init__(self, model: str, api_key: str | None, base_url: str, vendor: str = "openai", language: str = ""):
         self.model = model
@@ -144,6 +160,8 @@ class OpenAITranscription:
     async def transcribe(self, pcm: bytes, rate: int) -> str:
         if self.key_missing:
             raise MissingSTTKey(self.name)
+        import httpx
+
         t0 = time.perf_counter()
         data = self.form()
         self.last_request = data
@@ -155,8 +173,7 @@ class OpenAITranscription:
             timeout=httpx.Timeout(30.0),
         )
         self.last_ms = (time.perf_counter() - t0) * 1000
-        if resp.status_code >= 400:
-            raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
+        _check_response(resp)
         return (resp.json().get("text") or "").strip()
 
 
@@ -184,6 +201,8 @@ class GeminiTranscription:
     async def transcribe(self, pcm: bytes, rate: int) -> str:
         if self.key_missing:
             raise MissingSTTKey(self.name)
+        import httpx
+
         audio_b64 = base64.b64encode(pcm_to_wav(pcm, rate)).decode("ascii")
         payload = {
             "contents": [
@@ -205,8 +224,7 @@ class GeminiTranscription:
             timeout=httpx.Timeout(30.0),
         )
         self.last_ms = (time.perf_counter() - t0) * 1000
-        if resp.status_code >= 400:
-            raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
+        _check_response(resp)
         parts = [
             part.get("text", "")
             for cand in resp.json().get("candidates", [])
@@ -226,6 +244,8 @@ def loopback_url(url: str) -> str:
     Only literal 127.0.0.0/8 or ::1 pass: a name such as "localhost" could be
     pointed elsewhere in /etc/hosts, and anything else would send the audio
     off the Mac."""
+    import httpx
+
     try:
         u = httpx.URL(url)
     except Exception as exc:
@@ -259,11 +279,15 @@ class LocalWhisper(OpenAITranscription):
         return False  # a Whisper server on this Mac takes no key
 
     def _client(self) -> httpx.AsyncClient:
+        import httpx
+
         return httpx.AsyncClient(
             trust_env=False, follow_redirects=False, timeout=httpx.Timeout(self.timeout_s, connect=2.0)
         )
 
     async def transcribe(self, pcm: bytes, rate: int) -> str:
+        import httpx
+
         from .sources import resample
 
         t0 = time.perf_counter()
@@ -311,6 +335,8 @@ async def probe_local(base_url: str, timeout_s: float = 1.0) -> str:
 
     Asks for a tiny GET (the model list when the server has one, else its
     front page); sends no audio. Same loopback, no-redirect, no-proxy rules."""
+    import httpx
+
     try:
         base = loopback_url(base_url)
     except LocalURLError as exc:
@@ -367,6 +393,8 @@ class DeepSeekTranscription:
         # error after leaving the Mac. (Push to talk can run past 2 minutes.)
         if (seconds := pcm_seconds(pcm, rate)) > self.MAX_SECONDS:
             raise AudioTooLong("DeepSeek", seconds, self.MAX_SECONDS)
+        import httpx
+
         t0 = time.perf_counter()
         resp = await client(self.base_url).post(
             f"{self.base_url}/v1/tools/asr",
@@ -375,8 +403,7 @@ class DeepSeekTranscription:
             timeout=httpx.Timeout(30.0),
         )
         self.last_ms = (time.perf_counter() - t0) * 1000
-        if resp.status_code >= 400:
-            raise RuntimeError(f"STT HTTP {resp.status_code}: {_safe_error_text(resp.content, 200)}")
+        _check_response(resp)
         return (resp.json().get("text") or "").strip()
 
 
