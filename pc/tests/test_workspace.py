@@ -294,6 +294,7 @@ def test_large_recipe_file_joiner_and_literal_placeholder(tmp_path):
         Expect(refused);
         var step=Notebook.Step.Learn("{{input}}","Final");
         Expect(step.Apply("\n{{input}}\n","")=="\nFinal\n");
+        Expect(step.Apply("\n \n"," ")=="\nFinal\n");
         File.WriteAllBytes(path,new byte[524289]);
         refused=false;
         try{RecipeFormat.Read(path);}catch(IOException){refused=true;}

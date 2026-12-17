@@ -30,7 +30,7 @@ partial class Desktop {
             var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
             DockTop(pane,Ui.Text("Parallel desk",Theme.SayLarge,Token.Ink));
             var vendor=host.cfg.Vendor;
-            bool local=vendor==5 || vendor==6;
+            bool local=!standalone && (vendor==5 || vendor==6);
             string address=local?host.AddressFor(vendor):"";
             int port=vendor==5?11434:1234;
             if(address!=""){
@@ -83,6 +83,7 @@ partial class Desktop {
                 bool ai=choice.SelectedIndex==1;
                 explanation.Text=ai?"Three requests send the brief and each task to the selected local server. It may forward text. No screen access.":
                     address!="" && !local?"Use a local HTTP address ending in /v1 for team tasks. Only offline tools are available.":
+                    standalone?"Headings and keywords identify actions and risks on this PC. Edit the results before collecting them.":
                     "On this PC, headings and keywords identify actions and risks. For model tasks choose Ollama or LM Studio in Settings.";
                 foreach(var l in lanes)l.Request.Visibility=Desktop.Show(ai);
             };

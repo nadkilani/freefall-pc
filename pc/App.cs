@@ -105,13 +105,14 @@ partial class Desktop {
         var png=new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(image));
         using(var file=File.Create(name+".png")) png.Save(file);
     }
-    Desktop(bool test) {
+    Desktop(bool test,bool workspaceOnly=false) {
         testing=test;
         Theme.Install(Application.Current.Resources);
         using(var x=typeof(Desktop).Assembly.GetManifestResourceStream("Main.xaml"))
             win=(Window)XamlReader.Load(x);
         // The window's styles serve every window: the companion, dialogs, menus, tooltips and marks.
         foreach(System.Collections.DictionaryEntry style in win.Resources)Application.Current.Resources[style.Key]=style.Value;
+        if(workspaceOnly)return;
         Bind();
         StyleCore();
         if(!test && File.Exists(FileName)) try {

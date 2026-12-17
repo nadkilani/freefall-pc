@@ -226,3 +226,7 @@ The file preview also records the opened file's Windows identity. Replacing it w
 Open **Recipes**, choose a recipe, inspect the complete captured rules and choose **Export**. Choose a local fixed drive for both export and import. The new .txt file is unencrypted and limited to 512 KiB. It contains the name and the exact sample fragments in every rule. Remove private material before sharing. The app will not overwrite an existing file or upload it.
 
 **Import** accepts a versioned text recipe with up to twelve additions or exact replacements. Review the source, contents and name before saving. An import cannot run code or request permissions. It is unsigned. Rehearse before applying it to a draft.
+
+### Build the offline Jump Master preview
+
+After building the Windows package, run `pwsh -File pc/preview.ps1`. This creates a new folder and ZIP under dist. Use `-SourceName` to specify the packaged runtime folder under dist and `-BuildName` to select a fresh output folder. The script runs the desktop walkthrough in a temporary profile before packaging. See [WORKSPACE.md](WORKSPACE.md) for the preview guide and separate storage location.

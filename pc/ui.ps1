@@ -1,22 +1,28 @@
-param([string]$BuildName="FreefallPC")
+param([string]$BuildName="FreefallPC",[switch]$WorkspacePreview)
 $ErrorActionPreference="Stop"
 Set-Location (Join-Path $PSScriptRoot "..")
 $fx="C:\Windows\Microsoft.NET\Framework64\v4.0.30319"
 $wpf="$fx\WPF"
 $stage="$PWD\dist\$BuildName"
 # The worker: bridge.py and its package beside it (pc/ARCHITECTURE.md).
-Copy-Item pc/bridge.py "$stage\runtime" -Force
-if (Test-Path -LiteralPath "$stage\runtime\freefall_pc") { Remove-Item -Recurse -Force -LiteralPath "$stage\runtime\freefall_pc" }
-Copy-Item pc/freefall_pc "$stage\runtime\freefall_pc" -Recurse -Force
-Get-ChildItem "$stage\runtime\freefall_pc" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
+if($WorkspacePreview){
+    New-Item -ItemType Directory -Force "$stage\runtime\freefall_pc" | Out-Null
+    Copy-Item pc/freefall_pc/team_text.py "$stage\runtime\freefall_pc" -Force
+}else{
+    Copy-Item pc/bridge.py "$stage\runtime" -Force
+    if (Test-Path -LiteralPath "$stage\runtime\freefall_pc") { Remove-Item -Recurse -Force -LiteralPath "$stage\runtime\freefall_pc" }
+    Copy-Item pc/freefall_pc "$stage\runtime\freefall_pc" -Recurse -Force
+    Get-ChildItem "$stage\runtime\freefall_pc" -Recurse -Directory -Filter __pycache__ | Remove-Item -Recurse -Force
+}
 python pc/bind.py pc/Main.xaml .tools/Bind.cs
 if($LASTEXITCODE){throw "Could not generate bindings"}
 # File properties and the MSI share the release number in pc/VERSION (refs #54).
+$product=if($WorkspacePreview){"Jump Master Preview"}else{"Freefall PC"}
 $version=(Get-Content pc/VERSION -Raw).Trim()
 if($version -notmatch '^\d+\.\d+\.\d+$'){throw 'Expected major.minor.patch in pc/VERSION'}
 Set-Content .tools/Version.cs @"
-[assembly: System.Reflection.AssemblyTitle("Freefall PC")]
-[assembly: System.Reflection.AssemblyProduct("Freefall PC")]
+[assembly: System.Reflection.AssemblyTitle("$product")]
+[assembly: System.Reflection.AssemblyProduct("$product")]
 [assembly: System.Reflection.AssemblyVersion("$version.0")]
 [assembly: System.Reflection.AssemblyFileVersion("$version.0")]
 [assembly: System.Reflection.AssemblyInformationalVersion("$version")]
@@ -37,6 +43,11 @@ $file=[IO.File]::Create("$PWD\.tools\app.ico")
 $ico.Save($file);$file.Close();$ico.Dispose();$g.Dispose();$img.Dispose()
 # Every .cs under pc except the compile-check projects.
 $sources=@(Get-ChildItem pc -Recurse -Filter *.cs | Where-Object { $_.FullName -notlike "*\pc\check\*" } | ForEach-Object { $_.FullName })
-$flags="/define:STANDARD"
-& "$fx\csc.exe" $flags /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32icon:.tools\app.ico /resource:pc\Main.xaml,Main.xaml "/out:$stage\FreefallPC.exe" /r:System.Xaml.dll /r:System.Security.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" "/r:$wpf\System.Speech.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$wpf\UIAutomationProvider.dll" "/r:$wpf\UIAutomationClient.dll" @sources .tools\Bind.cs .tools\Version.cs
+$flags=@("/define:STANDARD")
+$output="FreefallPC.exe"
+if($WorkspacePreview){
+    $flags+=@("/define:WORKSPACE_PREVIEW","/main:WorkspacePreview")
+    $output="JumpMasterPreview.exe"
+}
+& "$fx\csc.exe" @flags /nologo /target:winexe /optimize+ /platform:x64 /codepage:65001 /win32icon:.tools\app.ico /resource:pc\Main.xaml,Main.xaml "/out:$stage\$output" /r:System.Xaml.dll /r:System.Security.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll "/r:$wpf\PresentationCore.dll" "/r:$wpf\PresentationFramework.dll" "/r:$wpf\WindowsBase.dll" "/r:$wpf\System.Speech.dll" "/r:$wpf\UIAutomationTypes.dll" "/r:$wpf\UIAutomationProvider.dll" "/r:$wpf\UIAutomationClient.dll" @sources .tools\Bind.cs .tools\Version.cs
 if($LASTEXITCODE){throw "Desktop build failed"}

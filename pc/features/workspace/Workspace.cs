@@ -40,6 +40,7 @@ partial class Desktop {
     sealed partial class Workspace : Window {
         readonly Desktop host;
         readonly Notebook book;
+        readonly bool standalone;
         readonly TextBox search=Ui.TextField("Search notes",160), title=Ui.TextField("Note title",100),
             editor=Ui.TextArea("Note text",32000);
         readonly StackPanel results=new StackPanel(), extras=new StackPanel();
@@ -48,13 +49,13 @@ partial class Desktop {
         Notebook.Note active;
         string editSource="Editor";
 
-        public Workspace(Desktop parent,Notebook store,string lastReply=null){
-            book=store;host=parent;Owner=parent.win;
-            Title="Jump Master workspace";
+        public Workspace(Desktop parent,Notebook store,string lastReply=null,bool preview=false){
+            book=store;standalone=preview;host=parent;if(!preview)Owner=parent.win;
+            Title=preview?"Jump Master preview":"Jump Master workspace";
             Width=Math.Min(Theme.PageWidth+Theme.CardWidth,SystemParameters.WorkArea.Width);
             Height=Math.Min(Theme.PageWidth+Theme.S8,SystemParameters.WorkArea.Height);
             MinWidth=Theme.PracticeWidth;MinHeight=Theme.DialogWidth;
-            WindowStartupLocation=WindowStartupLocation.CenterOwner;UseLayoutRounding=true;
+            WindowStartupLocation=preview?WindowStartupLocation.CenterScreen:WindowStartupLocation.CenterOwner;UseLayoutRounding=true;
             StyleWindow(this);
             var root=new DockPanel{Margin=Theme.WindowPad};
             Content=root;
@@ -83,14 +84,14 @@ partial class Desktop {
             bottom.Children.Add(controls);bottom.Children.Add(status);
             editor.Height=Double.NaN;editor.VerticalAlignment=VerticalAlignment.Stretch;
             main.Children.Add(editor);
-            ActionButton("Last answer",delegate{
+            if(!preview)ActionButton("Last answer",delegate{
                 if(String.IsNullOrWhiteSpace(lastReply)){Tell("No answer to bring in yet.");return;}
                 Draft("Last answer",lastReply);
             });
             search.TextChanged+=delegate{RefreshNotes();};
             Closing+=(s,e)=>{if(!Discard())e.Cancel=true;};
             InitHistory();InitTeaching();InitCoach();InitTeam();
-            RefreshNotes();Tell("Start a note or bring in the last answer.");
+            RefreshNotes();Tell(preview?"Offline preview. Start with a sample brief.":"Start a note or bring in the last answer.");
         }
         partial void InitHistory();
         partial void InitTeaching();
