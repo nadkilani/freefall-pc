@@ -7,15 +7,20 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fixture_test import bridge
+from freefall_pc import events, hooks, worker  # noqa: E402
 
 
 async def check():
     bridge.job_guard().Detach()
+    # Features load in their usual order first; the review feature's own
+    # reply function then answers a challenge, as the app's control line does.
+    hooks.load_features()
+    review = sys.modules["freefall_pc.features.review"]
     child = await asyncio.create_subprocess_exec(
-        str(bridge.ROOT / "JumpMasterPractice.exe"), "--check",
+        str(worker.ROOT / "JumpMasterPractice.exe"), "--check",
         stdout=asyncio.subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW,
     )
-    original = bridge.report
+    original = events.report
     try:
         assert (await asyncio.wait_for(child.stdout.readline(), 12)).strip() == b"ready"
         ctypes.windll.kernel32.OpenProcess.restype = ctypes.c_void_p
@@ -37,23 +42,22 @@ async def check():
             ("background", "Click Send", True),
             ("background", "Click Reset", None),
         ]:
-            decisions = bridge.Decisions()
-            events = []
+            seen = []
 
             def report(kind, text="", **attrs):
-                events.append(kind)
+                seen.append(kind)
                 original(kind, text, **attrs)
                 if kind == "review":
-                    decisions.reply(dict(id=attrs["id"], approve=approval is True))
+                    review.reply(dict(id=attrs["id"], approve=approval is True))
 
-            bridge.report = report
-            status = await asyncio.wait_for(bridge.run(dict(req, mode=mode, task=task), decisions), 20)
+            events.report = report
+            status = await asyncio.wait_for(bridge.run(dict(req, mode=mode, task=task)), 20)
             assert (status == 0) == (approval is not False), (task, status)
-            assert events.count("review") == int(approval is not None), (task, events)
+            assert seen.count("review") == int(approval is not None), (task, seen)
             if mode == "guide":
-                assert "point" in events
+                assert "point" in seen
     finally:
-        bridge.report = original
+        events.report = original
         if child.returncode is None:
             child.terminate()
         output, _ = await asyncio.wait_for(child.communicate(), 5)
