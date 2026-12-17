@@ -218,6 +218,7 @@ partial class Desktop {
         var intent=Classify(words,confidence,overlap || DateTime.UtcNow<quietAfter,out request);
         if(intent==Address.Mute){ToggleMute();return;}
         if(intent==Address.Stop){Disconnect("");return;}
+        if(intent==Address.Directed && AnswerByVoice(request))return; // the answer to an open question (pc/features/Question.cs)
         if(Busy || reviewing || Prompt.Text.Length>0 || intent==Address.Unrelated)return;
         if(intent==Address.Uncertain){
             response="Please repeat your request after “Freefall”, or type it here.";
