@@ -208,7 +208,7 @@ partial class Desktop {
         Secret.Clear(); Prefs.Visibility=Visibility.Collapsed; Home.Visibility=Visibility.Visible;
         OpenBar.IsEnabled=Provider.IsEnabled=true;
         Provider.Content=Current;
-        Hint.Text=cfg.Vendor==7?"Try list controls":"Describe a task";
+        Hint.Text=cfg.Vendor==7?"Ctrl + L to list controls":"Describe a task";
         ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo; Refresh.Visibility=Show(!Demo);
         Apps(); SetMode(Demo?0:cfg.Mode);
         Forget(); Feed.Children.Clear(); activity=false; Raise(HomeReset);

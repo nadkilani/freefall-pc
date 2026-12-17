@@ -103,7 +103,7 @@ Guide pointers, marks and pinned answers appear on whichever display shows the s
 
 ## Local commands
 
-Choose one app and try **list controls**. Use **find controls save** to narrow the list to names containing “save”. The desktop and expanded companion list up to five unique, enabled controls. Guide also points to them by number. Searching never clicks, even in Background or Drive.
+Choose one app and press **Ctrl + L** in the empty task box to switch to Guide and list controls. You can also type **list controls** or **find controls save** to search for names containing “save”. The desktop and expanded companion show five results at a time. **Next** and **Previous** browse up to 50 results locally, without another screen read. Guide points to the first five. Changing pages clears those marks and the number shortcuts follow the visible page. Searching never clicks, even in Background or Drive.
 
 If you ask for “the Add star button” or mistype “Add tsar”, Jump Master can suggest **Add star**. A close match never clicks or points on its own, even in Drive.
 

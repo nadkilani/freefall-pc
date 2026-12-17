@@ -9,7 +9,7 @@ from freefall.providers import fake
 
 from . import events, hooks
 from .request import control_plan
-from .discovery import LIMIT
+from .discovery import LIMIT, PICKER_LIMIT
 
 _END = object()
 # Drive: the pointer verbs the UI's cursor follows (`cursor` lines).
@@ -109,8 +109,10 @@ class Activity:
             script, matches = control_plan(task, data["elements"], mode)
             if matches is not None:
                 self.discovery_sent = True
-                events.report("control_list", items=[dict(name=name, role=role)
-                              for _, name, role in matches[:LIMIT]], total=len(matches))
+                # Only an explicit search preloads additional pages, never a guessed match.
+                browse = task.strip().lower().startswith(("list controls", "find controls "))
+                rows = [dict(name=name, role=role) for _, name, role in matches[:PICKER_LIMIT if browse else LIMIT]]
+                events.report("control_list", items=rows[:LIMIT], more=rows[LIMIT:], total=len(matches))
             # A planner may request a fresh turn to check the screen after pressing.
             # Never replay a local action on that verification turn.
             fake.SCRIPTS["controls"] = [script, 'done "Local command completed"\n']
