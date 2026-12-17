@@ -142,6 +142,8 @@ def test_the_task_stops_when_the_model_keeps_sending_long_lines(monkeypatch):
     result, brain, sent = _run(_session(monkeypatch), [over] * 6, task="paste the essay")
     assert sent == []
     assert brain.killswitch.stopped and result.status == "stopped"
+    # The user is told why, not "command failed or denied", and never the text.
+    assert result.summary == "type refused: over 1000 characters, too long for Windows Drive"
 
 
 def test_live_and_mcp_act_refuse_the_line_before_it_gets_a_command_id(monkeypatch):
