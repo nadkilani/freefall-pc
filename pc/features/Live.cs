@@ -15,28 +15,47 @@ using System.Windows.Shapes;
 //
 // A Live session is a run with no task text (App.cs Run, plan.Live) and the
 // request fields `live {provider, model, speak}` and `live_key`. It uses the
-// chosen mode and scope like any task. While it runs this app owns the
-// microphone and the speaker (LiveAudio.cs): about 40 ms of PCM16 24 kHz mono
-// per `audio` control line, and `voice` lines played as they come. The worker
-// says what was said (`live_text`), whether Live is on (`live_state`) and when
-// the person talked over the reply (`live_activity` interrupted: queued voice
-// is dropped at once).
+// chosen mode and scope like any task. A Live key alone is enough: with the
+// offline demo, local commands or a model service with no key, the request
+// names the Live key's own service (LiveRules.Planner), which then serves only
+// the Live model's `task` tool; from the demo it runs in the saved mode on the
+// whole desktop. While it runs this app owns the microphone and the speaker
+// (LiveAudio.cs): about 40 ms of PCM16 24 kHz mono per `audio` control line,
+// and `voice` lines played as they come. The worker says what was said
+// (`live_text`), whether Live is on (`live_state`), when the person talked
+// over the reply (`live_activity` interrupted: queued voice is dropped at
+// once) and when a step was not done (`declined`, one activity row). Text
+// typed in the companion goes to the Live model as a typed request
+// (`live_text` op), not down the task-change path.
 //
-// Start: the Live control on the home screen or in the companion, the talk
-// shortcut when a Live key is set, or the wake word in a hands-free session.
-// The microphone opens on the press and the companion says "Listening" at
-// once; what is said while the worker and the Live session start is kept in
-// order (EarlyAudio: the newest 15 s here until the worker says worker_ready,
-// then in the worker until the session is up) and heard first. Only when the
-// first-time dialog about what is shared will ask does the microphone wait
-// for it. A press while a start is under way does nothing (LiveRules.Press).
-// A worker is started ahead when a Live key is saved (WarmWorker.cs).
-// End: End, Stop, Esc twice (the native client) or the worker ending. No time
-// limit and no dialog per session: what is shared is shown once (App.cs).
+// Start: the Live control on the home screen or in the companion (shown in
+// every state; with no Live key it opens Settings at the Live key and says
+// why), the talk shortcut when a Live key is set (also from the tray), or the
+// wake word in a hands-free session. The microphone opens on the press and the
+// companion says "Listening" at once; what is said while the worker and the
+// Live session start is kept in order (EarlyAudio: the newest 15 s here until
+// the worker says worker_ready, then in the worker until the session is up)
+// and heard first. Only when the first-time dialog about what is shared will
+// ask does the microphone wait for it. A worker is started ahead when a Live
+// key is saved (WarmWorker.cs), and again after every run.
+// End: End, Stop, Esc twice or the worker ending. A press of End (or Esc
+// twice, or Stop) while the session still starts ends the start: what was
+// heard goes, the worker stops. Esc twice is watched here until the native
+// client is up, then the client does it. No time limit and no dialog per
+// session: what is shared is shown once (App.cs). No Pause: Mute and End are
+// the Live controls (Session.cs).
 //
-// Echo: with speakers the microphone is not sent while the reply plays (and
-// for a short tail after); with Headphones on it is always sent, so the person
-// can talk over the reply.
+// Out of the way: the main window goes and the companion shows the Live state
+// (from the tray too), without taking focus. While Live or Drive acts the
+// companion sits in the bottom-right corner above the taskbar, its buttons
+// do not activate it, replies never open its panel, and when the companion
+// had focus it goes back to the window below. A click in its text box still
+// takes focus, so the person can type to Live.
+//
+// Echo: with Headphones on the microphone is always sent, so the person can
+// talk over the reply. With speakers it is held back while the reply plays
+// (and 250 ms after); when the person clearly talks over it (BargeIn in
+// LiveAudio.cs) the reply stops and what they said goes out.
 //
 // Also here, for Drive: the pointer marker that shows where the next click
 // goes (`cursor`), the review window that does not take focus from the app
@@ -52,15 +71,23 @@ partial class Desktop {
     bool liveStarting;                        // the next Run is a Live session
     ILiveMicrophone liveMic;
     LiveVoice liveVoice;
+    BargeIn liveBarge=new BargeIn();
+    bool liveBargeNext;                       // the next audio line is the first after a barge-in
     bool liveOn, liveMuted;                   // a Live session runs (from the press); its microphone is muted
     bool livePending;                         // from the press until the worker runs (or the start is given up)
     bool liveWorkerReady;                     // the worker takes audio (live_timing worker_ready)
+    bool liveClientUp;                        // the native client connected: it watches Esc twice from now
+    bool liveRunActive;                       // the running worker is a Live session (for the stuck-key guard)
     readonly EarlyAudio liveEarly=new EarlyAudio();
     long liveSeq;
     readonly Stopwatch liveClock=Stopwatch.StartNew();
     // The start's stages in ms after the press (LiveRules.StartSummary).
     readonly Stopwatch liveStart=new Stopwatch();
     readonly Dictionary<string,double> liveStages=new Dictionary<string,double>();
+    // Esc twice while the start is under way, before the native client watches it.
+    readonly System.Windows.Threading.DispatcherTimer liveEsc=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(35)};
+    DateTime liveLastEsc;
+    bool liveEscDown;
     // Seams: the self-test gives a WAV microphone and a null speaker, and sees the audio lines.
     Func<ILiveMicrophone> newLiveMicrophone=delegate{return new WaveInMicrophone();};
     Func<ILiveSpeaker> newLiveSpeaker=delegate{return new WaveOutSpeaker();};
@@ -69,11 +96,12 @@ partial class Desktop {
     ComboBox liveProviderBox;
     PasswordBox liveKeyBox;
     CheckBox liveSpeakBox, liveHeadphonesBox;
+    TextBlock liveKeyWhy;
     Button liveHome, liveBar, liveMuteBar;
 
     string LiveName{get{return LiveRules.ProviderNames[LiveRules.ProviderIndex(cfg.LiveProvider)];}}
     string LiveKeyNow{get{return LiveRules.KeyFor(cfg.LiveProvider,cfg.LiveKey,cfg.Keys);}}
-    bool LiveReady{get{return !Demo && LiveKeyNow!="";}}
+    bool LiveReady{get{return LiveKeyNow!="";}}
 
     void Init_Live(){
         AddSettingsSection("Live voice",140,delegate{
@@ -81,13 +109,17 @@ partial class Desktop {
             liveKeyBox=Ui.SecretField("Live key",1024);
             liveSpeakBox=Ui.Toggle("Speak replies");
             liveHeadphonesBox=Ui.Toggle("Headphones: talk over the reply");
-            return Ui.Rows(Ui.Field("Live model service",liveProviderBox),
-                Ui.Field("Live key",liveKeyBox,Ui.Note("Leave empty to use the saved Gemini or OpenAI key.")),
-                liveSpeakBox,liveHeadphonesBox);
+            liveKeyWhy=Ui.Note(LiveRules.KeyNeeded);
+            Ui.Paint(liveKeyWhy,TextBlock.ForegroundProperty,Token.Ink);
+            liveKeyWhy.Visibility=Visibility.Collapsed;
+            var key=Ui.Field("Live key",liveKeyBox,Ui.Note("Leave empty to use the saved Gemini or OpenAI key."));
+            key.Children.Add(liveKeyWhy);
+            return Ui.Rows(Ui.Field("Live model service",liveProviderBox),key,liveSpeakBox,liveHeadphonesBox);
         },delegate(Profile p){
             liveProviderBox.SelectedIndex=LiveRules.ProviderIndex(p.LiveProvider);
             liveKeyBox.Password=p.LiveKey??"";
             liveSpeakBox.IsChecked=p.LiveSpeak;liveHeadphonesBox.IsChecked=p.LiveHeadphones;
+            liveKeyWhy.Visibility=Visibility.Collapsed;
         },delegate(Profile p){
             p.LiveProvider=Math.Max(0,liveProviderBox.SelectedIndex);
             p.LiveKey=liveKeyBox.Password.Trim();
@@ -97,23 +129,29 @@ partial class Desktop {
         AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){
             if(plan.Live)LiveRules.AddLive(request,cfg.LiveProvider,"",cfg.LiveSpeak,LiveKeyNow);
         });
+        // A mode that cannot use the scope says so before anything starts, without a dialog.
+        AddRunCheck(delegate(RunPlan plan){return LiveRules.ScopeProblem(plan.Mode,!String.IsNullOrEmpty(plan.App),plan.Vendor);});
         sendLiveAudio=fields=>Send("audio",fields);
-        TaskStarting+=delegate(RunPlan plan){if(plan.Live){livePending=false;OpenLive();}};
+        TaskStarting+=delegate(RunPlan plan){
+            if(plan.Live){livePending=false;liveRunActive=true;OpenLive();}
+            if(plan.Live || plan.Mode==3)SetBarAside(true);
+        };
         TaskEnded+=delegate(TaskResult r){
-            bool wasLive=liveOn;
+            bool wasLive=liveRunActive || liveOn;
+            liveRunActive=false;
             CloseLive();
             HideCursorMark();
             if(wasLive || r.Mode==3)ReleaseStuckKeys();
+            if(!livePending)SetBarAside(false);
         };
         On("voice",e=>LiveVoiceIn(e.Data));
         On("live_activity",e=>{if(Flag(e.Data,"interrupted") && liveVoice!=null)liveVoice.Interrupt();});
-        On("live_state",e=>{
-            object error;
-            if(!Flag(e.Data,"on") && e.Data.TryGetValue("error",out error) && error is string && ((string)error).Length>0)Add("Issue",(string)error);
-            LiveShow();
-        });
+        // Why Live ended is one line from the worker at the end (`error`), not here.
+        On("live_state",e=>LiveShow());
         On("live_text",e=>LiveText(e.Data));
         On("live_timing",e=>LiveTiming(e.Data));
+        // A step the gate, the person or the app did not let run, at the moment it happens.
+        On("declined",e=>{if(e.Text.Trim()!="")Add("Not done",e.Text.Trim());});
         On("cursor",e=>CursorMark(e.Data));
 
         // The Live control on the home screen, beside the microphone.
@@ -123,12 +161,20 @@ partial class Desktop {
         if(row!=null)row.Children.Insert(row.Children.IndexOf(Hotkey)+1,liveHome);
         SettingsSaved+=LiveShow;HomeReset+=LiveShow;ScopeChanged+=LiveShow;
         TaskStarting+=delegate{LiveShow();};TaskEnded+=delegate{LiveShow();};
+        liveEsc.Tick+=delegate{LiveEscTick();};
         LiveShow();
     }
     // The companion bar's Live and Mute buttons (Companion.cs CreateCompanion places them).
     void LiveBarSetup(){
         liveBar=Ui.Plain("Live","Start or end live voice",delegate{StartOrEndLive();});
         liveMuteBar=Ui.Plain("Mute","Mute or unmute the microphone",ToggleLiveMute);
+        // In the corner it stays anchored to the bottom as it grows and shrinks.
+        bubble.SizeChanged+=delegate{if(barAside && bubble.IsVisible)PositionBar();};
+        // Its buttons never take focus from the app being driven; its text box does, on a click.
+        bubble.PreviewMouseLeftButtonDown+=(s,e)=>{
+            var at=e.OriginalSource as DependencyObject;
+            if(barQuiet && draft!=null && at!=null && (at==draft || draft.IsAncestorOf(at))){QuietBar(false);bubble.Activate();draft.Focus();}
+        };
     }
     static bool Flag(Dictionary<string,object> data,string name){
         object v;return data!=null && data.TryGetValue(name,out v) && v is bool && (bool)v;
@@ -137,22 +183,17 @@ partial class Desktop {
     async void StartOrEndLive(){
         try{await StartLiveVoice();}catch(Exception e){Add("Issue",e.Message);}
     }
-    // Start a Live session, or end the one running. A press while one is
-    // starting is ignored: one session, and never one without its microphone.
+    // Start a Live session, or end the one running or starting.
     async Task StartLiveVoice(){
-        int press=LiveRules.Press(liveOn,livePending);
-        if(press==LiveRules.Ignore)return;
-        if(press==LiveRules.End){EndLiveVoice();return;}
+        if(LiveRules.Press(liveOn,livePending)==LiveRules.End){EndLiveVoice();return;}
         if(Busy || paused || reviewing || speech!=null || recording)return;
-        if(!LiveReady){
-            Restore();Edit();
-            if(Demo)Vendor.Focus();else liveKeyBox.Focus();
-            return;
-        }
+        if(!LiveReady){LiveKeyMissing();return;}
         if(live)Disconnect("");   // hands-free gives the microphone to Live
         livePending=true;
         liveStages.Clear();liveStart.Restart();
         try{
+            // The person's own app stays in front; the companion shows the Live state.
+            LiveCompact();
             // The microphone opens now, unless the first-time dialog will ask first:
             // then it opens when the person allows it (TaskStarting).
             if(!LiveAsksFirst())OpenLive();
@@ -163,31 +204,53 @@ partial class Desktop {
             // The session is over, or it never started (the dialog was declined,
             // a check refused it): the microphone closes and what was kept goes.
             CloseLive();
+            if(!Busy){SetBarAside(false);if(Demo)SetMode(0);}   // the demo runs only dry runs
             LiveShow();
         }
     }
+    // End, Stop or Esc twice: the microphone closes and what it kept goes at
+    // once, the companion shows the idle state, and the worker is asked to
+    // stop (App.cs StopWorker kills it if it has not ended 1.5 s later).
     void EndLiveVoice(){
-        if(!liveOn)return;
-        if(!Busy){CloseLive();LiveShow();return;}
-        Send("live_stop");
-        Stop();
+        if(!liveOn && !livePending)return;
+        bool running=Busy;
+        CloseLive();LiveShow();
+        if(running){Send("live_stop");Stop();}
+    }
+    // No Live key it can use: Settings at the Live key, with one line that says why.
+    void LiveKeyMissing(){
+        Restore();Edit();
+        if(Prefs.Visibility!=Visibility.Visible || liveKeyBox==null)return;
+        liveKeyWhy.Visibility=Visibility.Visible;
+        liveKeyBox.Focus();
+        win.Dispatcher.BeginInvoke(new Action(delegate{liveKeyBox.BringIntoView();}),System.Windows.Threading.DispatcherPriority.Loaded);
     }
     // Would Run show the dialog about what is shared before this Live session?
     bool LiveAsksFirst(){
         int index=Scope.SelectedIndex;
         if(index<0 || index>=identities.Count)return true;
-        return !LiveRules.Seen(cfg.SharedSeen,SharedKeyFor(index,true));
+        return !LiveRules.Seen(cfg.SharedSeen,SharedKeyFor(index,true,LivePlanner()));
     }
+    // The model service a Live session's request names, its model and its key (App.cs Run).
+    int LivePlanner(){
+        int v=cfg.Vendor;
+        return LiveRules.Planner(v,!NeedsKey(v) || !String.IsNullOrWhiteSpace(cfg.Keys[v]),cfg.LiveProvider);
+    }
+    string RunModel(int v){return v==cfg.Vendor || !String.IsNullOrWhiteSpace(cfg.Models[v])?cfg.Models[v]:Models[v];}
+    string RunKey(int v){return v==cfg.Vendor || !String.IsNullOrWhiteSpace(cfg.Keys[v])?cfg.Keys[v]:LiveKeyNow;}
 
     // ---- devices
     // Open the session's devices: on the press, or when the run starts. Opening twice keeps the first.
     void OpenLive(){
         if(!liveOn){
-            liveOn=true;liveMuted=false;liveSeq=0;liveWorkerReady=false;liveEarly.Clear();
+            liveOn=true;liveMuted=false;liveSeq=0;liveWorkerReady=liveClientUp=liveBargeNext=false;liveEarly.Clear();
+            liveBarge=new BargeIn();
             ILiveSpeaker speaker;
             try{speaker=newLiveSpeaker();}
             catch(Exception e){speaker=new NullSpeaker();Add("Voice","Replies are not spoken: "+e.Message);}
             liveVoice=new LiveVoice(speaker,()=>liveClock.Elapsed.TotalMilliseconds);
+            liveEscDown=GetAsyncKeyState(27)<0;liveLastEsc=DateTime.MinValue;
+            if(!testing)liveEsc.Start();
         }
         OpenLiveMic();
         if(liveMic!=null && liveMic.Open)LiveStage("listening");
@@ -211,9 +274,11 @@ partial class Desktop {
         var mic=liveMic;liveMic=null;
         if(mic!=null)try{mic.Dispose();}catch(Exception){}
     }
-    // When a Live worker ends, for any reason: the microphone and the speaker close.
+    // When a Live session ends or its start is given up, for any reason: the
+    // microphone and the speaker close and what was kept goes.
     void CloseLive(){
-        liveOn=liveMuted=liveWorkerReady=false;
+        liveOn=liveMuted=liveWorkerReady=liveClientUp=false;
+        liveEsc.Stop();
         liveEarly.Clear();
         CloseLiveMic();
         var v=liveVoice;liveVoice=null;
@@ -226,16 +291,37 @@ partial class Desktop {
         if(liveMuted)CloseLiveMic();else OpenLiveMic();
         LiveShow();
     }
-    // One microphone chunk to the worker, unless muted or the reply is playing on
-    // speakers. Before the worker takes audio it is kept here, in order.
+    // Esc twice (within a second) while the start is under way ends it.
+    void LiveEscTick(){
+        if(!liveOn || liveClientUp){liveEsc.Stop();return;}
+        bool down=GetAsyncKeyState(27)<0;
+        if(down && !liveEscDown){
+            if((DateTime.UtcNow-liveLastEsc).TotalMilliseconds<=1000){liveEscDown=down;EndLiveVoice();return;}
+            liveLastEsc=DateTime.UtcNow;
+        }
+        liveEscDown=down;
+    }
+    // One microphone chunk to the worker, unless muted or held back while the
+    // reply plays on speakers (BargeIn). Before the worker takes audio it is
+    // kept here, in order. True when something went out (or was kept to go).
     bool LiveAudioOut(byte[] pcm){
-        if(!liveOn || liveVoice==null)return false;
-        if(!LiveRules.SendMicrophone(liveMuted,cfg.LiveHeadphones,liveVoice.Playing))return false;
-        if(!liveWorkerReady){liveEarly.Add(pcm);return true;}
-        return LiveAudioLine(pcm);
+        if(!liveOn || liveVoice==null || liveMuted)return false;
+        List<byte[]> send;
+        if(cfg.LiveHeadphones)send=new List<byte[]>{pcm};
+        else{
+            send=liveBarge.Hear(pcm,liveVoice.Playing,liveVoice.Clock.Began);
+            if(liveBarge.Fired){liveVoice.Cut();liveBargeNext=true;}
+        }
+        foreach(var c in send){
+            if(!liveWorkerReady)liveEarly.Add(c);
+            else LiveAudioLine(c);
+        }
+        return send.Count>0;
     }
     bool LiveAudioLine(byte[] pcm){
-        return sendLiveAudio(new Dictionary<string,object>{{"pcm",Convert.ToBase64String(pcm)},{"seq",++liveSeq}});
+        var fields=new Dictionary<string,object>{{"pcm",Convert.ToBase64String(pcm)},{"seq",++liveSeq}};
+        if(liveBargeNext){fields["barge"]=true;liveBargeNext=false;}   // counted in the Live usage line
+        return sendLiveAudio(fields);
     }
     // `live_timing`: one stage of the start. At worker_ready the worker reads
     // audio lines, so what was kept goes first, oldest first.
@@ -243,6 +329,7 @@ partial class Desktop {
         object stage;
         if(!data.TryGetValue("stage",out stage) || !(stage is string))return;
         LiveStage((string)stage);
+        if((string)stage=="client_connected"){liveClientUp=true;liveEsc.Stop();}
         if((string)stage!="worker_ready" || !liveOn || liveWorkerReady)return;
         liveWorkerReady=true;
         foreach(var line in liveEarly.Drain(LivePcm.MaxChunkBytes))LiveAudioLine(line);
@@ -271,11 +358,26 @@ partial class Desktop {
         if(Flag(data,"final"))Add((role as string)=="user"?"You":"Jump Master",words);
         else{response=words;UpdateFloat();}
     }
+    // Text typed in the companion while Live is on: a typed request to the Live
+    // model (worker op `live_text`). True: it was taken (or why not was said).
+    bool LiveTyped(string text){
+        text=(text??"").Trim();
+        if(!liveOn || text.Length==0)return false;
+        if(text.Length>2000)text=text.Substring(0,2000);
+        if(!Busy || !Send("live_text",new Dictionary<string,object>{{"text",text}})){
+            Add("Issue","Live is still starting. Send it again in a moment.");return true;
+        }
+        Prompt.Clear();
+        Add("You",text);
+        // Back to the app Live works in.
+        if(barAside){QuietBar(true);GiveFocusBack();}
+        return true;
+    }
 
     // ---- what the person sees
     void LiveShow(){
         if(liveHome!=null){
-            liveHome.Visibility=Show(!Demo && (!Busy || liveOn) && !paused);
+            liveHome.Visibility=Show((!Busy || liveOn) && !paused);
             liveHome.Content=liveOn?"End":"Live";
         }
         if(liveOn)SetState("live",LiveRules.MicState(liveMic!=null && liveMic.Open,liveMuted),StateBusy+50);
@@ -285,9 +387,69 @@ partial class Desktop {
     void LiveBarShow(){
         if(liveBar==null)return;
         liveBar.Content=liveOn?"End":"Live";
-        liveBar.Visibility=Show(!Demo && (liveOn || (!Busy && !paused && speech==null)));
+        liveBar.Visibility=Show(liveOn || (!Busy && !paused && speech==null));
         liveMuteBar.Visibility=Show(liveOn);
         liveMuteBar.Content=liveMuted?"Unmute":"Mute";
+    }
+
+    // ---- out of the way of the app being driven
+    bool barAside;   // Live or Drive acts: the companion sits in the corner
+    bool barQuiet;   // ...and a click on its buttons does not activate it (WS_EX_NOACTIVATE)
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h,uint cmd);
+    [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr h);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern int GetWindowTextLength(IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+
+    // Live starts: the companion shows with the Live state (from the tray too),
+    // the main window goes, and nothing here keeps focus.
+    void LiveCompact(){
+        if(testing)return;
+        if(bubble==null)CreateCompanion();
+        bool ours=OursInFront();
+        SetBarAside(true);
+        if(!bubble.IsVisible){bubble.ShowActivated=false;bubble.Show();QuietBar(true);PositionBar();}
+        SetWindowDisplayAffinity(new WindowInteropHelper(bubble).Handle,0x11);
+        if(win.IsVisible)win.Hide();
+        UpdateFloat();
+        if(ours)GiveFocusBack();
+    }
+    void SetBarAside(bool on){
+        if(barAside==on)return;
+        barAside=on;
+        QuietBar(on);
+        if(bubble!=null && bubble.IsVisible)PositionBar();
+    }
+    void QuietBar(bool on){
+        barQuiet=on;
+        if(bubble==null || testing)return;
+        var h=new WindowInteropHelper(bubble).Handle;
+        if(h==IntPtr.Zero)return;
+        int style=GetWindowLong(h,-20);
+        SetWindowLong(h,-20,on?style|0x08000000:style&~0x08000000);
+    }
+    bool OursInFront(){
+        uint pid;
+        var front=Overlay.GetForegroundWindow();
+        if(front==IntPtr.Zero)return false;
+        GetWindowThreadProcessId(front,out pid);
+        return pid==(uint)Process.GetCurrentProcess().Id;
+    }
+    // When this app has focus: give it to the top window a person works in
+    // (visible, not minimized, titled, not a tool window, not this app's).
+    void GiveFocusBack(){
+        if(testing || !OursInFront())return;
+        uint self=(uint)Process.GetCurrentProcess().Id;
+        for(IntPtr h=GetTopWindow(IntPtr.Zero);h!=IntPtr.Zero;h=GetWindow(h,2)){
+            uint pid;
+            GetWindowThreadProcessId(h,out pid);
+            if(pid==self || !IsWindowVisible(h) || IsIconic(h) || GetWindow(h,4)!=IntPtr.Zero || GetWindowTextLength(h)==0)continue;
+            int ex=GetWindowLong(h,-20);
+            if((ex&0x80)!=0 || (ex&0x08000000)!=0)continue;   // tool windows and windows that never take focus
+            SetForegroundWindow(h);
+            return;
+        }
     }
 
     // ---- Drive: the review window does not take focus from the app being driven
@@ -424,21 +586,89 @@ partial class Desktop {
             response="";
             Dispatch(new Dictionary<string,object>{{"kind","live_text"},{"role","agent"},{"text","Opening the file menu"},{"final",false}});
             expect(response=="Opening the file menu","what the live model says shows in the companion");
+            // Typed text goes to Live, never down the task-change path; a step not done is one row.
+            expect(!LiveTyped("  "),"nothing typed, nothing sent");
+            lastError="";
+            expect(CorrectTask("open the inbox") && lastError=="Live is still starting. Send it again in a moment.","typed text while Live starts is not taken as a change of a task: "+lastError);
+            lastError="";
+            int rows=Feed.Children.Count;
+            Dispatch(new Dictionary<string,object>{{"kind","declined"},{"text","press enter (needs your approval)"}});
+            expect(Feed.Children.Count==rows+1,"a step not done shows at once");
+            Dispatch(new Dictionary<string,object>{{"kind","paused"}});
+            expect(!paused,"the person's own input never pauses Live");
             await Task.Delay(100);
             CloseLive();
             expect(!liveOn && liveMic==null && liveVoice==null && !states.ContainsKey("live"),"Live closed its devices");
+
+            // Talking over the reply on speakers: it stops at once, what was said goes out, marked once.
+            sent.Clear();
+            sendLiveAudio=fields=>{sent.Add(fields);return true;};
+            var sink2=new NullSpeaker();
+            newLiveSpeaker=delegate{return sink2;};
+            newLiveMicrophone=delegate{return new WavMicrophone(new byte[0],false);};
+            OpenLive();
+            Dispatch(new Dictionary<string,object>{{"kind","live_timing"},{"stage","worker_ready"},{"ms",1.0}});
+            for(int i=0;i<25;i++)liveVoice.Play(new byte[LivePcm.ChunkBytes]);   // a 1 s reply
+            for(int i=0;i<8;i++)LiveAudioOut(LiveRuleChecks.Level(300,40));        // its echo
+            for(int i=0;i<4;i++)LiveAudioOut(LiveRuleChecks.Level(3000,40));       // the person
+            expect(sink2.Drops==1 && liveBarge.Count==1,"talking over the reply stops it");
+            expect(sent.Count==12 && sent.Count(l=>l.ContainsKey("barge"))==1 && sent[0].ContainsKey("barge"),"what was held back goes out, the first line marked: "+sent.Count);
+            Dispatch(new Dictionary<string,object>{{"kind","voice"},{"pcm",Convert.ToBase64String(new byte[LivePcm.ChunkBytes])},{"seq",40}});
+            expect(sink2.Chunks==25 && liveVoice.Hushed==1,"voice still on its way after a barge-in is not played");
+            CloseLive();
+
+            // End while a start is under way: the start ends, what was heard goes, the idle state shows.
+            newLiveMicrophone=delegate{return new WavMicrophone(heard,false);};
+            OpenLive();
+            await Settle();
+            livePending=true;
+            try{
+                expect(liveEarly.Bytes>0,"a start under way keeps what it heard");
+                await StartLiveVoice();
+                expect(!liveOn && liveMic==null && liveEarly.Bytes==0 && !states.ContainsKey("live") && !Busy,"End while Live starts ends the start and lets what was heard go");
+                expect((string)liveHome.Content=="Live","the idle state shows after a start is ended");
+            }finally{livePending=false;}
+
+            // A Live key alone starts Live: the request names a service it can use.
+            int savedVendor0=cfg.Vendor;string savedOpenAi=cfg.Keys[1];
+            try{
+                cfg.Vendor=0;
+                expect(LivePlanner()==3 && RunKey(3)=="gem-check" && RunModel(3)==cfg.Models[3],"from the offline demo Live names Gemini and its key");
+                cfg.Keys[3]="";cfg.LiveKey="own-live";
+                expect(LivePlanner()==3 && RunKey(3)=="own-live","with only a Live key of its own that key serves the request");
+                cfg.Vendor=1;cfg.Keys[1]="";
+                expect(LivePlanner()==3,"OpenAI with no key: Live still starts");
+                cfg.Keys[1]="sk-check";
+                expect(LivePlanner()==1 && RunKey(1)=="sk-check","a service with its key keeps planning");
+            }finally{cfg.Vendor=savedVendor0;cfg.Keys[1]=savedOpenAi;}
         }finally{
             CloseLive();
             cfg.LiveProvider=savedProvider;cfg.LiveSpeak=savedSpeak;cfg.LiveKey=savedKey;cfg.Keys[3]=savedGemini;cfg.LiveHeadphones=savedHeadphones;
             newLiveMicrophone=savedMic;newLiveSpeaker=savedSpeaker;sendLiveAudio=savedSend;
         }
 
-        // A press while a start is under way neither starts a second session nor ends it.
-        livePending=true;
+        // Background with the whole desktop: said before it starts, in plain words.
+        expect(runChecks.Any(c=>c(new RunPlan{Task="t",Scope="Whole desktop",App="",Identity="",Mode=2,Vendor=1})=="Background works inside one app. Choose an app, or switch to Drive."),
+            "Background on the whole desktop says to choose an app or Drive");
+
+        // A long session keeps the newest rows of activity only.
+        var keptRows=Feed.Children.Cast<UIElement>().ToList();
         try{
-            await StartLiveVoice();
-            expect(!liveOn && !Busy,"a press while Live starts does nothing");
-        }finally{livePending=false;}
+            for(int i=0;i<FeedRows+20;i++)Add("Action","row "+i);
+            expect(Feed.Children.Count==FeedRows,"the activity keeps "+FeedRows+" rows: "+Feed.Children.Count);
+        }finally{Feed.Children.Clear();foreach(var r in keptRows)Feed.Children.Add(r);}
+
+        // While Live or Drive acts the companion sits in the bottom-right corner, never the top centre.
+        if(Scope.SelectedIndex<=0 && dockScreen==null){
+            bool savedAside=barAside;
+            try{
+                barAside=true;
+                var at=DockAt(Theme.CompanionWidth,60);
+                var area=SystemParameters.WorkArea;
+                expect(Math.Abs(at.Y-(area.Bottom-60-DisplayLayout.DockGap))<2 && Math.Abs(at.X-(area.Right-Theme.CompanionWidth-DisplayLayout.DockGap))<2,
+                    "the companion goes to the bottom-right corner: "+at);
+            }finally{barAside=savedAside;}
+        }
 
         // The pointer marker: one click-through window, moved to the point, never activated.
         int savedMode=mode;bool savedMarks=cfg.Marks;int savedVendor=cfg.Vendor;
