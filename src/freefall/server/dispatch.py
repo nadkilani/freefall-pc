@@ -449,12 +449,13 @@ RECOVERY_HINTS = {
     "ambiguous_key": "write backspace to remove the character before the cursor, or del for the one after it.",
 }
 MAX_RECOVERIES = 2  # refusals in a row before the task stops
-# A client.state this long after a focus move reflects it. The client holds its
-# report for 1.2 s after the command ran (STATE_LAG in the Rust client); the
-# brain starts counting a little later, when the result reaches it, so it asks
-# for slightly less: the same value on both sides let a report arrive just
-# under the bar, be ignored, and never come again.
-FOCUS_REPORT_LAG_S = 1.0
+# A client.state this long after a focus move reflects it. The client sends
+# its report once the focus has read the same twice, at the earliest 0.34 s
+# after the command ran (STATE_SETTLE plus SETTLE_GAP in the Rust client), and
+# at 1.2 s whatever it reads. The brain starts counting a little later, when
+# the result reaches it, so it asks for less: the same value on both sides let
+# a report arrive just under the bar, be ignored, and never come again.
+FOCUS_REPORT_LAG_S = 0.2
 # How long a Space, Return or spaced text whose focus is unknown waits for the
 # client's next focus report before it asks (Brain._with_fresh_focus).
 FOCUS_WAIT_S = 3.0
