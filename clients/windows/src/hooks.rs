@@ -9,7 +9,7 @@
 //! and counts as the user's, which is the safe side. Background mode posts
 //! window messages that never pass through these hooks.
 
-use freefall_client_core::safety::{UserEvent, UserEventKind};
+use freefall_client_core::safety::{MONITOR_LOST_TAG, UserEvent, UserEventKind};
 
 pub const WM_KEYDOWN: u32 = 0x0100;
 pub const WM_KEYUP: u32 = 0x0101;
@@ -47,11 +47,11 @@ pub fn pumped(get_message: i32) -> Pumped {
 }
 
 /// When the hook thread dies, Esc twice can no longer be seen: the session
-/// stops as if the user pressed it (fail-safe), and the run ends.
+/// stops as if the user pressed it (fail-safe), and the run ends, saying why.
 pub fn hooks_lost(t: f64) -> [UserEvent; 2] {
     let esc = |t| UserEvent {
         kind: UserEventKind::KeyDown { escape: true },
-        tag: 0,
+        tag: MONITOR_LOST_TAG,
         t,
     };
     [esc(t), esc(t + 0.01)]
@@ -66,6 +66,24 @@ pub fn counts_as_user_input(e: &UserEvent) -> bool {
             e.kind,
             UserEventKind::KeyDown { .. } | UserEventKind::MouseDown | UserEventKind::Scroll
         )
+}
+
+/// Windows does not pass input meant for a window of a higher integrity
+/// level (an app running as administrator) to these hooks, so Esc twice
+/// cannot be seen while one has focus. While it does, report the click that
+/// focused it, which the hooks missed: the user takes over and the agent
+/// stops acting until a window it can hear has focus again. `theirs` is None
+/// when the focused process's level cannot be read or no window has focus
+/// (the secure desktop), which counts as higher (fail-safe).
+pub fn blind_focus(ours: u32, theirs: Option<u32>, t: f64) -> Option<UserEvent> {
+    if theirs.is_some_and(|level| level <= ours) {
+        return None;
+    }
+    Some(UserEvent {
+        kind: UserEventKind::MouseDown,
+        tag: 0,
+        t,
+    })
 }
 
 /// KBDLLHOOKSTRUCT fields to an event. `extra` is dwExtraInfo.
@@ -128,6 +146,37 @@ mod tests {
         let mut a = InputArbiter::new();
         let d: Vec<Decision> = hooks_lost(5.0).into_iter().map(|e| a.observe(e, false)).collect();
         assert_eq!(d.last(), Some(&Decision::KillAll), "losing the hooks stops the session");
+        assert_eq!(
+            a.kill.reason(),
+            Some(freefall_client_core::safety::MONITOR_LOST),
+            "and says why"
+        );
+    }
+
+    #[test]
+    fn an_elevated_window_with_focus_takes_over_because_esc_cannot_be_seen() {
+        const MEDIUM: u32 = 0x2000;
+        const HIGH: u32 = 0x3000;
+        assert!(
+            blind_focus(MEDIUM, Some(MEDIUM), 0.0).is_none(),
+            "a normal window is heard"
+        );
+        assert!(
+            blind_focus(HIGH, Some(HIGH), 0.0).is_none(),
+            "an elevated client hears elevated windows"
+        );
+        assert!(
+            blind_focus(MEDIUM, Some(0x1000), 0.0).is_none(),
+            "low integrity is heard"
+        );
+        let mut a = InputArbiter::new();
+        let e = blind_focus(MEDIUM, Some(HIGH), 1.0).unwrap();
+        assert_eq!(a.observe(e, true), Decision::Interrupt, "the agent stops acting");
+        assert_eq!(a.observe(e, false), Decision::Ignore, "nothing to stop when idle");
+        assert!(
+            blind_focus(MEDIUM, None, 0.0).is_some(),
+            "an unreadable level counts as higher"
+        );
     }
 
     #[test]

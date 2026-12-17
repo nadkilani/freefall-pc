@@ -202,6 +202,9 @@ fn private_background_session_types_and_presses_through_ui_automation() {
         }
     };
     assert_eq!(target.pid, fx.pid);
+    // The same instance by pid: two instances of one app, or an executable
+    // the name does not match.
+    assert_eq!(win::find_target(&format!("pid:{}", fx.pid)).unwrap(), target);
 
     // A Background session: focus-stealing UIA actions are refused (#747);
     // typing (SetValue) and pressing (Invoke) still run.
@@ -286,7 +289,9 @@ fn private_background_session_types_and_presses_through_ui_automation() {
         .map(|r| r.observed.as_ref().map(|o| o["via"].to_string()).unwrap_or_default())
         .collect();
     assert!(c.results.iter().all(|r| r.ok), "{:?}", c.results);
-    assert!(via.iter().any(|v| v.contains("ax-value")), "{via:?}");
+    // The Name field is a classic Edit: in Background mode its text goes in
+    // as messages to the field's own window (ax-insert), not SetValue.
+    assert!(via.iter().any(|v| v.contains("ax-insert")), "{via:?}");
     assert!(via.iter().any(|v| v.contains("ax-press")), "{via:?}");
     let pressed = fx
         .out
@@ -305,6 +310,223 @@ fn private_background_session_types_and_presses_through_ui_automation() {
     );
     assert!(reads.borrow().iter().all(|r| *r == target));
     assert!(frames.borrow().iter().all(|(o, _, _)| *o == Some(target)));
+}
+
+#[test]
+fn an_open_modal_dialog_is_listed_first_and_marked() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, MB_YESNO, MessageBoxW, WINDOW_EX_STYLE, WS_BORDER, WS_CHILD, WS_POPUP, WS_VISIBLE,
+    };
+    use windows::core::w;
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    // A window of this process with a "Yes" button, and a modal message box
+    // it owns over it, whose own button is "Yes" too: on a UI thread of
+    // their own, which MessageBoxW keeps pumping while the box is open.
+    std::thread::spawn(|| {
+        // SAFETY: plain Win32 windows of this thread; MessageBoxW runs their message loop.
+        unsafe {
+            let window = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("Freefall modal e2e"),
+                WS_POPUP | WS_BORDER | WS_VISIBLE,
+                140,
+                140,
+                640,
+                420,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("window");
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("BUTTON"),
+                w!("Yes"),
+                WS_CHILD | WS_VISIBLE,
+                20,
+                20,
+                120,
+                32,
+                Some(window),
+                None,
+                None,
+                None,
+            )
+            .expect("button");
+            MessageBoxW(Some(window), w!("Save changes?"), w!("Freefall modal e2e"), MB_YESNO);
+        }
+    });
+    let pid = std::process::id();
+    let target = TargetBinding {
+        pid,
+        start_time: win::probe::start_time(pid).unwrap(),
+    };
+    let mut b = win::backends(Some(target), true).unwrap();
+    let scope = CaptureScope::Private {
+        display: 1,
+        binding: target,
+        name: "e2e_windows".into(),
+    };
+    // Read as the client does each frame, until the box is up.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let (table, roots) = loop {
+        let bounds = b.capture.display_bounds(1).unwrap();
+        if let Ok(plan) = privacy::plan_capture(&scope, bounds, &b.capture.windows()) {
+            let frame = [plan.region[2].round() as u32, plan.region[3].round() as u32];
+            let tree = b.ax.tree(target, plan.region, frame).unwrap();
+            let (table, _) = privacy::element_table(&tree, target, frame);
+            let both = table.iter().filter(|e| e.title.as_deref() == Some("Yes")).count() >= 2;
+            if both || Instant::now() > deadline {
+                break (table, tree.len());
+            }
+        }
+        assert!(Instant::now() < deadline, "no window of this process to read");
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let rows: Vec<_> = table
+        .iter()
+        .map(|e| (e.role.as_str(), e.title.as_deref(), e.enabled, e.layer.as_deref()))
+        .collect();
+    // Evidence for the log: how many top-level windows UI Automation gave,
+    // and what each row says (is the covered button reported enabled?).
+    eprintln!("modal e2e: {roots} top-level windows read; table {rows:?}");
+    let first_plain = table.iter().position(|e| e.layer.is_none()).unwrap_or(table.len());
+    assert!(first_plain > 0, "nothing marked as in the open dialog: {rows:?}");
+    assert!(
+        table[..first_plain]
+            .iter()
+            .all(|e| e.layer.as_deref() == Some("dialog")),
+        "{rows:?}"
+    );
+    let yes = |e: &&AxElement| e.role == "button" && e.title.as_deref() == Some("Yes");
+    assert!(
+        table[..first_plain].iter().any(|e| yes(&e)),
+        "the box's own Yes: {rows:?}"
+    );
+    assert!(
+        table[first_plain..].iter().any(|e| yes(&e)),
+        "the covered Yes behind it is still listed, after it: {rows:?}"
+    );
+}
+
+#[test]
+fn an_open_popup_menu_is_listed_first_and_marked() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CreateMenu, CreatePopupMenu, CreateWindowExW, MF_POPUP, MF_STRING, SetForegroundWindow, SetMenu,
+        TPM_RETURNCMD, TrackPopupMenu, WINDOW_EX_STYLE, WS_CHILD, WS_OVERLAPPEDWINDOW, WS_VISIBLE,
+    };
+    use windows::core::w;
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    // A window of this process with a "Copy" button and a menu bar (its
+    // "Edit" menu closed), and a context menu with "Copy" and "Paste" open
+    // over it: on a UI thread of their own, which TrackPopupMenu keeps
+    // pumping while the menu is open.
+    std::thread::spawn(|| {
+        // SAFETY: plain Win32 windows and menus of this thread; TrackPopupMenu runs their message loop.
+        unsafe {
+            let window = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("Freefall menu e2e"),
+                WS_OVERLAPPEDWINDOW | WS_VISIBLE,
+                140,
+                140,
+                640,
+                420,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("window");
+            CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("BUTTON"),
+                w!("Copy"),
+                WS_CHILD | WS_VISIBLE,
+                20,
+                20,
+                120,
+                32,
+                Some(window),
+                None,
+                None,
+                None,
+            )
+            .expect("button");
+            let edit = CreatePopupMenu().expect("edit menu");
+            AppendMenuW(edit, MF_STRING, 1, w!("Copy")).expect("edit item");
+            let bar = CreateMenu().expect("menu bar");
+            AppendMenuW(bar, MF_POPUP, edit.0 as usize, w!("Edit")).expect("bar item");
+            SetMenu(window, Some(bar)).expect("menu bar set");
+            let context = CreatePopupMenu().expect("context menu");
+            AppendMenuW(context, MF_STRING, 2, w!("Copy")).expect("context item");
+            AppendMenuW(context, MF_STRING, 3, w!("Paste")).expect("context item");
+            let _ = SetForegroundWindow(window);
+            let _ = TrackPopupMenu(context, TPM_RETURNCMD, 400, 300, None, window, None);
+        }
+    });
+    let pid = std::process::id();
+    let target = TargetBinding {
+        pid,
+        start_time: win::probe::start_time(pid).unwrap(),
+    };
+    let mut b = win::backends(Some(target), true).unwrap();
+    let scope = CaptureScope::Private {
+        display: 1,
+        binding: target,
+        name: "e2e_windows".into(),
+    };
+    // Read as the client does each frame, until the menu is up.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let (table, roots) = loop {
+        let bounds = b.capture.display_bounds(1).unwrap();
+        if let Ok(plan) = privacy::plan_capture(&scope, bounds, &b.capture.windows()) {
+            let frame = [plan.region[2].round() as u32, plan.region[3].round() as u32];
+            let tree = b.ax.tree(target, plan.region, frame).unwrap();
+            let (table, _) = privacy::element_table(&tree, target, frame);
+            let open = table.iter().any(|e| e.title.as_deref() == Some("Paste"));
+            if open || Instant::now() > deadline {
+                break (table, tree.len());
+            }
+        }
+        assert!(Instant::now() < deadline, "no window of this process to read");
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let rows: Vec<_> = table
+        .iter()
+        .map(|e| (e.role.as_str(), e.title.as_deref(), e.layer.as_deref()))
+        .collect();
+    eprintln!("menu e2e: {roots} top-level windows read; table {rows:?}");
+    let first_plain = table.iter().position(|e| e.layer.is_none()).unwrap_or(table.len());
+    let open = &rows[..first_plain];
+    assert!(
+        open.iter().all(|(_, _, l)| *l == Some("menu")),
+        "only the open menu is marked: {rows:?}"
+    );
+    for name in ["Copy", "Paste"] {
+        assert!(
+            open.contains(&("menuitem", Some(name), Some("menu"))),
+            "the open menu's {name}, first: {rows:?}"
+        );
+    }
+    let behind = &rows[first_plain..];
+    assert!(
+        behind.contains(&("button", Some("Copy"), None)),
+        "the covered Copy is still listed, after it: {rows:?}"
+    );
+    assert!(
+        behind.contains(&("menuitem", Some("Edit"), None)),
+        "the menu bar is not an open menu: {rows:?}"
+    );
 }
 
 #[test]
@@ -411,7 +633,7 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
     assert!(b.input.held().is_empty());
 
     // Private mode drive: a point far outside the fixture's window is refused
-    // before anything is sent (the fixture sits at 120,120, 440x200).
+    // before anything is sent (the fixture sits at 120,120, 440x340).
     let away = [
         PlannedEvent::MouseMove { x: 5.0, y: 5.0 },
         PlannedEvent::MouseDown {
@@ -425,4 +647,781 @@ fn drive_holds_are_tracked_released_and_kept_on_the_target() {
             .contains("off_target_window")
     );
     assert!(b.input.held().is_empty(), "nothing went down");
+}
+
+/// The bound instance of fixture `fx` (its pid), once its window is up.
+fn target_of(fx: &Fixture) -> TargetBinding {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Ok(t) = win::find_target("freefall-fixture")
+            && t.pid == fx.pid
+        {
+            return t;
+        }
+        assert!(Instant::now() < deadline, "fixture pid={} not found", fx.pid);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The fixture's list box (its only one running), its center in physical
+/// pixels.
+fn fixture_list() -> (windows::Win32::Foundation::HWND, (f64, f64)) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetDlgItem, GetWindowRect};
+    use windows::core::w;
+    // SAFETY: plain lookups of another process's windows; the rect is an out value.
+    unsafe {
+        let top = FindWindowW(w!("FreefallFixture"), None).expect("the fixture window");
+        let list = GetDlgItem(Some(top), 4).expect("the fixture's list");
+        let mut r = RECT::default();
+        GetWindowRect(list, &mut r).unwrap();
+        (list, (((r.left + r.right) / 2) as f64, ((r.top + r.bottom) / 2) as f64))
+    }
+}
+
+fn top_row(list: windows::Win32::Foundation::HWND) -> isize {
+    use windows::Win32::UI::WindowsAndMessaging::{LB_GETTOPINDEX, SendMessageW};
+    // SAFETY: a message with no pointers to a list box.
+    unsafe { SendMessageW(list, LB_GETTOPINDEX, None, None) }.0
+}
+
+/// Text lines one wheel notch scrolls (3 unless the runner changed it).
+fn lines_per_notch() -> isize {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    let mut n = 3u32;
+    // SAFETY: a u32 out value, as SPI_GETWHEELSCROLLLINES documents.
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETWHEELSCROLLLINES,
+            0,
+            Some(&mut n as *mut u32 as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+    }
+    n as isize
+}
+
+/// `scroll X Y 0 DY` through the real line parser and planner, with a
+/// one-pixel frame over the list's center: DY is screenshot pixels, DY > 0
+/// is down.
+fn scroll_events(at: (f64, f64), dy: i64) -> Vec<freefall_client_core::plan::PlannedEvent> {
+    use freefall_client_core::lines::parse;
+    use freefall_client_core::plan::{Mapping, plan};
+    let map = Mapping {
+        region: [at.0.floor(), at.1.floor(), 1.0, 1.0],
+        frame: [1, 1],
+    };
+    plan(&parse(&format!("scroll 0 0 0 {dy}")).unwrap(), &map).unwrap()
+}
+
+/// Scroll distances are screenshot pixels with DY > 0 down (the brain's
+/// grammar): 120 px is one wheel notch, so the list moves down by one
+/// notch of rows, in Background (posted WM_MOUSEWHEEL) and in drive mode
+/// (SendInput). Before the fix this scrolled up, 120 notches, and anything
+/// over 273 px was refused.
+#[test]
+fn scroll_moves_the_fixture_list_by_the_pixels_asked_in_both_paths() {
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    let fx = fixture();
+    let target = target_of(&fx);
+    let mut b = win::backends(Some(target), true).unwrap();
+    let (list, center) = fixture_list();
+    let notch = lines_per_notch();
+    assert!(notch > 0, "wheel scrolling is set to pages on this desktop");
+    let settle = |want: isize| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while top_row(list) != want && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        top_row(list)
+    };
+    assert_eq!(top_row(list), 0);
+
+    // Background: down one notch, then down two more (240 px), then up all three.
+    let post = |b: &mut freefall_client_core::backend::Backends, dy: i64, mode: Mode| {
+        b.input.post(&scroll_events(center, dy), mode, Some(target)).unwrap()
+    };
+    assert_eq!(post(&mut b, 120, Mode::Background), "pid-events");
+    assert_eq!(settle(notch), notch, "120 px down is one notch down");
+    post(&mut b, 240, Mode::Background);
+    assert_eq!(settle(3 * notch), 3 * notch);
+    post(&mut b, -360, Mode::Background);
+    assert_eq!(settle(0), 0, "back to the top");
+    // A page-sized scroll (over 273 px) is no longer refused.
+    post(&mut b, 600, Mode::Background);
+    assert_eq!(settle(5 * notch), 5 * notch);
+    post(&mut b, -600, Mode::Background);
+    assert_eq!(settle(0), 0);
+
+    // Drive mode (SendInput, the pointer moves): the same units and direction.
+    assert_eq!(
+        b.input.post(&scroll_events(center, 120), Mode::Drive, None).unwrap(),
+        "hid-events"
+    );
+    assert_eq!(settle(notch), notch, "drive: 120 px down is one notch down");
+    b.input.post(&scroll_events(center, -120), Mode::Drive, None).unwrap();
+    assert_eq!(settle(0), 0);
+}
+
+/// PostMessage never makes a double click by itself: a Background `double`
+/// must post WM_LBUTTONDBLCLK as its second down to a window whose class
+/// takes double clicks (the fixture's, CS_DBLCLKS).
+#[test]
+fn background_double_click_reaches_the_window_as_a_double_click() {
+    if !enabled() {
+        return;
+    }
+    use freefall_client_core::lines::Button;
+    use freefall_client_core::plan::PlannedEvent;
+
+    win::init().unwrap();
+    let fx = fixture();
+    let target = target_of(&fx);
+    let mut b = win::backends(Some(target), true).unwrap();
+    let (x, y) = fixture_background_point();
+    let double = [
+        PlannedEvent::MouseMove { x, y },
+        PlannedEvent::MouseDown { button: Button::Left },
+        PlannedEvent::MouseUp { button: Button::Left },
+        PlannedEvent::MouseDown { button: Button::Left },
+        PlannedEvent::MouseUp { button: Button::Left },
+    ];
+    assert_eq!(
+        b.input.post(&double, Mode::Background, Some(target)).unwrap(),
+        "pid-events"
+    );
+    assert_eq!(drain(&fx, 4), ["left-down", "left-up", "double-click", "left-up"]);
+    // Two separate clicks are two single clicks.
+    let single = &double[..3];
+    b.input.post(single, Mode::Background, Some(target)).unwrap();
+    b.input.post(single, Mode::Background, Some(target)).unwrap();
+    assert_eq!(
+        drain(&fx, 4),
+        ["left-down", "left-up", "left-down", "left-up"],
+        "separate clicks are not a double click"
+    );
+}
+
+/// `n` lines from the fixture, waiting up to five seconds for each.
+fn drain(fx: &Fixture, n: usize) -> Vec<String> {
+    (0..n)
+        .map_while(|_| fx.out.recv_timeout(Duration::from_secs(5)).ok())
+        .collect()
+}
+
+/// A point on the fixture's own background (right of the Name field), in
+/// physical pixels.
+fn fixture_background_point() -> (f64, f64) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowRect};
+    use windows::core::w;
+    let mut r = RECT::default();
+    // SAFETY: plain lookups of the fixture's window; the rect is an out value.
+    unsafe {
+        let top = FindWindowW(w!("FreefallFixture"), None).expect("the fixture window");
+        GetWindowRect(top, &mut r).unwrap();
+    }
+    ((r.right - 12) as f64, (r.top + 20) as f64)
+}
+
+/// A button Background posted down and never posted up (a plan cut short)
+/// is let go of by release_all, as Esc twice, takeover and `release all`
+/// do: the up goes to the same window.
+#[test]
+fn background_holds_are_released_by_release_all() {
+    if !enabled() {
+        return;
+    }
+    use freefall_client_core::lines::Button;
+    use freefall_client_core::plan::PlannedEvent;
+
+    win::init().unwrap();
+    let fx = fixture();
+    let target = target_of(&fx);
+    let mut b = win::backends(Some(target), true).unwrap();
+    let (x, y) = fixture_background_point();
+    let down = [
+        PlannedEvent::MouseMove { x, y },
+        PlannedEvent::MouseDown { button: Button::Left },
+    ];
+    assert_eq!(
+        b.input.post(&down, Mode::Background, Some(target)).unwrap(),
+        "pid-events"
+    );
+    assert_eq!(drain(&fx, 1), ["left-down"]);
+    assert_eq!(b.input.held(), ["mouse"]);
+    assert_eq!(b.input.release_all().unwrap(), ["mouse"]);
+    assert!(b.input.held().is_empty());
+    assert_eq!(drain(&fx, 1), ["left-up"], "the up went to the same window");
+    assert!(b.input.release_all().unwrap().is_empty(), "released once");
+}
+
+#[test]
+fn background_mouse_and_wheel_reach_occluded_target_window() {
+    if !enabled() {
+        return;
+    }
+    use freefall_client_core::lines::Button;
+    use freefall_client_core::plan::PlannedEvent;
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, WindowFromPoint};
+
+    win::init().unwrap();
+    let target_fx = fixture();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let target = loop {
+        if let Ok(t) = win::find_target("freefall-fixture")
+            && t.pid == target_fx.pid
+        {
+            break t;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "target fixture (pid={}) not found",
+            target_fx.pid
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+
+    // Start a second fixture at the exact same position so it covers target_fx.
+    let cover_fx = fixture();
+    let mut b = win::backends(Some(target), true).unwrap();
+
+    // Locate the target's "Press me" button in global physical pixels (DPI-independent).
+    let bounds = b.capture.display_bounds(1).unwrap();
+    let frame = [bounds[2].round() as u32, bounds[3].round() as u32];
+    let tree = b.ax.tree(target, bounds, frame).unwrap();
+    let (table, _) = privacy::element_table(&tree, target, frame);
+    let button = table
+        .iter()
+        .find(|e| e.title.as_deref() == Some("Press me"))
+        .unwrap_or_else(|| panic!("no button in {table:?}"));
+    let bx = bounds[0] + button.x as f64 + button.w as f64 / 2.0;
+    let by = bounds[1] + button.y as f64 + button.h as f64 / 2.0;
+
+    // Wait until cover_fx is actually on top at the button's screen point.
+    let occlude_deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut top_pid = 0u32;
+        // SAFETY: plain read-only hit test on screen coordinates.
+        unsafe {
+            let h = WindowFromPoint(POINT {
+                x: bx.floor() as i32,
+                y: by.floor() as i32,
+            });
+            GetWindowThreadProcessId(h, Some(&mut top_pid));
+        }
+        if top_pid == cover_fx.pid {
+            break;
+        }
+        assert!(
+            Instant::now() < occlude_deadline,
+            "cover fixture (pid={}) did not cover target button at ({bx}, {by}); top pid={top_pid}",
+            cover_fx.pid
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    // Background click must reach target_fx behind cover_fx without clicking cover_fx.
+    let click = [
+        PlannedEvent::MouseMove { x: bx, y: by },
+        PlannedEvent::MouseDown { button: Button::Left },
+        PlannedEvent::MouseUp { button: Button::Left },
+    ];
+    assert_eq!(
+        b.input.post(&click, Mode::Background, Some(target)).unwrap(),
+        "pid-events"
+    );
+    let pressed = target_fx
+        .out
+        .recv_timeout(Duration::from_secs(5))
+        .expect("occluded target fixture saw no press");
+    assert_eq!(pressed, "pressed name=");
+    assert!(
+        cover_fx.out.recv_timeout(Duration::from_millis(200)).is_err(),
+        "covering fixture must not receive the background click"
+    );
+
+    // Background wheel at the occluded point also routes to target_fx without reaching cover_fx.
+    let wheel = [
+        PlannedEvent::MouseMove { x: bx, y: by },
+        PlannedEvent::Scroll { dx: 0, dy: -120 },
+    ];
+    assert_eq!(
+        b.input.post(&wheel, Mode::Background, Some(target)).unwrap(),
+        "pid-events"
+    );
+    let wheeled = target_fx
+        .out
+        .recv_timeout(Duration::from_secs(5))
+        .expect("occluded target fixture saw no wheel");
+    // 120 px up is one notch up: +120 (WHEEL_DELTA).
+    assert_eq!(wheeled, "wheel delta=120");
+    assert!(
+        cover_fx.out.recv_timeout(Duration::from_millis(200)).is_err(),
+        "covering fixture must not receive the background wheel"
+    );
+
+    // A point outside the target's window is still refused.
+    let away = [
+        PlannedEvent::MouseMove { x: 5.0, y: 5.0 },
+        PlannedEvent::MouseDown { button: Button::Left },
+        PlannedEvent::MouseUp { button: Button::Left },
+    ];
+    assert!(
+        b.input
+            .post(&away, Mode::Background, Some(target))
+            .unwrap_err()
+            .contains("off_target_window")
+    );
+}
+
+/// A window of this test process, shown without taking the foreground, with
+/// the text controls a Background typing test needs. Closed on drop.
+struct OwnWindow {
+    main: windows::Win32::Foundation::HWND,
+    /// RICHEDIT50W, multi-line, writable.
+    rich: windows::Win32::Foundation::HWND,
+    /// EDIT, password and read-only.
+    password: windows::Win32::Foundation::HWND,
+    /// EDIT, read-only.
+    read_only: windows::Win32::Foundation::HWND,
+    /// EDIT, writable, hidden until a test shows it.
+    extra: windows::Win32::Foundation::HWND,
+    ui: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for OwnWindow {
+    fn drop(&mut self) {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+        // SAFETY: closes our own test window.
+        unsafe {
+            let _ = PostMessageW(Some(self.main), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+        if let Some(h) = self.ui.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+fn own_window() -> OwnWindow {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, LoadLibraryW};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, ES_AUTOHSCROLL, ES_MULTILINE, ES_PASSWORD,
+        ES_READONLY, GetMessageW, MSG, PostQuitMessage, RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, ShowWindow,
+        TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_DESTROY, WNDCLASSW, WS_BORDER, WS_CHILD,
+        WS_EX_NOACTIVATE, WS_POPUP, WS_VISIBLE,
+    };
+    use windows::core::{PCWSTR, w};
+
+    extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        match msg {
+            WM_CLOSE => {
+                // SAFETY: closes our own test window.
+                unsafe {
+                    let _ = DestroyWindow(hwnd);
+                }
+                LRESULT(0)
+            }
+            WM_DESTROY => {
+                // SAFETY: stops this test UI thread's message loop.
+                unsafe { PostQuitMessage(0) };
+                LRESULT(0)
+            }
+            // SAFETY: default handling for all other messages.
+            _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+        }
+    }
+
+    let (tx, rx) = channel();
+    let ui = std::thread::spawn(move || {
+        // SAFETY: a self-contained Win32 window on this thread with its message loop.
+        unsafe {
+            let _ = LoadLibraryW(w!("Msftedit.dll"));
+            let inst = GetModuleHandleW(None).unwrap();
+            let class = w!("FreefallBgTypeTest");
+            let wc = WNDCLASSW {
+                lpfnWndProc: Some(wndproc),
+                hInstance: inst.into(),
+                lpszClassName: class,
+                hbrBackground: HBRUSH((COLOR_WINDOW.0 + 1) as isize as *mut _),
+                ..Default::default()
+            };
+            RegisterClassW(&wc);
+            let main = CreateWindowExW(
+                WS_EX_NOACTIVATE,
+                class,
+                w!("Freefall Background Type Test"),
+                WS_POPUP | WS_BORDER,
+                160,
+                160,
+                420,
+                240,
+                None,
+                None,
+                Some(inst.into()),
+                None,
+            )
+            .unwrap();
+            let child = |cls: PCWSTR, init: PCWSTR, style: u32, y: i32| {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    cls,
+                    init,
+                    WS_CHILD | WS_VISIBLE | WINDOW_STYLE(style),
+                    12,
+                    y,
+                    380,
+                    28,
+                    Some(main),
+                    None,
+                    Some(inst.into()),
+                    None,
+                )
+                .unwrap()
+            };
+            let rich = child(w!("RICHEDIT50W"), w!(""), WS_BORDER.0 | ES_MULTILINE as u32, 12);
+            let password = child(
+                w!("EDIT"),
+                w!("secret-val"),
+                WS_BORDER.0 | (ES_PASSWORD | ES_READONLY | ES_AUTOHSCROLL) as u32,
+                52,
+            );
+            let read_only = child(
+                w!("EDIT"),
+                w!("fixed"),
+                WS_BORDER.0 | (ES_READONLY | ES_AUTOHSCROLL) as u32,
+                92,
+            );
+            let extra = child(w!("EDIT"), w!(""), WS_BORDER.0 | ES_AUTOHSCROLL as u32, 132);
+            let _ = ShowWindow(extra, SW_HIDE);
+            let _ = ShowWindow(main, SW_SHOWNOACTIVATE);
+            tx.send([main, rich, password, read_only, extra].map(|h| h.0 as isize))
+                .unwrap();
+            let mut msg = MSG::default();
+            while freefall_windows::hooks::pumped(GetMessageW(&mut msg, None, 0, 0).0)
+                == freefall_windows::hooks::Pumped::Message
+            {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    });
+    let h = rx.recv_timeout(Duration::from_secs(5)).expect("the test window");
+    let [main, rich, password, read_only, extra] = h.map(|h| HWND(h as *mut _));
+    OwnWindow {
+        main,
+        rich,
+        password,
+        read_only,
+        extra,
+        ui: Some(ui),
+    }
+}
+
+/// This test process as the bound target.
+fn this_process() -> TargetBinding {
+    let me = std::process::id();
+    TargetBinding {
+        pid: me,
+        start_time: win::probe::start_time(me).unwrap(),
+    }
+}
+
+fn text_of(h: windows::Win32::Foundation::HWND) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::GetWindowTextW;
+    let mut buf = [0u16; 512];
+    // SAFETY: a plain text read of our own control.
+    let n = unsafe { GetWindowTextW(h, &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// The control's text once it equals `want` (posted messages arrive a moment
+/// later), else what it holds after two seconds.
+fn text_becomes(h: windows::Win32::Foundation::HWND, want: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while text_of(h) != want && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    text_of(h)
+}
+
+fn foreground() -> isize {
+    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+    // SAFETY: a plain read.
+    unsafe { GetForegroundWindow() }.0 as isize
+}
+
+/// Background `type #N` into a classic edit control sends its characters to
+/// the control's own window, which leaves the foreground where it was;
+/// ValuePattern.SetValue would bring the app to the front.
+#[test]
+fn background_type_into_an_edit_element_leaves_the_foreground_alone() {
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    let w = own_window();
+    let before = foreground();
+    assert_ne!(
+        before, w.main.0 as isize,
+        "the test window was shown without activation"
+    );
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{SW_SHOWNOACTIVATE, SetWindowTextW, ShowWindow};
+        use windows::core::w;
+        // SAFETY: our own controls.
+        unsafe {
+            let _ = ShowWindow(w.extra, SW_SHOWNOACTIVATE);
+            SetWindowTextW(w.extra, w!("edit me")).unwrap();
+        }
+    }
+    let target = this_process();
+    let mut b = win::backends(Some(target), true).unwrap();
+    let bounds = b.capture.display_bounds(1).unwrap();
+    let frame = [bounds[2].round() as u32, bounds[3].round() as u32];
+    let tree = b.ax.tree(target, bounds, frame).unwrap();
+    let (table, _) = privacy::element_table(&tree, target, frame);
+    let field = table
+        .iter()
+        .find(|e| e.value.as_deref() == Some("edit me"))
+        .unwrap_or_else(|| panic!("no Edit field in {table:?}"));
+    let via =
+        b.ax.act(
+            target,
+            field,
+            &freefall_client_core::backend::AxAction::Insert(" now".into()),
+        )
+        .unwrap();
+    assert_eq!(via, "ax-insert", "messages to the control, not SetValue");
+    assert_eq!(text_becomes(w.extra, "edit me now"), "edit me now");
+    assert_eq!(foreground(), before, "typing by element did not take the foreground");
+    assert_eq!(text_of(w.read_only), "fixed");
+    let _ = (w.password, w.rich);
+}
+
+/// Raw Background `type` while the app reports no focus: the characters go
+/// to its only visible writable text control (never the frame, which drops
+/// them, and never a password or read-only field), without taking the
+/// foreground. With two writable fields and none clicked it is refused;
+/// after a Background click on one, typing goes there.
+#[test]
+fn background_typing_goes_to_the_apps_text_control_when_nothing_has_focus() {
+    if !enabled() {
+        return;
+    }
+    use freefall_client_core::lines::Button;
+    use freefall_client_core::plan::PlannedEvent;
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, SW_SHOWNOACTIVATE, ShowWindow};
+
+    win::init().unwrap();
+    let w = own_window();
+    let before = foreground();
+    let target = this_process();
+    let mut b = win::backends(Some(target), true).unwrap();
+    let typed = |text: &str| vec![PlannedEvent::Unicode { text: text.into() }];
+
+    assert_eq!(
+        b.input.post(&typed("Hello"), Mode::Background, Some(target)).unwrap(),
+        "pid-events"
+    );
+    assert_eq!(text_becomes(w.rich, "Hello"), "Hello");
+    assert_eq!(foreground(), before, "typing did not take the foreground");
+    assert_eq!(text_of(w.read_only), "fixed");
+    assert_eq!(text_of(w.password), "secret-val");
+
+    // A second writable field, nothing focused or clicked: refused.
+    // SAFETY: our own control.
+    unsafe {
+        let _ = ShowWindow(w.extra, SW_SHOWNOACTIVATE);
+    }
+    let err = b
+        .input
+        .post(&typed("ambiguous"), Mode::Background, Some(target))
+        .unwrap_err();
+    assert!(err.starts_with("type_not_delivered: "), "{err}");
+
+    // A Background click on the second field routes typing there.
+    let mut r = RECT::default();
+    // SAFETY: our own control; the rect is an out value.
+    unsafe { GetWindowRect(w.extra, &mut r).unwrap() };
+    let (x, y) = ((r.left + r.right) as f64 / 2.0, (r.top + r.bottom) as f64 / 2.0);
+    let click = [
+        PlannedEvent::MouseMove { x, y },
+        PlannedEvent::MouseDown { button: Button::Left },
+        PlannedEvent::MouseUp { button: Button::Left },
+    ];
+    b.input.post(&click, Mode::Background, Some(target)).unwrap();
+    b.input.post(&typed("xy"), Mode::Background, Some(target)).unwrap();
+    assert_eq!(text_becomes(w.extra, "xy"), "xy");
+    assert_eq!(text_of(w.rich), "Hello");
+    assert_eq!(text_of(w.read_only), "fixed");
+}
+
+/// The taskbar and the desktop belong to explorer.exe, as File Explorer's
+/// folder windows do: choosing File Explorer must share neither. They are
+/// never in the window list that Private capture, the element table, the
+/// target lookup and Background hit-testing read.
+#[test]
+fn the_taskbar_and_desktop_are_never_an_apps_windows() {
+    if !enabled() {
+        return;
+    }
+    use freefall_windows::winlist::is_shell_window;
+    win::init().unwrap();
+    let shell_here = win::probe::raw_windows()
+        .iter()
+        .any(|w| w.visible && is_shell_window(&w.class));
+    eprintln!("shell windows on this desktop: {shell_here}");
+    for (h, _) in win::probe::windows() {
+        let class = win::probe::class_name(win::probe::hwnd(h));
+        assert!(!is_shell_window(&class), "{class} is in the window list");
+    }
+    // With no folder window open, explorer binds nothing rather than the taskbar.
+    if let Ok(t) = win::find_target("explorer") {
+        let windows: Vec<String> = win::probe::windows()
+            .into_iter()
+            .filter(|(_, w)| w.owner == t)
+            .map(|(h, _)| win::probe::class_name(win::probe::hwnd(h)))
+            .collect();
+        assert!(windows.iter().all(|c| !is_shell_window(c)), "{windows:?}");
+    }
+}
+
+#[test]
+fn rows_scrolled_out_of_view_are_not_read() {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DispatchMessageW, GetMessageW, LB_ADDSTRING, LB_GETTOPINDEX, LB_SETTOPINDEX, MSG,
+        SendMessageW, WINDOW_EX_STYLE, WINDOW_STYLE, WS_BORDER, WS_CHILD, WS_POPUP, WS_VISIBLE, WS_VSCROLL,
+    };
+    use windows::core::{HSTRING, PCWSTR, w};
+    if !enabled() {
+        return;
+    }
+    win::init().unwrap();
+    // A window of this process: an "Above" button, a short list whose rows
+    // scrolled out above it sit over that button, a long list (more rows
+    // than the read's node budget), and an "After" button after both. Both
+    // lists are scrolled to their end. On a UI thread of their own.
+    let (tx, rx) = channel();
+    std::thread::spawn(move || {
+        // SAFETY: plain Win32 windows of this thread, and its message loop.
+        unsafe {
+            let window = CreateWindowExW(
+                WINDOW_EX_STYLE(0),
+                w!("STATIC"),
+                w!("Freefall offscreen e2e"),
+                WS_POPUP | WS_BORDER | WS_VISIBLE,
+                140,
+                140,
+                640,
+                420,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("window");
+            let child = |class: PCWSTR, text: PCWSTR, x, y, style: WINDOW_STYLE| {
+                CreateWindowExW(
+                    WINDOW_EX_STYLE(0),
+                    class,
+                    text,
+                    WS_CHILD | WS_VISIBLE | style,
+                    x,
+                    y,
+                    200,
+                    if style.contains(WS_VSCROLL) { 120 } else { 32 },
+                    Some(window),
+                    None,
+                    None,
+                    None,
+                )
+                .expect("child")
+            };
+            child(w!("BUTTON"), w!("Above"), 20, 20, WINDOW_STYLE(0));
+            let short = child(w!("LISTBOX"), w!("Short"), 20, 160, WS_VSCROLL | WS_BORDER);
+            let long = child(w!("LISTBOX"), w!("Long"), 260, 160, WS_VSCROLL | WS_BORDER);
+            child(w!("BUTTON"), w!("After"), 20, 330, WINDOW_STYLE(0));
+            // Unsorted (no LBS_SORT): row i is "{name} {i}". Returns the top row once scrolled to the end.
+            let fill = |list, name: &str, rows: usize| {
+                for i in 0..rows {
+                    let text = HSTRING::from(format!("{name} {i}"));
+                    SendMessageW(list, LB_ADDSTRING, None, Some(LPARAM(text.as_ptr() as isize)));
+                }
+                SendMessageW(list, LB_SETTOPINDEX, Some(WPARAM(rows - 1)), None);
+                SendMessageW(list, LB_GETTOPINDEX, None, None).0 as usize
+            };
+            let tops = (fill(short, "Short", 40), fill(long, "Long", 4000));
+            tx.send(tops).unwrap();
+            let mut msg = MSG::default();
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                DispatchMessageW(&msg);
+            }
+        }
+    });
+    let (short_top, long_top) = rx.recv_timeout(Duration::from_secs(30)).expect("the window is up");
+    let pid = std::process::id();
+    let target = TargetBinding {
+        pid,
+        start_time: win::probe::start_time(pid).unwrap(),
+    };
+    let mut b = win::backends(Some(target), true).unwrap();
+    let scope = CaptureScope::Private {
+        display: 1,
+        binding: target,
+        name: "e2e_windows".into(),
+    };
+    fn count(n: &AxNode) -> usize {
+        1 + n.children.iter().map(count).sum::<usize>()
+    }
+    // Read as the client does each frame, until "After" is listed.
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let (table, nodes) = loop {
+        let bounds = b.capture.display_bounds(1).unwrap();
+        if let Ok(plan) = privacy::plan_capture(&scope, bounds, &b.capture.windows()) {
+            let frame = [plan.region[2].round() as u32, plan.region[3].round() as u32];
+            let tree = b.ax.tree(target, plan.region, frame).unwrap();
+            let (table, _) = privacy::element_table(&tree, target, frame);
+            let after = table.iter().any(|e| e.title.as_deref() == Some("After"));
+            if after || Instant::now() > deadline {
+                break (table, tree.iter().map(count).sum::<usize>());
+            }
+        }
+        assert!(Instant::now() < deadline, "no window of this process to read");
+        std::thread::sleep(Duration::from_millis(200));
+    };
+    let titles: Vec<_> = table.iter().filter_map(|e| e.title.as_deref()).collect();
+    // Evidence for the log: how much was read, and what is listed.
+    eprintln!("offscreen e2e: tops Short {short_top} Long {long_top}; {nodes} nodes read; table {titles:?}");
+    assert!(
+        short_top > 0 && long_top > 3000,
+        "both lists scrolled: {short_top} {long_top}"
+    );
+    let row = |name: &str, t: &str| t.strip_prefix(name).and_then(|i| i.trim().parse::<usize>().ok());
+    for title in ["Above", "After", "Short 39", "Long 3999"] {
+        assert!(titles.contains(&title), "{title} is on screen and listed: {titles:?}");
+    }
+    let hidden: Vec<_> = titles
+        .iter()
+        .filter(|t| row("Short", t).is_some_and(|i| i < short_top) || row("Long", t).is_some_and(|i| i < long_top))
+        .collect();
+    assert!(
+        hidden.is_empty(),
+        "rows scrolled out above their list are not listed: {hidden:?}"
+    );
+    assert!(
+        nodes < 3000,
+        "the scrolled-out rows used none of the read: {nodes} nodes"
+    );
 }

@@ -168,6 +168,37 @@ def test_refusals_in_a_row_are_capped(monkeypatch):
     assert len(seen) == MAX_RECOVERIES + 1
 
 
+def test_windows_background_refused_shortcut_is_feedback(monkeypatch):
+    # The Windows client posts messages in Background mode: single keys reach
+    # the app, shortcuts with modifiers are refused (`background_modifiers`).
+    # A refused shortcut goes back to the planner instead of ending the task.
+    as_brain_host(monkeypatch, "windows")
+    seen = []
+    planner(monkeypatch, [["press ctrl+shift+left"], ["press backspace"], ['done "edited"']], seen)
+    refused = "background_modifiers: shortcuts with modifiers need drive mode on Windows"
+
+    async def run():
+        async with client("background", platform="windows") as (ws, s):
+            s.cfg.provider = "openrouter:test/planner"
+            await send(ws, "input.text.append", text="change the last word")
+            first = (await until(ws, "computer.commands"))["cmds"][0]
+            assert first["line"] == "press ctrl+shift+left"
+            await refuse(ws, first, refused)
+            second = (await until(ws, "computer.commands"))["cmds"][0]
+            assert second["line"] == "press backspace"
+            await ack(ws, second)
+            last = (await until(ws, "computer.commands"))["cmds"][0]
+            assert last["line"] == 'done "edited"'
+            await ack(ws, last)
+            await until(ws, "task.updated", state="done")
+            assert not s.stopped
+
+    asyncio.run(run())
+    assert "did not run (background_modifiers)" in seen[1][1]
+    assert RECOVERY_HINTS["background_modifiers"] in seen[1][1]
+    assert recoverable(refused, "drive") is None
+
+
 @pytest.mark.parametrize(
     "mode, error",
     [

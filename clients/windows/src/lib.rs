@@ -25,6 +25,8 @@ pub mod brain;
 pub mod frame;
 pub mod hooks;
 pub mod keys;
+pub mod reuse;
+pub mod staging;
 pub mod uia;
 pub mod winlist;
 
@@ -50,8 +52,8 @@ pub fn disclosure(a: &Args) -> String {
     format!(
         "Freefall is sharing {what} with the brain at {} until this run ends. \
          Windows draws a yellow border around what is shared. Press Esc twice to stop everything. \
-         Esc twice may not reach Freefall while a window running as administrator has focus; \
-         click another window first, or close this terminal to stop.",
+         Esc twice may not reach Freefall while a window running as administrator has focus, \
+         so the agent stops acting until you click a normal window; close this terminal to stop for good.",
         a.brain
     )
 }
@@ -118,6 +120,19 @@ pub fn explain(error: String) -> String {
 fn real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
     win::init()?;
     let target = a.private.as_deref().map(win::find_target).transpose()?;
+    // `--private pid:N`: the session knows the app by its name, not its pid.
+    let named;
+    let a = match (&a.private, target) {
+        (Some(spec), Some(t)) if spec.starts_with("pid:") => {
+            let image = win::probe::image_path(t.pid);
+            named = Args {
+                private: Some(winlist::session_app_name(spec, image.as_deref())),
+                ..a.clone()
+            };
+            &named
+        }
+        _ => a,
+    };
     if let Ok(expected) = std::env::var("FREEFALL_PC_TARGET") {
         let actual = target.map(|t| format!("{}-{}", t.pid, t.start_time));
         if actual.as_deref() != Some(expected.as_str()) {
@@ -165,6 +180,8 @@ mod tests {
         );
         let private = runner::parse_args(&["--private".to_string(), "notepad".to_string()]).unwrap();
         assert!(disclosure(&private).contains("only the windows of notepad"));
+        let pid = runner::parse_args(&["--private".to_string(), "pid:4242".to_string()]).unwrap();
+        assert!(disclosure(&pid).contains("only the windows of pid:4242"));
     }
 
     #[test]

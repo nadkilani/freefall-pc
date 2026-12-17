@@ -2,6 +2,7 @@
 //! of the target's top-level windows with one cache request (control view,
 //! subtree), then `uia::to_ax`. Field values are read afterwards for plain
 //! text fields only; a password field, and anything under one, is never read.
+//! What is scrolled or collapsed out of view is not kept (`uia::read_subtree`).
 //!
 //! A Store app is read from its CoreWindow (winlist::owner), never from the
 //! frame host that draws every Store app.
@@ -14,21 +15,29 @@
 //! password field.
 
 use freefall_client_core::backend::{Accessibility, AxAction};
+use freefall_client_core::plan::PlannedEvent;
 use freefall_client_core::privacy::{AxNode, TargetBinding};
 use freefall_client_core::protocol::AxElement;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Variant::{VT_BOOL, VariantClear};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationCacheRequest, IUIAutomationElement, IUIAutomationExpandCollapsePattern,
     IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, IUIAutomationSelectionItemPattern,
     IUIAutomationTogglePattern, IUIAutomationValuePattern, TreeScope_Subtree, UIA_AutomationIdPropertyId,
     UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_ExpandCollapsePatternId, UIA_HelpTextPropertyId,
-    UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsPasswordPropertyId, UIA_LegacyIAccessiblePatternId,
-    UIA_NamePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId,
-    UIA_ValuePatternId,
+    UIA_InvokePatternId, UIA_IsEnabledPropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
+    UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId, UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID,
+    UIA_ProcessIdPropertyId, UIA_SelectionItemPatternId, UIA_TogglePatternId, UIA_ValuePatternId,
+    UIA_WindowIsModalPropertyId,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GW_OWNER, GetWindow, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_GETTEXTLENGTH,
 };
 use windows::core::BSTR;
 
 use super::probe;
+use crate::background::{self, Msg};
 use crate::uia::{self, Patterns, UiaAct, UiaElement, property};
 use crate::winlist;
 
@@ -42,14 +51,48 @@ const _: () = {
     assert!(UIA_AutomationIdPropertyId.0 == property::AUTOMATION_ID);
     assert!(UIA_HelpTextPropertyId.0 == property::HELP_TEXT);
     assert!(UIA_IsPasswordPropertyId.0 == property::IS_PASSWORD);
+    assert!(UIA_WindowIsModalPropertyId.0 == property::WINDOW_IS_MODAL);
+    assert!(UIA_NativeWindowHandlePropertyId.0 == property::NATIVE_WINDOW_HANDLE);
+    assert!(UIA_IsOffscreenPropertyId.0 == property::IS_OFFSCREEN);
 };
-
-/// Bounds of one read, so a huge app cannot stall the session.
-const MAX_NODES: usize = 3000;
-const MAX_DEPTH: usize = 40;
 
 fn err(what: &'static str) -> impl Fn(windows::core::Error) -> String {
     move |e| format!("uia: {what}: {e}")
+}
+
+/// A cached element of the target, as `uia::read_subtree` walks it.
+struct CachedElement(IUIAutomationElement);
+
+impl uia::Cached for CachedElement {
+    fn is_offscreen(&self) -> Option<bool> {
+        // SAFETY: a cached read on an element from this thread's UIA client.
+        unsafe { self.0.CachedIsOffscreen() }.ok().map(|b| b.as_bool())
+    }
+
+    fn is_password(&self) -> bool {
+        // SAFETY: as above.
+        unsafe { self.0.CachedIsPassword() }
+            .map(|b| b.as_bool())
+            .unwrap_or(true) // unknown: treat as secret
+    }
+
+    fn rect(&self) -> [i64; 4] {
+        // SAFETY: as above.
+        let r = unsafe { self.0.CachedBoundingRectangle() }.unwrap_or_default();
+        [
+            r.left as i64,
+            r.top as i64,
+            (r.right - r.left) as i64,
+            (r.bottom - r.top) as i64,
+        ]
+    }
+
+    fn children(&self) -> impl Iterator<Item = Self> {
+        // SAFETY: as above; the list is the element's cached children.
+        let list = unsafe { self.0.GetCachedChildren() }.ok();
+        let n = list.as_ref().and_then(|l| unsafe { l.Length() }.ok()).unwrap_or(0);
+        (0..n).filter_map(move |i| unsafe { list.as_ref()?.GetElement(i) }.ok().map(CachedElement))
+    }
 }
 
 pub struct WinAx {
@@ -87,28 +130,35 @@ impl WinAx {
     }
 
     /// One cached element to the pure struct; its value read only when allowed.
-    fn read(&mut self, e: &IUIAutomationElement, under_password: bool, depth: usize) -> Result<UiaElement, String> {
+    fn read(&mut self, e: &CachedElement, under_password: bool) -> UiaElement {
+        let (is_password, rect) = (uia::Cached::is_password(e), uia::Cached::rect(e));
+        let e = &e.0;
         // SAFETY: cached reads on an element from this thread's UIA client.
         unsafe {
             let control_type = e.CachedControlType().map(|c| c.0).unwrap_or(0); // unknown: "group", never listed as a control
-            let is_password = e.CachedIsPassword().map(|b| b.as_bool()).unwrap_or(true); // unknown: treat as secret
-            let r = e.CachedBoundingRectangle().unwrap_or_default();
+            // WindowPattern.IsModal: a window that is not modal, or anything
+            // that is not a window, reads false (the property's default).
+            let is_modal = control_type == uia::control::WINDOW
+                && e.GetCachedPropertyValue(UIA_WindowIsModalPropertyId)
+                    .is_ok_and(|mut v| {
+                        let inner = &v.Anonymous.Anonymous;
+                        let modal = inner.vt == VT_BOOL && inner.Anonymous.boolVal.0 != 0;
+                        let _ = VariantClear(&mut v);
+                        modal
+                    });
             let mut out = UiaElement {
                 handle: self.store.len(),
+                window: e.CachedNativeWindowHandle().map(|h| h.0 as isize).unwrap_or(0),
                 control_type,
                 name: e.CachedName().map(|s| s.to_string()).unwrap_or_default(),
                 automation_id: e.CachedAutomationId().map(|s| s.to_string()).unwrap_or_default(),
                 help_text: e.CachedHelpText().map(|s| s.to_string()).unwrap_or_default(),
                 is_enabled: e.CachedIsEnabled().map(|b| b.as_bool()).unwrap_or(false),
                 is_password,
+                is_modal,
                 process_id: e.CachedProcessId().unwrap_or(0) as u32,
                 // Screen rect for now; mapped to frame pixels by `tree`.
-                rect: [
-                    r.left as i64,
-                    r.top as i64,
-                    (r.right - r.left) as i64,
-                    (r.bottom - r.top) as i64,
-                ],
+                rect,
                 ..Default::default()
             };
             self.store.push(e.clone());
@@ -118,22 +168,7 @@ impl WinAx {
             {
                 out.value = Some(uia::clip_value(&v.to_string()));
             }
-            if depth < MAX_DEPTH
-                && self.store.len() < MAX_NODES
-                && let Ok(children) = e.GetCachedChildren()
-            {
-                let n = children.Length().unwrap_or(0);
-                for i in 0..n {
-                    if self.store.len() >= MAX_NODES {
-                        break;
-                    }
-                    if let Ok(c) = children.GetElement(i) {
-                        let child = self.read(&c, under_password || is_password, depth + 1)?;
-                        out.children.push(child);
-                    }
-                }
-            }
-            Ok(out)
+            out
         }
     }
 
@@ -165,6 +200,56 @@ impl WinAx {
     }
 }
 
+/// The element's own window, when it is a classic edit control of the target.
+fn edit_window(e: &IUIAutomationElement, target: TargetBinding) -> Option<HWND> {
+    // SAFETY: a property read on a live element; 0 means no window of its own.
+    let h = unsafe { e.CurrentNativeWindowHandle() }.ok()?;
+    (!h.0.is_null()
+        && probe::pid_of(h) == target.pid
+        && probe::start_time(target.pid) == Some(target.start_time)
+        && uia::types_by_message(&probe::class_name(h)))
+    .then_some(h)
+}
+
+/// One message, sent and waited for (so the text is in before the next
+/// command runs), with a bound in case the app hangs.
+fn send(h: HWND, msg: u32, wparam: usize, lparam: isize) -> Result<usize, String> {
+    let mut out = 0usize;
+    // SAFETY: plain values to a window of the target, checked by the caller;
+    // no pointers are passed.
+    let r = unsafe {
+        SendMessageTimeoutW(
+            h,
+            msg,
+            WPARAM(wparam),
+            LPARAM(lparam),
+            SMTO_ABORTIFHUNG,
+            2000,
+            Some(&mut out),
+        )
+    };
+    if r.0 == 0 {
+        return Err("uia: the text field did not answer".into());
+    }
+    Ok(out)
+}
+
+/// Appends `text`, as SetValue would: caret to the end, then each
+/// character (Return and Tab as key messages, as in background typing).
+fn type_into(h: HWND, text: &str) -> Result<(), String> {
+    const EM_SETSEL: u32 = 0x00B1;
+    let end = send(h, WM_GETTEXTLENGTH, 0, 0)?;
+    send(h, EM_SETSEL, end, end as isize)?;
+    for m in background::messages(&[PlannedEvent::Unicode { text: text.into() }])? {
+        match m {
+            Msg::Char { unit } => send(h, background::WM_CHAR, unit as usize, 1)?,
+            Msg::Key { msg, vk } => send(h, msg, vk as usize, background::key_lparam(msg, 0, false))?,
+            _ => return Err("bad_command: element text has no such key".into()),
+        };
+    }
+    Ok(())
+}
+
 fn map_rects(e: &mut UiaElement, region: [f64; 4], frame: [u32; 2]) {
     let r = e.rect;
     e.rect = uia::frame_rect([r[0] as f64, r[1] as f64, r[2] as f64, r[3] as f64], region, frame);
@@ -181,6 +266,7 @@ impl Accessibility for WinAx {
             return Err("uia: the target app exited".into());
         }
         // Only the target's own top-level windows: no other process is read.
+        let mut budget = uia::Budget::default();
         let windows = probe::windows();
         for (hwnd, _) in winlist::paint_order(&windows, target).into_iter().rev() {
             // A Store app is read from its CoreWindow: the frame around it
@@ -194,10 +280,19 @@ impl Accessibility for WinAx {
                 Ok(r) => r,
                 Err(_) => continue, // closed between the list and the read
             };
-            let mut e = self.read(&root, false, 0)?;
-            map_rects(&mut e, region, frame);
-            self.last.push(e);
+            let mut read = |e: &CachedElement, under_password| self.read(e, under_password);
+            if let Some(mut e) = uia::read_subtree(&CachedElement(root), false, 0, None, &mut budget, &mut read) {
+                // For uia::layer: a popup menu is a top-level window of its own,
+                // and a dialog of another window has that window as its owner.
+                e.top_level = true;
+                // SAFETY: a window handle of the target; GetWindow only reads it.
+                e.owned = unsafe { GetWindow(probe::hwnd(hwnd), GW_OWNER) }.is_ok_and(|o| !o.is_invalid());
+                map_rects(&mut e, region, frame);
+                self.last.push(e);
+            }
         }
+        // An owned dialog can also be listed under its owner: read it once.
+        uia::drop_nested_windows(&mut self.last);
         let start = probe::memo_start_time();
         Ok(self.last.iter().map(|e| uia::to_ax(e, &start)).collect())
     }
@@ -229,6 +324,16 @@ impl Accessibility for WinAx {
             None
         };
         let act = uia::plan_act(&e, action, current.as_deref(), self.background)?;
+        // Background: text for a classic edit control goes to the control's
+        // own window as messages, which leave the foreground alone; SetValue
+        // would bring the app to the front.
+        if self.background
+            && let (UiaAct::SetValue(_), AxAction::Insert(text)) = (&act, action)
+            && let Some(h) = edit_window(&live, target)
+        {
+            type_into(h, text)?;
+            return Ok("ax-insert");
+        }
         // SAFETY: pattern calls on a live element of the bound target.
         unsafe {
             match &act {

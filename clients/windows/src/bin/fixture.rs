@@ -1,8 +1,12 @@
 //! FixtureApp for Windows: the end-to-end test's target. A borderless window
 //! (no title bar, so its accessibility tree holds only these controls) with
-//! a Name field, a Password field holding a known secret, and a button.
+//! a Name field, a Password field holding a known secret, a button and a
+//! list of 60 rows to scroll.
 //! It prints `ready pid=N` once shown, `pressed name=TEXT` on every press of
-//! the button, and exits by itself after two minutes.
+//! the button, `left-down`, `left-up` and `double-click` for the left
+//! button on its own background (its class has CS_DBLCLKS), `wheel delta=N`
+//! on vertical mouse-wheel events that reach its own window, and exits by
+//! itself after two minutes.
 
 #[cfg(not(windows))]
 fn main() {
@@ -26,16 +30,21 @@ mod app {
     use windows::Win32::Graphics::Gdi::{COLOR_WINDOW, HBRUSH};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        BN_CLICKED, BS_PUSHBUTTON, CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_AUTOHSCROLL, ES_PASSWORD,
-        GetDlgItem, GetMessageW, GetWindowTextW, HMENU, IDC_ARROW, KillTimer, LoadCursorW, MSG, PostQuitMessage,
-        RegisterClassW, SW_SHOW, SetTimer, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND,
-        WM_DESTROY, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+        BN_CLICKED, BS_PUSHBUTTON, CS_DBLCLKS, CreateWindowExW, DefWindowProcW, DispatchMessageW, ES_AUTOHSCROLL,
+        ES_PASSWORD, GetDlgItem, GetMessageW, GetWindowTextW, HMENU, IDC_ARROW, KillTimer, LB_ADDSTRING,
+        LBS_NOINTEGRALHEIGHT, LoadCursorW, MSG, PostQuitMessage, RegisterClassW, SW_SHOW, SendMessageW, SetTimer,
+        ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_COMMAND, WM_DESTROY, WM_LBUTTONDBLCLK,
+        WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEWHEEL, WM_TIMER, WNDCLASSW, WS_BORDER, WS_CHILD, WS_POPUP, WS_TABSTOP,
+        WS_VISIBLE, WS_VSCROLL,
     };
     use windows::core::{PCWSTR, w};
 
     pub const NAME_ID: i32 = 1;
     pub const PASSWORD_ID: i32 = 2;
     pub const BUTTON_ID: i32 = 3;
+    /// A list box of `ROWS` rows: the scroll test reads its top row.
+    pub const LIST_ID: i32 = 4;
+    const ROWS: usize = 60;
     /// The fixture's secret: the test checks it never leaves the client.
     pub const SECRET: &str = "fixture-secret-7f3a";
     const LIFETIME_MS: u32 = 120_000;
@@ -58,6 +67,24 @@ mod app {
                 if (wparam.0 & 0xFFFF) as i32 == BUTTON_ID && ((wparam.0 >> 16) & 0xFFFF) as u32 == BN_CLICKED =>
             {
                 println!("pressed name={}", text(hwnd, NAME_ID));
+                let _ = std::io::stdout().flush();
+                LRESULT(0)
+            }
+            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK => {
+                println!(
+                    "{}",
+                    match msg {
+                        WM_LBUTTONDOWN => "left-down",
+                        WM_LBUTTONUP => "left-up",
+                        _ => "double-click",
+                    }
+                );
+                let _ = std::io::stdout().flush();
+                LRESULT(0)
+            }
+            WM_MOUSEWHEEL => {
+                let delta = ((wparam.0 >> 16) as u16) as i16;
+                println!("wheel delta={delta}");
                 let _ = std::io::stdout().flush();
                 LRESULT(0)
             }
@@ -112,6 +139,7 @@ mod app {
             let instance = GetModuleHandleW(None)?;
             let class = w!("FreefallFixture");
             let wc = WNDCLASSW {
+                style: CS_DBLCLKS,
                 lpfnWndProc: Some(wndproc),
                 hInstance: instance.into(),
                 lpszClassName: class,
@@ -128,7 +156,7 @@ mod app {
                 120,
                 120,
                 440,
-                200,
+                340,
                 None,
                 None,
                 Some(instance.into()),
@@ -161,6 +189,18 @@ mod app {
                 BUTTON_ID,
                 [100, 110, 140, 34],
             )?;
+            let list = child(
+                hwnd,
+                w!("LISTBOX"),
+                w!(""),
+                (WS_BORDER | WS_VSCROLL).0 | LBS_NOINTEGRALHEIGHT as u32,
+                LIST_ID,
+                [12, 160, 400, 160],
+            )?;
+            for i in 1..=ROWS {
+                let row: Vec<u16> = format!("Row {i}").encode_utf16().chain(Some(0)).collect();
+                SendMessageW(list, LB_ADDSTRING, None, Some(LPARAM(row.as_ptr() as isize)));
+            }
             let _ = ShowWindow(hwnd, SW_SHOW);
             SetTimer(Some(hwnd), 1, LIFETIME_MS, None);
             println!("ready pid={}", std::process::id());

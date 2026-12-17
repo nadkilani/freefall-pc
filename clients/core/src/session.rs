@@ -169,6 +169,11 @@ impl<T: Transport> Client<T> {
         self.stopped
     }
 
+    /// Why everything stopped: Esc pressed twice, or the input monitor stopped.
+    pub fn stop_reason(&self) -> Option<&str> {
+        self.arbiter.kill.reason()
+    }
+
     fn send(&mut self, kind: &str, data: &impl Serialize) -> Result<(), String> {
         self.ids += 1;
         let text = encode(kind, self.session.as_deref(), self.now(), self.ids, data);
@@ -673,7 +678,14 @@ impl<T: Transport> Client<T> {
                 && (e.w - el.w).abs() <= 1
                 && (e.h - el.h).abs() <= 1
         };
-        let current = now.into_iter().find(same).ok_or("stale_target")?;
+        let mut live = now.into_iter().filter(same);
+        let current = live.next().ok_or("stale_target")?;
+        // A row has to name one control. Twins with the same role, names and
+        // frame cannot be told apart, in the table the planner read or on
+        // this re-read, so the line is refused before anything is acted on.
+        if live.next().is_some() || table.iter().filter(|e| same(e)).count() > 1 {
+            return Err("off_target_element: more than one element matches".into());
+        }
         let action = match line {
             Line::PressElement { .. } => AxAction::Press,
             Line::FocusElement { .. } => AxAction::Focus,

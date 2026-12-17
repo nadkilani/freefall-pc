@@ -16,6 +16,9 @@ pub mod control {
     pub const HYPERLINK: i32 = 50005;
     pub const IMAGE: i32 = 50006;
     pub const LIST_ITEM: i32 = 50007;
+    /// A menu: an open popup when it is a top-level window of its own (see
+    /// `layer`), but WPF's menu bar and a web page's role=menu are menus too.
+    pub const MENU: i32 = 50009;
     pub const MENU_ITEM: i32 = 50011;
     pub const RADIO_BUTTON: i32 = 50013;
     pub const SLIDER: i32 = 50015;
@@ -51,6 +54,25 @@ pub fn role(control_type: i32) -> &'static str {
     }
 }
 
+/// The layer an element opens on top of the app, for itself and everything
+/// under it. The element table lists what is in it first, so a covered
+/// control with the same name behind it is not taken for it.
+/// - "menu": a menu that is a top-level window of its own, as an open popup
+///   is (a context menu, a menu bar's drop-down). A menu inside a window is
+///   never marked: it can be always on screen (WPF's menu bar, a web page's
+///   role=menu).
+/// - "dialog": a window that is modal (WindowPattern.IsModal: a message box,
+///   a "Save changes?" prompt, a file dialog), unless it is a top-level
+///   window with no owner window. That one is the app's own window (the main
+///   window of a dialog-based app), not something open on top of it.
+pub fn layer(e: &UiaElement) -> Option<&'static str> {
+    match e.control_type {
+        control::MENU if e.top_level => Some("menu"),
+        control::WINDOW if e.is_modal && (e.owned || !e.top_level) => Some("dialog"),
+        _ => None,
+    }
+}
+
 /// UIA_*PropertyId values the backend's one cache request holds. The value
 /// (ValuePattern.Value) is deliberately not cached: it is read afterwards for
 /// text fields only, and never for a password field or anything under it.
@@ -63,8 +85,12 @@ pub mod property {
     pub const AUTOMATION_ID: i32 = 30011;
     pub const HELP_TEXT: i32 = 30013;
     pub const IS_PASSWORD: i32 = 30019;
+    /// WindowPattern.IsModal; false for anything that is not a window.
+    pub const WINDOW_IS_MODAL: i32 = 30077;
+    pub const NATIVE_WINDOW_HANDLE: i32 = 30020;
+    pub const IS_OFFSCREEN: i32 = 30022;
 
-    pub const CACHED: [i32; 8] = [
+    pub const CACHED: [i32; 11] = [
         BOUNDING_RECTANGLE,
         PROCESS_ID,
         CONTROL_TYPE,
@@ -73,6 +99,9 @@ pub mod property {
         AUTOMATION_ID,
         HELP_TEXT,
         IS_PASSWORD,
+        WINDOW_IS_MODAL,
+        NATIVE_WINDOW_HANDLE,
+        IS_OFFSCREEN,
     ];
 }
 
@@ -88,6 +117,34 @@ pub fn reads_value(control_type: i32, is_password: bool, under_password: bool) -
 /// A field value as the table holds it: at most MAX_VALUE_CHARS characters.
 pub fn clip_value(v: &str) -> String {
     v.chars().take(MAX_VALUE_CHARS).collect()
+}
+
+/// Each top-level window of the target is read as its own root, and UI
+/// Automation may list an owned window (a dialog) below its owner as well,
+/// so its controls would be read twice. Take out the copy below another
+/// root, and keep the root.
+///
+/// A copy is told by its window handle alone, never by text, frame or
+/// process, and 0 (unknown) is never a copy. Roots are never taken out, and
+/// a copy goes only when the root for its window read at least as many
+/// nodes, so a root that was cut short never costs the fuller copy.
+pub fn drop_nested_windows(roots: &mut [UiaElement]) {
+    fn size(e: &UiaElement) -> usize {
+        1 + e.children.iter().map(size).sum::<usize>()
+    }
+    fn prune(e: &mut UiaElement, own: isize, tops: &[(isize, usize)]) {
+        e.children
+            .retain(|c| c.window == 0 || c.window == own || !tops.iter().any(|(w, n)| *w == c.window && *n >= size(c)));
+        for c in &mut e.children {
+            prune(c, own, tops);
+        }
+    }
+    // Sizes as read, before anything is taken out.
+    let tops: Vec<(isize, usize)> = roots.iter().map(|r| (r.window, size(r))).collect();
+    for r in roots.iter_mut() {
+        let own = r.window;
+        prune(r, own, &tops);
+    }
 }
 
 /// The control patterns an element supports, asked at act time.
@@ -108,6 +165,9 @@ pub struct Patterns {
 pub struct UiaElement {
     /// Index of the live IUIAutomationElement in the backend's store.
     pub handle: usize,
+    /// UIA_NativeWindowHandlePropertyId: the window this node is, 0 when it
+    /// is not a window of its own or the handle is unknown.
+    pub window: isize,
     pub patterns: Patterns,
     pub control_type: i32,
     pub name: String,
@@ -118,10 +178,127 @@ pub struct UiaElement {
     pub is_enabled: bool,
     /// UIA_IsPasswordPropertyId.
     pub is_password: bool,
+    /// UIA_WindowIsModalPropertyId (WindowPattern.IsModal).
+    pub is_modal: bool,
+    /// Set by the backend on each top-level window it reads.
+    pub top_level: bool,
+    /// A top-level window with an owner window (GW_OWNER): a message box or
+    /// dialog of another window.
+    pub owned: bool,
     pub process_id: u32,
     /// BoundingRectangle mapped to frame pixels by the backend.
     pub rect: [i64; 4],
     pub children: Vec<UiaElement>,
+}
+
+/// Bounds of one read, so a huge app cannot stall the session: it ends once
+/// MAX_NODES elements are kept, or MAX_SEEN were looked at (kept or not).
+pub const MAX_NODES: usize = 3000;
+pub const MAX_SEEN: usize = 60_000;
+pub const MAX_DEPTH: usize = 40;
+
+/// What one read has used of its bounds, over all of the target's windows.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Budget {
+    pub kept: usize,
+    pub seen: usize,
+}
+
+impl Budget {
+    fn spent(&self) -> bool {
+        self.kept >= MAX_NODES || self.seen >= MAX_SEEN
+    }
+}
+
+/// One element of a window's cached subtree as the read walks it: the
+/// backend's IUIAutomationElement.
+pub trait Cached: Sized {
+    /// UIA_IsOffscreenPropertyId: scrolled or collapsed out of view. None
+    /// when it cannot be read.
+    fn is_offscreen(&self) -> Option<bool>;
+    /// UIA_IsPasswordPropertyId; unknown is a secret.
+    fn is_password(&self) -> bool;
+    /// BoundingRectangle as `[left, top, width, height]` in screen pixels.
+    fn rect(&self) -> [i64; 4];
+    fn children(&self) -> impl Iterator<Item = Self>;
+}
+
+/// Is an element its provider calls offscreen in view all the same, going by
+/// its box? It is when the box is more than a line and centred in `view`:
+/// what shows of the elements in view above it (None: nothing bounds it).
+fn shown(rect: [i64; 4], view: Option<[i64; 4]>) -> bool {
+    let (cx, cy) = (rect[0] + rect[2] / 2, rect[1] + rect[3] / 2);
+    rect[2] > 1 && rect[3] > 1 && view.is_none_or(|v| cx >= v[0] && cy >= v[1] && cx < v[0] + v[2] && cy < v[1] + v[3])
+}
+
+/// `view` for what is under an element in view: the part of it the element's
+/// box covers. A box with no area bounds nothing, and a box apart from
+/// `view` (a menu opened beside its item) is in view by itself.
+fn narrow(view: Option<[i64; 4]>, rect: [i64; 4]) -> Option<[i64; 4]> {
+    if rect[2] <= 0 || rect[3] <= 0 {
+        return view;
+    }
+    let Some(v) = view else { return Some(rect) };
+    let (left, top) = (v[0].max(rect[0]), v[1].max(rect[1]));
+    let (right, bottom) = (
+        (v[0] + v[2]).min(rect[0] + rect[2]),
+        (v[1] + v[3]).min(rect[1] + rect[3]),
+    );
+    Some(if right > left && bottom > top {
+        [left, top, right - left, bottom - top]
+    } else {
+        rect
+    })
+}
+
+/// A window's cached subtree to the pure structs. `read` reads one element
+/// (told whether it is under a password field); its children are set here.
+/// The root is read with `view` None.
+///
+/// An element scrolled or collapsed out of view is not kept: it would be
+/// listed where it is not shown, and a long list scrolled to its end would
+/// use up the read before its visible rows. It is out of view when UI
+/// Automation calls it offscreen and its box bears that out (`shown`). A
+/// provider also calls an element offscreen that has no size of its own and
+/// is given the box of what holds it (Chromium: the hidden checkbox of a
+/// drawn switch): that one is read as before.
+///
+/// An element out of view is looked at all the same, and kept when something
+/// under it is in view (a page section scrolled away that holds a pinned
+/// bar). A window's root is always kept, and an element that cannot say
+/// whether it is offscreen is read as before.
+pub fn read_subtree<E: Cached>(
+    e: &E,
+    under_password: bool,
+    depth: usize,
+    view: Option<[i64; 4]>,
+    budget: &mut Budget,
+    read: &mut dyn FnMut(&E, bool) -> UiaElement,
+) -> Option<UiaElement> {
+    budget.seen += 1;
+    let rect = e.rect();
+    let in_view = depth == 0 || e.is_offscreen() != Some(true) || shown(rect, view);
+    // A visible descendant needs its ancestors too. Reserve this slot
+    // before walking the children and return it if the branch is dropped.
+    budget.kept += 1;
+    let mut children = Vec::new();
+    if depth < MAX_DEPTH && !budget.spent() {
+        let under = under_password || e.is_password();
+        let view = if in_view { narrow(view, rect) } else { view };
+        for c in e.children() {
+            if budget.spent() {
+                break;
+            }
+            children.extend(read_subtree(&c, under, depth + 1, view, budget, read));
+        }
+    }
+    if !in_view && children.is_empty() {
+        budget.kept -= 1;
+        return None;
+    }
+    let mut out = read(e, under_password);
+    out.children = children;
+    Some(out)
 }
 
 fn non_empty(s: &str) -> Option<String> {
@@ -146,6 +323,7 @@ pub fn to_ax(e: &UiaElement, start_time: &dyn Fn(u32) -> Option<u64>) -> AxNode 
             start_time,
         }),
         rect: e.rect,
+        layer: layer(e).map(str::to_string),
         children: if e.is_password {
             Vec::new()
         } else {
@@ -170,18 +348,22 @@ pub fn frame_rect(screen: [f64; 4], region: [f64; 4], frame: [u32; 2]) -> [i64; 
 
 /// The live element the session picked from the table: walked with the same
 /// rules as the table (other processes and password subtrees skipped), same
-/// role and names, rect within a pixel. None when it is gone.
+/// role and names, rect within a pixel. None when it is gone, and None when
+/// more than one control matches: twins cannot be told apart, so neither is
+/// acted on.
 pub fn locate<'a>(
     roots: &'a [UiaElement],
     el: &AxElement,
     start_time: &dyn Fn(u32) -> Option<u64>,
     target: TargetBinding,
 ) -> Option<&'a UiaElement> {
+    /// Keeps the first match in `first` and returns the second, if any.
     fn walk<'a>(
         e: &'a UiaElement,
         el: &AxElement,
         start_time: &dyn Fn(u32) -> Option<u64>,
         target: TargetBinding,
+        first: &mut Option<&'a UiaElement>,
     ) -> Option<&'a UiaElement> {
         if e.is_password || start_time(e.process_id) != Some(target.start_time) || e.process_id != target.pid {
             return None;
@@ -202,11 +384,16 @@ pub fn locate<'a>(
             && close(n.rect[2], el.w)
             && close(n.rect[3], el.h)
         {
-            return Some(e);
+            if first.is_some() {
+                return Some(e);
+            }
+            *first = Some(e);
         }
-        e.children.iter().find_map(|c| walk(c, el, start_time, target))
+        e.children.iter().find_map(|c| walk(c, el, start_time, target, first))
     }
-    roots.iter().find_map(|r| walk(r, el, start_time, target))
+    let mut first = None;
+    let twin = roots.iter().find_map(|r| walk(r, el, start_time, target, &mut first));
+    if twin.is_some() { None } else { first }
 }
 
 /// What the backend does through UI Automation for one action.
@@ -232,6 +419,18 @@ impl UiaAct {
             UiaAct::SetValue(_) => "ax-value",
         }
     }
+}
+
+/// In Background mode, is text typed into this element as WM_CHAR messages
+/// sent to its own window instead of ValuePattern.SetValue? Only for the
+/// classic edit classes (Edit, RichEdit*: Windows 11 Notepad's text area is
+/// RichEditD2DPT), which take WM_CHAR and EM_SETSEL. SetValue on them brings
+/// the app to the front; messages to the control leave the
+/// foreground alone. Measured on Windows 11 26200: posted characters reached
+/// Notepad with the foreground unchanged; SetValue made Notepad the
+/// foreground window.
+pub fn types_by_message(window_class: &str) -> bool {
+    crate::winlist::is_text_control_class(window_class)
 }
 
 /// Pick the pattern for an action, without the pointer. `current` is the
@@ -331,6 +530,200 @@ mod tests {
     }
 
     #[test]
+    fn an_open_modal_window_or_menu_is_listed_first_and_marked() {
+        let me = TargetBinding {
+            pid: 10,
+            start_time: 99,
+        };
+        let start = |pid: u32| (pid == 10).then_some(99);
+        let el = |control_type, name: &str, rect, children| UiaElement {
+            control_type,
+            name: name.into(),
+            is_enabled: true,
+            process_id: 10,
+            rect,
+            children,
+            ..Default::default()
+        };
+        let toolbar = vec![
+            el(control::BUTTON, "Save", [20, 40, 90, 26], vec![]),
+            el(control::BUTTON, "Delete", [120, 40, 90, 26], vec![]),
+        ];
+        // WinAx::tree reads the target's top-level windows topmost first:
+        // a modal prompt the main window owns, over the main window.
+        let top = |mut e: UiaElement, owned| {
+            e.top_level = true;
+            e.owned = owned;
+            e
+        };
+        let mut prompt = top(
+            el(
+                control::WINDOW,
+                "Save changes?",
+                [440, 220, 400, 180],
+                vec![
+                    el(control::BUTTON, "Save", [460, 300, 90, 26], vec![]),
+                    el(control::BUTTON, "Don't Save", [560, 300, 90, 26], vec![]),
+                ],
+            ),
+            true,
+        );
+        prompt.is_modal = true;
+        let main = top(el(control::WINDOW, "Report", [0, 0, 1280, 800], toolbar.clone()), false);
+        let rows = |roots: &[UiaElement]| {
+            let nodes: Vec<_> = roots.iter().map(|r| to_ax(r, &start)).collect();
+            element_table(&nodes, me, [1280, 800])
+                .0
+                .into_iter()
+                .map(|e| (e.title.unwrap(), e.layer, e.y))
+                .collect::<Vec<_>>()
+        };
+        let dialog = Some("dialog".to_string());
+        assert_eq!(
+            rows(&[prompt.clone(), main.clone()]),
+            vec![
+                ("Save".into(), dialog.clone(), 300),
+                ("Don't Save".into(), dialog, 300),
+                ("Save".into(), None, 40),
+                ("Delete".into(), None, 40),
+            ]
+        );
+        // The same modal window with no owner window is an app's own window
+        // (a dialog-based app), and one that is not modal is a palette:
+        // nothing is marked either way.
+        prompt.owned = false;
+        assert!(
+            rows(&[prompt.clone(), main.clone()])
+                .iter()
+                .all(|(_, l, _)| l.is_none())
+        );
+        prompt.owned = true;
+        prompt.is_modal = false;
+        assert!(rows(&[prompt, main.clone()]).iter().all(|(_, l, _)| l.is_none()));
+
+        // A context menu (a top-level popup) over a same-named button behind it.
+        let menu = top(
+            el(
+                control::MENU,
+                "Context",
+                [300, 200, 160, 60],
+                vec![
+                    el(control::MENU_ITEM, "Copy", [300, 205, 160, 24], vec![]),
+                    el(control::MENU_ITEM, "Delete", [300, 235, 160, 24], vec![]),
+                ],
+            ),
+            true,
+        );
+        let menu_layer = Some("menu".to_string());
+        assert_eq!(
+            rows(&[menu, main])[..3],
+            [
+                ("Copy".into(), menu_layer.clone(), 205),
+                ("Delete".into(), menu_layer, 235),
+                ("Save".into(), None, 40),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_menu_inside_a_window_is_never_taken_for_an_open_one() {
+        let me = TargetBinding {
+            pid: 10,
+            start_time: 99,
+        };
+        let start = |pid: u32| (pid == 10).then_some(99);
+        let el = |control_type, name: &str, rect, children| UiaElement {
+            control_type,
+            name: name.into(),
+            is_enabled: true,
+            process_id: 10,
+            rect,
+            children,
+            ..Default::default()
+        };
+        let item = |name: &str, x| el(control::MENU_ITEM, name, [x, 0, 50, 22], vec![]);
+        // A WPF window with no menu open: its menu bar is a Menu, not a
+        // MenuBar; a toolbar under it; a page with a role=menu nav in it.
+        let mut window = el(
+            control::WINDOW,
+            "Report",
+            [0, 0, 1280, 800],
+            vec![
+                el(
+                    control::MENU,
+                    "",
+                    [0, 0, 1280, 22],
+                    vec![item("File", 0), item("Edit", 50), item("View", 100)],
+                ),
+                el(control::BUTTON, "Save", [0, 30, 60, 26], vec![]),
+                el(control::BUTTON, "View", [70, 30, 60, 26], vec![]),
+                el(
+                    control::DOCUMENT,
+                    "Page",
+                    [0, 60, 1280, 740],
+                    vec![el(
+                        control::MENU,
+                        "Site",
+                        [0, 70, 200, 30],
+                        vec![el(control::MENU_ITEM, "Home", [0, 70, 80, 30], vec![])],
+                    )],
+                ),
+            ],
+        );
+        window.top_level = true;
+        let rows = |w: &UiaElement| {
+            element_table(&[to_ax(w, &start)], me, [1280, 800])
+                .0
+                .into_iter()
+                .map(|e| (e.title.unwrap(), e.layer))
+                .collect::<Vec<_>>()
+        };
+        let names = |r: &[(String, Option<String>)]| r.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>();
+        let table = rows(&window);
+        assert!(table.iter().all(|(_, l)| l.is_none()), "nothing is open: {table:?}");
+        // Reading order, as without layers: the bar's View, then the toolbar's.
+        assert_eq!(names(&table), ["File", "Edit", "View", "Save", "View", "Page", "Home"]);
+
+        // A modal window inside the window (an in-app dialog) is open on top.
+        let mut sheet = el(
+            control::WINDOW,
+            "Rename",
+            [400, 300, 300, 120],
+            vec![el(control::BUTTON, "Save", [420, 380, 80, 26], vec![])],
+        );
+        sheet.is_modal = true;
+        window.children.push(sheet);
+        let table = rows(&window);
+        assert_eq!(table[0], ("Save".into(), Some("dialog".into())), "{table:?}");
+        assert!(table[1..].iter().all(|(_, l)| l.is_none()), "{table:?}");
+    }
+
+    #[test]
+    fn only_open_menus_and_modal_dialogs_open_a_layer() {
+        let at = |control_type, is_modal, top_level, owned| {
+            layer(&UiaElement {
+                control_type,
+                is_modal,
+                top_level,
+                owned,
+                ..Default::default()
+            })
+        };
+        // A popup menu is a top-level window of its own; one inside a window is not open.
+        assert_eq!(at(control::MENU, false, true, false), Some("menu"));
+        assert_eq!(at(control::MENU, false, true, true), Some("menu"));
+        assert_eq!(at(control::MENU, false, false, false), None);
+        // A modal window: owned at the top level, or inside a window.
+        assert_eq!(at(control::WINDOW, true, true, true), Some("dialog"));
+        assert_eq!(at(control::WINDOW, true, false, false), Some("dialog"));
+        assert_eq!(at(control::WINDOW, true, true, false), None, "an app's own window");
+        assert_eq!(at(control::WINDOW, false, true, true), None);
+        assert_eq!(at(control::BUTTON, true, true, true), None);
+        assert_eq!(at(control::MENU_ITEM, false, true, false), None);
+        assert_eq!(role(control::MENU), "group", "the menu itself is never a row");
+    }
+
+    #[test]
     fn rects_map_into_the_frame() {
         // A 2560-wide region shown in a 1280-wide frame, offset by its origin.
         assert_eq!(
@@ -394,6 +787,61 @@ mod tests {
             ..Default::default()
         };
         (window, me)
+    }
+
+    #[test]
+    fn locate_picks_neither_of_two_twins() {
+        let (window, me) = fixture();
+        let start = |pid: u32| (pid == 10).then_some(99);
+        let (table, _) = element_table(&[to_ax(&window, &start)], me, [400, 300]);
+        let button = table.iter().find(|e| e.role == "button").unwrap();
+        let found = |roots: &[UiaElement]| locate(roots, button, &start, me).map(|e| e.handle);
+        // A copy of the button with another handle, placed before or after it.
+        let twin = |change: &dyn Fn(&mut UiaElement)| {
+            let mut t = window.children[2].clone();
+            t.handle = 7;
+            change(&mut t);
+            t
+        };
+        let with = |t: UiaElement, first: bool| {
+            let mut w = window.clone();
+            w.children.insert(if first { 0 } else { w.children.len() }, t);
+            w
+        };
+        assert_eq!(found(std::slice::from_ref(&window)), Some(2));
+        let same: [&dyn Fn(&mut UiaElement); 3] = [
+            &|_| {},
+            &|t| t.is_enabled = false,
+            // One pixel apart is inside the tolerance.
+            &|t| t.rect[0] += 1,
+        ];
+        for change in same {
+            for first in [false, true] {
+                assert_eq!(found(&[with(twin(change), first)]), None);
+            }
+        }
+        // A twin inside the match, and one under another root.
+        let mut nested = window.clone();
+        nested.children[2].children.push(twin(&|_| {}));
+        assert_eq!(found(&[nested]), None);
+        assert_eq!(found(&[window.clone(), twin(&|_| {})]), None);
+        assert_eq!(found(&[twin(&|_| {}), window.clone()]), None);
+        // Controls: whatever tells the two apart, or keeps the copy out of
+        // the walk, leaves the one button.
+        let apart: [&dyn Fn(&mut UiaElement); 7] = [
+            &|t| t.rect[0] += 2,
+            &|t| t.automation_id = "other".into(),
+            &|t| t.name = "Press me too".into(),
+            &|t| t.help_text = "Help".into(),
+            &|t| t.control_type = control::EDIT,
+            &|t| t.is_password = true,
+            &|t| t.process_id = 11,
+        ];
+        for change in apart {
+            for first in [false, true] {
+                assert_eq!(found(&[with(twin(change), first)]), Some(2));
+            }
+        }
     }
 
     #[test]
@@ -534,5 +982,572 @@ mod tests {
         ));
         // Drive mode (background=false) keeps Focus.
         assert_eq!(plan_act(&button, &AxAction::Focus, None, false).unwrap(), UiaAct::Focus);
+    }
+
+    #[test]
+    fn only_classic_edit_windows_take_typed_messages() {
+        for class in ["Edit", "EDIT", "RichEdit20W", "RICHEDIT50W", "RichEditD2DPT"] {
+            assert!(types_by_message(class), "{class}");
+        }
+        // WinUI and XAML text boxes have no window of their own (the
+        // element's window is the app's) and keep SetValue.
+        for class in [
+            "",
+            "Rich",
+            "NotepadTextBox",
+            "Windows.UI.Core.CoreWindow",
+            "Chrome_RenderWidgetHostHWND",
+        ] {
+            assert!(!types_by_message(class), "{class}");
+        }
+    }
+
+    const ME: TargetBinding = TargetBinding {
+        pid: 10,
+        start_time: 99,
+    };
+
+    /// A window of the target: `window` is its handle, 0 when unknown.
+    fn win(window: isize, name: &str, children: Vec<UiaElement>) -> UiaElement {
+        UiaElement {
+            window,
+            control_type: control::WINDOW,
+            name: name.into(),
+            is_enabled: true,
+            process_id: ME.pid,
+            rect: [0, 0, 400, 300],
+            children,
+            ..Default::default()
+        }
+    }
+
+    /// A "Save" button; `handle` tells one read of it from another.
+    fn save(handle: usize) -> UiaElement {
+        UiaElement {
+            handle,
+            control_type: control::BUTTON,
+            name: "Save".into(),
+            is_enabled: true,
+            process_id: ME.pid,
+            rect: [300, 250, 80, 30],
+            ..Default::default()
+        }
+    }
+
+    /// The handles of every "Save" read, in tree order.
+    fn saves(roots: &[UiaElement]) -> Vec<usize> {
+        fn walk(e: &UiaElement, out: &mut Vec<usize>) {
+            if e.name == "Save" {
+                out.push(e.handle);
+            }
+            e.children.iter().for_each(|c| walk(c, out));
+        }
+        let mut out = Vec::new();
+        roots.iter().for_each(|r| walk(r, &mut out));
+        out
+    }
+
+    /// The "Save" rows of the table, and the read that a lookup of the first one reaches.
+    fn listed(roots: &[UiaElement]) -> (usize, Option<usize>) {
+        let start = |_: u32| Some(ME.start_time);
+        let nodes: Vec<_> = roots.iter().map(|r| to_ax(r, &start)).collect();
+        let (table, _) = element_table(&nodes, ME, [400, 300]);
+        let rows: Vec<_> = table.iter().filter(|e| e.title.as_deref() == Some("Save")).collect();
+        (rows.len(), locate(roots, rows[0], &start, ME).map(|e| e.handle))
+    }
+
+    fn deduped(mut roots: Vec<UiaElement>) -> Vec<UiaElement> {
+        drop_nested_windows(&mut roots);
+        roots
+    }
+
+    #[test]
+    fn a_dialog_listed_under_its_owner_is_read_once() {
+        let dialog = |handle| win(0xD1, "Save As", vec![save(handle)]);
+        let owner = || win(0xA0, "Notes", vec![save(5), dialog(11)]);
+        for owner_first in [true, false] {
+            let roots = if owner_first {
+                vec![owner(), dialog(21)]
+            } else {
+                vec![dialog(21), owner()]
+            };
+            // As read: the dialog's button twice, so a lookup picks neither.
+            assert_eq!(saves(&roots).len(), 3);
+            let roots = deduped(roots);
+            // The copy under the owner is gone; both roots and the owner's own button stay.
+            assert_eq!(roots.len(), 2, "no root is taken out");
+            let mut left = saves(&roots);
+            left.sort();
+            assert_eq!(left, [5, 21]);
+            let names: Vec<_> = roots.iter().map(|r| r.name.as_str()).collect();
+            assert_eq!(
+                names,
+                if owner_first {
+                    ["Notes", "Save As"]
+                } else {
+                    ["Save As", "Notes"]
+                }
+            );
+        }
+        // With only the dialog's button, the table has one row and the lookup reaches the root's read.
+        let roots = vec![win(0xA0, "Notes", vec![dialog(11)]), dialog(21)];
+        assert_eq!(listed(&roots), (2, None), "as read: twins");
+        assert_eq!(listed(&deduped(roots)), (1, Some(21)));
+        // A dialog of the dialog, listed under both: each window once.
+        let inner = |handle| win(0xD2, "Confirm", vec![save(handle)]);
+        let roots = deduped(vec![
+            win(0xA0, "Notes", vec![win(0xD1, "Save As", vec![inner(1)])]),
+            win(0xD1, "Save As", vec![inner(2)]),
+            inner(3),
+        ]);
+        assert_eq!((roots.len(), saves(&roots)), (3, vec![3]));
+    }
+
+    #[test]
+    fn separate_windows_and_unknown_handles_are_never_merged() {
+        let unchanged = |roots: Vec<UiaElement>| {
+            let before = format!("{roots:?}");
+            assert_eq!(format!("{:?}", deduped(roots)), before);
+        };
+        // One ordinary window, and a dialog read as its own root only.
+        unchanged(vec![win(0xA0, "Notes", vec![save(1)])]);
+        unchanged(vec![win(0xA0, "Notes", vec![]), win(0xD1, "Save As", vec![save(1)])]);
+        // Two windows alike in title, role and frame are still two: twins, refused.
+        let two = vec![win(0xA0, "Notes", vec![save(1)]), win(0xB0, "Notes", vec![save(2)])];
+        assert_eq!(listed(&two), (2, None));
+        unchanged(two);
+        // The same text and frame under another handle is another window.
+        unchanged(vec![
+            win(0xA0, "Notes", vec![win(0xD2, "Save As", vec![save(1)])]),
+            win(0xD1, "Save As", vec![save(2)]),
+        ]);
+        // Unknown handles (0) say nothing: on both roots, on the root, on the copy.
+        for (root, copy) in [(0, 0), (0, 0xD1), (0xD1, 0)] {
+            unchanged(vec![
+                win(0, "Notes", vec![win(copy, "Save As", vec![save(1)])]),
+                win(root, "Save As", vec![save(2)]),
+            ]);
+        }
+        // A part of a window that reports its own window's handle stays.
+        unchanged(vec![win(0xA0, "Notes", vec![win(0xA0, "Pane", vec![save(1)])])]);
+    }
+
+    #[test]
+    fn the_only_readable_copy_is_never_taken_out() {
+        let full = |handle| win(0xD1, "Save As", vec![save(handle), win(0, "Folders", vec![])]);
+        let cut = || win(0xD1, "Save As", vec![]);
+        // The dialog's own root is missing: what the owner lists is all there is.
+        let roots = deduped(vec![win(0xA0, "Notes", vec![full(11)])]);
+        assert_eq!(saves(&roots), [11]);
+        // Its root was cut short: the fuller copy under the owner stays, and so does the root.
+        for owner_first in [true, false] {
+            let owner = win(0xA0, "Notes", vec![full(11)]);
+            let roots = deduped(if owner_first {
+                vec![owner, cut()]
+            } else {
+                vec![cut(), owner]
+            });
+            assert_eq!((roots.len(), saves(&roots)), (2, vec![11]));
+            assert_eq!(listed(&roots), (1, Some(11)));
+        }
+        // The copy under the owner was the one cut short: the full root stays.
+        let roots = deduped(vec![win(0xA0, "Notes", vec![cut()]), full(21)]);
+        assert_eq!((roots.len(), saves(&roots)), (2, vec![21]));
+        assert!(roots[0].children.is_empty());
+    }
+
+    const LIST: i32 = 50008;
+    const TOOL_BAR: i32 = 50021;
+    const GROUP: i32 = 50026;
+
+    /// A cached element as its provider reports it, for `read_subtree`.
+    #[derive(Default)]
+    struct Fake {
+        control_type: i32,
+        name: String,
+        offscreen: Option<bool>,
+        password: bool,
+        rect: [i64; 4],
+        children: Vec<Fake>,
+    }
+
+    impl Cached for &Fake {
+        fn is_offscreen(&self) -> Option<bool> {
+            self.offscreen
+        }
+        fn is_password(&self) -> bool {
+            self.password
+        }
+        fn rect(&self) -> [i64; 4] {
+            self.rect
+        }
+        fn children(&self) -> impl Iterator<Item = Self> {
+            self.children.iter()
+        }
+    }
+
+    /// An element in view.
+    fn fake(control_type: i32, name: &str, rect: [i64; 4], children: Vec<Fake>) -> Fake {
+        Fake {
+            control_type,
+            name: name.into(),
+            offscreen: Some(false),
+            rect,
+            children,
+            ..Default::default()
+        }
+    }
+
+    /// Called offscreen by its provider, with all that is under it.
+    fn out(mut e: Fake) -> Fake {
+        e.offscreen = Some(true);
+        e.children = e.children.into_iter().map(out).collect();
+        e
+    }
+
+    /// One read of a window of pid 10, as the backend does it: what is kept,
+    /// what the read used of its bounds, and which elements `read` was told
+    /// are under a password field.
+    fn read_fake(root: &Fake) -> (UiaElement, Budget, Vec<String>) {
+        let (mut budget, mut under) = (Budget::default(), Vec::new());
+        let e = read_subtree(&root, false, 0, None, &mut budget, &mut |e: &&Fake, under_password| {
+            if under_password {
+                under.push(e.name.clone());
+            }
+            UiaElement {
+                control_type: e.control_type,
+                name: e.name.clone(),
+                is_enabled: true,
+                is_password: e.password,
+                process_id: 10,
+                rect: e.rect,
+                ..Default::default()
+            }
+        })
+        .expect("a window's root is always kept");
+        (e, budget, under)
+    }
+
+    /// The table of one kept window, each row as "role title".
+    fn listed_rows(e: &UiaElement, frame: [u32; 2]) -> Vec<String> {
+        let me = TargetBinding {
+            pid: 10,
+            start_time: 99,
+        };
+        let (table, _) = element_table(&[to_ax(e, &|_| Some(99))], me, frame);
+        table
+            .iter()
+            .map(|e| format!("{} {}", e.role, e.title.as_deref().unwrap_or_default()))
+            .collect()
+    }
+
+    #[test]
+    fn what_is_scrolled_or_collapsed_out_of_view_is_not_listed() {
+        // A browser whose page is scrolled: the link "Pricing" is above the
+        // page, so its rect lies over the address field. A closed combo box
+        // has its options all the same, where its open list would be: over
+        // the Send button.
+        let options = fake(
+            LIST,
+            "Country",
+            [120, 424, 200, 40],
+            vec![
+                fake(control::LIST_ITEM, "Albania", [120, 424, 200, 20], vec![]),
+                fake(control::LIST_ITEM, "Belgium", [120, 444, 200, 20], vec![]),
+            ],
+        );
+        let window = fake(
+            control::WINDOW,
+            "Example - Browser",
+            [0, 0, 1280, 800],
+            vec![
+                fake(
+                    TOOL_BAR,
+                    "Toolbar",
+                    [0, 30, 1280, 60],
+                    vec![
+                        fake(control::BUTTON, "Back", [8, 40, 32, 32], vec![]),
+                        fake(control::EDIT, "Address and search bar", [100, 40, 900, 32], vec![]),
+                    ],
+                ),
+                fake(
+                    control::DOCUMENT,
+                    "Example",
+                    [0, 90, 1280, 710],
+                    vec![
+                        out(fake(control::HYPERLINK, "Pricing", [120, 50, 80, 20], vec![])),
+                        fake(control::HYPERLINK, "Docs", [120, 300, 60, 20], vec![]),
+                        fake(control::COMBO_BOX, "Country", [120, 400, 200, 24], vec![out(options)]),
+                        fake(control::BUTTON, "Send", [120, 430, 80, 30], vec![]),
+                    ],
+                ),
+            ],
+        );
+        let (e, budget, _) = read_fake(&window);
+        assert_eq!(
+            listed_rows(&e, [1280, 800]),
+            [
+                "button Back",
+                "field Address and search bar",
+                "document Example",
+                "link Docs",
+                "combobox Country",
+                "button Send"
+            ]
+        );
+        assert_eq!(budget, Budget { kept: 8, seen: 12 });
+    }
+
+    #[test]
+    fn a_long_list_scrolled_to_its_end_still_lists_what_is_in_view() {
+        // 4000 rows, each with its text. The last ten show; the others are
+        // scrolled out above the list, more of them than a read keeps. OK
+        // comes after the list.
+        let rows = (0..4000i64)
+            .map(|i| {
+                let (name, rect) = (format!("Row {i}"), [20, 100 + (i - 3990) * 20, 300, 20]);
+                let row = fake(
+                    control::LIST_ITEM,
+                    &name,
+                    rect,
+                    vec![fake(control::TEXT, &name, rect, vec![])],
+                );
+                if i < 3990 { out(row) } else { row }
+            })
+            .collect();
+        let window = fake(
+            control::WINDOW,
+            "Picker",
+            [0, 0, 1280, 800],
+            vec![
+                fake(LIST, "Items", [20, 100, 300, 200], rows),
+                fake(control::BUTTON, "OK", [1100, 740, 80, 30], vec![]),
+            ],
+        );
+        let (e, budget, _) = read_fake(&window);
+        let rows = listed_rows(&e, [1280, 800]);
+        let shown: Vec<_> = rows.iter().filter(|r| r.starts_with("row ")).collect();
+        assert_eq!(
+            (shown.len(), shown[0].as_str(), shown[9].as_str()),
+            (10, "row Row 3990", "row Row 3999")
+        );
+        assert!(rows.iter().any(|r| r == "button OK"), "{rows:?}");
+        // The 7980 elements out of view were looked at, and none was kept.
+        assert_eq!(budget, Budget { kept: 23, seen: 8003 });
+    }
+
+    #[test]
+    fn an_element_out_of_view_is_kept_for_what_is_in_view_under_it() {
+        // A page header scrolled away, whose bar stays pinned to the top of
+        // the page: the header says it is out of view, its bar says it is not.
+        let header = Fake {
+            offscreen: Some(true),
+            ..fake(
+                GROUP,
+                "Header",
+                [0, -200, 1280, 120],
+                vec![
+                    out(fake(control::HYPERLINK, "Old news", [20, -150, 80, 20], vec![])),
+                    fake(
+                        TOOL_BAR,
+                        "Pinned bar",
+                        [0, 90, 1280, 40],
+                        vec![fake(control::HYPERLINK, "Home", [20, 100, 60, 20], vec![])],
+                    ),
+                ],
+            )
+        };
+        let footer = fake(
+            GROUP,
+            "Footer",
+            [0, 2000, 1280, 120],
+            vec![fake(control::HYPERLINK, "Contact", [20, 2040, 80, 20], vec![])],
+        );
+        let window = fake(
+            control::WINDOW,
+            "Example - Browser",
+            [0, 0, 1280, 800],
+            vec![fake(
+                control::DOCUMENT,
+                "Example",
+                [0, 90, 1280, 710],
+                vec![header, out(footer)],
+            )],
+        );
+        let (e, budget, _) = read_fake(&window);
+        let names = |e: &UiaElement| e.children.iter().map(|c| c.name.clone()).collect::<Vec<_>>();
+        let page = &e.children[0];
+        assert_eq!(names(page), ["Header"]);
+        assert_eq!(names(&page.children[0]), ["Pinned bar"]);
+        assert_eq!(names(&page.children[0].children[0]), ["Home"]);
+        assert_eq!(listed_rows(&e, [1280, 800]), ["document Example", "link Home"]);
+        assert_eq!(budget, Budget { kept: 5, seen: 8 });
+    }
+
+    #[test]
+    fn an_element_called_offscreen_is_out_of_view_only_when_its_box_agrees() {
+        // Chromium calls a control offscreen that has no size of its own, and
+        // gives it the box of what holds it: the hidden checkbox of a drawn
+        // switch, which is still what toggles it. Read as before.
+        let checkbox = |name: &str, rect| out(fake(control::CHECK_BOX, name, rect, vec![]));
+        // A menu opened beside its item is in view by itself: its rows are
+        // judged against the menu's own box, not the item's.
+        let menu = fake(
+            LIST,
+            "Products",
+            [100, 130, 200, 300],
+            vec![
+                fake(control::HYPERLINK, "Tables", [100, 130, 200, 30], vec![]),
+                out(fake(control::CHECK_BOX, "Only new", [100, 160, 200, 30], vec![])),
+                out(fake(control::HYPERLINK, "Scrolled away", [100, 60, 200, 30], vec![])),
+            ],
+        );
+        let page = fake(
+            control::DOCUMENT,
+            "Example",
+            [0, 90, 1280, 710],
+            vec![
+                fake(control::MENU_ITEM, "Products", [100, 100, 80, 30], vec![menu]),
+                fake(
+                    GROUP,
+                    "Dark mode",
+                    [400, 300, 60, 34],
+                    vec![checkbox("Dark mode", [400, 300, 60, 34])],
+                ),
+                // The same kind of switch further up the page, scrolled away with it.
+                out(fake(
+                    GROUP,
+                    "Compact",
+                    [400, -300, 60, 34],
+                    vec![checkbox("Compact", [400, -300, 60, 34])],
+                )),
+                // Clipped to a line at the edge of the page: nothing of it shows.
+                out(fake(control::HYPERLINK, "Clipped", [120, 90, 80, 1], vec![])),
+            ],
+        );
+        let (e, budget, _) = read_fake(&fake(
+            control::WINDOW,
+            "Example - Browser",
+            [0, 0, 1280, 800],
+            vec![page],
+        ));
+        assert_eq!(
+            listed_rows(&e, [1280, 800]),
+            [
+                "document Example",
+                "menuitem Products",
+                "link Tables",
+                "checkbox Only new",
+                "checkbox Dark mode"
+            ]
+        );
+        assert_eq!(budget, Budget { kept: 8, seen: 12 });
+    }
+
+    #[test]
+    fn a_root_and_an_element_that_cannot_say_are_read_as_before() {
+        let buttons = vec![
+            Fake {
+                offscreen: None,
+                ..fake(control::BUTTON, "Cannot say", [10, 10, 80, 30], vec![])
+            },
+            fake(control::BUTTON, "Shown", [10, 50, 80, 30], vec![]),
+            out(fake(control::BUTTON, "Scrolled away", [10, -40, 80, 30], vec![])),
+        ];
+        // A root is kept whatever it says of itself.
+        let window = Fake {
+            offscreen: Some(true),
+            ..fake(control::WINDOW, "Window", [0, 0, 400, 300], buttons)
+        };
+        let (e, budget, _) = read_fake(&window);
+        assert_eq!(listed_rows(&e, [400, 300]), ["button Cannot say", "button Shown"]);
+        assert_eq!(budget, Budget { kept: 3, seen: 4 });
+        // With nothing in view under it, a root is kept alone: also a root
+        // with no box (it bounds nothing, so a line under it is what is dropped).
+        for (window, button) in [([0, 0, 400, 300], [10, -40, 80, 30]), ([0, 0, 0, 0], [10, 0, 80, 1])] {
+            let away = fake(control::BUTTON, "Scrolled away", button, vec![]);
+            let (e, budget, _) = read_fake(&out(fake(control::WINDOW, "Window", window, vec![away])));
+            assert!(e.children.is_empty());
+            assert_eq!(budget, Budget { kept: 1, seen: 2 });
+        }
+    }
+
+    #[test]
+    fn what_is_under_a_password_field_is_still_told_so() {
+        // `reads_value` never reads a value under a password element: also
+        // when that element is out of view and kept for what is under it.
+        let vault = Fake {
+            password: true,
+            offscreen: Some(true),
+            ..fake(
+                GROUP,
+                "Vault",
+                [0, 0, 0, 0],
+                vec![fake(
+                    control::EDIT,
+                    "Pin",
+                    [10, 10, 80, 30],
+                    vec![fake(control::TEXT, "Hint", [10, 10, 80, 30], vec![])],
+                )],
+            )
+        };
+        let window = fake(
+            control::WINDOW,
+            "Window",
+            [0, 0, 400, 300],
+            vec![vault, fake(control::EDIT, "Name", [10, 50, 80, 30], vec![])],
+        );
+        let (e, _, under) = read_fake(&window);
+        assert_eq!(under, ["Hint", "Pin"]);
+        assert_eq!(listed_rows(&e, [400, 300]), ["field Name"]);
+    }
+
+    #[test]
+    fn a_read_ends_at_what_it_keeps_or_looks_at() {
+        let buttons = |n: usize, y: i64| -> Vec<Fake> {
+            (0..n)
+                .map(|i| fake(control::BUTTON, &format!("Button {i}"), [0, y, 10, 10], vec![]))
+                .collect()
+        };
+        // All in view: MAX_NODES are kept, as before.
+        let wide = fake(control::WINDOW, "Wide", [0, 0, 10, 10], buttons(MAX_NODES + 500, 0));
+        let (e, budget, _) = read_fake(&wide);
+        assert_eq!(e.children.len(), MAX_NODES - 1);
+        assert_eq!(
+            budget,
+            Budget {
+                kept: MAX_NODES,
+                seen: MAX_NODES
+            }
+        );
+        // With one slot left, a pinned button and its hidden parent cannot
+        // both fit. The next visible sibling can still use that slot.
+        let mut children = buttons(MAX_NODES - 2, 0);
+        children.push(Fake {
+            offscreen: Some(true),
+            ..fake(GROUP, "Scrolled", [0, -100, 10, 10], buttons(1, 0))
+        });
+        children.push(fake(control::BUTTON, "Last", [0, 0, 10, 10], vec![]));
+        let (e, budget, _) = read_fake(&fake(control::WINDOW, "Full", [0, 0, 10, 10], children));
+        assert_eq!(budget.kept, MAX_NODES);
+        assert_eq!(e.children.last().unwrap().name, "Last");
+        // All out of view: the read ends at MAX_SEEN, before the button after them.
+        let mut children: Vec<Fake> = buttons(MAX_SEEN, -100).into_iter().map(out).collect();
+        children.push(fake(control::BUTTON, "Last", [0, 0, 10, 10], vec![]));
+        let (e, budget, _) = read_fake(&fake(control::WINDOW, "Long", [0, 0, 10, 10], children));
+        assert!(e.children.is_empty());
+        assert_eq!(
+            budget,
+            Budget {
+                kept: 1,
+                seen: MAX_SEEN
+            }
+        );
+        // Deeper than MAX_DEPTH: cut there, as before.
+        let mut deep = fake(GROUP, "Deepest", [0, 0, 10, 10], vec![]);
+        for _ in 0..MAX_DEPTH + 5 {
+            deep = fake(GROUP, "Group", [0, 0, 10, 10], vec![deep]);
+        }
+        assert_eq!(read_fake(&deep).1.kept, MAX_DEPTH + 1);
     }
 }

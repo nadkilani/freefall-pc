@@ -8,6 +8,17 @@
 
 use freefall_client_core::privacy::{TargetBinding, WindowInfo};
 
+/// Private mode keeps the display ids announced at startup. A new monitor
+/// cannot take over an old id, even if Windows puts it in the same slot.
+/// Full screen follows the current primary monitor (index zero).
+pub fn display_id(private_handles: Option<&[isize]>, index: usize, handle: isize) -> Option<u32> {
+    let index = match private_handles {
+        Some(initial) => initial.iter().position(|&h| h == handle)?,
+        None => index,
+    };
+    Some(index as u32 + 1)
+}
+
 /// Which monitor streams a re-enumerated layout invalidates (#748), pure:
 /// a stream (keyed by -(display index + 1)) survives only when its monitor
 /// still exists at the same index with the same handle and rect. Handles
@@ -62,6 +73,25 @@ pub const FRAME_HOST_CLASS: &str = "ApplicationFrameWindow";
 pub const CORE_WINDOW_CLASS: &str = "Windows.UI.Core.CoreWindow";
 /// The process that draws every Store app frame.
 pub const FRAME_HOST_IMAGE: &str = "ApplicationFrameHost.exe";
+/// The desktop shell's own surfaces: taskbars, and the desktop with its
+/// icons and wallpaper. explorer.exe draws them, often in the same process
+/// as File Explorer windows, and the taskbar is always on top. They are never
+/// an app's window, so `--private explorer` binds a File Explorer window and
+/// no Private frame or element table shows the desktop or the taskbar's list
+/// of other running apps.
+pub const SHELL_CLASSES: [&str; 5] = [
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "Progman",
+    "WorkerW",
+    "#32769",
+];
+
+/// The window class is one of the shell's desktop or taskbar windows
+/// (exact, case-sensitive: Windows reports these names as written).
+pub fn is_shell_window(class: &str) -> bool {
+    SHELL_CLASSES.contains(&class)
+}
 
 /// The image path names the Store frame host (any folder, any case).
 pub fn is_frame_host_image(image_path: &str) -> bool {
@@ -92,6 +122,17 @@ pub fn owner(w: &RawWindow) -> (u32, isize) {
     (w.pid, w.hwnd)
 }
 
+/// The owning app process of a window (top-level or child) whose own process
+/// is `pid` and whose top-level ancestor is `root`. A Store app's
+/// `ApplicationFrameWindow` and its frame-host children (such as
+/// `ApplicationFrameTitleBarWindow`) share `root.pid`
+/// (`ApplicationFrameHost.exe`) and are attributed to the hosted
+/// `CoreWindow`'s process through [`owner`]. Any other window (including a
+/// child from another process) keeps its own `pid`.
+pub fn window_owner_pid(pid: u32, root: &RawWindow) -> u32 {
+    if pid == root.pid { owner(root).0 } else { pid }
+}
+
 impl RawWindow {
     pub fn on_screen(&self) -> bool {
         self.visible
@@ -108,10 +149,11 @@ impl RawWindow {
 
 /// Visible windows (not cloaked, not minimized) with their owning app
 /// instance; windows whose process start time cannot be read are left out
-/// (they can never match a binding). Order kept: topmost first.
+/// (they can never match a binding), and so are the shell's surfaces
+/// ([`SHELL_CLASSES`]). Order kept: topmost first.
 pub fn window_infos(raws: &[RawWindow], start_time: &dyn Fn(u32) -> Option<u64>) -> Vec<(isize, WindowInfo)> {
     raws.iter()
-        .filter(|w| w.visible)
+        .filter(|w| w.visible && !is_shell_window(&w.class))
         .filter_map(|w| {
             let (pid, _) = owner(w);
             let start_time = start_time(pid)?;
@@ -138,55 +180,219 @@ pub fn paint_order(windows: &[(isize, WindowInfo)], binding: TargetBinding) -> V
         .collect()
 }
 
+/// The target's topmost on-screen window containing `(x, y)` (global
+/// physical pixels), ignoring other apps' windows in front of it.
+/// Background mouse and wheel messages go to this window even when another
+/// app covers it.
+pub fn window_at(windows: &[(isize, WindowInfo)], binding: TargetBinding, x: f64, y: f64) -> Option<isize> {
+    windows
+        .iter()
+        .find(|(_, w)| {
+            w.owner == binding
+                && w.on_screen
+                && x >= w.rect[0]
+                && x < w.rect[0] + w.rect[2]
+                && y >= w.rect[1]
+                && y < w.rect[1] + w.rect[3]
+        })
+        .map(|(h, _)| *h)
+}
+
 /// The first non-null window of `candidates` (focus, caret, active), else
 /// `fallback` (the target's topmost window). Background keys go there.
 pub fn first_window(candidates: &[isize], fallback: isize) -> isize {
     candidates.iter().copied().find(|h| *h != 0).unwrap_or(fallback)
 }
 
+/// Win32 edit-control style flags checked so background typing never targets
+/// a password field or read-only display box.
+pub const ES_PASSWORD: u32 = 0x0020;
+pub const ES_READONLY: u32 = 0x0800;
+
+/// Win32 class names of classic and DirectWrite text-editing controls
+/// (classic `Edit`, RichEdit, and Windows 11 Notepad's `RichEditD2DPT`).
+pub fn is_text_control_class(class: &str) -> bool {
+    let lower = class.to_ascii_lowercase();
+    lower == "edit" || lower.starts_with("richedit")
+}
+
+/// One descendant child window under the target's topmost window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChildWindow {
+    pub hwnd: isize,
+    pub class: String,
+    pub visible: bool,
+    pub enabled: bool,
+    pub has_area: bool,
+    pub password: bool,
+    pub read_only: bool,
+    /// True when this child is (or sits inside) the last clicked child window.
+    pub under_clicked: bool,
+}
+
+impl ChildWindow {
+    /// True when this child is a visible, enabled, non-password, writable
+    /// text control with non-zero bounds (excludes hidden tabs and secrets).
+    pub fn is_writable_text(&self) -> bool {
+        self.visible
+            && self.enabled
+            && self.has_area
+            && !self.password
+            && !self.read_only
+            && is_text_control_class(&self.class)
+    }
+}
+
+/// Target window chosen for background key/char messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyTarget {
+    /// `GUITHREADINFO` reported an active focus or caret control.
+    Focus(isize),
+    /// A prior click landed on (or inside a wrapper around) this writable text control.
+    ClickedText(isize),
+    /// The window has a single visible writable text control (e.g. Notepad).
+    UniqueText(isize),
+    /// A prior click hit this non-top-level child (e.g. a custom editor pane).
+    Clicked(isize),
+    /// Multiple writable text controls exist and none was focused or clicked.
+    AmbiguousText(isize),
+    /// No child editor found; fell back to `hwndActive` or `top`.
+    TopFallback(isize),
+}
+
+impl KeyTarget {
+    pub fn hwnd(self) -> isize {
+        match self {
+            KeyTarget::Focus(h)
+            | KeyTarget::ClickedText(h)
+            | KeyTarget::UniqueText(h)
+            | KeyTarget::Clicked(h)
+            | KeyTarget::AmbiguousText(h)
+            | KeyTarget::TopFallback(h) => h,
+        }
+    }
+}
+
+/// Choose the target window for background keyboard input.
+///
+/// When an app is in the background, `GetGUIThreadInfo` reports null
+/// `hwndFocus` and `hwndCaret`, and `hwndActive` is the outer frame window
+/// (`Notepad`, `FreefallFixture`, etc.) which discards `WM_CHAR`. Prefer a
+/// focused/caret control first, then a clicked text child, then a unique
+/// visible writable text child (`RichEditD2DPT`, `Edit`), never guessing
+/// blindly when multiple writable fields exist.
+pub fn background_key_target(
+    focus_candidates: &[isize],
+    last_clicked: Option<isize>,
+    children: &[ChildWindow],
+    active: isize,
+    top: isize,
+) -> KeyTarget {
+    if let Some(h) = focus_candidates.iter().copied().find(|h| *h != 0) {
+        return KeyTarget::Focus(h);
+    }
+    let writable: Vec<&ChildWindow> = children.iter().filter(|c| c.is_writable_text()).collect();
+    if let Some(clicked) = last_clicked {
+        if let Some(exact) = writable.iter().find(|c| c.hwnd == clicked) {
+            return KeyTarget::ClickedText(exact.hwnd);
+        }
+        let under: Vec<isize> = writable.iter().filter(|c| c.under_clicked).map(|c| c.hwnd).collect();
+        if under.len() == 1 {
+            return KeyTarget::ClickedText(under[0]);
+        }
+    }
+    if writable.len() == 1 {
+        return KeyTarget::UniqueText(writable[0].hwnd);
+    }
+    let fallback = if active != 0 { active } else { top };
+    if writable.len() > 1 {
+        return KeyTarget::AmbiguousText(fallback);
+    }
+    if let Some(clicked) = last_clicked
+        && clicked != 0
+        && clicked != top
+        && children
+            .iter()
+            .find(|c| c.hwnd == clicked)
+            .is_none_or(|c| c.visible && c.enabled && !c.password)
+    {
+        return KeyTarget::Clicked(clicked);
+    }
+    KeyTarget::TopFallback(fallback)
+}
+
 /// `--private NAME`: the executable's file stem, case-insensitive
 /// (`notepad`, `Notepad.exe` and a full path all match notepad.exe).
 pub fn exe_matches(image_path: &str, name: &str) -> bool {
-    let file = image_path.rsplit(['\\', '/']).next().unwrap_or(image_path);
-    let stem = file
-        .strip_suffix(".exe")
-        .or_else(|| file.strip_suffix(".EXE"))
-        .unwrap_or(file);
-    let want = name.rsplit(['\\', '/']).next().unwrap_or(name);
-    let want = want
-        .strip_suffix(".exe")
-        .or_else(|| want.strip_suffix(".EXE"))
-        .unwrap_or(want);
-    !want.is_empty() && stem.eq_ignore_ascii_case(want)
+    let want = app_name(name);
+    !want.is_empty() && app_name(image_path).eq_ignore_ascii_case(want)
 }
 
-/// Pick the app instance for `--private NAME`: the process of the topmost
-/// visible window whose executable matches. `image` answers the image path
-/// of a pid (QueryFullProcessImageNameW).
+/// The app's name from its image path or `--private` name: the file name
+/// without its folder and `.exe` suffix (`C:\Windows\notepad.exe` is
+/// `notepad`). The brain knows a `--private pid:N` app by this name.
+pub fn app_name(path: &str) -> &str {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    // Any case: an image may be named Foo.Exe, and the PC passes Foo.
+    match file
+        .len()
+        .checked_sub(4)
+        .and_then(|i| file.get(i..).map(|ext| (i, ext)))
+    {
+        Some((i, ext)) if ext.eq_ignore_ascii_case(".exe") => &file[..i],
+        _ => file,
+    }
+}
+
+/// The `--private` name the session uses for a bound target: a `pid:N`
+/// spec becomes the process's app name (session.create, element tables and
+/// `open` know the app by name, never by pid); a name stays as it is.
+pub fn session_app_name(spec: &str, image_path: Option<&str>) -> String {
+    match (spec.strip_prefix("pid:"), image_path) {
+        (Some(_), Some(path)) if !app_name(path).is_empty() => app_name(path).to_string(),
+        _ => spec.to_string(),
+    }
+}
+
+/// Pick the app instance for `--private`: `NAME` takes the process of the
+/// topmost visible window whose executable matches; `pid:N` names one
+/// process directly, for two instances of one app or an executable the name
+/// does not match (as on Linux). `image` answers the image path of a pid
+/// (QueryFullProcessImageNameW); the pid path asks it only to recognise
+/// Windows Terminal, which Private mode refuses by any name (public #919).
 pub fn find_target(
     windows: &[(isize, WindowInfo)],
-    name: &str,
+    spec: &str,
     image: &dyn Fn(u32) -> Option<String>,
 ) -> Result<TargetBinding, String> {
     // Windows Terminal holds many tabs, each running its own program, so
     // binding it could show or type into the wrong tab. Private mode refuses
     // it outright, whatever windows are on screen (public #919).
-    if exe_matches(name, TERMINAL) {
-        return Err(
-            "Private mode cannot share Windows Terminal: its tabs can hold other programs, so \
-             the agent could see or type into the wrong one. Start the shell in a console window \
-             of its own (for example conhost.exe powershell) and name the shell instead (--private \
-             powershell)"
-                .to_string(),
-        );
+    if exe_matches(spec, TERMINAL) {
+        return Err(terminal_refusal());
+    }
+    if let Some(pid) = spec.strip_prefix("pid:") {
+        let pid: u32 = pid.parse().map_err(|_| "pid:N needs a number")?;
+        let found = windows.iter().find(|(_, w)| w.on_screen && w.owner.pid == pid);
+        // The same refusal by pid: the reason is what the window holds, not
+        // what the process is called.
+        if found
+            .as_ref()
+            .is_some_and(|(_, w)| image(w.owner.pid).is_some_and(|p| exe_matches(&p, TERMINAL)))
+        {
+            return Err(terminal_refusal());
+        }
+        return found
+            .map(|(_, w)| w.owner)
+            .ok_or_else(|| format!("no visible window of process {pid}; start it first"));
     }
     windows
         .iter()
         .filter(|(_, w)| w.on_screen)
-        .find(|(_, w)| image(w.owner.pid).is_some_and(|p| exe_matches(&p, name)))
+        .find(|(_, w)| image(w.owner.pid).is_some_and(|p| exe_matches(&p, spec)))
         .map(|(_, w)| w.owner)
         .ok_or_else(|| {
-            let missing = format!("no visible window of an app named {name:?}; start it first");
+            let missing = format!("no visible window of an app named {spec:?}; start it first");
             // Windows Terminal draws cmd, PowerShell and every other console
             // program it hosts, so those have no window of their own and
             // `--private cmd` finds nothing (public #919). Binding Windows
@@ -196,8 +402,8 @@ pub fn find_target(
             let terminal = windows
                 .iter()
                 .any(|(_, w)| w.on_screen && image(w.owner.pid).is_some_and(|p| exe_matches(&p, TERMINAL)));
-            if terminal && !exe_matches(name, TERMINAL) {
-                let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
+            if terminal && !exe_matches(spec, TERMINAL) {
+                let stem = spec.rsplit(['\\', '/']).next().unwrap_or(spec);
                 format!(
                     "{missing}. If it runs in Windows Terminal, Private mode cannot share it: Windows \
                      Terminal shows it inside a window whose tabs can hold other programs. Start it in \
@@ -211,6 +417,17 @@ pub fn find_target(
 
 /// The executable that hosts console programs on Windows 11 (public #919).
 const TERMINAL: &str = "WindowsTerminal";
+
+/// Why Private mode never binds Windows Terminal, by name or by pid (public
+/// #919): its tabs can hold other programs, so the agent could see or type
+/// into the wrong one.
+fn terminal_refusal() -> String {
+    "Private mode cannot share Windows Terminal: its tabs can hold other programs, so \
+     the agent could see or type into the wrong one. Start the shell in a console window \
+     of its own (for example conhost.exe powershell) and name the shell instead (--private \
+     powershell)"
+        .to_string()
+}
 
 #[cfg(test)]
 mod tests {
@@ -298,6 +515,46 @@ mod tests {
     }
 
     #[test]
+    fn window_owner_pid_attributes_store_frames_and_host_children_only() {
+        let mut frame = raw(1, 500, [0, 0, 300, 400]);
+        frame.class = FRAME_HOST_CLASS.into();
+        frame.frame_host = true;
+        frame.hosted = vec![
+            ("ApplicationFrameTitleBarWindow".into(), 500, 11),
+            (CORE_WINDOW_CLASS.into(), 42, 12),
+        ];
+        // 1. Store app ApplicationFrameWindow itself -> 42.
+        assert_eq!(window_owner_pid(500, &frame), 42);
+        // 2. Store app frame-host child (ApplicationFrameTitleBarWindow) -> 42.
+        assert_eq!(window_owner_pid(500, &frame), 42);
+        // 3. Store app CoreWindow or child -> 42.
+        assert_eq!(window_owner_pid(42, &frame), 42);
+        // 4. Unrelated third-party process child inside Store frame -> 999.
+        assert_eq!(window_owner_pid(999, &frame), 999);
+
+        // 5. Another Store app's frame -> 43 (never 42).
+        let mut other_frame = frame.clone();
+        other_frame.hwnd = 2;
+        other_frame.hosted = vec![(CORE_WINDOW_CLASS.into(), 43, 13)];
+        assert_eq!(window_owner_pid(500, &other_frame), 43);
+
+        // 6. Suspended Store app frame (no CoreWindow child) -> 500.
+        let mut suspended = frame.clone();
+        suspended.hosted.truncate(1);
+        assert_eq!(window_owner_pid(500, &suspended), 500);
+
+        // 7. Imposter ApplicationFrameWindow (frame_host: false) -> 500.
+        let mut imposter = frame;
+        imposter.frame_host = false;
+        assert_eq!(window_owner_pid(500, &imposter), 500);
+
+        // 8. Ordinary window and out-of-process child.
+        let ordinary = raw(10, 10, [0, 0, 200, 200]);
+        assert_eq!(window_owner_pid(10, &ordinary), 10);
+        assert_eq!(window_owner_pid(11, &ordinary), 11);
+    }
+
+    #[test]
     fn names_the_frame_host_image_in_any_folder_and_case() {
         assert!(is_frame_host_image(r"C:\Windows\System32\ApplicationFrameHost.exe"));
         assert!(is_frame_host_image(r"C:\WINDOWS\system32\applicationframehost.EXE"));
@@ -371,11 +628,44 @@ mod tests {
     }
 
     #[test]
+    fn background_hit_test_finds_occluded_target_and_respects_target_z_order() {
+        let me = TargetBinding { pid: 10, start_time: 1 };
+        let other = TargetBinding { pid: 11, start_time: 1 };
+        let reused = TargetBinding { pid: 10, start_time: 2 };
+        let win = |owner, rect, on_screen| WindowInfo { owner, rect, on_screen };
+        // Topmost first: another app's window covers everything, then an
+        // off-screen window of the target, then two overlapping target windows.
+        let list = vec![
+            (99, win(other, [0.0, 0.0, 500.0, 500.0], true)),
+            (98, win(reused, [0.0, 0.0, 500.0, 500.0], true)),
+            (1, win(me, [10.0, 10.0, 200.0, 200.0], false)),
+            (2, win(me, [50.0, 50.0, 100.0, 100.0], true)),
+            (3, win(me, [10.0, 10.0, 200.0, 200.0], true)),
+        ];
+        // Covered by `other` and `reused`, still resolves the target's topmost window at the point.
+        assert_eq!(window_at(&list, me, 75.0, 75.0), Some(2));
+        // Outside window 2, inside window 3.
+        assert_eq!(window_at(&list, me, 20.0, 20.0), Some(3));
+        // Half-open bounds: top-left inclusive, bottom-right exclusive.
+        assert_eq!(window_at(&list, me, 10.0, 10.0), Some(3));
+        assert_eq!(window_at(&list, me, 210.0, 210.0), None);
+        // Outside all target windows and non-finite points return None.
+        assert_eq!(window_at(&list, me, 400.0, 400.0), None);
+        assert_eq!(window_at(&list, me, f64::NAN, 75.0), None);
+    }
+
+    #[test]
     fn finds_the_target_by_executable_name() {
         assert!(exe_matches(r"C:\Windows\System32\notepad.exe", "Notepad"));
         assert!(exe_matches(r"C:\x\freefall-fixture.exe", "freefall-fixture.exe"));
         assert!(!exe_matches(r"C:\x\notepad++.exe", "notepad"));
         assert!(!exe_matches(r"C:\x\a.exe", ""));
+        // The .exe suffix in any case, on either side.
+        assert!(exe_matches("notepad.exe", "C:/Windows/Notepad.Exe"));
+        assert!(exe_matches(r"C:\Apps\笔记.Pro.eXe", "笔记.pro"));
+        assert!(!exe_matches("editor.exe.bak", "editor"));
+        assert!(!exe_matches("editor.exe.exe", "editor"));
+        assert!(!exe_matches(".ExE", ""));
         let a = TargetBinding { pid: 1, start_time: 5 };
         let b = TargetBinding { pid: 2, start_time: 6 };
         let w = |owner, on_screen| WindowInfo {
@@ -392,6 +682,7 @@ mod tests {
             })
         };
         assert_eq!(find_target(&list, "notepad", &image).unwrap(), a);
+        assert_eq!(find_target(&list, "Notepad.ExE", &image).unwrap(), a);
         assert!(
             find_target(&list, "word", &image)
                 .unwrap_err()
@@ -480,14 +771,243 @@ mod tests {
         assert_eq!(find_target(&list, "powershell", &image).unwrap(), shell);
         assert_eq!(find_target(&list, "PowerShell.exe", &image).unwrap(), shell);
     }
+
+    #[test]
+    fn background_key_target_selects_writable_child_and_skips_passwords() {
+        let child = |hwnd, class: &str| ChildWindow {
+            hwnd,
+            class: class.into(),
+            visible: true,
+            enabled: true,
+            has_area: true,
+            password: false,
+            read_only: false,
+            under_clicked: false,
+        };
+        // Foreground focus or caret wins first.
+        assert_eq!(
+            background_key_target(&[7, 0], Some(9), &[child(10, "RichEditD2DPT")], 1, 1),
+            KeyTarget::Focus(7)
+        );
+        assert_eq!(
+            background_key_target(&[0, 8], None, &[child(10, "RichEditD2DPT")], 1, 1),
+            KeyTarget::Focus(8)
+        );
+
+        // Windows 11 Notepad in background: inactive tab is hidden, active tab
+        // RichEditD2DPT is unique visible writable text child (never outer frame 1).
+        let mut hidden_tab = child(11, "RichEditD2DPT");
+        hidden_tab.visible = false;
+        let notepad_children = vec![
+            child(10, "NotepadTextBox"),
+            child(12, "RichEditD2DPT"),
+            hidden_tab,
+            child(13, "Windows.UI.Composition.DesktopWindowContentBridge"),
+        ];
+        assert_eq!(
+            background_key_target(&[0, 0], None, &notepad_children, 1, 1),
+            KeyTarget::UniqueText(12)
+        );
+
+        // Clicking the NotepadTextBox wrapper still selects its RichEditD2DPT child.
+        let mut clicked_wrapper = notepad_children.clone();
+        clicked_wrapper[1].under_clicked = true;
+        assert_eq!(
+            background_key_target(&[0, 0], Some(10), &clicked_wrapper, 1, 1),
+            KeyTarget::ClickedText(12)
+        );
+
+        // Password and read-only edits are never auto-selected; FreefallFixture's
+        // single plain EDIT is chosen over its ES_PASSWORD field.
+        let mut pw = child(21, "EDIT");
+        pw.password = true;
+        let mut ro = child(22, "Edit");
+        ro.read_only = true;
+        let fixture_children = vec![child(20, "EDIT"), pw, ro, child(23, "BUTTON")];
+        assert_eq!(
+            background_key_target(&[0, 0], None, &fixture_children, 1, 1),
+            KeyTarget::UniqueText(20)
+        );
+
+        // Multiple writable fields without focus or click report AmbiguousText;
+        // clicking one selects it cleanly.
+        let two_fields = vec![child(30, "EDIT"), child(31, "EDIT")];
+        assert_eq!(
+            background_key_target(&[0, 0], None, &two_fields, 1, 1),
+            KeyTarget::AmbiguousText(1)
+        );
+        assert_eq!(
+            background_key_target(&[0, 0], Some(31), &two_fields, 1, 1),
+            KeyTarget::ClickedText(31)
+        );
+
+        // Custom pane with no Win32 Edit children uses last_clicked if non-top.
+        let custom = vec![child(40, "CustomEditorPane")];
+        assert_eq!(
+            background_key_target(&[0, 0], Some(40), &custom, 1, 1),
+            KeyTarget::Clicked(40)
+        );
+        assert_eq!(
+            background_key_target(&[0, 0], None, &custom, 99, 1),
+            KeyTarget::TopFallback(99)
+        );
+    }
+
+    #[test]
+    fn desktop_taskbar_and_desktop_window_classes_are_the_shell() {
+        for class in [
+            "Progman",
+            "WorkerW",
+            "Shell_TrayWnd",
+            "Shell_SecondaryTrayWnd",
+            "#32769",
+        ] {
+            assert!(is_shell_window(class), "{class}");
+        }
+        for class in [
+            "CabinetWClass",
+            "ExploreWClass",
+            "Notepad",
+            "Chrome_WidgetWin_1",
+            "progman",
+            "",
+        ] {
+            assert!(!is_shell_window(class), "{class}");
+        }
+    }
+
+    #[test]
+    fn the_taskbar_and_desktop_never_belong_to_an_app() {
+        // Seen on Windows 11: the shell (pid 10) draws the always-on-top
+        // taskbar and the desktop; File Explorer (pid 20) is below the taskbar.
+        let shell = |class: &str, bounds| RawWindow {
+            class: class.into(),
+            ..raw(1, 10, bounds)
+        };
+        let explorer = RawWindow {
+            class: "CabinetWClass".into(),
+            ..raw(2, 20, [673, 0, 1798, 634])
+        };
+        let mut raws = vec![
+            shell("Shell_TrayWnd", [0, 0, 48, 1080]),
+            explorer,
+            shell("Shell_SecondaryTrayWnd", [1920, 1040, 3840, 1080]),
+            shell("WorkerW", [0, 0, 1920, 1080]),
+            shell("Progman", [0, 0, 1920, 1080]),
+        ];
+        for (i, w) in raws.iter_mut().enumerate() {
+            w.hwnd = i as isize + 1;
+        }
+        let list = window_infos(&raws, &|pid| Some(pid as u64));
+        assert_eq!(list.iter().map(|(h, _)| *h).collect::<Vec<_>>(), [2], "{list:?}");
+        let image = |_| Some(r"C:\Windows\explorer.exe".to_string());
+        let target = find_target(&list, "explorer", &image).unwrap();
+        assert_eq!(target.pid, 20, "the File Explorer window, not the taskbar");
+        // Even when File Explorer runs in the shell's own process, only its
+        // own window is captured and read.
+        let same = window_infos(
+            &raws
+                .iter()
+                .map(|w| RawWindow { pid: 10, ..w.clone() })
+                .collect::<Vec<_>>(),
+            &|pid| Some(pid as u64),
+        );
+        let shell_binding = TargetBinding {
+            pid: 10,
+            start_time: 10,
+        };
+        assert_eq!(paint_order(&same, shell_binding), [(2, [673.0, 0.0, 1125.0, 634.0])]);
+    }
+
+    #[test]
+    fn a_pid_target_is_named_by_its_app_for_the_session() {
+        assert_eq!(app_name(r"C:\Windows\System32\notepad.exe"), "notepad");
+        assert_eq!(app_name("Notepad"), "Notepad");
+        assert_eq!(session_app_name("pid:42", Some(r"C:\a\Same.exe")), "Same");
+        assert_eq!(
+            session_app_name("pid:42", None),
+            "pid:42",
+            "no image: the spec, never empty"
+        );
+        assert_eq!(session_app_name("notepad", Some(r"C:\a\other.exe")), "notepad");
+    }
+
+    #[test]
+    fn finds_one_process_by_pid_when_a_name_cannot_pick_it() {
+        let first = TargetBinding { pid: 1, start_time: 5 };
+        let second = TargetBinding { pid: 2, start_time: 6 };
+        let w = |owner, on_screen| WindowInfo {
+            owner,
+            rect: [0.0, 0.0, 1.0, 1.0],
+            on_screen,
+        };
+        // Two instances of one app: one executable, two processes, in
+        // z-order (topmost first), plus an off-screen window of the first.
+        let list = vec![(1, w(first, true)), (2, w(second, true)), (3, w(first, false))];
+        let image = |_pid: u32| Some(r"C:\a\same.exe".to_string());
+        // The name can only take the topmost instance; pid:N takes that process.
+        assert_eq!(find_target(&list, "same", &image).unwrap(), first);
+        assert_eq!(find_target(&list, "pid:2", &image).unwrap(), second);
+        assert_eq!(find_target(&list, "pid:1", &image).unwrap(), first);
+        // The pid's window must be on screen, like the name path's.
+        let hidden = TargetBinding { pid: 3, start_time: 7 };
+        let only_hidden = vec![(1, w(hidden, false))];
+        assert_eq!(
+            find_target(&only_hidden, "pid:3", &image).unwrap_err(),
+            "no visible window of process 3; start it first"
+        );
+        assert!(find_target(&list, "pid:99", &image).is_err());
+        // `pid:` needs a number; anything else is still a name.
+        assert_eq!(find_target(&list, "pid:x", &image).unwrap_err(), "pid:N needs a number");
+        assert!(find_target(&list, "pid:", &image).is_err());
+        // Windows Terminal is refused by pid too: the reason is what its
+        // window holds, not what the process is called (public #919).
+        let terminal_image = |pid: u32| {
+            Some(if pid == 2 {
+                r"C:\Program Files\WindowsApps\Terminal\WindowsTerminal.exe".to_string()
+            } else {
+                r"C:\a\same.exe".to_string()
+            })
+        };
+        let e = find_target(&list, "pid:2", &terminal_image).unwrap_err();
+        assert!(e.contains("cannot share Windows Terminal"), "{e}");
+        assert_eq!(find_target(&list, "pid:1", &terminal_image).unwrap(), first);
+    }
 }
 
 #[cfg(test)]
 mod layout_tests {
-    use super::stale_monitor_keys;
+    use super::{display_id, stale_monitor_keys};
 
     fn m(handle: isize, rect: [i32; 4]) -> (isize, [i32; 4]) {
         (handle, rect)
+    }
+
+    #[test]
+    fn private_display_tracks_the_original_monitor_after_an_insertion() {
+        let initial = [10, 20];
+        let live = [
+            m(10, [0, 0, 100, 100]),
+            m(30, [-100, 0, 0, 100]),
+            m(20, [100, 20, 300, 120]),
+        ];
+        let (_, bounds) = live
+            .iter()
+            .enumerate()
+            .find_map(|(i, m)| (display_id(Some(&initial), i, m.0) == Some(2)).then_some(m))
+            .unwrap();
+        assert_eq!(*bounds, [100, 20, 300, 120]);
+    }
+
+    #[test]
+    fn a_replacement_monitor_cannot_take_over_a_private_display_id() {
+        assert_eq!(display_id(Some(&[10, 20]), 1, 30), None);
+    }
+
+    #[test]
+    fn only_full_screen_follows_a_new_primary_monitor() {
+        assert_eq!(display_id(None, 0, 20), Some(1));
+        assert_eq!(display_id(Some(&[10, 20]), 0, 20), Some(2));
     }
 
     #[test]
