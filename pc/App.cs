@@ -199,7 +199,7 @@ partial class Desktop {
         Ui.AsGlyph(Ui.Role(Refresh,Ui.RolePlain),"Refresh open apps");
         Provider.ToolTip="Change the model in Settings";
         ModeMenu.ToolTip="Choose how Jump Master helps";
-        AppMenu.ToolTip="Choose the app to share";
+        AppMenu.ToolTip="Choose the app to share or press Ctrl + K to find one";
         Go.ToolTip="Ctrl + Enter";
     }
     // Live: the status line, its dot and the Stop button take the signal colour. Nothing else does.
@@ -273,6 +273,12 @@ partial class Desktop {
         Scope.Items.Add(Demo?"Simulated screen":cfg.Vendor==7?"Choose one app":"Whole desktop"); Scope.SelectedIndex=0;
         if(Demo)return;
         AddScreens();
+        foreach(var entry in RunningApps()){
+            Scope.Items.Add(entry.Item1);identities.Add(entry.Item2);
+        }
+    }
+    List<Tuple<string,string>> RunningApps(){
+        var apps=new List<Tuple<string,string>>();
         int selfId=Process.GetCurrentProcess().Id;
         foreach(var p in Process.GetProcesses()){
             using(p)try{
@@ -283,9 +289,10 @@ partial class Desktop {
                     // The frame of every Store app (Calculator, Settings): the client never shares it.
                     p.ProcessName.Equals("ApplicationFrameHost",StringComparison.OrdinalIgnoreCase)) continue;
                 string id=p.Id+"-"+p.StartTime.ToFileTimeUtc();
-                Scope.Items.Add(p.ProcessName+"   ·   "+p.Id+AppTags(p)); identities.Add(id);
+                apps.Add(Tuple.Create(p.ProcessName+"   ·   "+p.Id+AppTags(p),id));
             } catch { }
         }
+        return apps;
     }
     string Friendly(string message){
         if(!message.StartsWith("instant: "))return message;

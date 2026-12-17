@@ -102,6 +102,7 @@ partial class Desktop {
         facts.Children.Add(Sep());facts.Children.Add(actionMode);facts.Children.Add(Sep());facts.Children.Add(target);
         foreach(var b in new[]{actionMode,target})b.FontSize=Theme.SizeSmall;
         hideBar.ToolTip=summon==""?"Hide the companion":"Hide the companion ("+summon+" opens it again)";
+        bubble.PreviewKeyDown+=FindAppKey;
         bubble.PreviewKeyDown+=async(s,e)=>{
             if(e.Key==Key.D && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;if(!e.IsRepeat)ToggleTalk();}
             if(e.Key==Key.Enter && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}
@@ -134,11 +135,14 @@ partial class Desktop {
     }
     void ChooseTarget(UIElement at){
         if(Demo){Restore();Edit();return;}
+        var menu=new ContextMenu{MaxHeight=410};
+        var find=new MenuItem{Header="Find an app",InputGestureText="Ctrl + K",IsEnabled=CanFindApp()};
+        find.Click+=delegate{FindApp();};
+        menu.Items.Add(find);menu.Items.Add(new Separator());
         string identity=Scope.SelectedIndex>0?identities[Scope.SelectedIndex]:"";
         Apps();
         Scope.SelectedIndex=identities.IndexOf(identity);
         UpdateFloat();
-        var menu=new ContextMenu{MaxHeight=410};
         foreach(int i in Enumerable.Range(0,identities.Count)){
             var item=new MenuItem{Header=Scope.Items[i].ToString().Replace("   ·   "," · "),IsChecked=i==Scope.SelectedIndex};
             item.Click+=delegate{Scope.SelectedIndex=i;UpdateFloat();};menu.Items.Add(item);
