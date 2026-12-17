@@ -16,7 +16,9 @@ using Forms = System.Windows.Forms;
 // The companion docks at the top-left, top-centre or top-right of any
 // display: drag it there. Until it is dragged, it docks on the display of
 // the shared app. It moves to the primary display when its display is
-// unplugged, and docks again when the layout or scaling changes.
+// unplugged, and docks again when the layout or scaling changes. During
+// Live and Drive it sits in the bottom-right corner of that display, above
+// the taskbar (DisplayLayout.Corner), out of the way of the app being used.
 partial class Desktop {
     string dockScreen;   // the display the companion was dragged to, by device name; null: follow the app
 
@@ -67,7 +69,8 @@ partial class Desktop {
         var screens=Forms.Screen.AllScreens;
         int i=DisplayLayout.DockScreen(screens.Select(s=>s.DeviceName).ToArray(),dockScreen,TargetScreen(screens),Primary(screens));
         var work=DisplayLayout.ToDip(Areas(screens,true)[i],SystemScale());
-        var at=DisplayLayout.Dock(work,width,Math.Max(1,height),dock);
+        // While Live or Drive acts: the bottom-right corner, clear of title bars and tab strips (features/Live.cs).
+        var at=barAside?DisplayLayout.Corner(work,width,Math.Max(1,height)):DisplayLayout.Dock(work,width,Math.Max(1,height),dock);
         if(at==null){var area=SystemParameters.WorkArea;return new Point(area.Left+(area.Width-width)*dock/2,area.Top+DisplayLayout.DockGap);}
         return new Point(at.X,at.Y);
     }
