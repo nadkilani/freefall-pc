@@ -556,22 +556,12 @@ fn background_double_click_reaches_the_window_as_a_double_click() {
     }
     use freefall_client_core::lines::Button;
     use freefall_client_core::plan::PlannedEvent;
-    use windows::Win32::Foundation::RECT;
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowRect};
-    use windows::core::w;
 
     win::init().unwrap();
     let fx = fixture();
     let target = target_of(&fx);
     let mut b = win::backends(Some(target), true).unwrap();
-    // A point on the fixture's own background, right of the Name field.
-    let mut r = RECT::default();
-    // SAFETY: plain lookups of the fixture's window; the rect is an out value.
-    unsafe {
-        let top = FindWindowW(w!("FreefallFixture"), None).expect("the fixture window");
-        GetWindowRect(top, &mut r).unwrap();
-    }
-    let (x, y) = ((r.right - 12) as f64, (r.top + 20) as f64);
+    let (x, y) = fixture_background_point();
     let double = [
         PlannedEvent::MouseMove { x, y },
         PlannedEvent::MouseDown { button: Button::Left },
@@ -583,17 +573,68 @@ fn background_double_click_reaches_the_window_as_a_double_click() {
         b.input.post(&double, Mode::Background, Some(target)).unwrap(),
         "pid-events"
     );
-    let seen = fx
-        .out
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the fixture saw no double click");
-    assert_eq!(seen, "double-click");
+    assert_eq!(drain(&fx, 4), ["left-down", "left-up", "double-click", "left-up"]);
     // Two separate clicks are two single clicks.
     let single = &double[..3];
     b.input.post(single, Mode::Background, Some(target)).unwrap();
     b.input.post(single, Mode::Background, Some(target)).unwrap();
-    assert!(
-        fx.out.recv_timeout(Duration::from_millis(500)).is_err(),
+    assert_eq!(
+        drain(&fx, 4),
+        ["left-down", "left-up", "left-down", "left-up"],
         "separate clicks are not a double click"
     );
+}
+
+/// `n` lines from the fixture, waiting up to five seconds for each.
+fn drain(fx: &Fixture, n: usize) -> Vec<String> {
+    (0..n)
+        .map_while(|_| fx.out.recv_timeout(Duration::from_secs(5)).ok())
+        .collect()
+}
+
+/// A point on the fixture's own background (right of the Name field), in
+/// physical pixels.
+fn fixture_background_point() -> (f64, f64) {
+    use windows::Win32::Foundation::RECT;
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowRect};
+    use windows::core::w;
+    let mut r = RECT::default();
+    // SAFETY: plain lookups of the fixture's window; the rect is an out value.
+    unsafe {
+        let top = FindWindowW(w!("FreefallFixture"), None).expect("the fixture window");
+        GetWindowRect(top, &mut r).unwrap();
+    }
+    ((r.right - 12) as f64, (r.top + 20) as f64)
+}
+
+/// A button Background posted down and never posted up (a plan cut short)
+/// is let go of by release_all, as Esc twice, takeover and `release all`
+/// do: the up goes to the same window.
+#[test]
+fn background_holds_are_released_by_release_all() {
+    if !enabled() {
+        return;
+    }
+    use freefall_client_core::lines::Button;
+    use freefall_client_core::plan::PlannedEvent;
+
+    win::init().unwrap();
+    let fx = fixture();
+    let target = target_of(&fx);
+    let mut b = win::backends(Some(target), true).unwrap();
+    let (x, y) = fixture_background_point();
+    let down = [
+        PlannedEvent::MouseMove { x, y },
+        PlannedEvent::MouseDown { button: Button::Left },
+    ];
+    assert_eq!(
+        b.input.post(&down, Mode::Background, Some(target)).unwrap(),
+        "pid-events"
+    );
+    assert_eq!(drain(&fx, 1), ["left-down"]);
+    assert_eq!(b.input.held(), ["mouse"]);
+    assert_eq!(b.input.release_all().unwrap(), ["mouse"]);
+    assert!(b.input.held().is_empty());
+    assert_eq!(drain(&fx, 1), ["left-up"], "the up went to the same window");
+    assert!(b.input.release_all().unwrap().is_empty(), "released once");
 }
