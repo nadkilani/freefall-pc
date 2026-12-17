@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using System.Threading;
 
@@ -33,7 +34,33 @@ sealed class SourceLine {
     public string File,Text;
     public int Line,Score;
     public string Label;
+    string identity;
+    byte[] digest;
     public string Caption {get{return Label+"  ·  "+Line;}}
+    static byte[] Hash(byte[] bytes){
+        using(var sha=SHA256.Create())return sha.ComputeHash(bytes);
+    }
+    byte[] CheckedBytes(){
+        string id;
+        var data=LocalText.Read(File,out id);
+        if(id!=identity || !Hash(data).SequenceEqual(digest))throw new IOException();
+        return data;
+    }
+    public string Context(){
+        var lines=LocalText.Decode(CheckedBytes()).Replace("\r\n","\n").Replace('\r','\n').Split('\n');
+        int first=Math.Max(1,Line-2),last=Math.Min(lines.Length,Line+2);
+        return String.Join("\r\n",Enumerable.Range(first,last-first+1)
+            .Select(i=>(i==Line?"> ":"  ")+i+"   "+lines[i-1]));
+    }
+    public static string Draft(SourceLine[] selected,CancellationToken stop){
+        foreach(var group in selected.GroupBy(h=>h.File,StringComparer.OrdinalIgnoreCase)){
+            stop.ThrowIfCancellationRequested();
+            var first=group.First();
+            first.CheckedBytes();
+            if(group.Any(h=>h.identity!=first.identity || !h.digest.SequenceEqual(first.digest)))throw new IOException();
+        }
+        return String.Join("\r\n\r\n",selected.Select(h=>h.Caption+"\r\n"+h.Text));
+    }
     static readonly Regex FollowUp=new Regex(@"\b(pending|owner|due|blocked|action|meeting|deadline|follow up|todo|waiting|will)\b|\[ \]|\?",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     public static SourceLine[] Search(IEnumerable<string> paths,string words,bool agenda,out int missed,
@@ -45,9 +72,17 @@ sealed class SourceLine {
         var selected=paths.Distinct(StringComparer.OrdinalIgnoreCase).Take(30).ToArray();
         foreach(string path in selected){
             stop.ThrowIfCancellationRequested();
-            string content;
-            try{using(var input=LocalText.Open(path,false))content=LocalText.Decode(LocalText.Bytes(input));}
+            string content,id;
+            byte[] bytes;
+            try{
+                using(var input=LocalText.Open(path,false)){
+                    id=LocalText.Identity(input,path);
+                    bytes=LocalText.Bytes(input);
+                }
+                content=LocalText.Decode(bytes);
+            }
             catch(Exception){missed++;continue;}
+            byte[] hash=null;
             var label=Path.GetFileName(path);
             var inName=terms.Select(t=>label.IndexOf(t,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
             int number=0,occurrences=0;
@@ -77,7 +112,9 @@ sealed class SourceLine {
                     if(score<0 || (agenda && !FollowUp.IsMatch(line)))continue;
                     var bucket=buckets[score] ?? (buckets[score]=new List<SourceLine>());
                     if(bucket.Count==limit)continue;
-                    bucket.Add(new SourceLine{File=path,Label=label,Line=lineNumber,Text=line,Score=score});
+                    if(hash==null)hash=Hash(bytes);
+                    bucket.Add(new SourceLine{File=path,Label=label,Line=lineNumber,Text=line,Score=score,
+                        identity=id,digest=hash});
                     if(score==terms.Length && bucket.Count==limit)break;
                 }
             }

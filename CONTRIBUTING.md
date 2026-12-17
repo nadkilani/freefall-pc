@@ -10,17 +10,33 @@ uv pip install --python .venv/bin/python -e ".[dev]"
 .venv/bin/python -m pytest
 ```
 
-### Windows development
+### Jump Master (Windows desktop app in `pc/`)
 
-From the checkout in PowerShell:
+Jump Master is the Windows 11 x64 WPF app under `pc/`, backed by the Python worker (`pc/freefall_pc/`) and the native Rust client (`clients/windows/`).
 
-```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
-.\.venv\Scripts\python.exe -m pytest
+You can verify changes to `pc/` on **Linux or macOS** without a Windows machine:
+
+```bash
+pc/check.sh          # XAML parse, Bind.cs generation, C# 5 compile check, all pc/ pytest suites
+pc/check.sh --rust   # also Rust client/core tests and Windows-target clippy (-D warnings)
+pc/check.sh --all    # also the full Python test suite
 ```
 
-Keep Win32 calls behind platform checks. Test event encoding with a fake dispatcher, use synthetic frames, and bind local test servers to loopback only. The Swift app builds on macOS only.
+On **Windows**, run the full build, packaging, and Win32 fixture verification in PowerShell 7:
+
+```powershell
+./pc/engine.ps1
+./pc/ui.ps1
+./pc/package.ps1
+./pc/verify.ps1 -Fixture
+```
+
+Key rules for `pc/` contributions (details in [pc/ARCHITECTURE.md](pc/ARCHITECTURE.md) and [pc/DESIGN.md](pc/DESIGN.md)):
+
+- **C# 5 only.** `pc/ui.ps1` compiles with `.NET Framework 4.8` `csc.exe`. Avoid C# 6+ syntax (`$"..."`, `?.`, `nameof`, `out var`, expression-bodied members, auto-property initializers, pattern matching). `pc/check.sh` enforces this on Linux.
+- **Tokens and wording.** Never hardcode colours, fonts, sizes, spacing, or radii outside `pc/Theme.cs` and `pc/Ui.cs` (`pc/tests/test_tokens.py`). Follow sentence case and plain wording (`pc/tests/test_words.py`).
+- **Keep merges clean.** Put new features in new files under `pc/features/` and `pc/freefall_pc/features/` using the existing extension points instead of editing `App.cs`, `Companion.cs`, `Main.xaml`, or `worker.py`.
+- **Keep Win32 calls behind platform checks.** Test event encoding with fake dispatchers, use synthetic frames, and bind local test servers to `127.0.0.1` only. The Swift app builds on macOS only.
 
 ## The merge gate: `make ci`
 

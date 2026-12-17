@@ -45,7 +45,7 @@ partial class Desktop {
                 if(hint!=null)update(hint.Start+hint.Length);
             }));
             clock.Tick+=delegate{clock.Stop();if(enabled.IsChecked==true)update(0);};
-            enabled.Checked+=delegate{reset();Tell("Checking this draft locally for repeats, missing values, sums and dates.");};
+            enabled.Checked+=delegate{reset();Tell("Checking this draft locally for repeats, missing values, sums, table totals and dates.");};
             enabled.Unchecked+=delegate{reset();Tell("Draft checks are off.");};
             editor.TextChanged+=delegate{reset();};
             Closed+=delegate{clock.Stop();};

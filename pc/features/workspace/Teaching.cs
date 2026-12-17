@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -13,7 +14,7 @@ partial class Desktop {
             var view=Sheet("Teach an edit");
             var pane=new DockPanel{Margin=Theme.WindowPad};view.Content=pane;
             DockTop(pane,Ui.Text("Teach an edit",Theme.SayLarge,Token.Ink));
-            DockTop(pane,Ui.FactLine("Edit a copy of your note, then capture each change. Use {{input}} for a value to fill in later."));
+            DockTop(pane,Ui.FactLine("Edit a copy, then capture each change. Use {{input}} or named fields like {{input:client}} and {{input:date}}."));
             var name=Ui.TextField("Recipe name",60);DockTop(pane,Ui.Field("Recipe name",name));
             var sample=Ui.TextArea("Example text",32000);sample.Height=Double.NaN;
             string initial=editor.Text,previous=initial;sample.Text=initial;
@@ -26,7 +27,10 @@ partial class Desktop {
                 try{
                     if(lesson.Steps.Count==12)throw new ArgumentException("This recipe has reached twelve steps.");
                     var step=Notebook.Step.Learn(previous,sample.Text);
-                    lesson.Steps.Add(step);previous=sample.Text;
+                    lesson.Steps.Add(step);
+                    try{lesson.Fields();}
+                    catch(ArgumentException){lesson.Steps.RemoveAt(lesson.Steps.Count-1);throw;}
+                    previous=sample.Text;
                     rules.Text=lesson.Describe();rules.ScrollToEnd();
                     info.Text="Check the captured text before saving. Make another edit to add a step.";
                 }catch(ArgumentException ex){info.Text=ex.Message;}
@@ -39,7 +43,8 @@ partial class Desktop {
                 try{
                     if(sample.Text!=previous){info.Text="Capture the last edit first.";return;}
                     lesson.Name=name.Text.Trim();
-                    if(lesson.Rehearse(initial,"{{input}}")!=sample.Text){info.Text="The example did not replay. Try again.";return;}
+                    var example=lesson.Fields().ToDictionary(key=>key,key=>key);
+                    if(lesson.RehearseFields(initial,example)!=sample.Text){info.Text="The example did not replay. Try again.";return;}
                     book.RememberLesson(lesson);view.DialogResult=true;
                 }catch(ArgumentException ex){info.Text=ex.Message;}
                 catch(Exception){info.Text="Could not save the recipe. Check storage.";}
@@ -63,19 +68,35 @@ partial class Desktop {
             }
             var names=Ui.Choice("Choose a recipe",recipes.Select(r=>r.Name));
             DockTop(pane,Ui.Text("Recipes",Theme.SayLarge,Token.Ink));DockTop(pane,names);
-            var value=Ui.TextField("Replacement value",500);
-            DockTop(pane,Ui.Field("Value for {{input}}",value));
+            var fields=new StackPanel();
+            var inputs=new Dictionary<string,TextBox>();
+            var fieldArea=ScrollArea(fields);fieldArea.MaxHeight=2*Theme.AreaHeight;
+            DockTop(pane,fieldArea);
             var steps=ReadBox("Steps","");
-            names.SelectionChanged+=delegate{if(names.SelectedIndex>=0)steps.Text=recipes[names.SelectedIndex].Describe();};
-            names.SelectedIndex=0;
             var info=Ui.Note("Preview all changes before applying them to this draft.");
+            names.SelectionChanged+=delegate{
+                inputs.Clear();fields.Children.Clear();fieldArea.ScrollToTop();
+                if(names.SelectedIndex<0)return;
+                var recipe=recipes[names.SelectedIndex];
+                steps.Text=recipe.Describe();
+                info.Text="Preview all changes before applying them to this draft.";
+                try{
+                    foreach(string key in recipe.Fields()){
+                        string label="Value for "+key;
+                        var box=Ui.TextField(label,500);
+                        inputs.Add(key,box);
+                        fields.Children.Add(Ui.Field(label,box));
+                    }
+                }catch(ArgumentException ex){info.Text=ex.Message;}
+            };
+            names.SelectedIndex=0;
             var bottom=new StackPanel();DockPanel.SetDock(bottom,Dock.Bottom);pane.Children.Add(bottom);
             var buttons=new WrapPanel{Margin=Theme.Above};bottom.Children.Add(buttons);bottom.Children.Add(info);
             buttons.Children.Add(Ui.Primary("Rehearse","Rehearse",delegate{
                 var recipe=recipes[names.SelectedIndex];
                 string before=editor.Text;
                 try{
-                    var after=recipe.Rehearse(before,value.Text);
+                    var after=recipe.RehearseFields(before,inputs.ToDictionary(pair=>pair.Key,pair=>pair.Value.Text));
                     if(after==before){info.Text="This recipe makes no changes.";return;}
                     if(Compare("Review recipe",title.Text,before,title.Text,after,"Apply to draft",view) && editor.Text==before){
                         view.Close();

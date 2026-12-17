@@ -4,6 +4,25 @@ This guide describes Jump Master 0.5.2, an unsigned pre-release for Windows 11 x
 
 Jump Master (formerly Freefall PC) is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
+## Quick navigation
+
+- **Getting started:** [First run](#first-run) · [Models and services](#models-and-services) · [Live voice](#live-voice) · [The floating companion](#the-floating-companion) · [Keyboard shortcuts](#keyboard-shortcuts)
+- **Safety and control:** [Drive](#drive) · [Hidden apps and password fields](#hidden-apps-and-password-fields) · [Usage and the usage limit](#usage-and-the-usage-limit) · [Time limit](#time-limit) · [Full access](#full-access)
+- **Workflows:** [Local commands](#local-commands) · [Routines](#routines) · [Carry items to another app](#carry-items-to-another-app) · [Local MCP client](#local-mcp-client) · [Jump Master workspace preview](#jump-master-workspace-preview)
+- **Help and building:** [Troubleshooting](#troubleshooting) · [Limits](#limits) · [Developer rebuild](#developer-rebuild)
+
+## Keyboard shortcuts
+
+| Shortcut | Where | What it does |
+| --- | --- | --- |
+| **Esc twice** (within 1 s) | While a task or Live runs | Stops the task or ends the Live session. It may not work over an administrator window |
+| **Ctrl + Space** | Anywhere while Jump Master runs | Opens the companion. Settings can change the shortcut |
+| **Ctrl + K** | Main window or companion | Jump to an open app by process name or ID without losing your draft |
+| **Ctrl + L** | Empty task box, Local commands | Lists the controls of the chosen app |
+| **Ctrl + 1** to **Ctrl + 5** | Empty task box, Local commands results | Points at a numbered control in Guide |
+| **Enter** | Task field | Sends the task. The sharing notice comes first when it is needed |
+| **Esc** (once) | Companion | Leaves a typed draft in place instead of dismissing it |
+
 ## Upgrading from Freefall PC
 
 Close the old app before installing Jump Master. The per-user MSI replaces the previous installation: it moves from `%LOCALAPPDATA%\Freefall PC` to `%LOCALAPPDATA%\Jump Master`, and the Start menu entry is now Jump Master. Saved settings and keys stay where they were, in `%LOCALAPPDATA%\FreefallPC`, which keeps its old name on purpose. The old sign-in shortcut goes with the old app, so turn on "Start in the system tray when I sign in" again if you used it. If you turned on Run as administrator, Jump Master asks Windows once more at its first start from the new folder. The hands-free wake phrase is now **Jump Master**. Older portable folders can be retired after you confirm the upgrade.
@@ -228,6 +247,19 @@ When you ask a task to take information from one app to another ("take the dates
 
 Background never moves your real mouse pointer; Drive does, and has passed automated tests only. Live voice sends your microphone audio to the Live service while a session is on; hands-free requests and dictation send only the text Windows or the offline model makes of your speech. Full drawing tools and conversations that last between sessions are outside this build. Whether an app works depends on Windows screen capture, permissions, how well the app describes its controls to Windows, and your monitor layout. Password fields are found only where an app marks them. Turn on Run as administrator (Full access) only when you need Jump Master in apps that run as administrator. Drive, Live voice, Full access, hosted models, a physical microphone and monitors at different scaling have not been checked by hand for this version.
 
+## Troubleshooting
+
+| Symptom | Likely cause | What to do |
+| --- | --- | --- |
+| Live voice does not hear you while it speaks | With speakers, the microphone is not sent while a reply plays | Wear headphones and turn on **Headphones: talk over the reply** in Settings, or wait until the reply ends |
+| Live voice acts before you finish a sentence | A pause mid-sentence counted as the end of your request | In Settings, **Live voice**, set **Pause before acting** to Balanced or Patient |
+| Jump Master cannot click inside a window | The app runs as administrator, or it is minimized | Restore a minimized window first. For apps that run as administrator, see [Full access](#full-access) |
+| An app is missing from the app list | Windows Terminal and Store apps drawn in a shared frame (Calculator, Settings) cannot be chosen | Use **Whole desktop** with Drive |
+| Ctrl + Space does not open the companion | Another program owns that shortcut | The tray menu shows the shortcut in use. Choose another in Settings, **Shortcut to open the companion** |
+| Offline speech (Parakeet v3) is unavailable | The Microsoft Visual C++ Redistributable (x64) is missing; Settings says so | Install the x64 Visual C++ Redistributable, then open Settings again |
+| A reviewed step fails with `stale_target` | The layout, a form value or the process changed after the review | Run the task again on the current screen. A review also expires after 45 seconds |
+| Ollama or LM Studio does not answer | The server is not running or the model is still loading | Run **Check setup** in Settings. Jump Master uses port 11434 for Ollama and 1234 for LM Studio |
+
 ## Developer rebuild
 
 Use PowerShell 7 in the checkout root, Git, Python 3.11+ with pip, a recent Rust MSVC toolchain, Visual Studio C++ Build Tools, a Windows SDK and .NET Framework 4.8. The scripts also recognize project-local Rust in .tools. The first build downloads pinned Python, wheels and WiX. Run these commands in order.
@@ -278,6 +310,8 @@ Saved notes, revisions and recipes share a Windows-account-encrypted file at `%L
 
 **Check draft** runs only in the open workspace and starts off every time. It flags repeated lines, unresolved inputs, simple decimal additions and dates written as YYYY-MM-DD followed by an English weekday. It can miss mistakes. Corrections require review.
 
+Paste a spreadsheet range into the draft to check column totals. Include a header, at least two labeled rows and a final row labeled **Total**. Keep the tabs between cells. The hint shows the column number, line range and sum. Choose **Locate** to select the suspect value or **Review fix** to preview a change to that cell in the draft. Columns with blanks, formulas, currency symbols or thousands separators are skipped. The original spreadsheet stays untouched.
+
 ### File checkpoints
 
 In **History** or **Files**, choose an earlier version and select **Recover changes**. Move between edits, select the earlier lines you want, then choose **Preview draft**. You can keep newer changes elsewhere in the document. **Use draft** leaves the saved note or external file untouched. Review and save separately. File recovery stops if the file was replaced or changes during review.
@@ -292,11 +326,19 @@ Use ordinary files on a fixed local drive. The workspace refuses multiple hard l
 
 ### Project recall
 
+Choose **Context** beside a match to read up to two lines above and below it. The draft includes only checked matches and their citations. Before showing context or preparing a draft, Jump Master checks the source files again. If a selected file changed, was replaced or cannot be read, search again to refresh the results.
+
 Choose **Project recall** and select up to 30 ordinary .txt or .md files. Each search reads those exact paths locally. Press Enter in the search field or choose **Search** to match words in a line or file name. Closing the dialog cancels the remaining search work. **Follow ups** finds English action, meeting and question cues. It can miss items. Up to 20 hits per file and 60 total are shown. Check a few lines and choose **Draft selected** to bring a copy with names and line numbers into the editor. Review it before any handoff. Other apps can replace a document at the same path. Confirm the source before relying on it.
 
 The list lasts for this dialog unless you choose **Save links**. This stores the paths for seven days in the encrypted workspace. Expired saved paths are purged the next time Project recall opens. You can remove a link or forget all saved paths sooner. No content index is kept. Forgetting a link leaves the original file, separately saved notes, recipes and checkpoints alone.
 
 The file preview also records the opened file's Windows identity. Replacing it with another file, even one with identical text, invalidates the preview. At the 20-change limit a matching restore can exchange that checkpoint for its inverse. A separate confirmation is needed to preview an empty or whitespace-only replacement.
+
+### Use several values in one recipe
+
+In **Teach**, add a line such as **Prepared for {{input:client}} by {{input:owner}}**. Repeat a field wherever the same value belongs. Use up to eight distinct fields, including the original **{{input}}**. Names are case sensitive. Start with a letter and use up to 24 English letters, digits or underscores.
+
+Capture the step and save the recipe. In **Recipes**, fill in each value, choose **Rehearse** and review the draft. Switching recipes clears the fields. Rehearsal values stay out of the saved recipe and its export. Any text you type directly into the teaching example can be captured.
 
 ### Share a text recipe
 
