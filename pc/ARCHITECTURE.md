@@ -48,8 +48,14 @@ Add a row when you add an op or a kind.
 | worker to UI | `preview` | `text` | A pointer gesture about to run (fixture-only development builds) | gesture (issue 10) |
 | worker to UI | `setup_ping` | `text`, `ok` | The answer of Test model connection (request field `setup_ping`); the worker then stops before the client starts | setup_check |
 | worker to UI | `task_report` | `report`, `detailed`, `steps`, `screen_ms`, `model_ms`, `app_ms` | Once per finished or failed task, before `done`: the report text in two renderings and timing medians (null when not measured) | task_report |
+| worker to UI | `review` (added) | `destination` | Where the step goes ("To · sam@example.com"), or null; `region` is null when the app is minimized, off screen or on another display (the UI then shows the review by its own window) | review (issue 1) |
+| worker to UI | `question` | `text`, `id`, `task`, `seconds` | Freefall asked a clarifying question; the task stays open. `id` is a single-use token | question (issue 8) |
+| UI to worker | `answer` | `id`, `text` | The answer (1 to 500 characters) to the open question: text for the same task, never an approval. Unknown, repeated and late answers are ignored | question (issue 8) |
+| worker to UI | `question_end` | `id`, `text`, `answered` | The question closed: answered, or `text` says why (no answer in time) | question (issue 8) |
+| worker to UI | `time_left` | `seconds`, `state`, `can_continue`, `limit`, `text`, `steps` | The task's time: `state` running, warning (30 s left), holding (steps wait `seconds` for more time) or ended (`text` and `steps`: what ran) | time_limit (issue 28) |
+| UI to worker | `time_continue` | | Add the task's allowance again, never past 30 minutes from the start | time_limit (issue 28) |
 
-Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
+Request fields today: `vendor model key task context instructions desktop mode app identity approved gesture` (core) and `time_limit` (seconds: 120, 300, 600, 900 or 1800; features/time_limit.py) (`gesture`: 0, or the fixture window handle in a `-GestureTest` development build; checked in `request.core_config` and `worker.session`). Any other field is refused unless a Python feature declares it with `hooks.request_field`.
 
 ## Where the 0.4.0 features live
 
@@ -62,6 +68,9 @@ Request fields today: `vendor model key task context instructions desktop mode a
 | 5 early preparation | `Preparation.cs` | | |
 | 6 adaptive refresh, stale recheck | `App.cs` (`stale_target` message) | `activity.py` (`stale`: no summary) | `runner.rs` `wait_for_task`, `session.rs` `refresh_interval`, `before_post`, `recheck` |
 | 10 fixture-only gestures | `App.cs` (`#if GESTURE_TEST`, `ui.ps1 -GestureTest`) | `request.py`, `worker.py`, `features/gesture.py` | `windows` feature `fixture-gestures`, `runner.rs`, `win/input.rs` `drive` |
+| 8 clarifying questions | `features/Question.cs`, `HandsFree.cs` (`Hear`: `AnswerByVoice`) | `features/question.py` | |
+| 28 time limit per task | `features/TimeLimit.cs` | `features/time_limit.py`; `context.py` `client_seconds`, `worker_seconds` used by `worker.py` | |
+| 1 review fallback and destination | `features/ReviewFallback.cs` (`PlaceReview`, `ReviewDestination`) | `features/review.py` (`destination`, `_region`, `decline_all`) | |
 
 ## Adding a feature
 
