@@ -149,6 +149,8 @@ partial class Desktop {
     }
     async void VideoRun(Dictionary<string,object> spec,string task){
         if(Busy)return;
+        // A search needs the video's own app. With the whole desktop or no app chosen it does not start.
+        if(!VideoReady){Add("Issue","Choose the video's app from the list first.");return;}
         int before=mode;
         SetMode(2);
         Prompt.Text=task;
