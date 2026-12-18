@@ -83,10 +83,10 @@ static class DeskSheet {
     // asked: only where the form that was asked for puts a name, at the start or after a separator.
     static int Find(string text,int which,string[] names,List<int[]> taken,bool asked,out int after){
         string name=names[which];
-        after=0;
+        int spare=-1, spareAfter=0;   // a place at the end of a longer name's heading: taken only when the name has no place of its own
         for(int from=0;from<text.Length;){
             int at=text.IndexOf(name,from,StringComparison.OrdinalIgnoreCase);
-            if(at<0)return -1;
+            if(at<0)break;
             int end=at+name.Length;
             while(end<text.Length && text[end]==' ')end++;
             bool starts=at==0 || !Char.IsLetterOrDigit(text[at-1]);
@@ -95,28 +95,40 @@ static class DeskSheet {
                 while(before>=0 && (text[before]==' ' || text[before]=='\t'))before--;
                 starts=before<0 || text[before]==';' || text[before]=='\n' || text[before]=='\r' || text[before]=='|';
             }
-            if(starts && end<text.Length && text[end]==':' && !taken.Any(t=>at<t[1] && end+1>t[0]) && !Within(text,at,name,names,taken)){after=end+1;return at;}
+            if(starts && end<text.Length && text[end]==':' && !taken.Any(t=>at<t[1] && end+1>t[0])){
+                int within=Within(text,at,name,names,taken);
+                if(within==0){after=end+1;return at;}
+                if(within==1 && spare<0){spare=at;spareAfter=end+1;}
+            }
             from=at+1;
         }
-        return -1;
+        after=spareAfter;
+        return spare;
     }
-    // Whether the name found here is the end of a longer name's heading: the "Price:" of "US | Price:".
-    // A longer name that has its own place in the answer already is not looked for here again:
-    // in "Currency: US | Price: 12; US | Price: 10" the first "Price:" is the Price.
-    static bool Within(string text,int at,string name,string[] names,List<int[]> taken){
+    // Whether the name found here is the end of a longer name's heading, the "Price:" of "US | Price:".
+    // 0: it is not. 2: it is, and the longer name has no place in the answer yet, so this is its heading.
+    // 1: it is, but the longer name has its place elsewhere. Then this may be the shorter name's heading
+    // ("Currency: US | Price: 12; US | Price: 10") or the longer one's words inside a value
+    // ("Summary: it is labelled US | Price: 8; Price: 12; US | Price: 10"): the shorter name takes it
+    // only when it has no heading of its own.
+    static int Within(string text,int at,string name,string[] names,List<int[]> taken){
+        int found=0;
         for(int n=0;n<names.Length;n++){
             string longer=names[n];
-            if(longer.Length<=name.Length || taken.Any(t=>t[2]==n))continue;
+            if(longer.Length<=name.Length)continue;
             for(int from=Math.Max(0,at-longer.Length);from<=at;){
                 int start=text.IndexOf(longer,from,StringComparison.OrdinalIgnoreCase);
                 if(start<0 || start>at)break;
                 int end=start+longer.Length;
                 while(end<text.Length && text[end]==' ')end++;
-                if(start+longer.Length>=at+name.Length && (start==0 || !Char.IsLetterOrDigit(text[start-1])) && end<text.Length && text[end]==':')return true;
+                if(start+longer.Length>=at+name.Length && (start==0 || !Char.IsLetterOrDigit(text[start-1])) && end<text.Length && text[end]==':'){
+                    if(!taken.Any(t=>t[2]==n))return 2;
+                    found=1;
+                }
                 from=start+1;
             }
         }
-        return false;
+        return found;
     }
     static string Tidy(string value){
         value=Regex.Replace(value??"",@"[ \t]*[\r\n]+[ \t]*","\n").Trim().TrimEnd(';','|',',').Trim();
