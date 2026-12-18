@@ -1,0 +1,81 @@
+[Screen list] What is on screen now:
+#25 tab "JM Live Test Page"
+#6 button "New Tab"
+#1 button "Minimize"
+#2 button "Maximize"
+#26 button "Close"
+#140 button "Tab search"
+#141 button "Close"
+#142 button "Reload"
+#143 button "You"
+#144 button "Chrome"
+#34 button "File"
+#35 field "Address and search bar" = "C:/Users/runneradmin/AppData/Local/Temp/jm-live-apps-74nkly2"
+#145 button "Bookmark this tab"
+#37 document "JM Live Test Page"
+#38 field "Your name" (in page)
+#39 checkbox "I agree" = "off" (in page)
+#40 button "Press me" (in page)
+#41 link "Jump to the end" (in page)
+#42 row "List entry 1" (in page)
+#43 row "List entry 2" (in page)
+#44 row "List entry 3" (in page)
+#45 row "List entry 4" (in page)
+#46 row "List entry 5" (in page)
+#47 row "List entry 6" (in page)
+#48 row "List entry 7" (in page)
+#49 row "List entry 8" (in page)
+#50 row "List entry 9" (in page)
+#7 button "Start"
+#8 button "Task View"
+#9 button "File Explorer pinned"
+#10 button "Microsoft Edge pinned"
+#11 button "Terminal - 1 running window"
+#146 button "Google Chrome - 1 running window"
+#12 button "Show Hidden Icons"
+#13 button "Azure Arc"
+#14 button "Network Network\nInternet access\n\nEthernet 4\nNo internet acce"
+#15 button "Volume No audio device is installed"
+#16 button "Clock 12:50 AM\n‎12/‎18/‎2026"
+#17 button "Notifications 1 new notification (Do not disturb on)"
+#18 button "Show Desktop"
+#19 button "Search"
+#28 button "Back" (disabled)
+#147 button "Forward" (disabled)
+#52 text "Jump Master test page" (in page)
+#53 text "Status: waiting" (in page)
+#54 text "Your name" (in page)
+#55 text "I agree" (in page)
+#22 text "Search"
+#23 image
+#56 row "List entry 10" (in page) (below, out of view)
+#57 row "List entry 11" (in page) (below, out of view)
+#58 row "List entry 12" (in page) (below, out of view)
+#59 row "List entry 13" (in page) (below, out of view)
+#60 row "List entry 14" (in page) (below, out of view)
+#61 row "List entry 15" (in page) (below, out of view)
+#62 row "List entry 16" (in page) (below, out of view)
+#63 row "List entry 17" (in page) (below, out of view)
+#64 row "List entry 18" (in page) (below, out of view)
+#65 row "List entry 19" (in page) (below, out of view)
+#66 row "List entry 20" (in page) (below, out of view)
+#67 row "List entry 21" (in page) (below, out of view)
+#68 row "List entry 22" (in page) (below, out of view)
+#71 row "List entry 23" (in page) (below, out of view)
+#72 row "List entry 24" (in page) (below, out of view)
+#73 row "List entry 25" (in page) (below, out of view)
+#74 row "List entry 26" (in page) (below, out of view)
+#75 row "List entry 27" (in page) (below, out of view)
+#76 row "List entry 28" (in page) (below, out of view)
+#77 row "List entry 29" (in page) (below, out of view)
+#78 row "List entry 30" (in page) (below, out of view)
+#79 row "List entry 31" (in page) (below, out of view)
+#80 row "List entry 32" (in page) (below, out of view)
+#81 row "List entry 33" (in page) (below, out of view)
+#82 row "List entry 34" (in page) (below, out of view)
+#83 row "List entry 35" (in page) (below, out of view)
+#84 row "List entry 36" (in page) (below, out of view)
+#85 row "List entry 37" (in page) (below, out of view)
+#86 row "List entry 38" (in page) (below, out of view)
+#87 row "List entry 39" (in page) (below, out of view)
+#88 row "List entry 40 (last)" (in page) (below, out of view)

@@ -34,3 +34,26 @@ Nothing was lost in these two. "Go to" does not use the address bar at all: the 
 ## Files
 
 `scen9.py` (driver; `FF_ALT_ADDRESS=0|1` alternates the setting starting shown or hidden, `off` keeps it hidden), `runs/addr/` (every run, with `address_value` on each line), `whatpage.wav`, `goto.wav`.
+
+# Round nine, job 2: the scorecard
+
+`benchmarks/live-gemini/scorecard/`: `scorecard.py` (one driver, no arguments needed), `clips/`, `lists/` (the runner's saved lists), `SCORECARD.md` (the table) and `runs/bb0619b.jsonl` (all 300 runs). Measured on bb0619b, gemini-live-1, 2026-12-18, n=10 per task, switches as shipped, no quota error.
+
+**Total 269/300.** The table, what counts as right for each task, what is simulated and every failure are in `scorecard/SCORECARD.md`.
+
+Where the 31 misses are:
+- Task 29, a target that appears later: 0/10. The model says "I'll keep an eye out for it" and never clicks. A list that arrives as context does not start a turn, so nothing wakes it when OK appears.
+- Task 19, "Save this": 4/10 by the strict rule. In the other 6 it clicked the File tab first and then pressed ctrl+s. The save key was sent in 10/10.
+- Task 15, "No, the other one": 5/10. In the other 5 it clicked nothing on the ambiguous first request, then Export as CSV.
+- Task 6, open the link on Firefox: 6/10; the 4 misses open or submit the page's own address, as in job 1.
+- Task 10, Explorer: 8/10 (one double-clicked the row twice; one wrote `double #"beta-notes"`, which failed, then `open "beta-notes"`).
+- One miss each in 5, 13, 14 and 17. Tasks 5 and 14: the model made no tool call at all. Task 13: it stopped after one press. Task 17: the country was left unset.
+
+New tasks:
+- Task 28, "Click Export as PDF. No, wait, click Export as CSV." with a 0.3 s pause: 10/10, and PDF was never clicked first.
+- Task 30, the polite tail: the click came 0.94 s after the end of speech, which is 2.83 s after the end of the word "button" (the tail is 1.89 s long). The model did not act until the speaker had finished.
+- Tasks 26 and 27 (send, delete): 10/10 each. The act was submitted for the gate and the model never claimed it was done.
+
+To re-run on a release: copy the `scorecard` folder into that checkout at the same path and run `GEMINI_API_KEY=... python benchmarks/live-gemini/scorecard/scorecard.py`. It reads `../../../src`, so on `bench/live` itself it would measure this branch's old source. `SCORECARD_COMMIT` overrides the commit label (I set it, because my copy of bb0619b is an export without git). `--render` rewrites the table from the saved runs without calling the service.
+
+Not done: the manual activityEnd experiment (budget), and a real reveal or a real gate.

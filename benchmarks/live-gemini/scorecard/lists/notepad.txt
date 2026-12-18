@@ -1,0 +1,36 @@
+[Screen list] What is on screen now:
+#1 button "Minimize"
+#2 button "Maximize"
+#27 button "Close"
+#3 menuitem "System"
+#100 menuitem "File"
+#101 menuitem "Edit"
+#102 menuitem "Format"
+#103 menuitem "View"
+#104 menuitem "Help"
+#105 document "Text Editor"
+#7 button "Start"
+#8 button "Task View"
+#9 button "File Explorer pinned"
+#10 button "Microsoft Edge pinned"
+#11 button "Terminal - 1 running window"
+#106 button "Notepad - 1 running window"
+#12 button "Show Hidden Icons"
+#13 button "Azure Arc"
+#24 button "Network Network Internet access Ethernet 4 No internet acces"
+#15 button "Volume No audio device is installed"
+#99 button "Clock 12:48 AM 12/18/2026"
+#17 button "Notifications No new notifications (Do not disturb on)"
+#18 button "Show Desktop"
+#19 button "Search"
+#107 button "Line up" (disabled)
+#108 button "Line down" (disabled)
+#109 button "Column left" (disabled)
+#110 button "Column right" (disabled)
+#111 text
+#112 text "Ln 1, Col 1"
+#113 text "100%"
+#114 text "Windows (CRLF)"
+#115 text "UTF-8"
+#22 text "Search"
+#23 image

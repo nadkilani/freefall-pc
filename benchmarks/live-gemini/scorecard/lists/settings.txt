@@ -1,0 +1,67 @@
+[Screen list] What is on screen now:
+#401 field "Search box, Find a setting"
+#402 button "runneradmin Local Account"
+#403 button "System"
+#404 row "System"
+#405 link "Rename"
+#406 row "Bluetooth & devices"
+#407 row "Network & internet"
+#408 button "Windows Update Last checked: 3 days ago"
+#409 row "Personalization"
+#410 row "Display"
+#411 row "Apps"
+#412 row "Accounts"
+#413 row "Sound"
+#414 row "Time & language"
+#415 row "Accessibility"
+#416 row "Notifications"
+#417 row "Privacy & security"
+#418 row "Windows Update"
+#419 row "Focus"
+#420 row "Power"
+#7 button "Start"
+#8 button "Task View"
+#9 button "File Explorer pinned"
+#10 button "Microsoft Edge pinned"
+#11 button "Terminal - 1 running window"
+#400 button "Settings - 1 running window"
+#12 button "Show Hidden Icons"
+#13 button "Azure Arc"
+#24 button "Network Network Internet access Ethernet 4 No internet acces"
+#15 button "Volume No audio device is installed"
+#256 button "Clock 12:49 AM 12/18/2026"
+#278 button "Notifications 1 new notification (Do not disturb on)"
+#18 button "Show Desktop"
+#19 button "Search"
+#36 button "Back" (disabled)
+#421 text "Settings"
+#422 text "System"
+#423 image "User profile picture"
+#424 text "runneradmin"
+#425 text "Local Account"
+#426 text "runnervm8z2it"
+#23 image
+#427 text "Virtual Machine"
+#184 image
+#185 image
+#428 text "Windows Update"
+#429 text "Last checked: 3 days ago"
+#186 image
+#187 image
+#430 text "Display"
+#431 text "Monitors, brightness, night light, display profile"
+#188 image
+#432 text "Sound"
+#189 image
+#433 text "Volume levels, output, input, sound devices"
+#190 image
+#434 text "Notifications"
+#191 image
+#435 text "Alerts from apps and system, do not disturb"
+#192 image
+#436 text "Focus"
+#437 text "Reduce distractions"
+#438 text "Power"
+#439 text "Screen and sleep, power mode, energy saver"
+#22 text "Search"
+#193 image

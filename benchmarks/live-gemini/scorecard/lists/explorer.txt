@@ -1,0 +1,102 @@
+[Screen list] What is on screen now:
+#1 button "Minimize"
+#2 button "Maximize"
+#27 button "Close"
+#3 menuitem "System"
+#121 tab "jm-explorer-18ef28"
+#5 button "Close Tab"
+#122 button "Add New Tab"
+#123 button "Up to \"jm-live-apps-74nkly2w\" (Alt + Up Arrow)"
+#124 button "Refresh \"jm-explorer-18ef28\" (F5)"
+#125 field "Address Bar"
+#126 field "Search jm-explorer-18ef28"
+#127 button "runneradmin"
+#128 button "More"
+#129 button "jm-explorer-18ef28"
+#130 button "New"
+#131 button "Sort"
+#132 button "View"
+#133 button "More options"
+#134 button "Details"
+#107 button "Line up"
+#135 button "Name"
+#136 button "Filter dropdown"
+#137 button "Date modified"
+#138 button "Filter dropdown"
+#139 button "Type"
+#140 button "Filter dropdown"
+#141 button "Size"
+#142 button "Filter dropdown"
+#143 row "Home"
+#144 row "alpha-report"
+#145 field "Name" = "alpha-report"
+#146 field "Date modified" = "12/18/2026 12:48 AM"
+#147 field "Type" = "Text Document"
+#148 field "Size" = "1 KB"
+#149 row "Gallery"
+#150 row "beta-notes"
+#151 field "Name" = "beta-notes"
+#152 field "Date modified" = "12/18/2026 12:48 AM"
+#153 field "Type" = "Text Document"
+#154 field "Size" = "1 KB"
+#155 row "gamma-data.csv"
+#156 field "Name" = "gamma-data.csv"
+#157 field "Date modified" = "12/18/2026 12:48 AM"
+#158 field "Type" = "CSV File"
+#159 field "Size" = "1 KB"
+#160 row "Start of Quick Access - Desktop (pinned)"
+#161 row "Downloads (pinned)"
+#162 row "Documents (pinned)"
+#163 row "Pictures (pinned)"
+#164 row "Music (pinned)"
+#165 row "End of Quick Access - Videos (pinned)"
+#166 row "This PC"
+#167 row "Temp (D:)"
+#168 button "Page down"
+#169 row "Network"
+#108 button "Line down"
+#109 button "Column left"
+#170 button "Page right"
+#110 button "Column right"
+#171 row "Linux"
+#172 radio "Details" = "on"
+#173 radio "Large Icons" = "off"
+#7 button "Start"
+#8 button "Task View"
+#174 button "File Explorer - 1 running window pinned"
+#10 button "Microsoft Edge pinned"
+#11 button "Terminal - 1 running window"
+#12 button "Show Hidden Icons"
+#13 button "Azure Arc"
+#24 button "Network Network Internet access Ethernet 4 No internet acces"
+#15 button "Volume No audio device is installed"
+#99 button "Clock 12:48 AM 12/18/2026"
+#17 button "Notifications No new notifications (Do not disturb on)"
+#18 button "Show Desktop"
+#19 button "Search"
+#36 button "Back" (disabled)
+#37 button "Forward" (disabled)
+#175 button "Cut" (disabled)
+#176 button "Copy" (disabled)
+#177 button "Paste" (disabled)
+#178 button "Rename" (disabled)
+#179 button "Share" (disabled)
+#180 button "Delete" (disabled)
+#23 image
+#181 text "jm-explorer-18ef28"
+#182 text "jm-explorer-18ef28"
+#183 text "Search jm-explorer-18ef28"
+#184 image
+#185 image
+#186 image
+#187 image
+#188 image
+#189 image
+#190 image
+#191 image
+#192 image
+#193 image
+#194 image
+#195 text "3 items"
+#22 text "Search"
+#196 image

@@ -1,0 +1,110 @@
+[Screen list] What is on screen now:
+#3 menuitem "System"
+#152 menuitem "File"
+#25 tab "JM Live Test Page"
+#153 menuitem "Edit"
+#154 menuitem "View"
+#155 menuitem "History"
+#156 menuitem "Bookmarks"
+#157 menuitem "Tools"
+#158 button "Open a new tab (Ctrl+T)"
+#159 menuitem "Help"
+#160 button "Search and manage tabs"
+#178 button ""
+#179 button ""
+#180 button ""
+#181 button ""
+#1 button "Minimize"
+#182 button ""
+#183 button ""
+#167 button "Restore"
+#26 button "Close"
+#27 button "Close tab"
+#168 button "Sidebars"
+#142 button "Reload"
+#169 button "Account"
+#170 button "Extensions"
+#171 button "Firefox"
+#172 combobox "Search with Google or enter address" = "file:///C:/Users/runneradmin/AppData/Local/Temp/jm-live-apps"
+#173 button "View site information"
+#174 button "Bookmark this page (Ctrl+D)"
+#37 document "JM Live Test Page"
+#38 field "Your name" (in page)
+#39 checkbox "I agree" = "off" (in page)
+#40 button "Press me" (in page)
+#41 link "Jump to the end" (in page)
+#184 row "• List entry 1" (in page)
+#185 row "• List entry 2" (in page)
+#186 row "• List entry 3" (in page)
+#187 row "• List entry 4" (in page)
+#188 row "• List entry 5" (in page)
+#189 row "• List entry 6" (in page)
+#190 row "• List entry 7" (in page)
+#191 row "• List entry 8" (in page)
+#192 row "• List entry 9" (in page)
+#193 row "• List entry 10"
+#7 button "Start"
+#8 button "Task View"
+#9 button "File Explorer pinned"
+#10 button "Microsoft Edge pinned"
+#11 button "Terminal - 1 running window"
+#151 button "Firefox - 1 running window"
+#12 button "Show Hidden Icons"
+#13 button "Azure Arc"
+#14 button "Network Network\nInternet access\n\nEthernet 4\nNo internet acce"
+#15 button "Volume No audio device is installed"
+#16 button "Clock 12:50 AM\n‎12/‎18/‎2026"
+#17 button "Notifications 1 new notification (Do not disturb on)"
+#18 button "Show Desktop"
+#19 button "Search"
+#28 button "Back" (disabled)
+#147 button "Forward" (disabled)
+#177 text "file:///C:/Users/runneradmin/AppData/Local/Temp/jm-live-apps"
+#52 text "Jump Master test page" (in page)
+#53 text "Status: waiting" (in page)
+#194 text (in page)
+#195 text (in page)
+#55 text "I agree" (in page)
+#196 text (in page)
+#197 text "•" (in page)
+#198 text "•" (in page)
+#199 text "•" (in page)
+#200 text "•" (in page)
+#201 text "•" (in page)
+#202 text "•" (in page)
+#203 text "•" (in page)
+#204 text "•" (in page)
+#205 text "•" (in page)
+#206 text "•"
+#22 text "Search"
+#23 image
+#207 row "• List entry 11" (in page) (below, out of view)
+#208 row "• List entry 12" (in page) (below, out of view)
+#209 row "• List entry 13" (in page) (below, out of view)
+#210 row "• List entry 14" (in page) (below, out of view)
+#211 row "• List entry 15" (in page) (below, out of view)
+#212 row "• List entry 16" (in page) (below, out of view)
+#213 row "• List entry 17" (in page) (below, out of view)
+#214 row "• List entry 18" (in page) (below, out of view)
+#215 row "• List entry 19" (in page) (below, out of view)
+#216 row "• List entry 20" (in page) (below, out of view)
+#217 row "• List entry 21" (in page) (below, out of view)
+#218 row "• List entry 22" (in page) (below, out of view)
+#219 row "• List entry 23" (in page) (below, out of view)
+#220 row "• List entry 24" (in page) (below, out of view)
+#221 row "• List entry 25" (in page) (below, out of view)
+#222 row "• List entry 26" (in page) (below, out of view)
+#223 row "• List entry 27" (in page) (below, out of view)
+#224 row "• List entry 28" (in page) (below, out of view)
+#225 row "• List entry 29" (in page) (below, out of view)
+#226 row "• List entry 30" (in page) (below, out of view)
+#227 row "• List entry 31" (in page) (below, out of view)
+#228 row "• List entry 32" (in page) (below, out of view)
+#229 row "• List entry 33" (in page) (below, out of view)
+#230 row "• List entry 34" (in page) (below, out of view)
+#231 row "• List entry 35" (in page) (below, out of view)
+#232 row "• List entry 36" (in page) (below, out of view)
+#233 row "• List entry 37" (in page) (below, out of view)
+#234 row "• List entry 38" (in page) (below, out of view)
+#235 row "• List entry 39" (in page) (below, out of view)
+#236 row "• List entry 40 (last)" (in page) (below, out of view)
