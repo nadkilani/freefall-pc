@@ -81,3 +81,54 @@ before approval and stopping during a read. Repeat with the companion
 collapsed and press Escape twice. No late approval or preview should appear.
 Finally approve the same range and retry the meeting exercise. Verify that
 Excel never receives edits.
+
+## The original chart question in Excel
+
+1. Open [the test workbook](question.xlsx) in Excel. Select the embedded
+   chart. Choose Excel with Local commands in Guide. Type **what if Saturday
+   had no school visits?** in the companion. Confirm the chart and range
+   A1:C8. The source is 2,460. The alternative is 1,700.
+2. Try **keep half** for 2,080, then **wait, keep the numbers, just explain
+   the spike**. Inspect the original rows. Confirm +840 and +760, then
+   choose **Add caption**. No workbook has changed.
+3. Change one source value in Excel, reselect the chart and try **Save
+   chart copy**. Expect no file. Repeat after restoring the sample. Check
+   the saved sheet against all 21 source values, the caption in E18 and the
+   two chart series. The original workbook should have no caption.
+4. Close the copy without saving. Try **Undo saved caption**. The copy
+   should retain the complete table and chart. Repeat with a fresh export
+   and save an edit to it from Excel. Undo should now refuse to touch it.
+5. Repeat with the range selected instead of the chart. Try selecting a
+   different sheet during approval. No late answer should appear.
+
+## Start without a key
+
+From the home window click **Ask**. Also try Ctrl + J with the companion
+focused. Leave the provider and any pending task unchanged. Use the four
+sample questions and check that each produces a different control. Close
+and reopen. Pasted text should be gone and no request should be sent.
+Repeat with the keyboard alone.
+
+- Paste “Please do not hesitate to call Sam at 15:30.” and ask to make it
+  less formal. Toggle the original, reject the replacement, then keep it.
+  Save the proposed text to a fresh file. Check the name and time.
+- Select the same text in a single visible Word or Notepad window. In
+  Local commands choose the app and ask the same question. Change the
+  selection before saving. No file should be created.
+- Compare New York and Berlin. Check the first highlighted start, then
+  move earlier. Verify both offsets, both dates and the exact UTC time in
+  a saved .ics draft. There should be no attendees or send operation.
+
+### Optional source mark
+
+Maximize Excel on the primary display with the chart fully visible. Set
+100% zoom, A1 at the top left and no frozen panes. Select the sample line
+chart. Ask the Saturday question. Inspect the ring and the dashed alternative
+against the real data point. Move the slider to 50%. Ask for the caption.
+The dashed line should disappear, leaving Excel unchanged.
+
+Test covering the chart, switching windows, resizing Excel, scrolling,
+changing zoom, a reversed axis, tied values, swapped series, an offscreen
+point and a delayed data read. A missing or uncertain position must leave
+the comparison in the preview alone. Check that clicks reach the underlying
+window and the mark clears on deactivation and after ten seconds of inactivity.

@@ -220,8 +220,9 @@ static class Ui {
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(Theme.RowLabelWidth)});
         g.ColumnDefinitions.Add(new ColumnDefinition());
         g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        var l=Text(label,Theme.Small,Token.InkSoft);l.VerticalAlignment=VerticalAlignment.Top;l.Margin=Theme.RowLabelNudge;
+        var l=Text(label,Theme.ActivityLabel,Token.InkSoft);l.TextWrapping=TextWrapping.Wrap;l.TextTrimming=TextTrimming.None;l.VerticalAlignment=VerticalAlignment.Top;l.Margin=Theme.RowLabelNudge;
         var body=Text(text,style??Theme.Body,planned?Token.InkSoft:Token.Ink);
+        body.LineHeight=style==Theme.Say?Theme.ReplyLine:Theme.ActivityLine;
         body.TextWrapping=TextWrapping.Wrap;body.TextTrimming=TextTrimming.None;body.VerticalAlignment=VerticalAlignment.Top;
         Grid.SetColumn(body,1);g.Children.Add(l);g.Children.Add(body);
         if(!String.IsNullOrEmpty(figure)){

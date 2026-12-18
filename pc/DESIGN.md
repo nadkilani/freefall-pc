@@ -301,6 +301,27 @@ appears above the action row until the section changes. Keep all other edits in 
 Local commands offers two requests for inspecting controls. Selecting a suggested
 task replaces the draft as one undoable edit. It never sends a task.
 
+**18 December 2026. Companion editing.** Give the input more room next to voice controls.
+Shift + Enter adds a line. Empty submissions leave a running task alone. The reply
+opens the activity by keyboard or click.
+
+**18 December 2026. Live voice.** Mute clears the meter immediately. Keep the shared view in
+the status and show the action the next press will take. The last request returns
+when the microphone reopens.
+
+**18 December 2026. Activity and transcripts.** Align both text columns on the same grid.
+Give longer labels room to wrap, separate speaker turns and show up to two lines per
+turn. The tooltip keeps the full text. Review screenshots use the visible bounds
+so a shadow or a long scroll area cannot change the shape of the letters.
+
+**18 December 2026. Waiting for a connection.** Show the actual stage reported by Live. A pending
+key check has a Stop check button. Leaving setup stops the check and discards late
+answers so they cannot replace a settings edit.
+
+**18 December 2026. Interrupted tasks.** Pausing and stopping appear while the worker
+winds down. A resume in another app instance needs a fresh choice, even with a
+remembered service. Stay paused and Stop both leave a new draft intact.
+
 ## 10. Windows testing
 
 The development preview passed the desktop self-check and two-window practice check

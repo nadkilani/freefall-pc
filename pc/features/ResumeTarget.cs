@@ -84,6 +84,32 @@ partial class Desktop {
         if(ResumeCheck(other)!=null)throw new Exception("A check ran without a paused task");
         completed="";resumeElsewhere=false;pausedIdentity=pausedApp="";
         PauseState();Back();
+        // A remembered sharing choice cannot stand in for choosing a new instance.
+        // Use this process and a read-only sample request. Decline the dialog.
+        var saved=cfg;string oldTask=currentTask;
+        try{
+            cfg=json.Deserialize<Profile>(json.Serialize(saved));
+            cfg.Vendor=7;Back();SetMode(2,false);
+            identities.Add(self);Scope.Items.Add("Sample   ·   "+self.Split('-')[0]);
+            Scope.SelectedIndex=identities.Count-1;
+            cfg.SharedSeen=LiveRules.Remember(cfg.SharedSeen,SharedKeyFor(Scope.SelectedIndex,false,7));
+            paused=true;pausedIdentity=replaced;pausedApp="Sample";currentTask="List controls";
+            Prompt.Text="New unsent draft";PauseState();
+            bool asked=false;
+            var decline=win.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(delegate{
+                if(consentWindow==null)return;
+                asked=true;
+                consentWindow.Close();
+            }));
+            try{PauseOrResume();}finally{decline.Abort();}
+            if(!asked || !paused || Busy || Prompt.Text!="New unsent draft")throw new Exception("Replaced app bypassed review or lost draft");
+            Stop();
+            if(paused || Busy || Prompt.Text!="New unsent draft")throw new Exception("Stopping lost a draft");
+        }finally{
+            cfg=saved;currentTask=oldTask;Prompt.Clear();
+            completed="";resumeElsewhere=false;pausedIdentity=pausedApp="";
+            paused=false;PauseState();Back();
+        }
         await Task.Yield();
     }
 }

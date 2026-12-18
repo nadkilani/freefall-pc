@@ -120,7 +120,10 @@ static class LiveRules {
     public static string Tail(string text,int max){
         text=String.Join(" ",(text??"").Split((char[])null,StringSplitOptions.RemoveEmptyEntries));
         if(max<2 || text.Length<=max)return text;
-        string cut=text.Substring(text.Length-(max-1));
+        // Keep surrogate pairs and combining marks together at the left edge.
+        var starts=System.Globalization.StringInfo.ParseCombiningCharacters(text);
+        if(starts.Length<=max)return text;
+        string cut=text.Substring(starts[starts.Length-(max-1)]);
         int space=cut.IndexOf(' ');
         if(space>=0 && space<cut.Length-1)cut=cut.Substring(space+1);
         return "\u2026"+cut;

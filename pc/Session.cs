@@ -25,7 +25,6 @@ partial class Desktop {
             if(cfg.Vendor==7 && completed.Length>0){
                 Stop();Add("Result","The local command already completed.");return;
             }
-            Prompt.Text=currentTask;
             ResumeTask();
         }else if(Busy && !cancelled && !liveOn && !liveRunActive){
             paused=true;StopWorker();
@@ -37,10 +36,11 @@ partial class Desktop {
     void PauseState(){
         // Never resume a playbook step as an ordinary command without its role check.
         if(replaying && paused && !Busy){abortPlaybook=true;paused=false;cancelled=true;}
-        string label=paused?"Resume":"Pause";
+        string label=paused && Busy?"Pausing":paused?"Resume":"Pause";
         PauseTask.Content=label;
         PauseTask.Visibility=Show((paused || Busy) && Acting(mode) && !liveOn && !liveRunActive);
-        PauseTask.IsEnabled=!paused || !Busy;
+        PauseTask.IsEnabled=!Busy || !cancelled;
+        PauseTask.ToolTip=paused?"Continue the paused task":"Pause and stop screen sharing";
         if(barPause!=null){
             barPause.Content=label;
             barPause.Visibility=PauseTask.Visibility;
@@ -49,8 +49,9 @@ partial class Desktop {
         if(paused && !Busy){
             pausedKeys.Start();
             cancelled=failed=finished=false;
-            Status.Text=Ui.Facts("Paused","Screen sharing stopped");
-            response="Resume to continue the task from the current screen.";
+            Status.Text="Screen sharing stopped";
+            response=String.IsNullOrEmpty(Prompt.Text)?"Resume from the current screen or stop here.":
+                "Resume continues the original task. Your unsent draft stays here.";
             Add("Paused",response);
         }
         if(!Busy){

@@ -76,13 +76,19 @@ sealed class BudgetPlan {
         return Decimal.Round(original[Selected]*percent/100,2,MidpointRounding.AwayFromZero);
     }
 
+    static Match Request(string request){
+        return Regex.Match(request.Trim(),
+            @"\A(?:what if (?:we )?)?(?:(cut|raise) (.+) by ([0-9]{1,3})%|set (.+) to ([0-9.]+)|total ([0-9.]+))\??\z",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    }
+    public static bool Accepts(string request){
+        return request.Length<=180 && Request(request).Success;
+    }
     // All-or-nothing. Never guess between labels or silently cap impossible totals.
     public string TryRequest(string request){
         const string help="Try “cut travel by 10%”, “set travel to 500” or “total 2800” with the row to adjust selected.";
         if(request.Length>180)return help;
-        var match=Regex.Match(request.Trim(),
-            @"\A(?:what if (?:we )?)?(?:(cut|raise) (.+) by ([0-9]{1,3})%|set (.+) to ([0-9.]+)|total ([0-9.]+))\??\z",
-            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        var match=Request(request);
         if(!match.Success)return help;
         var g=match.Groups;
         int index=Selected;decimal amount;
