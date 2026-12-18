@@ -25,7 +25,7 @@ sealed partial class VisitPreview {
         }
         line.Children.Add(phrase);
         requests.Children.Add(Ui.Field("Type or speak one request",line));
-        requests.Children.Add(Ui.Note(week==null?"Try “keep half”, “keep 25%”, “explain "+data.Name(0)+"” or “discard preview”. Speech uses Windows English recognition for up to 8 seconds.":"Try “keep half”, “remove school visits”, “keep them and explain” or “discard preview”. Speech uses Windows English recognition on this PC for up to 8 seconds."));
+        requests.Children.Add(Ui.Note("Type “what about "+data.Name(data.Count-1)+"?” or “compare with "+data.Name(0)+"”. Try saying “keep half”, “next row” or “keep them and explain”. Speech uses Windows English recognition on this PC for up to 8 seconds."));
         requests.Children.Add(speechStatus);
         Children.Insert(Children.IndexOf(control),requests);
         phrase.KeyDown+=(s,e)=>{
@@ -54,17 +54,34 @@ sealed partial class VisitPreview {
         if(stage==Stage.Added)return;
         int target,percent;
         ChartCommand.Intent intent;
-        string issue=data.Resolve(text,Selected,out target,out percent,out intent);
+        int? reference;
+        string issue=data.Resolve(text,Selected,out target,out percent,out intent,out reference,stage==Stage.Compare);
+        if(issue==null && intent==ChartCommand.Intent.Move && target==baseline)
+            issue="That row is the comparison. Choose a different row.";
         if(issue!=null){speechStatus.Text=issue;phrase.Focus();return;}
-        if(target!=Selected)day.SelectedIndex=target;
+        if(target!=Selected){
+            following=intent==ChartCommand.Intent.Move;
+            try{day.SelectedIndex=target;}
+            finally{following=false;}
+        }
         switch(intent){
+            case ChartCommand.Intent.Shorten:
+            case ChartCommand.Intent.Expand:
+                if(!CanShorten){
+                    speechStatus.Text="Propose a caption comparing two rows first.";
+                    phrase.Focus();return;
+                }
+                SetBrief(intent==ChartCommand.Intent.Shorten);
+                break;
+            case ChartCommand.Intent.Move:
+                break;
             case ChartCommand.Intent.Remove:
             case ChartCommand.Intent.Share:
                 Change(Stage.Compare);
                 share.Value=percent;
                 break;
             case ChartCommand.Intent.Explain:
-                Change(Stage.Draft);
+                Change(Stage.Draft,reference);
                 break;
             case ChartCommand.Intent.Discard:
                 CancelPreview();

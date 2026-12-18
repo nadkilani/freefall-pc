@@ -47,6 +47,10 @@ partial class Desktop {
             var custom=QuestionChart(page,table,"Selected rows","what if west had no returns?",-1);
             custom.CheckQuestion();
             Snapshot("question-correction",page);
+            custom.CheckPair();
+            Snapshot("question-comparison",page);
+            custom.CheckShortCaption();
+            Snapshot("question-short-caption",page);
             page.Content=new ArrivalView();
             Snapshot("arrival-rehearsal",page);
         }finally{page.Close();}
@@ -57,6 +61,10 @@ partial class Desktop {
 sealed partial class VisitPreview : StackPanel {
     enum Stage { Source, Compare, Draft, Added }
     Stage stage;
+    bool following;
+    int? baseline;
+    bool brief;
+    bool CanShorten {get{return stage==Stage.Draft && (baseline.HasValue || Selected>0);}}
     readonly VisitWeek week;
     readonly CountTable data;
     readonly Canvas plot=new Canvas{Height=Theme.FeedMinHeight,Margin=Theme.Below};
@@ -65,7 +73,7 @@ sealed partial class VisitPreview : StackPanel {
     readonly TextBlock report=Ui.Text("",Theme.Say,Token.Ink);
     readonly TextBlock caption=Ui.Note("");
     readonly FrameworkElement control;
-    readonly Button compare,explain,accept,cancel,undo;
+    readonly Button compare,explain,accept,length,cancel,undo;
     int Selected {get{return day.SelectedIndex;}}
 
     readonly TextBlock exportStatus=Ui.Note("");
@@ -91,9 +99,10 @@ sealed partial class VisitPreview : StackPanel {
         compare=Ui.Secondary(week==null?"Try a smaller share":"Try fewer school visits","Adjust the included count",()=>Change(Stage.Compare));
         explain=Ui.Secondary("Explain original","Discard the preview and explain the original values",()=>Change(Stage.Draft));
         accept=Ui.Primary("Add caption","Add the proposed caption to this chart",()=>Change(Stage.Added));
+        length=Ui.Secondary("Shorten","Shorten",delegate{SetBrief(!brief);});
         cancel=Ui.Secondary("Discard preview","Discard preview",delegate{CancelPreview();});
         undo=Ui.Secondary("Undo caption","Remove this caption",()=>Change(Stage.Source));
-        foreach(var b in new[]{compare,explain,accept,cancel,undo}){
+        foreach(var b in new[]{compare,explain,accept,length,cancel,undo}){
             b.Margin=Theme.After;buttons.Children.Add(b);
         }
         Children.Add(buttons);
@@ -113,17 +122,28 @@ sealed partial class VisitPreview : StackPanel {
             int index=(int)(e.GetPosition(plot).X*data.Count/plot.ActualWidth);
             if(index>=0 && index<data.Count)day.SelectedIndex=index;
         };
-        day.SelectionChanged+=delegate{if(Selected>=0)Change(Stage.Source);};
+        day.SelectionChanged+=delegate{if(Selected>=0)Change(following?stage:Stage.Source);};
         share.ValueChanged+=delegate{Refresh();};
         Refresh();
     }
 
-    void Change(Stage next){
+    void SetBrief(bool value){
+        if(!CanShorten)return;
+        EndListening();
+        revision++;
+        brief=value;
+        Refresh();
+    }
+    void Change(Stage next,int? reference=null){
         revision++;
         EndListening();
         exportStatus.Text="";
+        if(!following && next!=Stage.Added){
+            baseline=reference;
+            brief=false;
+        }
         stage=next;
-        if(stage==Stage.Compare)share.Value=0;
+        if(stage==Stage.Compare && !following)share.Value=0;
         Refresh();
         if(next==Stage.Compare)share.Focus();
         if(next==Stage.Draft)cancel.Focus();
@@ -150,15 +170,20 @@ sealed partial class VisitPreview : StackPanel {
         explain.Visibility=stage==Stage.Source || stage==Stage.Compare?Visibility.Visible:Visibility.Collapsed;
         control.Visibility=stage==Stage.Compare?Visibility.Visible:Visibility.Collapsed;
         accept.Visibility=stage==Stage.Draft?Visibility.Visible:Visibility.Collapsed;
+        length.Visibility=CanShorten?Visibility.Visible:Visibility.Collapsed;
+        length.Content=brief?"Show details":"Shorten";
+        AutomationProperties.SetName(length,(string)length.Content);
         cancel.Visibility=stage==Stage.Compare || stage==Stage.Draft?Visibility.Visible:Visibility.Collapsed;
         export.Visibility=stage==Stage.Added?Visibility.Visible:Visibility.Collapsed;
         if(present!=null)present.Visibility=export.Visibility;
         undo.Visibility=stage==Stage.Added?Visibility.Visible:Visibility.Collapsed;
         if(i<0){report.Text=CountTable.Pick;Draw();return;}
-        report.Text=stage==Stage.Compare ?
+        report.Text=stage==Stage.Compare && data.PartOf(i)==0 ?
+            String.Format("Preview at {0}%. No change to {1:N0} {2}. {3} is already zero.",share.Value,data.Total(i),data.Whole,data.Part):
+            stage==Stage.Compare ?
             String.Format("Preview at {0}%. Dashed line shows {1:N0} {3}. Original stays at {2:N0}.",share.Value,data.Scenario(i,(int)share.Value),data.Total(i),data.Whole):
             stage==Stage.Draft?"Proposed caption":stage==Stage.Added?"Caption on this chart":"The ring marks the selected row.";
-        caption.Text=stage==Stage.Added || stage==Stage.Draft?data.Caption(i):"";
+        caption.Text=stage==Stage.Added || stage==Stage.Draft?data.Caption(i,baseline,brief):"";
         Draw();UpdateMark();
     }
     void Draw(){
@@ -201,10 +226,78 @@ sealed partial class VisitPreview : StackPanel {
         if(Selected!=1 || stage!=Stage.Compare || !report.Text.Contains("570"))throw new Exception("Named point");
         Interpret("keep 25%");
         if(!report.Text.Contains("590"))throw new Exception("Share");
+        share.Value=40;
+        phrase.Text="what about south?";
+        applyRequest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(stage!=Stage.Compare || Selected!=2 || share.Value!=40 || !report.Text.Contains("526"))
+            throw new Exception("Follow-up lost the slider");
+        Interpret("next row",false);
+        if(Selected!=2 || share.Value!=40 || speechStatus.Text=="")throw new Exception("Wrapped past last row");
+        Interpret("previous row",false);
+        if(Selected!=1 || !report.Text.Contains("602"))throw new Exception("Lost comparison");
         Interpret("wait keep the numbers just explain the spike");
         if(stage!=Stage.Draft || caption.Text!=data.Caption(1))throw new Exception("Correction");
+        Interpret("what about south?");
+        if(stage!=Stage.Draft || caption.Text!=data.Caption(2))throw new Exception("Stale follow-up");
+        Change(Stage.Added);
+        Interpret("previous row");
+        if(Selected!=2 || stage!=Stage.Added)throw new Exception("Moved accepted caption");
+        Change(Stage.Source);
+        Interpret("previous row");
+        if(stage!=Stage.Source || caption.Text!="")throw new Exception("Restored discarded draft");
+        Interpret("explain west");
+    }
+    public void CheckPair(){
+        Interpret("keep half");
+        Interpret("compare south with north");
+        if(stage!=Stage.Draft || Selected!=2 || caption.Text!=data.Caption(2,0) || control.Visibility==Visibility.Visible)
+            throw new Exception("Did not compare the original rows");
+        Interpret("previous row",false);
+        if(caption.Text!=data.Caption(1,0))throw new Exception("Lost the comparison row");
+        Interpret("previous row",false);
+        if(Selected!=1 || caption.Text!=data.Caption(1,0) || speechStatus.Text=="")
+            throw new Exception("Compared a row with itself");
+        Interpret("compare with south");
+        Change(Stage.Added);
+        if(caption.Text!=data.Caption(1,2))throw new Exception("Changed the approved comparison");
+        Change(Stage.Source);
+        Interpret("explain south");
+        if(caption.Text!=data.Caption(2))throw new Exception("Kept an old comparison");
+        Interpret("compare with north");
+    }
+    public void CheckShortCaption(){
+        string original=caption.Text;
+        length.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(stage!=Stage.Draft || caption.Text!=data.Caption(2,0,true) || caption.Text==original)
+            throw new Exception("Could not shorten the proposal");
+        Interpret("show details",false);
+        if(caption.Text!=original)throw new Exception("Lost the comparison");
+        Interpret("make it shorter",false);
+        Interpret("previous row",false);
+        if(caption.Text!=data.Caption(1,0,true))throw new Exception("Lost short format on follow-up");
+        Change(Stage.Added);
+        Interpret("show details");
+        if(length.Visibility==Visibility.Visible || caption.Text!=data.Caption(1,0,true))
+            throw new Exception("Changed an accepted caption");
+        Change(Stage.Source);
+        Interpret("make it shorter");
+        if(stage!=Stage.Source || caption.Text!="")throw new Exception("Created an unexpected caption");
+        Interpret("explain north");
+        if(length.Visibility==Visibility.Visible || brief)throw new Exception("Shortened a lone row");
+        Interpret("compare south with north");
+        Interpret("make it shorter");
     }
     public void ExerciseRequests(Action<string> render){
+        Interpret("keep half");
+        Interpret("previous row",false);
+        if(Selected!=4 || !report.Text.Contains("already zero"))throw new Exception("Empty subset");
+        Interpret("next row",false);
+        if(Selected!=5 || share.Value!=50)throw new Exception("Lost share after empty subset");
+        Interpret("previous row",false);
+        Interpret("keep 25%");
+        if(share.Value!=25 || !report.Text.Contains("already zero"))throw new Exception("Ignored percentage on empty subset");
+        Interpret("next row",false);
+        if(share.Value!=25 || !report.Text.Contains(1890.ToString("N0")))throw new Exception("Carried the wrong percentage");
         Interpret("keep half");
         render("visit-scenario");
         Interpret("wait, keep them, just explain the spike");
