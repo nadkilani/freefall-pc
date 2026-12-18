@@ -109,6 +109,7 @@ partial class Desktop {
             var commands=new DockPanel{LastChildFill=false};
             DockTop(commands,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
             DockTop(commands,daily=Ui.Secondary("Today","Review tasks from saved notes",Daily));
+            DockTop(commands,Ui.Secondary("Boards","Create a view of saved notes",Boards));
             DockTop(commands,Link(Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief)));
             DockTop(commands,Ui.Secondary("Files","Import, update or restore a file",OpenFiles));
             DockTop(commands,Ui.Secondary("Project history","Open project history and tools",ProjectHistory));
