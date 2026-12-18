@@ -72,7 +72,7 @@ sealed class ProjectVault {
             w.Flush();data=ProtectedData.Protect(stream.ToArray(),null,DataProtectionScope.CurrentUser);
         }
         Directory.CreateDirectory(folder);Regular(folder);
-        string path=Path.Combine(folder,DateTime.UtcNow.ToString("yyyy-MM-dd HH-mm-ss-fff")+" UTC.jmhistory");
+        string path=Path.Combine(folder,DateTime.UtcNow.ToString("yyyy-MM-dd"+" HH-mm-ss-fff")+" UTC.jmhistory");
         string temp=path+"."+Guid.NewGuid().ToString("N");
         try{
             using(var file=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){

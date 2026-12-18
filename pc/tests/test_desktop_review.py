@@ -250,8 +250,9 @@ def test_toolbar_checks_all_targets_before_delivery(emitted, cleared):
         assert not ws.sent
         ready(ctx, {"id": ticket["id"], "clear": cleared})
         await send
-        assert ws.sent == ([msg] if cleared else [])
-        assert ctx.stopping is not cleared
+        # A bar that could not move does not end the task: the commands go.
+        assert ws.sent == [msg]
+        assert ctx.stopping is False
         assert not ctx.state["toolbar"]
 
     asyncio.run(run())

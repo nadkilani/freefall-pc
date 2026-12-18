@@ -61,7 +61,7 @@ static class WorkbookAudit {
                 string col=Column(c);
                 if(c.Kind=="e")flag(c.Address,"Excel error",c.Value,true);
                 else if(c.Formula!=null && c.Formula.Contains("#REF!") && !c.Formula.Contains("\""))
-                    flag(c.Address,"Broken reference","The formula includes #REF!.",true);
+                    flag(c.Address,"Broken reference","The formula has a broken reference, shown as #REF.",true);
                 if(String.IsNullOrEmpty(c.Formula))continue;
                 var sum=Sum.Match(c.Formula);
                 if(sum.Success && sum.Groups[1].Value==col && Int32.Parse(sum.Groups[3].Value)==c.Row-2 &&

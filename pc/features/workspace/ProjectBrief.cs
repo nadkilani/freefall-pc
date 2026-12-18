@@ -126,7 +126,7 @@ partial class Desktop {
                     Run(stop=>{
                         var path=OfficeReport.Export(brief,directory,stop);
                         return ()=>Report(path+"\r\n\r\n"+String.Join("\r\n\r\n",selected.Select(c=>c.Text+"\r\n"+c.Source)),
-                            "Created Briefing.docx and Briefing.pptx in a new folder.");
+                            "Created the Word and PowerPoint files in a new folder.");
                     });
                 });
                 sheet.ShowDialog();

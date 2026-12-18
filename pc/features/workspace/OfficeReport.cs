@@ -109,7 +109,7 @@ static class OfficeReport {
                         Text(id+2,ProjectBrief.Short(card.Source,94),158,y+145,1020,43,14,"596E7B",true);
                     j++;
                 }
-                text+=Text(10,"Review draft    /    See the Word brief for full excerpts and locations.",72,663,1150,32,13,"596E7B",false);
+                text+=Text(10,"Review draft. See the Word brief for full excerpts and locations.",72,663,1150,32,13,"596E7B",false);
                 slides.Add(Page("F6F8FA",text));
             }
         }

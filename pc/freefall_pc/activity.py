@@ -201,16 +201,14 @@ class Activity:
                 points.append(self.screen_point(dict(cmd, target={"x": args.get("x2"), "y": args.get("y2")})))
         if self.ctx.stopping:
             return False
-        if None in points:
-            self.ctx.emit("error", "The pointer target lost its screen mapping. Try again with a fresh view.")
-            self.ctx.stop()
-            return False
-        if not points or await clear(self.ctx, points):
-            return True
-        if not self.ctx.stopping:
-            self.ctx.emit("error", "The toolbar could not move clear. Move it and try again.")
-            self.ctx.stop()
-        return False
+        # Moving the bar is a courtesy to the click, never a reason to end
+        # the task: a point that cannot be mapped is left out, and a bar that
+        # did not move (the person is using it, or the UI was slow to answer)
+        # lets the commands go as they did before this check existed.
+        points = [p for p in points if p is not None]
+        if points:
+            await clear(self.ctx, points)
+        return not self.ctx.stopping
 
     def screen_point(self, cmd):
         """A command's target in physical screen pixels, as the client will use

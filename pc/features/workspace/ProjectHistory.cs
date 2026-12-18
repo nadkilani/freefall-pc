@@ -83,7 +83,7 @@ partial class Desktop {
                 paths=vault.List();
                 foreach(var path in paths)versions.Items.Add(Path.GetFileNameWithoutExtension(path));
                 if(paths.Length>0)versions.SelectedIndex=0;
-                else info.Text="Choose New snapshot to get started. No folders are monitored.";
+                else info.Text="Take a snapshot to get started. No folders are monitored.";
             }
             void Report(string text,string status){
                 result.Text=text;result.ScrollToHome();info.Text=status;
@@ -94,7 +94,7 @@ partial class Desktop {
                 var token=work.Token;
                 tools.IsEnabled=options.IsEnabled=versions.IsEnabled=false;
                 cancel.Visibility=Visibility.Visible;
-                info.Text="Working on this PC…";
+                info.Text="Working on this PC";
                 Action done=null;
                 try{done=await Task.Run(()=>fn(token),token);}
                 catch(OperationCanceledException){info.Text="Stopped. An interrupted export may leave a partial copy.";}

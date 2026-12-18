@@ -31,7 +31,7 @@ partial class Desktop {
             lastError=answer=response="";
             Prompt.Clear();
             Add("Request",plan.Task);
-            Status.Text="Reading the Excel selection…";
+            Status.Text="Reading the Excel selection";
             var result=new TaskCompletionSource<string>();
             var cancel=chartCancel=new CancellationTokenSource();
             var thread=new Thread(delegate(){

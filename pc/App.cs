@@ -528,7 +528,7 @@ partial class Desktop {
         if(chartCancel!=null){
             chartCancel.Cancel();
             if(live)Disconnect("");
-            Status.Text="Stopping Excel copy…";return;
+            Status.Text="Stopping the Excel copy";return;
         }
         if(live){Disconnect("");return;}
         if(liveOn)CloseLive();   // Live: the microphone closes and what it kept goes at once (features/Live.cs)
