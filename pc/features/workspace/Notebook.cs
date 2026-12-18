@@ -25,6 +25,7 @@ sealed partial class Notebook : IDisposable {
     }
     readonly JavaScriptSerializer serializer=new JavaScriptSerializer{MaxJsonLength=8000000};
     readonly string path;
+    public ProjectVault Vault{get{return new ProjectVault(Path.GetDirectoryName(path));}}
     readonly FileStream lease;
     Data current;
     public Notebook(string folder){

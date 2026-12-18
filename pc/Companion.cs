@@ -194,6 +194,39 @@ partial class Desktop {
         var t=Ui.Text("·",Theme.Small,Token.InkSoft);t.Margin=Theme.Between;
         return t;
     }
+    // A capture-excluded companion is still a real window for hit testing. Move
+    // only our bar, then verify its physical bounds before releasing the batch.
+    bool MoveBarClear(System.Collections.IList points){
+        if(!Floating)return true;
+        var h=new WindowInteropHelper(bubble).Handle;
+        Func<bool> clear=delegate{
+            var rect=Overlay.Rect(h);
+            if(rect==null)return false;
+            foreach(System.Collections.IList p in points){
+                if(rect.Contains(Convert.ToDouble(p[0]),Convert.ToDouble(p[1])))return false;
+            }
+            return true;
+        };
+        if(clear())return true;
+        if(reviewing || workTyping || dragArmed || bubble.IsMouseCaptureWithin)return false;
+        var screen=System.Windows.Forms.Screen.FromHandle(h).WorkingArea;
+        var work=DisplayLayout.ToDip(new ScreenArea(screen.X,screen.Y,screen.Width,screen.Height),SystemScale());
+        if(work==null)return false;
+        var old=new Point(bubble.Left,bubble.Top);
+        try{
+            foreach(int slot in new[]{2,0,1}){
+                var pos=DisplayLayout.Dock(work,bubble.ActualWidth,bubble.ActualHeight,slot);
+                if(pos==null)continue;
+                bubble.Left=pos.X;bubble.Top=pos.Y;
+                if(clear())return true;
+                bubble.Top=Math.Max(work.Y,work.Bottom-bubble.ActualHeight-DisplayLayout.DockGap);
+                if(clear())return true;
+            }
+        }finally{
+            if(!clear()){bubble.Left=old.X;bubble.Top=old.Y;}
+        }
+        return false;
+    }
     void PositionBar(){
         var at=DockAt(bubble.Width,bubble.ActualHeight);
         bubble.Top=at.Y;
@@ -262,6 +295,7 @@ partial class Desktop {
         if(bubble==null)CreateCompanion();
         PositionBar();bubble.Show();SetWindowDisplayAffinity(new WindowInteropHelper(bubble).Handle,Demo?0u:0x11u);win.Hide();bubble.Activate();Expand(true);
         WarmSoon();   // Live from here starts on a worker that has loaded (features/WarmWorker.cs)
+        if(cfg.OfflineSpeech && speechHelper==null)PrepareDictation();
     }
     // Hiding the companion keeps a hands-free session going; Esc, End and Stop end it.
     void HideCompanion(){

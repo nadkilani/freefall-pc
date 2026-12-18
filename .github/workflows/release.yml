@@ -15,6 +15,10 @@ on:
         description: Mark it as a pre-release
         type: boolean
         default: true
+      promote:
+        description: Publish nothing new. Make the existing release of pc/VERSION the latest full release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,7 +41,21 @@ jobs:
       PRERELEASE: ${{ inputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # The owner's call, made by hand: a published pre-release becomes the
+      # latest full release. Its files are the ones already checked and
+      # uploaded; only its mark, title and notes change.
+      - name: Make the existing release the latest full release
+        if: ${{ inputs.promote }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < pc/VERSION)
+          tag="v$version"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --prerelease=false --latest \
+            --title "Jump Master $version" --notes-file pc/RELEASE_NOTES.md
+          echo "Made $tag the latest full release" >> "$GITHUB_STEP_SUMMARY"
       - name: Find the green Windows build of this commit
+        if: ${{ !inputs.promote }}
         run: |
           set -euo pipefail
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/windows.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=1" --jq '.workflow_runs[0].id // empty')
@@ -47,12 +65,14 @@ jobs:
           fi
           echo "RUN=$run" >> "$GITHUB_ENV"
       - name: Download its packages and check them
+        if: ${{ !inputs.promote }}
         run: |
           set -euo pipefail
           gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name jump-master --dir art
           cd art/dist
           sha256sum --check SHA256SUMS.txt
       - name: Publish
+        if: ${{ !inputs.promote }}
         run: |
           set -euo pipefail
           version=$(tr -d '[:space:]' < pc/VERSION)

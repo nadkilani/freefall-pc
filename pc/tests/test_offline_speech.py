@@ -161,6 +161,16 @@ def no_network(monkeypatch):
     return tried
 
 
+def test_prepare_only_loads_an_installed_model_once(tiny, monkeypatch, capsys, no_network):
+    speech_mod.handle(tiny, {"op": "prepare"})
+    assert not capsys.readouterr().out and tiny.model is None
+    downloaded(tiny, monkeypatch, capsys)
+    speech_mod.handle(tiny, {"op": "prepare"})
+    assert tiny.model is not None and "speech.prepared" in capsys.readouterr().out
+    speech_mod.handle(tiny, {"op": "warm"})
+    assert FakeModel.loads == 1 and no_network == []
+
+
 def test_transcription_runs_on_this_pc_with_the_network_blocked(tiny, monkeypatch, capsys, no_network):
     downloaded(tiny, monkeypatch, capsys)
     audio = base64.b64encode(b"\x01\x00" * 16000).decode()

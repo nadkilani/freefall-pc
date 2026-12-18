@@ -1,8 +1,8 @@
 # Jump Master • 0.5.7 • Windows 11 x64
 
-This guide describes Jump Master 0.5.7, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet.
+This guide describes Jump Master 0.5.7, an unsigned release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer has used Live voice by hand with a Gemini key on one Windows 11 PC, and it worked well there. Nobody has tried Drive by hand on a real PC yet.
 
-Jump Master (formerly Freefall PC) is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
+Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
 ## Quick navigation
 
@@ -140,6 +140,8 @@ In Live, confirm **Save image** when the final transcript arrives. If your voice
 
 ## Local commands
 
+If you select offline Parakeet speech, Jump Master starts checking and loading the installed model in the background at startup and after you save settings. This uses memory before the first request. It does not open the microphone or download files. The helper exits after about ten idle minutes. Opening the companion can start it again.
+
 While Local commands is selected, Jump Master keeps one worker ready for the next request. It uses memory while waiting. It starts no screen capture, client or microphone until a request arrives. Each worker handles one task and exits. The normal sharing and review prompts still apply.
 
 Choose one app and press **Ctrl + L** in the empty task box to switch to Guide and list controls. You can also type **list controls** or **find controls save** to search for names containing “save”. The desktop and expanded companion show five results at a time. **Next** and **Previous** browse up to 50 results locally, without another screen read. Guide points to the first five. Changing pages clears those marks and the number shortcuts follow the visible page. Searching never clicks, even in Background or Drive.
@@ -153,6 +155,12 @@ You can also say “show me number two” or “point to the first one” with L
 Search results clear after one minute, on the next task or when you switch apps. The list uses accessibility names, which can include private text. It skips unnamed and ambiguous controls and never reads a field value for the list.
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Jump Master’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.
+
+### Sort and chart a copy in Excel
+
+Select one range in desktop Excel with two headers, text labels on the left, and numbers on the right. Use 2 to 1,000 rows of data. Hidden rows or columns, merged cells, formulas and formula-like labels are refused.
+
+Choose Excel in **Local commands** and switch to Background or Drive. Say or type **“Sort this spreadsheet and create a chart.”** Review the scope and choose **Create copy**. Jump Master reads the selected range locally, including rows outside the viewport. It creates a new unsaved workbook with the rows sorted largest first and a linked column chart. The source stays unchanged. Save the copy yourself if you want to keep it.
 
 ### Practice on a real Windows control
 

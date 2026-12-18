@@ -110,6 +110,7 @@ partial class Desktop {
             DockTop(commands,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
             DockTop(commands,Link(Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief)));
             DockTop(commands,Ui.Secondary("Files","Import, update or restore a file",OpenFiles));
+            DockTop(commands,Ui.Secondary("Project history","Open project history and tools",ProjectHistory));
             DockTop(commands,Ui.Secondary("Project recall","Search selected files",Recall));
             var rows=new StackPanel();rows.Children.Add(commands);rows.Children.Add(results);
             rows.Children.Add(Link(Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);})));

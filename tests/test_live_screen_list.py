@@ -390,6 +390,39 @@ def test_a_number_the_pushed_table_lacks_is_asked_for_before_it_is_called_gone()
     assert calls == [1] and act.await_args_list[0].args[0] == ["click 940 632"]
 
 
+def test_a_short_read_from_a_slow_window_does_not_call_the_element_gone(monkeypatch):
+    # Firefox on the Windows runner: the window did not answer in time, the
+    # read came back with the browser's own buttons and none of the page,
+    # and the click on the page's button failed as "no longer on screen".
+    import freefall.live.agent as agent_mod
+
+    monkeypatch.setattr(agent_mod, "GONE_RECHECK_S", 0)
+    screen = [SEND, CANCEL]
+    a, calls, act = agent(screen)
+
+    async def run():
+        await a.refresh_list()
+        n = number(a, "Send")
+        before = len(calls)
+        whole = list(screen)
+        screen.remove(SEND)
+        await a.resolver.refresh()  # the short read is what is known
+        real = a.resolver.ax_query
+
+        async def slow_then_whole():
+            out = await real()
+            screen[:] = whole  # the window answers in full the next time
+            return out
+
+        a.resolver.ax_query = slow_then_whole
+        return before, await a.tool_act([f"click #{n}"])
+
+    before, result = asyncio.run(run())
+    assert result["ok"] is True, result
+    assert act.await_args_list[0].args[0] == ["click 940 632"]
+    assert len(calls) - before == 3  # the short read, the first look and the second
+
+
 def test_an_unknown_number_and_a_far_point_are_refused():
     a, _, _ = agent([SEND])
 

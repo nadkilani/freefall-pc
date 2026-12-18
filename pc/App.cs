@@ -174,7 +174,11 @@ partial class Desktop {
             if(e.Key==System.Windows.Input.Key.Enter && System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control && !Busy && Home.IsVisible){
                 e.Handled=true; await Run();
             }
-            if(e.Key==System.Windows.Input.Key.Escape) { if(Prefs.IsVisible) Back(); ClearMark(); Silence(); }
+            if(e.Key==System.Windows.Input.Key.Escape) {
+                var choice=System.Windows.Input.Keyboard.FocusedElement as ComboBox;
+                if(choice!=null && choice.IsDropDownOpen){choice.IsDropDownOpen=false;e.Handled=true;return;}
+                if(Prefs.IsVisible) Back(); ClearMark(); Silence();
+            }
         };
         ModeMenu.Click += delegate { ChooseMode(ModeMenu); };
         AppMenu.Click += delegate { ChooseTarget(AppMenu); };
@@ -521,6 +525,11 @@ partial class Desktop {
     // Stop: ends hands-free listening, discards a paused task, or stops the running one.
     void Stop(){
         CloseWatch();
+        if(chartCancel!=null){
+            chartCancel.Cancel();
+            if(live)Disconnect("");
+            Status.Text="Stopping the Excel copy";return;
+        }
         if(live){Disconnect("");return;}
         if(liveOn)CloseLive();   // Live: the microphone closes and what it kept goes at once (features/Live.cs)
         paused=false;
@@ -590,6 +599,10 @@ partial class Desktop {
             string problem;
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
             if(!String.IsNullOrEmpty(problem)){Add("Issue",problem);return;}
+        }
+        if(vendor==7 && !liveRun && !reviewPointer && ExcelChartWords(plan.Task??"")){
+            if(mcpTaskId>0 || resume){Add("Issue","Start the Excel copy directly from Jump Master.");return;}
+            await ExcelChart(plan);return;
         }
         if(reviewPointer && guideActRun==null)return;
         task=liveRun?"":(plan.Task??"").Trim();
