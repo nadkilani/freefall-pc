@@ -20,8 +20,8 @@ partial class Desktop {
             }
         }
         switch(s.Title){
-            case "Model":return "Service provider api key address server custom local commands offline demo gemini openai chatgpt codex sign in";
-            case "Live voice":return "Voice microphone mic sound api key audio realtime gemini openai";
+            case "Model":return "Service provider key api address server custom local commands offline demo gemini openai chatgpt codex sign in";
+            case "Live voice":return "Voice microphone mic sound key api audio realtime gemini openai";
             case "Speech to text":return "Microphone mic dictate dictation language offline parakeet transcription download";
             case "Shortcut to talk":return "Keyboard hotkey mic microphone";
             case "Shortcut to open the companion":return "Keyboard hotkey floating bar tray";
@@ -98,6 +98,8 @@ partial class Desktop {
             SettingsQuery.Text="unique private test string";await Settle();
             if(sections.Any(s=>s.View.IsVisible) || !SettingsMatches.IsVisible || !Save.IsVisible)
                 throw new Exception("Search exposed a field value or hid the footer");
+            SettingsQuery.Text="api key";await Settle();
+            if(!Vendor.IsVisible)throw new Exception("Service search words");
             SettingsQuery.Text="MIC voice";await Settle();
             if(!sections.Any(s=>s.Title=="Live voice" && s.View.IsVisible) || Model.IsVisible)
                 throw new Exception("Search by related words");
