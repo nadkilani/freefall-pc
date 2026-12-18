@@ -288,29 +288,32 @@ partial class Desktop {
         if(ShortcutProblem(ModCtrl|ModShift,(int)'K',0)!=null)throw new Exception("Ctrl + Shift + K was refused");
         if(ShortcutProblem(ModCtrl|ModAlt,(int)'O',0)!=null)throw new Exception("Ctrl + Alt + O was refused");
 
-        // Settings refuses a clashing shortcut of your own.
-        Edit();
-        openChoice.SelectedIndex=3;recordedMods=ModCtrl;recordedKey='C';
-        string problem=ValidateSettings();
-        if(problem==null || !problem.Contains("copies"))throw new Exception("Settings accepted Ctrl + C: "+problem);
-        recordedKey=0;
-        if(ValidateSettings()==null)throw new Exception("Settings accepted an empty shortcut of your own");
-        openChoice.SelectedIndex=0;
-        Back();
+        if(DesktopPreview){
+            if(openChoice!=null || openRecorder!=null)throw new Exception("Preview exposed global shortcut settings");
+        }else{
+            // Settings refuses a clashing shortcut of your own.
+            Edit();
+            openChoice.SelectedIndex=3;recordedMods=ModCtrl;recordedKey='C';
+            string problem=ValidateSettings();
+            if(problem==null || !problem.Contains("copies"))throw new Exception("Settings accepted Ctrl + C: "+problem);
+            recordedKey=0;
+            if(ValidateSettings()==null)throw new Exception("Settings accepted an empty shortcut of your own");
+            openChoice.SelectedIndex=0;
+            Back();
 
-        // Your own shortcut and tray only change what opens the companion, and the tooltips say so.
-        int choice=cfg.OpenChoice,omods=cfg.OpenModifiers,okey=cfg.OpenKey;
-        try{
-            cfg.OpenChoice=3;cfg.OpenModifiers=(int)(ModCtrl|ModShift);cfg.OpenKey='K';
-            RegisterTalk();
-            if(summon!="Ctrl + Shift + K")throw new Exception("Your own shortcut was not used: "+summon);
-            cfg.OpenChoice=1;RegisterTalk();
-            if(summon!="Ctrl + Shift + Space")throw new Exception("The chosen preset was not used: "+summon);
-            if(trayOpenItem!=null && trayOpenItem.ShortcutKeyDisplayString!=summon)throw new Exception("The tray menu shows another shortcut");
-            cfg.OpenChoice=4;RegisterTalk();
-            if(summon!="")throw new Exception("Tray only still has a shortcut: "+summon);
-        }finally{cfg.OpenChoice=choice;cfg.OpenModifiers=omods;cfg.OpenKey=okey;RegisterTalk();}
-
+            // Your own shortcut and tray only change what opens the companion, and the tooltips say so.
+            int choice=cfg.OpenChoice,omods=cfg.OpenModifiers,okey=cfg.OpenKey;
+            try{
+                cfg.OpenChoice=3;cfg.OpenModifiers=(int)(ModCtrl|ModShift);cfg.OpenKey='K';
+                RegisterTalk();
+                if(summon!="Ctrl + Shift + K")throw new Exception("Your own shortcut was not used: "+summon);
+                cfg.OpenChoice=1;RegisterTalk();
+                if(summon!="Ctrl + Shift + Space")throw new Exception("The chosen preset was not used: "+summon);
+                if(trayOpenItem!=null && trayOpenItem.ShortcutKeyDisplayString!=summon)throw new Exception("The tray menu shows another shortcut");
+                cfg.OpenChoice=4;RegisterTalk();
+                if(summon!="")throw new Exception("Tray only still has a shortcut: "+summon);
+            }finally{cfg.OpenChoice=choice;cfg.OpenModifiers=omods;cfg.OpenKey=okey;RegisterTalk();}
+        }
         // One Esc in a draft with text neither hides the companion nor clears the draft.
         Compact();
         await Settle();

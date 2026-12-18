@@ -503,15 +503,20 @@ partial class Desktop {
     }
 
     async Task Check_FullAccess(){
-        // The page: every switch, one button that is not filled (Save is the filled one), the true state.
-        if(accessAdmin==null || accessPrompts==null || accessMic==null || accessAwake==null || accessReady==null || accessAll==null)
-            throw new Exception("Full access is missing a switch");
-        if(Ui.Filled(accessAll))throw new Exception("Turn everything on is a filled button");
-        Edit();
-        string state=accessAdminNote.Text;
-        CheckLog("full access: "+state);
-        if(SelfElevated!=state.StartsWith("Running as administrator.",StringComparison.Ordinal))throw new Exception("Full access says "+state);
-        Back();
+        if(DesktopPreview){
+            if(accessAdmin!=null || accessPrompts!=null || accessMic!=null || accessAwake!=null || accessReady!=null || accessAll!=null)
+                throw new Exception("Preview exposed full access settings");
+        }else{
+            // The page: every switch, one button that is not filled (Save is the filled one), the true state.
+            if(accessAdmin==null || accessPrompts==null || accessMic==null || accessAwake==null || accessReady==null || accessAll==null)
+                throw new Exception("Full access is missing a switch");
+            if(Ui.Filled(accessAll))throw new Exception("Turn everything on is a filled button");
+            Edit();
+            string state=accessAdminNote.Text;
+            CheckLog("full access: "+state);
+            if(SelfElevated!=state.StartsWith("Running as administrator.",StringComparison.Ordinal))throw new Exception("Full access says "+state);
+            Back();
+        }
         // Turn everything on: in order, every line reported, a throw is "could not".
         var order=new List<string>();
         Func<string,AccessResult,KeyValuePair<string,Func<Task<AccessResult>>>> step=(name,r)=>

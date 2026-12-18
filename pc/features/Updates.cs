@@ -251,7 +251,15 @@ partial class Desktop {
 
         // The installer check, on a file in this account's temporary folder.
         string dir=Path.Combine(Path.GetTempPath(),"jump-master-update-check-"+Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
+        // Give the positive fixture a private ACL even on machines with a shared temp folder.
+        // The later negative case still adds another writer and requires refusal.
+        var security=new DirectorySecurity();
+        security.SetAccessRuleProtection(true,false);
+        using(var account=WindowsIdentity.GetCurrent()){
+            security.AddAccessRule(new FileSystemAccessRule(account.User,FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit|InheritanceFlags.ObjectInherit,PropagationFlags.None,AccessControlType.Allow));
+        }
+        Directory.CreateDirectory(dir,security);
         try{
             string file=Path.Combine(dir,UpdateInstaller);
             var bytes=Encoding.ASCII.GetBytes("not really an installer");
@@ -278,6 +286,11 @@ partial class Desktop {
             if(!shared)throw new Exception("An installer others can change was accepted");
         }finally{try{Directory.Delete(dir,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
 
+        if(DesktopPreview){
+            if(updateCheck!=null || updateInstall!=null || updateDaily!=null || updateTimer!=null)
+                throw new Exception("Preview exposed update controls");
+            return;
+        }
         // The real check, through the button's own path. Fail closed: with no pinned key it
         // says updates are not set up, offers nothing and asks nothing of the network.
         var keys=await RunUpdates("keys",TimeSpan.FromMinutes(1));
