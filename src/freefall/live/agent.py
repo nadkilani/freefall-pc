@@ -372,8 +372,10 @@ def wait_for_line(line: str) -> WaitFor | str | None:
     t = TARGET.match(text, m.end())
     if t is None:
         return f"bad line {line!r}: {WAIT_FOR_USAGE}"
-    desc, single, quoted_n, n, px, _py, at_n, _ref = t.groups()
-    if px is not None or t.group(8) is not None:
+    desc, single, quoted_n, n, px, _py, at_n, ref, hash_name = t.groups()
+    if hash_name is not None:  # #"OK": a name written after #, read as a description
+        desc = hash_name
+    if px is not None or ref is not None:
         return f"bad line {line!r}: {WAIT_FOR_USAGE}"
     tail = text[t.end() :].strip()
     seconds = WAIT_FOR_DEFAULT_S

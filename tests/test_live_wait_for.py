@@ -350,3 +350,9 @@ def test_the_switch_is_read_from_the_environment_once():
     assert started(None) == "False"
     assert started("0") == "False"
     assert started("1") == "True"
+
+
+def test_a_wait_for_a_name_written_after_a_hash_waits_for_that_name():
+    w = live_agent.wait_for_line('wait #"OK" 20')
+    assert isinstance(w, live_agent.WaitFor)
+    assert (w.desc, w.number, w.seconds) == ("OK", None, 20.0)
