@@ -50,12 +50,23 @@ partial class Desktop {
     }
     // Write the profile as it is now: the remembered mode and scope, and what was already
     // shown about sharing. Not in the self-test, which never touches settings.dat.
-    void SaveProfile(){
-        if(testing)return;
+    bool SaveProfile(){
+        if(testing)return true;
+        string temp=FileName+"."+Guid.NewGuid().ToString("N");
+        string backup=temp+".previous";
         try{
             Directory.CreateDirectory(Folder);
-            File.WriteAllBytes(FileName,ProtectedData.Protect(Encoding.UTF8.GetBytes(json.Serialize(cfg)),null,DataProtectionScope.CurrentUser));
-        }catch(Exception e){Add("Issue","Could not save settings. "+e.Message);}
+            File.WriteAllBytes(temp,ProtectedData.Protect(Encoding.UTF8.GetBytes(json.Serialize(cfg)),null,DataProtectionScope.CurrentUser));
+            if(File.Exists(FileName)){
+                File.Replace(temp,FileName,backup);
+                try{File.Delete(backup);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }else File.Move(temp,FileName);
+            return true;
+        }catch(Exception e){
+            try{if(!File.Exists(FileName) && File.Exists(backup))File.Move(backup,FileName);}catch(Exception){}
+            Add("Issue","Could not save settings. "+e.Message);return false;
+        }
+        finally{try{if(File.Exists(temp))File.Delete(temp);}catch(Exception){}}
     }
     void Edit(){
         if(Busy || paused)return;

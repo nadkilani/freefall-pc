@@ -9,7 +9,7 @@ using System.Windows.Controls;
 // Demonstrate named requests, never raw desktop input. A recording contains
 // app names and control names/roles only. Rebind processes at every replay.
 partial class Desktop {
-    public class TaughtStep { public string App,Label,Role; public int Slot; }
+    public class TaughtStep { public string App,Label,Role,Input; public int Slot; }
     static string BindingName(TaughtStep step){return step.Slot==0?step.App:step.App+" (instance "+(step.Slot+1)+")";}
     readonly Dictionary<string,List<string>> teachingInstances=new Dictionary<string,List<string>>();
     string teachingIdentity,expectedIdentity;
@@ -98,9 +98,13 @@ partial class Desktop {
         Action<string,Action> button=(label,click)=>{
             var b=Ui.Secondary(label,label,click);b.Margin=Theme.After;bottom.Children.Add(b);
         };
-        bool execute=false,preview=false;
+        bool execute=false,preview=false,coach=false;
+        var inputs=new Dictionary<string,TextBox>(StringComparer.OrdinalIgnoreCase);
+        TaughtStep[] resolved=null;
         var targets=new Dictionary<string,string>();
         Action<bool> launch=dry=>{
+            if(cfg.Vendor!=7){tip.Text="Choose Local commands first.";return;}
+            if(coach && !cfg.Marks){tip.Text="Turn on pointer marks in Settings to see each step.";return;}
             if(selected==null || selected.Count==0 || !String.IsNullOrWhiteSpace(Prompt.Text)){
                 tip.Text="Choose steps and clear the task field before running.";return;
             }
@@ -111,10 +115,15 @@ partial class Desktop {
                 if(targets.ContainsValue(pick.Item2)){tip.Text="Choose a different running instance for each binding.";return;}
                 targets.Add(pair.Key,pick.Item2);
             }
+            try{resolved=BindInputs(selected,inputs.ToDictionary(p=>p.Key,p=>p.Value.Text,StringComparer.OrdinalIgnoreCase));}
+            catch(ArgumentException e){tip.Text=e.Message;return;}
+            if(!dry && inputs.Count!=0 && MessageBox.Show(page,String.Join("\n",resolved.Select(s=>
+                BindingName(s)+" / "+s.Role+" / "+s.Label)),"Press these controls?",MessageBoxButton.YesNo,
+                MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             preview=dry;execute=true;page.Close();
         };
         refresh=delegate{
-            list.Children.Clear();bindings.Clear();bottom.Children.Clear();
+            list.Children.Clear();bindings.Clear();bottom.Children.Clear();inputs.Clear();
             int i=choices.SelectedIndex;
             if(i<0)return;
             bool draft=i==0;
@@ -131,16 +140,31 @@ partial class Desktop {
                 list.Children.Add(Ui.Field(group.Key,pick));
             }
             int n=0;
+            if(draft && selected.Count>0)list.Children.Add(Ui.Note("Give a changing label an input name, such as customer. Repeat the name to reuse the answer. Leave it blank to keep the label."));
+            if(!draft)foreach(var step in selected.Where(s=>!String.IsNullOrEmpty(s.Input))){
+                if(inputs.ContainsKey(step.Input))continue;
+                // Keep an overflow character and line breaks for validation.
+                var answer=Ui.TextField("Exact label for "+step.Input,97);answer.AcceptsReturn=true;
+                inputs.Add(step.Input,answer);
+                list.Children.Add(Ui.Field("Exact control label for "+step.Input,answer));
+            }
             foreach(var step in selected){
                 var row=new DockPanel{Margin=Theme.NoteGap};
                 if(draft){
                     var remove=Ui.Plain("Remove","Remove step",delegate{lesson.Remove(step);refresh();});
                     DockPanel.SetDock(remove,Dock.Right);row.Children.Add(remove);
                 }
-                row.Children.Add(Ui.Note((++n)+".   "+BindingName(step)+"    /    "+step.Role+"    /    "+step.Label));
+                row.Children.Add(Ui.Note((++n)+".   "+BindingName(step)+"    /    "+step.Role+"    /    "+
+                    (draft || String.IsNullOrEmpty(step.Input)?step.Label:"["+step.Input+"]")));
                 list.Children.Add(row);
+                if(draft){
+                    var field=Ui.TextField("Optional input name for step "+n,32);field.Text=step.Input??"";
+                    field.TextChanged+=delegate{step.Input=field.Text.Trim();};
+                    list.Children.Add(Ui.Field("Input name (optional)",field));
+                }
             }
             if(draft){
+                if(lesson.Count==0)button("Import",()=>ImportPlaybook(page,tip,all));
                 button(lesson.Count==0?"Teach":"Keep teaching",delegate{
                     if(cfg.Vendor!=7 || mode!=2){tip.Text="Choose Local commands and Background on the home screen first.";return;}
                     if(lesson.Count==StepLimit){tip.Text="Remove a step or save this playbook.";return;}
@@ -153,16 +177,23 @@ partial class Desktop {
                         if(name=="" || all.Count>=20 || all.Any(p=>String.Equals(p.Name,name,StringComparison.OrdinalIgnoreCase))){
                             tip.Text="Give it a unique name. Keep up to 20 playbooks.";return;
                         }
-                        all.Add(new Playbook{Name=name,Steps=lesson.ToList()});SaveProfile();lesson.Clear();page.Close();
+                        if(lesson.Any(s=>!ValidInput(s.Input))){tip.Text="Use letters, numbers and spaces for input names.";return;}
+                        all.Add(new Playbook{Name=name,Steps=lesson.Select(TemplateStep).ToList()});
+                        if(!SaveProfile()){all.RemoveAt(all.Count-1);tip.Text="Could not save. Your steps are still here.";return;}
+                        lesson.Clear();page.Close();
                     });
                     button("Discard",delegate{lesson.Clear();refresh();});
                 }
             }else{
                 button("Rehearse",()=>launch(true));button("Run steps",()=>launch(false));
+                button("Guide me",delegate{coach=true;launch(true);if(!execute)coach=false;});
+                button("Export",()=>ExportPlaybook(page,tip,all[i-1]));
                 button("Delete",delegate{
                     if(MessageBox.Show(page,"Delete this saved playbook?",all[i-1].Name,MessageBoxButton.YesNo,
                         MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-                    all.RemoveAt(i-1);SaveProfile();page.Close();
+                    var prior=all[i-1];all.RemoveAt(i-1);
+                    if(!SaveProfile()){all.Insert(i-1,prior);tip.Text="Could not remove the playbook.";return;}
+                    page.Close();
                 });
             }
         };
@@ -172,16 +203,18 @@ partial class Desktop {
         choices.SelectedIndex=lesson.Count!=0 || all.Count==0?0:1;
         page.ShowDialog();
         PlaybookCaption();
-        if(execute)RunPlaybook(selected.ToArray(),targets,preview);
+        if(execute)RunLesson(resolved,targets,preview,coach);
     }
-    async void RunPlaybook(TaughtStep[] steps,Dictionary<string,string> targets,bool preview){
+    async void RunLesson(TaughtStep[] steps,Dictionary<string,string> targets,bool preview,bool coach){
+        if(coach)preview=true;
         if(closing || replaying || Busy || liveOn || live || paused || recording || reviewing || mcpTaskId!=0 ||
            cfg.Vendor!=7 || steps.Length==0 || steps.Length>StepLimit || Prompt.Text.Trim()!="")return;
         int original=mode;
         int count=0;
         replaying=true;abortPlaybook=false;PlaybookCaption();
         try{
-            foreach(var step in steps){
+            while(count<steps.Length){
+                var step=steps[count];
                 if(closing || abortPlaybook || paused || Busy || cfg.Vendor!=7)break;
                 string id=targets[BindingName(step)];
                 expectedIdentity=id;
@@ -195,6 +228,12 @@ partial class Desktop {
                 Prompt.Text="Click "+step.Label;
                 await Run();
                 if(!stepAccepted || abortPlaybook || paused || closing)break;
+                if(coach){
+                    expectedStep=null;
+                    int choice=LessonPrompt(step,count,steps.Length);
+                    if(choice<0 || abortPlaybook || paused || closing)break;
+                    if(choice==0)continue;
+                }
                 count++;
             }
         }catch(Exception){Add("Issue","Could not continue this playbook. Check the selected applications.");}
@@ -203,7 +242,7 @@ partial class Desktop {
             replaying=false;expectedStep=null;expectedIdentity=null;PlaybookCaption();
             if(!closing){
                 if(!paused){SetMode(original,false);Apps();}
-                Add(count==steps.Length?"Jump Master":"Issue",(preview?"Rehearsal found ":"Windows acknowledged ")+count+
+                Add(count==steps.Length?"Jump Master":"Issue",(coach?"You confirmed ":preview?"Rehearsal found ":"Windows acknowledged ")+count+
                     " of "+steps.Length+" steps."+(count<steps.Length?" Stopped before continuing. Check the latest step.":""));
             }
         }
