@@ -15,12 +15,12 @@ sealed class BudgetView : StackPanel {
     readonly TextBox command=Ui.TextField("What would you change?",181);
     readonly ComboBox choice;
     readonly Slider scale=new Slider{Minimum=0,Maximum=200,SmallChange=1,LargeChange=10,TickFrequency=1,IsSnapToTickEnabled=true};
-    readonly Button undo,reset,commit;
+    readonly Button undo,reset,commit,export;
     readonly StackPanel lines=new StackPanel();
     bool syncing;
     bool dragging,startedDrag;
 
-    public BudgetView(BudgetPlan source,string description,string action,Action review){
+    public BudgetView(BudgetPlan source,string description,string action,Action review,Action save=null){
         plan=source;Margin=Theme.WindowPad;
         Children.Add(Ui.Text("What if",Theme.SayLarge,Token.Ink));
         Children.Add(Ui.Note(description));
@@ -41,7 +41,9 @@ sealed class BudgetView : StackPanel {
         reset=Ui.Plain("Reset","Reset all amounts",delegate{plan.Reset();Refresh();});
         commit=Ui.Primary(action,action,review);
         var controls=new WrapPanel{Margin=Theme.Above};
-        foreach(var b in new[]{commit,undo,reset}){
+        if(save!=null)export=Ui.Secondary("Review export","Review a new Excel workbook",save);
+        foreach(var b in new[]{commit,export,undo,reset}){
+            if(b==null)continue;
             b.Margin=Theme.After;controls.Children.Add(b);
         }
         Children.Add(controls);
@@ -52,7 +54,7 @@ sealed class BudgetView : StackPanel {
             plan.Select(choice.SelectedIndex);Refresh();
         };
         command.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;Request();}};
-        command.TextChanged+=delegate{if(!syncing)commit.IsEnabled=plan.Changed && String.IsNullOrWhiteSpace(command.Text);};
+        command.TextChanged+=delegate{if(!syncing)UpdateActions();};
         scale.PreviewMouseLeftButtonDown+=delegate{dragging=true;startedDrag=false;};
         scale.LostMouseCapture+=delegate{dragging=false;};
         scale.PreviewMouseLeftButtonUp+=delegate{dragging=false;};
@@ -67,6 +69,10 @@ sealed class BudgetView : StackPanel {
             Refresh(false);
         };
         Refresh();
+    }
+    void UpdateActions(){
+        commit.IsEnabled=plan.Changed && String.IsNullOrWhiteSpace(command.Text);
+        if(export!=null)export.IsEnabled=commit.IsEnabled;
     }
     void Request(){
         string issue=plan.TryRequest(command.Text);
@@ -88,7 +94,7 @@ sealed class BudgetView : StackPanel {
                 (before==0?"Use a request to set an amount.":percent>200?"Above the slider range.":String.Format("{0:0.##}% of original",percent));
             hint.Text=String.Format("Try “cut {0} by 10%”, “set {0} to 500” or “total 2800”. Total adjusts this row only.",plan.Label(i));
             undo.IsEnabled=plan.CanUndo;reset.IsEnabled=plan.CanUndo;
-            commit.IsEnabled=plan.Changed && String.IsNullOrWhiteSpace(command.Text);
+            UpdateActions();
             DrawRows();
         }finally{syncing=false;}
     }
@@ -137,9 +143,9 @@ sealed class BudgetView : StackPanel {
     }
     public static void Check(){
         var plan=new BudgetPlan(BudgetPlan.Sample);
-        var view=new BudgetView(plan,"Sample","Review",delegate{});
+        var view=new BudgetView(plan,"Sample","Review",delegate{},delegate{});
         view.command.Text="cut travel by 10%";view.Request();
-        if(plan.Total!=2940 || !view.commit.IsEnabled || view.choice.SelectedIndex!=1)throw new Exception("Budget request");
+        if(plan.Total!=2940 || !view.commit.IsEnabled || !view.export.IsEnabled || view.choice.SelectedIndex!=1)throw new Exception("Budget request");
         view.dragging=true;
         view.scale.Value=60;view.scale.Value=50;
         view.dragging=false;
@@ -148,13 +154,14 @@ sealed class BudgetView : StackPanel {
         if(plan.Total!=2940)throw new Exception("Drag must undo as one change");
         view.scale.Value=50;
         view.command.Text="total 1";view.Request();
-        if(plan.Total!=2700 || view.commit.IsEnabled)throw new Exception("Invalid total");
+        if(plan.Total!=2700 || view.commit.IsEnabled || view.export.IsEnabled)throw new Exception("Invalid total");
     }
 }
 
 partial class Desktop {
     Task Check_Budget(){
         BudgetView.Check();
+        BudgetWorkbook.Check();
         return Task.FromResult(0);
     }
     sealed partial class Workspace {
@@ -189,7 +196,7 @@ partial class Desktop {
                 if(!exact && editor.Text!=before && editor.CanUndo)editor.Undo();
                 page.DialogResult=true;
                 Tell(exact?"Draft updated. Use Ctrl + Z to undo before saving.":"Could not verify the draft. Check the note before saving.");
-            });
+            },delegate{host.ReviewBudgetFile(page,plan,"Workspace draft");});
             page.Content=ScrollArea(preview);
             page.KeyDown+=(s,e)=>{if(e.Key==Key.Escape)page.Close();};
             page.ShowDialog();

@@ -121,18 +121,7 @@ partial class Desktop {
         var page=budgetWindow=BudgetPage(Floating?bubble:win,"What if");
         var plan=source.Plan;
         var preview=new BudgetView(plan,source.Description+"\nSnapshot only. Excel stays unchanged.","Review changes",delegate{
-            var review=BudgetPage(page,"Review changes");
-            var panel=new StackPanel{Margin=Theme.WindowPad};
-            panel.Children.Add(Ui.Text("Review changes",Theme.Heading,Token.Ink));
-            panel.Children.Add(Ui.Note(source.Description));
-            panel.Children.Add(Ui.Note("Total · "+BudgetPlan.Number(plan.Start)+" to "+BudgetPlan.Number(plan.Total)));
-            for(int i=0;i<plan.Count;i++){
-                if(plan.Before(i)!=plan.Amount(i))
-                    panel.Children.Add(Ui.Note(plan.Label(i)+" · "+BudgetPlan.Number(plan.Before(i))+" to "+BudgetPlan.Number(plan.Amount(i))));
-            }
-            panel.Children.Add(Ui.Secondary("Back","Back to preview",review.Close));
-            review.Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-            review.ShowDialog();
+            ReviewBudgetFile(page,plan,source.Description);
         });
         page.Content=new ScrollViewer{Content=preview,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         page.ShowDialog();
