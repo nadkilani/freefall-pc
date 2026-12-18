@@ -1115,7 +1115,9 @@ class Session:
                 and self.elements is not None
                 and self.elements.latest is not None
             ):
-                intent = instant.match_element(text, self.elements.latest.elements)
+                intent = instant.match_element(text, self.elements.latest.elements) or instant.match_type_element(
+                    text, self.elements.latest.elements
+                )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
         self.require_key(provider or self.cfg.provider)
@@ -1360,7 +1362,7 @@ class Session:
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 pinned_table = None
-                if intent.kind == "click_element":
+                if intent.kind in ("click_element", "type_element"):
                     table = (
                         await self.elements.wait_for(frame.seq, frame.width, frame.height)
                         if self.elements is not None
@@ -1368,10 +1370,23 @@ class Session:
                     )
                     if table is None and self.elements is not None:
                         table = self.elements.latest
-                    n = instant.resolve_element(intent.text, intent.role_hint, table.elements if table else None)
-                    if n is None:
-                        raise instant.InstantError(f"Could not find a single visible control named “{intent.text}”.")
-                    lines = [f"press #{n}"]
+                    known = table.elements if table else None
+                    if intent.kind == "click_element":
+                        n = instant.resolve_element(intent.text, intent.role_hint, known)
+                        if n is None:
+                            raise instant.InstantError(
+                                f"Could not find a single visible control named “{intent.text}”."
+                            )
+                        lines = [f"press #{n}"]
+                    else:
+                        n = instant.resolve_text_field(intent.target, known)
+                        if n is None:
+                            raise instant.InstantError(
+                                f"Could not find a single visible field named “{intent.target}”."
+                            )
+                        from ..commands import quote as _quote
+
+                        lines = [f"type #{n} {_quote(intent.text)}"]
                     pinned_table = table
                 else:
                     lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
