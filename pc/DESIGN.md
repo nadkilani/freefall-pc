@@ -4,7 +4,8 @@ This file decides how Jump Master looks and reads. It applies Nad's design brief
 ("What good design is, to Nad", 16 December 2026) to a Windows desktop assistant.
 Where the two differ, this file wins. Where this file is silent, the brief applies.
 
-Read sections 1 to 3 before changing any screen. Record every looks decision in section 9.
+Read sections 1 to 3 before changing any screen. Record visual decisions in section 9.
+Use the [Windows experience review](UX-QUALITY.md) to test a change from start to finish.
 
 ## 1. Direction
 
@@ -300,8 +301,13 @@ appears above the action row until the section changes. Keep all other edits in 
 Local commands offers two requests for inspecting controls. Selecting a suggested
 task replaces the draft as one undoable edit. It never sends a task.
 
-## 10. Not verified
+## 10. Windows testing
 
-Nobody has looked at this on a physical Windows 11 PC. Snapshots come from a Windows
-Server runner, which may lack Segoe UI Variable and render Segoe UI instead. Display
-scaling above 100%, multiple monitors and real microphone use have no human check yet.
+The development preview passed the desktop self-check and two-window practice check
+on Windows 11 at 150% scaling. We also checked the minimum Settings window, focused
+Escape, and undo after replacing a short draft. These results apply to the combined
+preview. The released installer may behave differently.
+
+The next hands-on pass should cover physical touchpad scrolling, Narrator, larger
+text, mixed display scales and a real microphone. Record results separately from
+the Windows Server screenshots.
