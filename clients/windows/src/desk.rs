@@ -11,10 +11,14 @@
 //!
 //! - capture: `Page.captureScreenshot` of a fixed 1280 x 800 view, one frame
 //!   pixel per page pixel.
-//! - accessibility: the page's controls read by a script in the page: links,
-//!   buttons, fields, boxes and headings of the top document, of open shadow
-//!   roots and of same-site frames. A frame of another site is not read (its
-//!   controls are still clicked by coordinates).
+//! - accessibility: the page's controls read by a script of the desk's own:
+//!   links, buttons, fields, boxes and headings of the top document, of open
+//!   shadow roots and of same-site frames. A frame of another site is not
+//!   read (its controls are still clicked by coordinates). The script runs in
+//!   a script world of its own (`Page.createIsolatedWorld`): it sees the
+//!   page's elements, and the page's scripts cannot change what it calls.
+//! - password fields are covered on the picture after it is taken, never by
+//!   something put in the page, which the page could take out again.
 //! - input: protocol mouse, wheel and key events and inserted text. The view
 //!   has no address bar and no tabs: `open "https://..."` goes to a page,
 //!   alt+left and alt+right go back and forward, and a page that opens a new
@@ -52,6 +56,7 @@ const CALL_WAIT: Duration = Duration::from_secs(20);
 const READ_WAIT: Duration = Duration::from_millis(200);
 const LOAD_WAIT: Duration = Duration::from_secs(12);
 const MASK_PAD: f64 = 4.0;
+const WORLD_NAME: &str = "jump-master-desk";
 
 /// `ws://127.0.0.1:PORT/devtools/browser/ID`, and nothing else: a desk is a
 /// browser on this computer. Returns the socket address.
@@ -77,6 +82,9 @@ pub struct Browser {
     shown: Option<String>,
     session: String,
     closed: bool,
+    /// The desk's own script world in the page shown, made when first needed.
+    /// A page that goes elsewhere takes it away, and the next read makes one.
+    world: Option<i64>,
     /// What happened that the run's log should say: a prompt closed, a tab followed.
     pub notes: Vec<String>,
 }
@@ -103,6 +111,7 @@ impl Browser {
             shown: None,
             session: String::new(),
             closed: false,
+            world: None,
             notes: Vec::new(),
         };
         b.browser_call("Target.setDiscoverTargets", json!({ "discover": true }))?;
@@ -282,6 +291,7 @@ impl Browser {
             self.notes.push("the desk moved to the newest tab".into());
         }
         self.session = session;
+        self.world = None;
         self.shown = Some(newest.clone());
         self.call("Page.enable", json!({}))?;
         self.call(
@@ -307,19 +317,60 @@ impl Browser {
         Ok(())
     }
 
-    /// Run a script in the page and return its value.
-    pub fn eval(&mut self, script: &str) -> Result<Value, String> {
-        let r = self.call(
-            "Runtime.evaluate",
-            json!({ "expression": script, "returnByValue": true }),
-        )?;
-        if let Some(e) = r.get("exceptionDetails") {
-            return Err(format!(
-                "the page refused a read: {}",
-                e["text"].as_str().unwrap_or("script error")
-            ));
+    /// The desk's script world in the page shown: the page's elements, and
+    /// none of what the page's scripts did to the browser's own functions.
+    fn world(&mut self) -> Result<i64, String> {
+        if let Some(id) = self.world {
+            return Ok(id);
         }
-        Ok(r["result"]["value"].clone())
+        let tree = self.call("Page.getFrameTree", json!({}))?;
+        let frame = tree["frameTree"]["frame"]["id"]
+            .as_str()
+            .ok_or("the desk's page has no frame")?
+            .to_string();
+        let made = self.call(
+            "Page.createIsolatedWorld",
+            json!({ "frameId": frame, "worldName": WORLD_NAME }),
+        )?;
+        let id = made["executionContextId"]
+            .as_i64()
+            .ok_or("the desk's browser gave no script world")?;
+        self.world = Some(id);
+        Ok(id)
+    }
+
+    /// Run a script over the page and return its value, waited for when it is
+    /// a promise. The script runs in the desk's own world, never the page's:
+    /// a page that replaced `querySelectorAll` or a field's `type` changes
+    /// nothing of what a read finds.
+    pub fn eval(&mut self, script: &str) -> Result<Value, String> {
+        for again in [true, false] {
+            let world = self.world()?;
+            let answer = self.call(
+                "Runtime.evaluate",
+                json!({ "expression": script, "contextId": world, "returnByValue": true, "awaitPromise": true }),
+            );
+            let r = match answer {
+                Ok(r) => r,
+                Err(e) => {
+                    self.world = None;
+                    // The page went elsewhere since the world was made and the
+                    // script never started: once more, in the new page's world.
+                    if again && !self.closed && e.contains("Cannot find") {
+                        continue;
+                    }
+                    return Err(e);
+                }
+            };
+            if let Some(e) = r.get("exceptionDetails") {
+                return Err(format!(
+                    "the page refused a read: {}",
+                    e["text"].as_str().unwrap_or("script error")
+                ));
+            }
+            return Ok(r["result"]["value"].clone());
+        }
+        Err("the page refused a read".into())
     }
 
     /// Go to a link and wait, for a bounded time, until the page has its content.
@@ -347,12 +398,61 @@ impl Browser {
 
 type Shared = Rc<RefCell<Browser>>;
 
+/// What the desk's scripts share. `frameBox`: where a same-site frame shows
+/// its page, `[left, top, width, height]` in the pixels of the document that
+/// holds the frame, or null when the frame is drawn at another size (a
+/// transform), where places inside it cannot be told from here. `deepAt`: the
+/// element under a point of the view, through open shadow roots and same-site
+/// frames. `editor`: the whole editable area an element is part of.
+macro_rules! page_helpers {
+    () => {
+        r#"
+function frameBox(el){
+  var f=el.getBoundingClientRect();
+  if(Math.abs(f.width-el.offsetWidth)>1||Math.abs(f.height-el.offsetHeight)>1)return null;
+  var s=el.ownerDocument.defaultView.getComputedStyle(el);
+  var pl=parseFloat(s.paddingLeft)||0,pt=parseFloat(s.paddingTop)||0,pr=parseFloat(s.paddingRight)||0,pb=parseFloat(s.paddingBottom)||0;
+  return [f.left+el.clientLeft+pl,f.top+el.clientTop+pt,el.clientWidth-pl-pr,el.clientHeight-pt-pb];
+}
+function innerOf(el){
+  if(el.tagName!=='IFRAME'&&el.tagName!=='FRAME')return null;
+  var inner=null;try{inner=el.contentDocument;}catch(e){}
+  return inner&&inner.documentElement?inner:null;
+}
+function meet(a,b){return [Math.max(a[0],b[0]),Math.max(a[1],b[1]),Math.min(a[2],b[2]),Math.min(a[3],b[3])];}
+function deepAt(x,y){
+  var el=document.elementFromPoint(x,y);
+  for(var i=0;i<20&&el;i++){
+    var sr=el.shadowRoot;
+    if(sr){var s=sr.elementFromPoint(x,y);if(s&&s!==el&&s.getRootNode()===sr){el=s;continue;}}
+    var inner=innerOf(el),box=inner?frameBox(el):null;
+    if(!box)break;
+    x-=box[0];y-=box[1];
+    var n=inner.elementFromPoint(x,y);if(!n)break;
+    el=n;
+  }
+  return el;
+}
+function editor(el){
+  while(el&&el.isContentEditable&&el.parentElement&&el.parentElement.isContentEditable)el=el.parentElement;
+  return el;
+}
+"#
+    };
+}
+
 /// The script that reads a page's controls. Returns JSON: `nodes`, each with
-/// role, names, a rectangle in page pixels and the dialog it sits in, and
-/// `dialogs` with their title and text. A password field is reported by its
-/// rectangle alone: never its name, never its value.
-const READ_PAGE: &str = r#"(function(){
-var nodes=[],dialogs=[],dialogEls=[],LIMIT=400;
+/// role, names, the rectangle of what shows of it in page pixels and the
+/// dialog it sits in, and `dialogs` with their title and text. A control is
+/// listed when the middle of what shows of it is in the view and is the
+/// control itself (or its label): never one scrolled out of its frame, never
+/// one under something else. A password field is reported by its rectangle
+/// alone: never its name, never its value.
+const READ_PAGE: &str = concat!(
+    "(function(){",
+    page_helpers!(),
+    r#"
+var nodes=[],dialogs=[],dialogEls=[],LIMIT=400,W=window.innerWidth,H=window.innerHeight;
 function clean(s,n){return (s||'').replace(/\s+/g,' ').trim().slice(0,n);}
 function words(el,n){return clean(el.innerText||el.textContent,n);}
 function role(el){
@@ -400,34 +500,48 @@ function dialogOf(el){
   }
   return i;
 }
-function walk(root,ox,oy,doc){
+function inside(hit,el){
+  for(var n=hit,i=0;n&&i<500;i++){
+    if(n===el)return true;
+    if(n.parentNode)n=n.parentNode;
+    else if(n.host)n=n.host;
+    else if(n.nodeType===9){var f=null;try{f=n.defaultView&&n.defaultView.frameElement;}catch(e){}n=f;}
+    else n=null;
+  }
+  return false;
+}
+function walk(root,ox,oy,doc,clip){
   var all=root.querySelectorAll('*');
   for(var i=0;i<all.length&&nodes.length<LIMIT;i++){
     var el=all[i];
-    if(el.shadowRoot)walk(el.shadowRoot,ox,oy,doc);
+    if(el.shadowRoot)walk(el.shadowRoot,ox,oy,doc,clip);
     if(el.tagName==='IFRAME'||el.tagName==='FRAME'){
-      var inner=null;try{inner=el.contentDocument;}catch(e){}
-      if(inner&&inner.documentElement){var f=el.getBoundingClientRect();walk(inner,ox+f.left+el.clientLeft,oy+f.top+el.clientTop,inner);}
+      var inner=innerOf(el),box=inner?frameBox(el):null;
+      if(box){
+        var fx=ox+box[0],fy=oy+box[1],shows=meet(clip,[fx,fy,fx+box[2],fy+box[3]]);
+        if(shows[2]>shows[0]&&shows[3]>shows[1])walk(inner,fx,fy,inner,shows);
+      }
       continue;
     }
     var r=role(el);
     if(!r)continue;
     var b=el.getBoundingClientRect();
     if(b.width<=0||b.height<=0)continue;
-    var view=doc.defaultView,s=view.getComputedStyle(el);
+    var s=doc.defaultView.getComputedStyle(el);
     if(s.visibility==='hidden'||s.display==='none')continue;
-    var cx=b.left+b.width/2,cy=b.top+b.height/2;
-    if(cx>=0&&cy>=0&&cx<view.innerWidth&&cy<view.innerHeight){
-      var hit=(root.elementFromPoint?root:doc).elementFromPoint(cx,cy);
-      if(hit&&hit!==el&&!el.contains(hit)&&!(hit.shadowRoot&&hit.shadowRoot.contains(el))){
-        var lab=hit.closest?hit.closest('label'):null;
-        if(!(lab&&(lab.control===el||lab.contains(el))))continue;
-      }
+    var v=meet(clip,[b.left+ox,b.top+oy,b.right+ox,b.bottom+oy]);
+    if(v[2]<=v[0]||v[3]<=v[1])continue;
+    var cx=(v[0]+v[2])/2,cy=(v[1]+v[3])/2;
+    if(cx<0||cy<0||cx>=W||cy>=H)continue;
+    var hit=deepAt(cx,cy);
+    if(hit&&hit!==el&&!inside(hit,el)&&!(hit.shadowRoot&&hit.shadowRoot.contains(el))){
+      var lab=hit.closest?hit.closest('label'):null;
+      if(!(lab&&(lab.control===el||lab.contains(el))))continue;
     }
-    var n={r:r,x:b.left+ox,y:b.top+oy,w:b.width,h:b.height,d:dialogOf(el)};
+    var n={r:r,x:v[0],y:v[1],w:v[2]-v[0],h:v[3]-v[1],d:dialogOf(el)};
     if(el.tagName==='INPUT'&&(el.type||'').toLowerCase()==='password'){n.s=true;nodes.push(n);continue;}
     n.t=named(el,r);
-    n.e=!(el.disabled||el.getAttribute('aria-disabled')==='true');
+    n.e=!(el.matches(':disabled')||el.getAttribute('aria-disabled')==='true');
     if(el.id)n.i=clean(el.id,80);
     if(r==='field'||r==='combobox'||r==='slider'){
       if(el.labels&&el.labels.length)n.l=words(el.labels[0],120);
@@ -443,48 +557,75 @@ function walk(root,ox,oy,doc){
     nodes.push(n);
   }
 }
-walk(document,0,0,document);
+walk(document,0,0,document,[-1e9,-1e9,1e9,1e9]);
 return JSON.stringify({nodes:nodes,dialogs:dialogs});
-})()"#;
+})()"#
+);
 
-/// The element under a point, through open shadow roots and same-site frames.
-const DEEP_AT: &str = r#"function deepAt(x,y){
-  var doc=document,el=doc.elementFromPoint(x,y);
-  for(var i=0;i<20&&el;i++){
-    if(el.shadowRoot){var s=el.shadowRoot.elementFromPoint(x,y);if(s&&s!==el){el=s;continue;}}
-    if(el.tagName==='IFRAME'||el.tagName==='FRAME'){
-      var inner=null;try{inner=el.contentDocument;}catch(e){}
-      if(!inner)break;
-      var f=el.getBoundingClientRect();x-=f.left+el.clientLeft;y-=f.top+el.clientTop;
-      var n=inner.elementFromPoint(x,y);if(!n)break;el=n;continue;
-    }
-    break;
-  }
-  return el;
-}"#;
+const PAGE_HELPERS: &str = page_helpers!();
 
-/// Password fields on the page now, `[x, y, w, h]` in page pixels.
-const SECURE_RECTS: &str = r#"(function(){
+/// Password fields that show on the page now, `[x, y, w, h]` in page pixels:
+/// what a frame cuts off is left out, and a frame drawn at another size is
+/// covered whole when a password field is anywhere in it.
+const SECURE_RECTS: &str = concat!(
+    "(function(){",
+    page_helpers!(),
+    r#"
 var out=[];
-function walk(root,ox,oy){
+function secure(el){return el.tagName==='INPUT'&&(el.type||'').toLowerCase()==='password';}
+function any(root){
+  var all=root.querySelectorAll('*');
+  for(var i=0;i<all.length;i++){
+    var el=all[i],inner=innerOf(el);
+    if(secure(el)||(el.shadowRoot&&any(el.shadowRoot))||(inner&&any(inner)))return true;
+  }
+  return false;
+}
+function put(r,clip){var v=meet(clip,r);if(v[2]>v[0]&&v[3]>v[1])out.push([v[0],v[1],v[2]-v[0],v[3]-v[1]]);}
+function walk(root,ox,oy,clip){
   var all=root.querySelectorAll('*');
   for(var i=0;i<all.length;i++){
     var el=all[i];
-    if(el.shadowRoot)walk(el.shadowRoot,ox,oy);
-    if(el.tagName==='IFRAME'||el.tagName==='FRAME'){
-      var inner=null;try{inner=el.contentDocument;}catch(e){}
-      if(inner&&inner.documentElement){var f=el.getBoundingClientRect();walk(inner,ox+f.left+el.clientLeft,oy+f.top+el.clientTop);}
+    if(el.shadowRoot)walk(el.shadowRoot,ox,oy,clip);
+    var inner=innerOf(el);
+    if(inner){
+      var box=frameBox(el),f=el.getBoundingClientRect();
+      if(box){
+        var fx=ox+box[0],fy=oy+box[1],shows=meet(clip,[fx,fy,fx+box[2],fy+box[3]]);
+        if(shows[2]>shows[0]&&shows[3]>shows[1])walk(inner,fx,fy,shows);
+      }else if(any(inner))put([f.left+ox,f.top+oy,f.right+ox,f.bottom+oy],clip);
       continue;
     }
-    if(el.tagName==='INPUT'&&(el.type||'').toLowerCase()==='password'){
+    if(secure(el)){
       var b=el.getBoundingClientRect();
-      if(b.width>0&&b.height>0)out.push([b.left+ox,b.top+oy,b.width,b.height]);
+      if(b.width>0&&b.height>0)put([b.left+ox,b.top+oy,b.right+ox,b.bottom+oy],clip);
     }
   }
 }
-walk(document,0,0);
+walk(document,0,0,[-1e9,-1e9,1e9,1e9]);
 return JSON.stringify(out);
-})()"#;
+})()"#
+);
+
+/// Black boxes painted on a picture: `(data, boxes, width, height)` with the
+/// picture as base64, boxes `[x, y, w, h]` in the pixels of the region the
+/// picture shows, and that region's size. Returns the covered picture as
+/// base64. The browser does the work in the desk's own script world: nothing
+/// is put in the page, so the page has nothing to take away.
+const COVER: &str = r#"(async function(data,boxes,rw,rh){
+var raw=atob(data),bytes=new Uint8Array(raw.length);
+for(var i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+var img=await createImageBitmap(new Blob([bytes],{type:'image/jpeg'}));
+var c=new OffscreenCanvas(img.width,img.height),g=c.getContext('2d');
+g.drawImage(img,0,0);
+var sx=img.width/rw,sy=img.height/rh;
+g.fillStyle='#000';
+boxes.forEach(function(r){g.fillRect(Math.floor(r[0]*sx),Math.floor(r[1]*sy),Math.ceil(r[2]*sx)+1,Math.ceil(r[3]*sy)+1);});
+var blob=await c.convertToBlob({type:'image/jpeg',quality:0.72});
+var out=new Uint8Array(await blob.arrayBuffer()),s='';
+for(var j=0;j<out.length;j+=32768)s+=String.fromCharCode.apply(null,out.subarray(j,j+32768));
+return btoa(s);
+})"#;
 
 /// The page read into nodes, rects in pixels of the frame that shows `region` at `frame`.
 pub fn nodes_from(read: &str, owner: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
@@ -587,41 +728,43 @@ impl Capture for DeskCapture {
     fn grab(&mut self, _display: u32, plan: &CapturePlan) -> Result<Frame, String> {
         let mut b = self.b.borrow_mut();
         let masked = !plan.mask.is_empty();
-        if masked {
-            // Black boxes over the password fields, in the page, for this one picture.
-            let boxes: Vec<String> = plan
-                .mask
-                .iter()
-                .map(|r| {
-                    format!(
-                        "[{},{},{},{}]",
-                        r[0] - MASK_PAD,
-                        r[1] - MASK_PAD,
-                        r[2] + 2.0 * MASK_PAD,
-                        r[3] + 2.0 * MASK_PAD
-                    )
-                })
-                .collect();
-            b.eval(&format!(
-                "(function(){{var h=document.createElement('div');h.id='jm-desk-mask';h.style.cssText='position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none';\
-                 [{}].forEach(function(r){{var d=document.createElement('div');d.style.cssText='position:fixed;background:#000;left:'+r[0]+'px;top:'+r[1]+'px;width:'+r[2]+'px;height:'+r[3]+'px';h.appendChild(d);}});\
-                 document.documentElement.appendChild(h);return 1;}})()",
-                boxes.join(",")
-            ))
-            .map_err(|e| format!("password fields could not be covered: {e}"))?;
-        }
-        let mut params = json!({ "format": "jpeg", "quality": 72, "optimizeForSpeed": true });
+        // A picture that gets covered is encoded twice: the first time finer.
+        let quality = if masked { 92 } else { 72 };
+        let mut params = json!({ "format": "jpeg", "quality": quality, "optimizeForSpeed": true });
         let r = plan.region;
         if r != view_bounds() {
             params["clip"] = json!({ "x": r[0], "y": r[1], "width": r[2], "height": r[3], "scale": 1 });
         }
-        let shot = b.call("Page.captureScreenshot", params);
+        let shot = b.call("Page.captureScreenshot", params)?;
+        let mut data = shot["data"]
+            .as_str()
+            .ok_or("the desk's browser sent no picture")?
+            .to_string();
         if masked {
-            b.eval("(function(){var h=document.getElementById('jm-desk-mask');if(h)h.remove();return 1;})()")
-                .ok();
+            // Black boxes over the password fields, on the picture. Without
+            // them there is no frame: an uncovered picture is never sent.
+            let boxes: Vec<[f64; 4]> = plan
+                .mask
+                .iter()
+                .map(|m| {
+                    [
+                        m[0] - r[0] - MASK_PAD,
+                        m[1] - r[1] - MASK_PAD,
+                        m[2] + 2.0 * MASK_PAD,
+                        m[3] + 2.0 * MASK_PAD,
+                    ]
+                })
+                .collect();
+            let covered = b
+                .eval(&format!("{COVER}({},{},{},{})", json!(data), json!(boxes), r[2], r[3]))
+                .map_err(|e| format!("password fields could not be covered: {e}"))?;
+            data = covered
+                .as_str()
+                .filter(|d| !d.is_empty())
+                .ok_or("password fields could not be covered")?
+                .to_string();
         }
-        let data = shot?;
-        let jpeg = base64_decode(data["data"].as_str().ok_or("the desk's browser sent no picture")?)?;
+        let jpeg = base64_decode(&data)?;
         let (width, height) = jpeg_size(&jpeg).ok_or("the desk's browser sent a picture that could not be read")?;
         Ok(Frame {
             jpeg,
@@ -659,18 +802,24 @@ impl Accessibility for DeskAx {
                 Ok("ax-press")
             }
             AxAction::Focus => {
-                let done = b.eval(&format!("(function(){{{DEEP_AT} var el=deepAt({x},{y});if(!el||!el.focus)return false;el.focus();return true;}})()"))?;
+                let done = b.eval(&format!(
+                    "(function(){{{PAGE_HELPERS} var el=editor(deepAt({x},{y}));if(!el||!el.focus)return false;el.focus();return true;}})()"
+                ))?;
                 if done != Value::Bool(true) {
                     return Err("stale_target".into());
                 }
                 Ok("ax-focus")
             }
             AxAction::Insert(text) => {
-                // As on Windows: the text goes after what the field holds.
+                // As on Windows: the text goes after what the field holds. In
+                // formatted text the point falls on a paragraph or a bold word:
+                // the text goes to the end of the whole editor, not of that part.
                 let ready = b.eval(&format!(
-                    "(function(){{{DEEP_AT} var el=deepAt({x},{y});if(!el)return 'gone';\
-                     if(el.tagName==='INPUT'&&(el.type||'').toLowerCase()==='password')return 'secure';\
-                     var edits=el.isContentEditable||el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&!el.readOnly&&!el.disabled);\
+                    "(function(){{{PAGE_HELPERS} var el=editor(deepAt({x},{y}));if(!el)return 'gone';\
+                     var kind=el.tagName==='INPUT'?(el.type||'text').toLowerCase():'';\
+                     if(kind==='password')return 'secure';\
+                     var typed=el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&!/^(button|submit|reset|image|file|checkbox|radio|range|color|hidden)$/.test(kind));\
+                     var edits=el.isContentEditable||(typed&&!el.readOnly&&!el.matches(':disabled'));\
                      if(!edits)return 'no';el.focus();\
                      try{{if(el.setSelectionRange){{var n=el.value.length;el.setSelectionRange(n,n);}}else{{var s=el.ownerDocument.getSelection();s.selectAllChildren(el);s.collapseToEnd();}}}}catch(e){{}}\
                      return 'ok';}})()"
@@ -757,10 +906,13 @@ pub fn key_def(name: &str) -> Result<KeyDef, String> {
         ..plain(key, code, vk)
     };
     Ok(match keys::virtual_key(name)? {
-        Vk::NeedsLayout(c) => KeyDef {
-            text: Some(c.to_string()),
-            ..plain(&c.to_string(), "", 0)
-        },
+        Vk::NeedsLayout(c) => {
+            let (code, vk) = US_KEYS.iter().find(|k| k.0 == c).map_or(("", 0), |k| (k.2, k.3));
+            KeyDef {
+                text: Some(c.to_string()),
+                ..plain(&c.to_string(), code, vk)
+            }
+        }
         Vk::Code(vk) => match vk {
             0x08 => plain("Backspace", "Backspace", 8),
             0x09 => plain("Tab", "Tab", 9),
@@ -813,6 +965,38 @@ pub fn key_def(name: &str) -> Result<KeyDef, String> {
             _ => return Err(format!("unsupported key on a desk: {name}")),
         },
     })
+}
+
+/// The punctuation keys of a US keyboard: what the key types, what it types
+/// with Shift, its protocol code and its virtual key.
+const US_KEYS: [(char, char, &str, u16); 11] = [
+    ('`', '~', "Backquote", 192),
+    ('-', '_', "Minus", 189),
+    ('=', '+', "Equal", 187),
+    ('[', '{', "BracketLeft", 219),
+    (']', '}', "BracketRight", 221),
+    ('\\', '|', "Backslash", 220),
+    (';', ':', "Semicolon", 186),
+    ('\'', '"', "Quote", 222),
+    (',', '<', "Comma", 188),
+    ('.', '>', "Period", 190),
+    ('/', '?', "Slash", 191),
+];
+
+/// What a key types while Shift is held. A desk has no keyboard layout of
+/// its own: digits and punctuation give what a US keyboard gives (Shift and 2
+/// is `@`), and a letter is its capital.
+pub fn shifted(text: &str) -> String {
+    let mut chars = text.chars();
+    if let (Some(c), None) = (chars.next(), chars.next()) {
+        if let Some(d) = c.to_digit(10) {
+            return ")!@#$%^&*(".chars().nth(d as usize).unwrap_or(c).to_string();
+        }
+        if let Some(k) = US_KEYS.iter().find(|k| k.0 == c) {
+            return k.1.to_string();
+        }
+    }
+    text.to_uppercase()
 }
 
 fn button_name(b: Button) -> (&'static str, u8) {
@@ -883,13 +1067,11 @@ impl DeskInput {
             return Ok(());
         }
         let shift_only = self.modifiers & !8 == 0;
-        let text = def.text.as_ref().filter(|_| down && shift_only).map(|t| {
-            if self.modifiers & 8 != 0 {
-                t.to_uppercase()
-            } else {
-                t.clone()
-            }
-        });
+        let text = def
+            .text
+            .as_ref()
+            .filter(|_| down && shift_only)
+            .map(|t| if self.modifiers & 8 != 0 { shifted(t) } else { t.clone() });
         let kind = match (down, &text) {
             (true, Some(_)) => "keyDown",
             (true, None) => "rawKeyDown",
@@ -1245,7 +1427,31 @@ mod tests {
         assert_eq!(key_def("7").unwrap().code, "Digit7");
         assert_eq!(key_def("f5").unwrap().key, "F5");
         assert_eq!(key_def("pagedown").unwrap().vk, 34);
-        assert_eq!(key_def("/").unwrap().text.as_deref(), Some("/"));
+        let slash = key_def("/").unwrap();
+        assert_eq!(
+            (slash.text.as_deref(), slash.code.as_str(), slash.vk),
+            (Some("/"), "Slash", 191)
+        );
+        assert_eq!(
+            key_def("!").unwrap().code,
+            "",
+            "a symbol that is no key of its own has no code"
+        );
+        // With Shift a desk types what a US keyboard types.
+        let pairs = [
+            ("2", "@"),
+            ("0", ")"),
+            ("9", "("),
+            ("/", "?"),
+            ("'", "\""),
+            ("\\", "|"),
+            ("a", "A"),
+            ("é", "É"),
+            ("!", "!"),
+        ];
+        for (plain, with_shift) in pairs {
+            assert_eq!(shifted(plain), with_shift, "{plain}");
+        }
         assert!(key_def("delete").is_err(), "the ambiguous key is refused as everywhere");
         assert!(key_def("volumeup").is_err());
         assert!(key_def("nosuchkey").is_err());

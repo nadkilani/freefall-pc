@@ -220,6 +220,11 @@ static class Program {
         Expect(cells[0]=="" && rest=="The page did not load","an answer with no names is kept whole");
         cells=DeskSheet.Cells("Surprise: none. Price: 5",new[]{"Price","Prices"},out rest);
         Expect(cells[0]=="5" && cells[1]=="" && rest=="Surprise: none.","a name inside another word is not a name: "+String.Join("|",cells)+" / "+rest);
+        // A name inside another value is not where that name's own value starts.
+        cells=DeskSheet.Cells("Description: The site advertises a free plan: three projects; Free plan: Yes; Source: https://example.com",new[]{"Description","Free plan","Source"},out rest);
+        Expect(cells.SequenceEqual(new[]{"The site advertises a free plan: three projects","Yes","https://example.com"}) && rest=="","a name inside a value cut the value: "+String.Join("|",cells));
+        cells=DeskSheet.Cells("Price: 5 USD, Free plan: yes",new[]{"Price","Free plan"},out rest);
+        Expect(cells.SequenceEqual(new[]{"5 USD","yes"}),"an answer with commas between its names is still read: "+String.Join("|",cells));
         var row=DeskSheet.RowFor("Acme","Price: 5; Source: https://a.example","","Finished",true,new[]{"Price","Founded"});
         Expect(row.Cells.SequenceEqual(new[]{"5",""}) && row.Source=="https://a.example" && row.Notes=="","a finished desk is a row");
         row=DeskSheet.RowFor("Acme","","The desk's browser closed.","Problem",false,new[]{"Price"});
@@ -252,6 +257,14 @@ static class Program {
             Expect(DeskFiles.NewPath(folder,"desks.xlsx")==Path.Combine(folder,"desks (2).xlsx") && DeskFiles.NewPath(folder,"other.xlsx")==Path.Combine(folder,"other.xlsx"),"a name that is taken gets a number");
             // 2 groups of facts (5 and 1) on 2 pages of rows each, a title and one slide for each row.
             Expect(DeskFiles.Slides(task,table,when).Count==1+4+9,"the slides are a title, the tables and one for each row: "+DeskFiles.Slides(task,table,when).Count);
+            // A long address of a source is in the slides whole: cut short it opens another page, or none.
+            string far="https://shop.example/products/"+new String('a',230)+"?selected=the-last-part-7781";
+            var cited=new DeskSheet.Table{Columns=new[]{"Price"}};
+            cited.Rows.Add(DeskSheet.RowFor("Acme","Price: 5; Source: "+far,"","Finished",true,cited.Columns));
+            cited.Rows.Add(DeskSheet.RowFor("Globex","Price: 6; Source: https://globex.example/p","","Finished",true,cited.Columns));
+            var citedSlides=DeskFiles.Slides(task,cited,when);
+            Expect(far.Length>260 && citedSlides.Any(x=>x.Contains("Source: "+far+"<")),"a long address of a source is cut short in the slides");
+            Expect(citedSlides.Any(x=>x.Contains("Source: https://globex.example/p. Finished<")),"a short source is no longer on one line with the outcome");
             foreach(var path in new[]{book,show})
                 using(var file=System.IO.Packaging.Package.Open(path,FileMode.Open,FileAccess.Read)){
                     int parts=0;

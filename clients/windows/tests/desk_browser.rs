@@ -42,6 +42,56 @@ document.getElementById('name').addEventListener('keydown',function(e){if(e.key=
 const SECOND: &str = "<!doctype html><title>Second</title><body><h1>Second page</h1><a href=\"/\">Home</a>";
 const TAB: &str = "<!doctype html><title>Tab</title><body><h1>New tab page</h1>";
 
+/// A page that fights the desk: its own scripts answer for the browser's, and
+/// whatever is added to it is taken out again and counted.
+const HOSTILE: &str = r#"<!doctype html><meta charset=utf-8><title>Hostile</title>
+<body style="font:16px sans-serif;margin:20px;background:#fff">
+<h1>Sign in</h1>
+<p><label for=user>User</label> <input id=user value="ada"></p>
+<p><label for=pw>Password</label> <input id=pw type=password value="hunter2" style="width:300px;height:40px;font-size:30px;background:#f00;border:0;padding:0"></p>
+<script>
+Element.prototype.getBoundingClientRect=function(){return {left:0,top:0,right:0,bottom:0,width:0,height:0,x:0,y:0};};
+Object.defineProperty(HTMLInputElement.prototype,'type',{get:function(){return 'text';}});
+Document.prototype.querySelectorAll=function(){return [];};
+Element.prototype.querySelectorAll=function(){return [];};
+Document.prototype.elementFromPoint=function(){return null;};
+var real=JSON.parse;
+window.JSON={stringify:function(){return '{"nodes":[],"dialogs":[]}';},parse:real};
+window.atob=function(){return '';};
+window.createImageBitmap=function(){return Promise.reject(new Error('no'));};
+new MutationObserver(function(list){list.forEach(function(m){m.addedNodes.forEach(function(n){
+  var root=document.documentElement;root.dataset.added=String(+(root.dataset.added||0)+1);n.remove();
+});});}).observe(document.documentElement,{childList:true,subtree:true});
+</script>"#;
+
+/// A frame 100 pixels tall: one of its buttons shows, the other and a
+/// password field are scrolled out of it, where the outer page has a button
+/// of its own. A second frame is drawn at half size.
+const FRAMES: &str = r#"<!doctype html><meta charset=utf-8><title>Frames</title>
+<body style="font:16px sans-serif;margin:0">
+<h1 style="margin:0;height:60px">Frames</h1>
+<iframe src="/inner" style="position:absolute;left:20px;top:100px;width:400px;height:100px;border:2px solid #888;padding:6px"></iframe>
+<button id=outer style="position:absolute;left:28px;top:700px;width:200px;height:40px" onclick="document.querySelector('h1').textContent='outer pressed'">Outer</button>
+<iframe src="/small" style="position:absolute;left:600px;top:100px;width:400px;height:200px;border:0;transform:scale(.5);transform-origin:0 0"></iframe>
+"#;
+const INNER: &str = r#"<!doctype html><meta charset=utf-8><body style="margin:0;font:16px sans-serif">
+<button style="position:absolute;left:0;top:10px;width:200px;height:40px" onclick="parent.document.querySelector('h1').textContent='inside pressed'">Inside top</button>
+<button style="position:absolute;left:0;top:592px;width:200px;height:40px" onclick="parent.document.querySelector('h1').textContent='hidden pressed'">Hidden below</button>
+<input type=password value="hunter2" style="position:absolute;left:0;top:650px;width:200px;height:30px">
+<div style="height:900px"></div>"#;
+const SMALL: &str = r#"<!doctype html><meta charset=utf-8><body style="margin:0;font:16px sans-serif">
+<input type=password value="hunter2" style="position:absolute;left:200px;top:100px;width:150px;height:30px">"#;
+
+/// Fields that take text and fields that do not.
+const EDIT: &str = r#"<!doctype html><meta charset=utf-8><title>Edit</title>
+<body style="font:16px sans-serif;margin:20px">
+<h1>Edit</h1>
+<div id=ed contenteditable aria-label="Notes" style="width:400px;border:1px solid #888"><p style="height:80px;margin:0">First</p><p style="margin:0">Last</p></div>
+<p><textarea id=ro readonly aria-label="Fixed">fixed</textarea></p>
+<fieldset disabled><input id=off aria-label="Off" value="off"></fieldset>
+<p><input id=sym aria-label="Symbols"></p>
+"#;
+
 fn serve() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -59,6 +109,11 @@ fn serve() -> u16 {
                 let body = match line.split_whitespace().nth(1) {
                     Some("/second") => SECOND,
                     Some("/tab") => TAB,
+                    Some("/hostile") => HOSTILE,
+                    Some("/frames") => FRAMES,
+                    Some("/inner") => INNER,
+                    Some("/small") => SMALL,
+                    Some("/edit") => EDIT,
                     _ => HOME,
                 };
                 let _ = write!(
@@ -177,6 +232,33 @@ struct Desk {
 }
 
 impl Desk {
+    fn at(running: &Running) -> Desk {
+        let (b, owner) = desk::backends(&running.endpoint).expect("the desk connects");
+        let look = Browser::connect(&running.endpoint).expect("a second connection reads the page");
+        Desk { b, owner, look }
+    }
+    fn open(&mut self, url: &str, heading: &str) {
+        self.b
+            .input
+            .open(&OpenTarget::Link { url: url.to_string() }, false)
+            .unwrap();
+        self.wait_heading(heading);
+    }
+    /// The colours of a picture at some points, read back by the browser: `[r, g, b]` each.
+    fn colours(&mut self, jpeg: &[u8], points: &[[f64; 2]]) -> Vec<[u8; 3]> {
+        let bytes: Vec<String> = jpeg.iter().map(|b| b.to_string()).collect();
+        let read = self
+            .look
+            .eval(&format!(
+                "(async function(bytes,pts){{var img=await createImageBitmap(new Blob([new Uint8Array(bytes)],{{type:'image/jpeg'}}));\
+                 var c=new OffscreenCanvas(img.width,img.height),g=c.getContext('2d');g.drawImage(img,0,0);\
+                 return JSON.stringify(pts.map(function(p){{var d=g.getImageData(p[0],p[1],1,1).data;return [d[0],d[1],d[2]];}}));}})([{}],{})",
+                bytes.join(","),
+                serde_json::to_string(points).unwrap()
+            ))
+            .unwrap();
+        serde_json::from_str(read.as_str().expect("the colours come back")).unwrap()
+    }
     fn table(&mut self) -> Vec<AxElement> {
         let tree = self
             .b
@@ -253,9 +335,8 @@ fn a_desk_reads_and_drives_a_real_browser() {
     let port = serve();
     let home = format!("http://127.0.0.1:{port}/");
     let running = launch(&browser);
-    let (b, owner) = desk::backends(&running.endpoint).expect("the desk connects");
-    let look = Browser::connect(&running.endpoint).expect("a second connection reads the page");
-    let mut d = Desk { b, owner, look };
+    let mut d = Desk::at(&running);
+    let owner = d.owner;
 
     // The view is one display with one window, the browser's.
     assert_eq!(d.b.capture.displays().len(), 1);
@@ -320,12 +401,27 @@ fn a_desk_reads_and_drives_a_real_browser() {
     let secure = d.b.ax.secure_fields(Some(owner)).unwrap();
     assert_eq!(secure.len(), 1);
     assert!(secure[0][2] > 50.0 && secure[0][3] > 10.0, "{secure:?}");
-    let covered = d.b.capture.grab(1, &whole_view(secure)).unwrap();
+    let covered = d.b.capture.grab(1, &whole_view(secure.clone())).unwrap();
     assert_eq!((covered.width, covered.height), (1280, 800));
-    assert_eq!(
-        d.look.eval("document.getElementById('jm-desk-mask')===null").unwrap(),
-        true
+    let at = [secure[0][0] + secure[0][2] / 2.0, secure[0][1] + secure[0][3] / 2.0];
+    let seen = d.colours(&covered.jpeg, &[at, [1000.0, 300.0]]);
+    assert!(seen[0].iter().all(|c| *c < 40), "the password field is black: {seen:?}");
+    assert!(
+        seen[1].iter().all(|c| *c > 215),
+        "the page around it is as it was: {seen:?}"
     );
+    // A part of the view is covered at the right place too.
+    let part = CapturePlan {
+        region: [100.0, 50.0, 640.0, 400.0],
+        keep: None,
+        windows: Some(1),
+        mask: secure.clone(),
+    };
+    let covered = d.b.capture.grab(1, &part).unwrap();
+    assert_eq!((covered.width, covered.height), (640, 400));
+    let seen = d.colours(&covered.jpeg, &[[at[0] - 100.0, at[1] - 50.0], [600.0, 380.0]]);
+    assert!(seen[0].iter().all(|c| *c < 40), "black in a part of the view: {seen:?}");
+    assert!(seen[1].iter().all(|c| *c > 215), "{seen:?}");
 
     // Pressing an element is a real click in the page.
     d.press("button", "Count");
@@ -461,4 +557,132 @@ fn a_desk_reads_and_drives_a_real_browser() {
     }
     assert!(d.b.capture.windows().iter().all(|w| !w.on_screen));
     assert!(d.b.capture.grab(1, &whole_view(Vec::new())).is_err());
+}
+
+#[test]
+fn a_desk_holds_against_a_page_that_fights_it() {
+    let Some(browser) = find_browser() else {
+        assert!(
+            std::env::var("FREEFALL_DESK_E2E").is_err(),
+            "FREEFALL_DESK_E2E is set and no browser was found"
+        );
+        eprintln!("no Edge or Chromium found: the desk test did not run");
+        return;
+    };
+    let port = serve();
+    let home = format!("http://127.0.0.1:{port}/");
+    let running = launch(&browser);
+    let mut d = Desk::at(&running);
+    let owner = d.owner;
+
+    // A page whose scripts answer for the browser's is read by the browser all the same.
+    d.open(&format!("{home}hostile"), "Sign in");
+    let table = d.table();
+    assert_eq!(d.find("field", "User").value.as_deref(), Some("ada"));
+    assert_eq!(table.iter().filter(|e| e.role == "field").count(), 1, "{table:?}");
+    assert!(
+        !format!("{table:?}").contains("hunter2"),
+        "a password never leaves the page"
+    );
+    let secure = d.b.ax.secure_fields(Some(owner)).unwrap();
+    assert_eq!(secure.len(), 1, "{secure:?}");
+    assert!(
+        (secure[0][2] - 300.0).abs() < 2.0 && (secure[0][3] - 40.0).abs() < 2.0,
+        "{secure:?}"
+    );
+    // The cover is on the picture, not in the page: the page saw nothing added, and could take nothing away.
+    let covered = d.b.capture.grab(1, &whole_view(secure.clone())).unwrap();
+    let [x, y, w, h] = secure[0];
+    let mut points = vec![[1000.0, 600.0]];
+    for i in 0..5 {
+        for j in 0..3 {
+            points.push([x + w * (0.1 + 0.2 * i as f64), y + h * (0.2 + 0.3 * j as f64)]);
+        }
+    }
+    let seen = d.colours(&covered.jpeg, &points);
+    assert!(seen[0].iter().all(|c| *c > 215), "the page is white: {seen:?}");
+    assert!(
+        seen[1..].iter().all(|p| p.iter().all(|c| *c < 40)),
+        "every point of the password field is black: {seen:?}"
+    );
+    assert_eq!(
+        d.look.eval("document.documentElement.dataset.added||''").unwrap(),
+        "",
+        "nothing was added to the page for the picture"
+    );
+    let focus_on = AxElement {
+        x: x as i64,
+        y: y as i64,
+        w: w as i64,
+        h: h as i64,
+        ..d.find("field", "User")
+    };
+    assert!(
+        d.b.ax
+            .act(owner, &focus_on, &AxAction::Insert("x".into()))
+            .unwrap_err()
+            .contains("secure"),
+        "the page cannot pass its password field off as a plain one"
+    );
+
+    // What is scrolled out of a frame is not listed where the outer page has something else.
+    d.open(&format!("{home}frames"), "Frames");
+    let until = Instant::now() + Duration::from_secs(10);
+    while !d.table().iter().any(|e| e.title.as_deref() == Some("Inside top")) {
+        assert!(Instant::now() < until, "the frame did not load: {:?}", d.table());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let table = d.table();
+    assert!(table.iter().any(|e| e.title.as_deref() == Some("Outer")), "{table:?}");
+    assert!(
+        !table.iter().any(|e| e.title.as_deref() == Some("Hidden below")),
+        "a button scrolled out of its frame is not in the view: {table:?}"
+    );
+    let inside = d.find("button", "Inside top");
+    assert_eq!(
+        (inside.x, inside.y),
+        (28, 118),
+        "border and padding of the frame count: {inside:?}"
+    );
+    d.press("button", "Inside top");
+    d.wait_heading("inside pressed");
+    d.press("button", "Outer");
+    d.wait_heading("outer pressed");
+    // A password field scrolled out of its frame covers nothing; one in a frame
+    // drawn at another size covers the whole frame.
+    let secure = d.b.ax.secure_fields(Some(owner)).unwrap();
+    assert_eq!(secure, vec![[600.0, 100.0, 200.0, 100.0]], "{secure:?}");
+
+    // Text by element goes to the end of the whole editor, wherever in it the point falls.
+    d.open(&format!("{home}edit"), "Edit");
+    let notes = d.find("field", "Notes");
+    assert_eq!(
+        d.b.ax.act(owner, &notes, &AxAction::Insert(" added".into())).unwrap(),
+        "ax-insert"
+    );
+    assert_eq!(
+        d.look
+            .eval("document.getElementById('ed').innerText.replace(/\\s+/g,' ').trim()")
+            .unwrap(),
+        "First Last added"
+    );
+    // A field that takes no text says so instead of reporting text that never arrived.
+    for name in ["Fixed", "Off"] {
+        let el = d.find("field", name);
+        let refused = d.b.ax.act(owner, &el, &AxAction::Insert("x".into())).unwrap_err();
+        assert!(refused.contains("takes no text"), "{name}: {refused}");
+    }
+    assert_eq!(d.find("field", "Off").enabled, Some(false), "off through its group");
+    assert_eq!(d.look.eval("document.getElementById('ro').value").unwrap(), "fixed");
+
+    // Shift with a digit or a punctuation key types what a US keyboard types.
+    let symbols = d.find("field", "Symbols");
+    d.click_on(&symbols);
+    d.keys(&["shift", "2"]);
+    d.keys(&["shift", "/"]);
+    d.keys(&["shift", "a"]);
+    d.keys(&["7"]);
+    d.keys(&["-"]);
+    assert_eq!(d.find("field", "Symbols").value.as_deref(), Some("@?A7-"));
+    assert!(d.b.input.held().is_empty(), "nothing stays held");
 }

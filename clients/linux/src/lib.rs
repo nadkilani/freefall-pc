@@ -110,8 +110,15 @@ pub fn with_cause(why: String, cause: Option<String>) -> String {
     }
 }
 
+pub const NO_DESK: &str = "--desk needs the Windows client: this one has no desk";
+
 /// Run against the brain with the real Linux backends.
 pub fn run_real(a: &Args, output: impl FnMut(String)) -> Result<(), String> {
+    // A desk is a browser the Windows client drives. Here `--desk` would be
+    // taken for an app named "desk" on the person's own screen.
+    if a.desk.is_some() {
+        return Err(NO_DESK.into());
+    }
     let real = real_backends(a.mode, a.private.as_deref())?;
     let monitor = require_monitor(a.mode, real.monitor).map_err(|why| with_cause(why, real.monitor_error))?;
     let hooks = RunHooks {
@@ -139,6 +146,10 @@ pub fn main() -> i32 {
             return 2;
         }
     };
+    if a.desk.is_some() {
+        eprintln!("{NO_DESK}");
+        return 2;
+    }
     let print = |line: String| println!("{line}");
     let result = if a.fake {
         let backends = fakes::backends(a.private.as_ref().map(|_| FAKE_TARGET)).0;
@@ -317,6 +328,21 @@ mod tests {
     fn client_name_reports_the_package_release() {
         let release = CLIENT_NAME.strip_prefix("freefall-linux/").unwrap();
         assert!(release.split('.').eq(env!("CARGO_PKG_VERSION").split('.').take(2)));
+    }
+
+    #[test]
+    fn a_desk_is_refused_before_anything_of_the_screen_is_touched() {
+        let desk: Vec<String> = ["--mode", "background", "--desk", "ws://127.0.0.1:9/devtools/browser/a"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let a = runner::parse_args(&desk).unwrap();
+        assert_eq!(
+            a.private.as_deref(),
+            Some("desk"),
+            "what the real backends would take for an app's name"
+        );
+        assert_eq!(run_real(&a, |_| {}).unwrap_err(), NO_DESK);
     }
 
     #[test]
