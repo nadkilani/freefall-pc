@@ -277,8 +277,22 @@ def test_download_needs_an_empty_folder_of_its_own(gh, feed_dir, key, tmp_path):
         got = updates.download(to, feed(gh, keys))
         assert got["status"] == "error" and "empty folder" in got["error"]
     link = tmp_path / "link"
-    link.symlink_to(empty(tmp_path, "target"))
-    assert updates.download(link, feed(gh, keys))["status"] == "error"
+    target = empty(tmp_path, "target")
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError as exc:
+        if sys.platform != "win32" or getattr(exc, "winerror", None) != 1314:
+            raise
+    else:
+        assert updates.download(link, feed(gh, keys))["status"] == "error"
+    if sys.platform == "win32":
+        import _winapi
+        junction = tmp_path / "junction"
+        _winapi.CreateJunction(str(target), str(junction))
+        try:
+            assert updates.download(junction, feed(gh, keys))["status"] == "error"
+        finally:
+            junction.rmdir()
     assert gh.requests == []
 
 

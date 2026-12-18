@@ -28,6 +28,7 @@ class Driver {
     subprocess.run([str(CSC), "/nologo", "/r:System.Security.dll", "/r:System.Web.Extensions.dll",
                     "/out:" + str(exe), str(driver), str(PC / "features/workspace/Notebook.cs"),
                     str(PC / "features/workspace/Lessons.cs"),
+                    str(PC / "features/workspace/ProjectVault.cs"),
                     str(PC / "features/workspace/FileHistory.cs"),
                     str(PC / "features/workspace/Sources.cs"),
                     *(str(PC / "features/workspace" / f) for f in sources)],

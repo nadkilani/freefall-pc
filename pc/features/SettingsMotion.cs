@@ -29,7 +29,7 @@ partial class Desktop {
             e.Handled=true;
             if(e.IsRepeat)return;
             if(openRecorder!=null && openRecorder.IsKeyboardFocusWithin){
-                openNote.Text="Shortcut unchanged. Press Tab to leave this field before using Ctrl + S or Ctrl + F.";
+                openNote.Text="Shortcut unchanged. Leave this field before using Ctrl + S or Ctrl + F.";
                 openNote.Visibility=Visibility.Visible;
                 return;
             }

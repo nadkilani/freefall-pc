@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import stat
 import sys
 from pathlib import Path
 
@@ -77,7 +78,9 @@ def download(to_dir: str | Path, feed: update.Feed | None = None) -> dict:
     manifest. Status: downloaded | not_set_up | error."""
     folder = Path(to_dir)
     try:
-        if not folder.is_absolute() or folder.is_symlink() or not folder.is_dir() or any(folder.iterdir()):
+        if (not folder.is_absolute() or not folder.is_dir() or folder.is_symlink()
+                or getattr(folder.lstat(), "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+                or any(folder.iterdir())):
             return _error("The download folder is not an empty folder of its own, so nothing was downloaded.")
     except OSError:
         return _error("The download folder could not be read, so nothing was downloaded.")
