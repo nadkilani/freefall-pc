@@ -247,6 +247,8 @@ partial class Desktop {
     }
     void TryRequest(string text){
         if(Busy || paused)return;
+        // The first-key screen can keep the editor unbuilt until the first suggestion.
+        Prompt.ApplyTemplate();
         Prompt.Focus();
         if(Prompt.Text==text){Prompt.Select(text.Length,0);return;}
         // Treat the example as one editable replacement, including in the undo stack.
@@ -330,7 +332,8 @@ partial class Desktop {
         bool liveNow=liveOn, task=Busy || paused || taskLive || previewCancel!=null, stop=liveNow || task;
         UpdateAskKey();
         bool hot=taskLive || liveNow;
-        LiveMeter.Visibility=Show(liveOn);
+        LiveMeter.Visibility=Show(liveOn && !liveMuted);
+        ShowPracticeButton();
         Headline.Text=liveNow?liveWord:paused?"Paused":task?(OfflineStart?"Running demo":"Working"):
             OfflineStart?"Add your Gemini key":"What do you want done?";
         Hint.Text=Demo?"Typed tasks use a fixed example":cfg.Vendor==7?"Ctrl + L to list controls":"Or type it here";
@@ -353,7 +356,7 @@ partial class Desktop {
         Ui.Role(Go,stop?Ui.RoleLive:Ui.RolePrimary);
         System.Windows.Automation.AutomationProperties.SetName(Go,GoText.Text);
         MuteLive.Visibility=Show(liveOn);
-        MuteLive.Content=liveMuted?"Unmute":"Mute";
+        MuteLive.Content=liveMuted?"Unmute":"Mute";NameMicButton(MuteLive);
         // One hint beside the button: the talk shortcut, why Live cannot start yet, or how to stop.
         Hotkey.Text=liveNow?"Esc twice stops everything":task?"":OfflineStart?(keyAsked?"Copy the key, then come back":"Opens Google AI Studio"):LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
         ShowExamplesTitle();
@@ -364,7 +367,7 @@ partial class Desktop {
         TrySecond.Margin=OfflineStart?Theme.BeforeWide:Theme.NoBorder;
         TrySecond.ToolTip=OfflineStart?"Choose OpenAI, Anthropic, a local model or another service in Settings":"Put this in the task field";
         // The footer: the Live or model service, the mode, the scope. The demo has no mode or scope to choose.
-        Provider.Content=LiveReady?LiveName:Current;
+        Provider.Content=liveNow || LiveReady?LiveName:Current;
         Provider.ToolTip=LiveReady?Ui.Facts("Live voice: "+LiveName,"Typed tasks: "+Current,"Change them in Settings"):"Change the model in Settings";
         SepMode.Visibility=ModeMenu.Visibility=SepScope.Visibility=AppMenu.Visibility=Show(!Demo);
         Dot.Visibility=Show(hot);

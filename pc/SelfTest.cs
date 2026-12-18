@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
@@ -59,6 +60,12 @@ partial class Desktop {
         await Settle();
         Look("companion",bubble,CompanionWords,true);
         if(full){
+            if(!SendKey(Key.Enter,ModifierKeys.None) || SendKey(Key.Enter,ModifierKeys.Shift))
+                throw new Exception("Shift + Enter must edit the companion draft");
+            draft.Text="  ";
+            await SubmitBar();
+            if(submit.IsEnabled || Busy || draft.Text!="  ")throw new Exception("Blank companion submission");
+            draft.Clear();
             // At the old 3,000 UTF-16 unit limit, just the emoji fitted.
             // That prefix passed Live's 2,000 code point limit on its own.
             string pasted=String.Concat(Enumerable.Repeat("\U0001F680",1500))+"\r\nDo not click";
@@ -73,6 +80,8 @@ partial class Desktop {
             if(draftWarning.IsVisible)throw new Exception("A replacement warning survived an edit");
             await SubmitBar();
             if(!finished || failed || !response.Contains("Would scroll down."))throw new Exception("Companion submission failed: "+response);
+            await Settle();
+            if(!openReply.IsVisible || !openReply.Focus())throw new Exception("Reply is not keyboard accessible");
             NewChat();
         }
         Restore();
@@ -166,6 +175,14 @@ partial class Desktop {
             await Settle();
             if(!workBar.IsVisible || barBody.IsVisible || workState.Text!="Listening")throw new Exception("Live: the companion does not show its working bar");
             Look("companion-live",bubble,CompanionWords,false,new FrameworkElement[]{workEnd,workMeter});
+            ToggleLiveMute();await Settle();
+            if(workState.Text!="Muted" || workMeter.IsVisible || workLine.Text!="Still sharing screen" ||
+               !Status.Text.Contains("Mic off") || Headline.Text!="Muted" || (string)workHold.Content!="Unmute")
+                throw new Exception("Muting must update both windows before the next meter tick");
+            Snapshot(Theme.Look+"-"+Theme.Current.Name+"-companion-muted",bubble);
+            ToggleLiveMute();await Settle();
+            if(workState.Text!="Listening" || !workMeter.IsVisible || !Status.Text.Contains("your voice") ||
+               !workLine.Text.Contains("shopping list"))throw new Exception("Unmuting did not restore the conversation");
             SetBarAside(false);
             Restore();
         }finally{
