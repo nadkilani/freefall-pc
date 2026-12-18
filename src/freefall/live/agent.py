@@ -827,6 +827,9 @@ class LiveAgent:
         # and those found there and scrolled into view.
         self.item_lookups = 0
         self.items_found = 0
+        # Act batches that changed something an undo key can take back (see
+        # undo()): not counted in dry-run or Guide mode, nor for scrolling.
+        self.acted_count = 0
         # One user utterance counts as one input, however many transcript
         # pieces it arrives in (some arrive after the tool call it caused).
         self._utterance_open = False
@@ -1976,6 +1979,7 @@ class LiveAgent:
                     if act_failed(status):
                         if act_denied(status):
                             self.denials += 1
+                        self._count_undoable(ran[:-1])  # the lines before it did run
                         return {"ok": False, "done": done, "error": status}
             scrolled = all(_SCROLL_LINE.match(line) for line in key)
             self._nav_moved = False
@@ -1994,6 +1998,7 @@ class LiveAgent:
             self._lists_at_act = self._lists_sent()
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
             self._last_resolved = tuple(ran)
+            self._count_undoable(ran)
         planned = getattr(self.s, "mode", None) == "dry-run"
         if scrolled and not planned and self.resolver is not None and self.resolver.screen.last_text:
             # The list itself, in the result: the model reads a tool result
@@ -2004,6 +2009,61 @@ class LiveAgent:
             # told the user the dialog never appeared. Say what happened.
             return {"ok": True, "done": done, "note": ACT_WAITED.format(target=waits[-1].label)}
         return {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
+
+    def _count_undoable(self, ran) -> None:
+        """Bookkeeping for undo(): one more act batch whose lines ran and
+        changed something an undo key can take back. Scrolling and arrow or
+        page keys alone change nothing to undo (an undo after them would take
+        back an earlier edit, or something the person did), and dry-run and
+        Guide mode change nothing in the app."""
+        if not ran or getattr(self.s, "mode", None) in ("dry-run", "guide"):
+            return
+        if any(not _NAV_LINE.match(k) for k in act_key(ran)):
+            self.acted_count = getattr(self, "acted_count", 0) + 1
+
+    async def undo(self) -> dict[str, Any]:
+        """Press the app's undo key (ctrl+z, cmd+z on macOS) once, for the
+        person (the worker's `live_undo`), never offered to the model.
+
+        It goes the way every Live act line goes: under act_lock, in the one
+        acting turn, through Session.live_act (the mode, held frames, the
+        safety gate and the client's target-window checks). "ok" means the
+        client acknowledged the key press in the target app; whether the app
+        took the step back is not checked. A refused or failed press says why
+        and leaves the count as it was. Refused in dry-run and Guide mode,
+        while frames are held, and when no counted act ran in this session."""
+        count = getattr(self, "acted_count", 0)
+        mode = getattr(self.s, "mode", None)
+        if getattr(self, "closed", False):
+            return {"ok": False, "error": "Live has ended.", "remaining": count}
+        if mode in ("dry-run", "guide"):
+            return {"ok": False, "error": f"Undo is not available in {mode} mode.", "remaining": count}
+        if self._held():
+            return {"ok": False, "error": "The screen is held, so undo did not run.", "remaining": count}
+        if count <= 0:
+            return {"ok": False, "error": "Nothing to undo.", "remaining": 0}
+        line = "press cmd+z" if resolve_platform(getattr(self.s, "platform", None)) == "macos" else "press ctrl+z"
+        async with self.act_lock:
+            count = getattr(self, "acted_count", 0)
+            if count <= 0:
+                return {"ok": False, "error": "Nothing to undo.", "remaining": 0}
+            with self.s.live_turn() as held:
+                if not held:
+                    return {"ok": False, "error": "busy: another action is running", "remaining": count}
+                out = await self.s.live_act([line])
+            status = out[-1] if out else "no result"
+            now = round(self.s.clock.now(), 3)
+            if act_failed(status):
+                self.trace.append({"t": now, "undo": False, "error": status})
+                return {"ok": False, "error": status, "remaining": count}
+            self.acted_count = max(0, count - 1)
+            self.last_act_t = self.s.clock.now()
+            # The step just undone may be asked for again: the same act is
+            # then a new one, never skipped as a repeat of the undone one.
+            self._last_act = None
+            self._last_resolved = ()
+            self.trace.append({"t": now, "undo": True, "line": line, "status": status})
+            return {"ok": True, "line": line, "status": status, "remaining": self.acted_count}
 
     async def _repeated(self, batch) -> dict:
         """The same act again within REPEAT_WINDOW_S of its success, with no

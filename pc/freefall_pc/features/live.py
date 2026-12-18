@@ -400,6 +400,30 @@ async def _type(ctx, agent, text):
         events.log("live: a typed request failed: " + type(exc).__name__)
 
 
+@hooks.on_op("live_undo")
+async def undo(ctx, msg):
+    """Press undo once for the person (LiveAgent.undo): the same gate, turn and
+    target checks as a Live act line. ok means the client pressed the key in
+    the target app, not that the app took the step back. Nothing in the app
+    sends this yet."""
+    s = _state(ctx)
+    agent = s.get("agent")
+    if not active(ctx) or ctx.stopping or s["input_closed"] or not s["on"] or agent is None:
+        ctx.emit("live_undo", "Live is not running.", ok=False, remaining=0)
+        return
+    try:
+        result = await agent.undo()
+    except Exception as exc:  # noqa: BLE001 - say it did not run; Live goes on
+        events.log("live: undo failed: " + type(exc).__name__)
+        result = {"ok": False, "error": "Undo did not run."}
+    ok = result.get("ok") is True
+    if ok:
+        text = "Pressed " + str(result.get("line") or "undo").removeprefix("press ") + " in the app."
+    else:
+        text = str(result.get("error") or "Undo did not run.")[:300]
+    ctx.emit("live_undo", text, ok=ok, remaining=int(result.get("remaining") or 0))
+
+
 def _flush_typed(ctx):
     s = _state(ctx)
     pending, s["typed"] = s["typed"], []
