@@ -542,6 +542,17 @@ if os.environ.get("FREEFALL_LIVE_WAIT_FOR", "").strip() == "0":
 LIVE_NUDGE = True
 if os.environ.get("FREEFALL_LIVE_NUDGE", "").strip() == "0":
     LIVE_NUDGE = False
+# The Live model sometimes hears a request and returns nothing at all: no
+# voice and no tool call. In three scorecard passes on gemini-live-1 (2a524a6,
+# ad045bf, 7b25bda) that was 9 of the 900 tries, and in each one the service
+# had sent the words of the request. A few seconds after the last words with
+# no answer of any kind, the model is told once what was said. In those
+# passes no tool call came before the words it answered, and 99 of 100 first
+# tool calls came within 2.5 s of the last words.
+# FREEFALL_LIVE_SILENT_NOTE=0 turns it off (read once, here).
+LIVE_SILENT_NOTE = True
+if os.environ.get("FREEFALL_LIVE_SILENT_NOTE", "").strip() == "0":
+    LIVE_SILENT_NOTE = False
 _ADDRESS_NAME = re.compile(r"\baddress\b", re.I)
 _ADDRESS_VALUE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|[a-z]:[/\\]|www\.|[\w-]+(?:\.[\w-]+)+(?:[/:?#]|$))", re.I)
 

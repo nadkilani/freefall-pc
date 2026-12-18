@@ -255,6 +255,12 @@ NUDGE = (
 )
 
 
+SILENT_NOTE = (
+    '[Freefall note] The user said: "{heard}". You have not answered. '
+    "If that was a request, act on it or answer now. If it was not meant for you, say nothing."
+)
+
+
 def agrees_without_acting(reply: str) -> bool:
     """A spoken reply that agrees to act ("Sure, on it...", "Got it, I'll
     watch for that"): it opens with a word of agreement, asks nothing and
@@ -752,6 +758,7 @@ class LiveAgent:
     # this long without one, or after a final transcript or the model's turn.
     UTTERANCE_GAP_S = 1.5
     STOP_SETTLE_S = 0.35  # a lone "stop" waits this long for more words of the same sentence
+    SILENT_TURN_S = 4.0  # words heard and no answer of any kind for this long: one note
     # Audio or frame sends that keep failing this long (every send failed, none
     # went through) end Live with an error; a shorter failure (the provider's
     # socket being replaced) only drops what could not be sent.
@@ -859,6 +866,9 @@ class LiveAgent:
         self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
         self._barged: set[str] = set()  # call ids cancelled by a barge-in
         self._stop_check: asyncio.Task | None = None  # see _stop_if_still
+        self._silent_check: asyncio.Task | None = None  # see _note_if_silent
+        self._answered_inputs = -1  # the request the model last answered (voice or tool call)
+        self._silent_noted = -1  # the request the silent-turn note last went out for
         # Set by a spoken "stop" until the user speaks again: the agent's
         # voice is dropped and its tool calls (duplex ones come late) refused.
         self.heard_stop = False
@@ -898,6 +908,9 @@ class LiveAgent:
 
     async def close(self) -> None:
         self.closed = True
+        check = getattr(self, "_silent_check", None)
+        if check is not None and not check.done():
+            check.cancel()
         self.cancel_tools()
         # A provider disconnect initiates shutdown from the event loop task itself.
         others = [t for t in self.loops if t is not asyncio.current_task()]
@@ -1195,6 +1208,7 @@ class LiveAgent:
         if ev.kind == "tool_call":
             self._turn_calls = getattr(self, "_turn_calls", 0) + 1
             self._called_inputs, self._called_t = getattr(self, "user_inputs", 0), s.clock.now()
+            self._answered_inputs = self._called_inputs
             if ev.call_id and (ev.call_id in self._tool_tasks or ev.call_id in self._answered):
                 # The same call again (a reconnect that resends it): never a
                 # second click. A running call answers when it finishes.
@@ -1247,6 +1261,12 @@ class LiveAgent:
                     self.user_inputs += 1
                 self._utterance_open = not ev.final
                 self._last_heard_t = now
+                if resolve.LIVE_SILENT_NOTE and getattr(self, "_silent_noted", -1) != self.user_inputs:
+                    # Each new piece of the sentence starts the wait again.
+                    check = getattr(self, "_silent_check", None)
+                    if check is not None and not check.done():
+                        check.cancel()
+                    self._silent_check = asyncio.create_task(self._note_if_silent(self.user_inputs))
             heard = self.user_text + ev.text
             self.user_text = heard if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
@@ -1267,8 +1287,10 @@ class LiveAgent:
             if self.heard_stop:
                 return
             self.agent_text += ev.text
+            self._answered_inputs = self.user_inputs
             await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
+            self._answered_inputs = self.user_inputs
             if self.speak and not self.heard_stop:
                 now = s.clock.now()
                 self.playing_until = max(now, self.playing_until) + len(ev.audio) / 2 / OUT_RATE
@@ -1355,6 +1377,29 @@ class LiveAgent:
         await asyncio.sleep(self.STOP_SETTLE_S)
         if not self.closed and not self.heard_stop and self.user_inputs == utterance and is_stop(self.user_text):
             await self._spoken_stop()
+
+    async def _note_if_silent(self, utterance: int) -> None:
+        """The service sent the words of a request and the model then sent
+        nothing, no voice and no tool call: tell it once what was said. A
+        stop word, a request the model answered, and one the user has
+        already followed with another get no note."""
+        await asyncio.sleep(self.SILENT_TURN_S)
+        heard = " ".join(self.user_text.split())
+        if (
+            self.closed
+            or self.heard_stop
+            or self.user_inputs != utterance
+            or getattr(self, "_answered_inputs", -1) == utterance
+            or getattr(self, "_silent_noted", -1) == utterance
+            or self._tool_tasks
+            or not any(c.isalpha() for c in heard)
+            or is_stop(heard)
+        ):
+            return
+        self._silent_noted = utterance
+        self.silent_notes = getattr(self, "silent_notes", 0) + 1
+        self.trace.append({"t": round(self.s.clock.now(), 3), "silent_note": heard[-120:]})
+        await self.backend.send_text(SILENT_NOTE.format(heard=heard[-300:].replace('"', "'")))
 
     async def _spoken_stop(self) -> None:
         """The user's whole utterance was a stop word ("stop", "arrête"...):
