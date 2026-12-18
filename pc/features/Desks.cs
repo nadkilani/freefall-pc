@@ -41,6 +41,9 @@ partial class Desktop {
         DeskYours="Paused for you", DeskFinished="Finished", DeskStopped="Stopped", DeskFailed="Problem";
     const string DeskUncheckedWords="The model's report, not checked";
     const int DeskStartSeconds=120, DeskPictureQuality=50, DeskPageQuality=70, DeskDoneMost=200;
+    // Every press shows its answer within this many milliseconds; the work it starts goes on behind (pc/DESKS.md, "What makes it quick").
+    const int DeskAnswerMs=100;
+    const string DeskStoppingWords="Stopping";
 
     class Desk {
         public int Number, Steps, Run;
@@ -48,6 +51,9 @@ partial class Desktop {
         public DeskBrowser Browser; public DeskLink Link; public Process Worker;
         public bool Stopping, Halted, Taken, Finished, CanAddTime, Unchecked;
         public bool Plan;   // this desk plans the others: its answer fills the boxes and is no row of the table
+        public Task<DeskLoaded> Ahead;      // its worker, loading while its browser starts
+        public bool Spared, Unseen;         // it took the browser started ahead; its latest picture is not drawn yet
+        public long BrowserMs, WordMs;      // from its start: its browser bound, its worker's first word
         public readonly List<string> Done=new List<string>();
         public readonly Stopwatch Clock=new Stopwatch();
         public string ReviewId, ReviewText, QuestionId, QuestionText;
@@ -62,6 +68,10 @@ partial class Desktop {
 
     readonly List<Desk> desks=new List<Desk>();
     readonly SemaphoreSlim deskGate=new SemaphoreSlim(1,1);   // browsers start one after another
+    bool deskAhead=true;             // the self-test turns this off to time a start with nothing made ready
+    Task<DeskBrowser> deskSpare;     // a browser started while the person reads what they agree to
+    Task<DeskLoaded> deskSpareWorker;
+    string deskSpareExe;
     readonly DispatcherTimer deskTick=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
     Window deskWindow;
     TextBox deskTask, deskLines, deskColumns;
@@ -123,7 +133,13 @@ partial class Desktop {
         view.Closing+=delegate{DesksStopAll(null);};
         view.Closed+=delegate{
             deskWindow=null;
+            DeskSpareDrop();
             foreach(var d in desks){d.Row=null;d.Picture=null;d.Shape=null;}
+        };
+        // Back from minimised: the pictures that came meanwhile are drawn now (DeskPaint).
+        view.StateChanged+=delegate{
+            if(view.WindowState==WindowState.Minimized)return;
+            foreach(var d in desks)if(d.Unseen && d.Frame!=null)DeskPaint(d,d.Frame);
         };
         foreach(var d in desks)deskRows.Children.Add(DeskRow(d));
         DesksShow();
@@ -336,11 +352,13 @@ partial class Desktop {
     void DeskFacts(Desk d){
         if(d.Facts==null)return;
         string steps=d.Steps==0?"":d.Steps==1?"1 step":d.Steps+" steps";
-        d.Facts.Text=Ui.Facts(d.State,d.State==DeskWaiting?"":DeskRules.Clock(d.Clock.Elapsed.TotalSeconds),steps,
+        d.Facts.Text=Ui.Facts(DeskStateWords(d),d.State==DeskWaiting?"":DeskRules.Clock(d.Clock.Elapsed.TotalSeconds),steps,
             d.State==DeskFinished && d.Unchecked?DeskUncheckedWords:"");
         if(d.TakeFacts!=null)d.TakeFacts.Text=Ui.Facts("Desk "+d.Number,d.State,d.State==DeskYours?"Click and type in the page":"",
             d.Link!=null && !String.IsNullOrEmpty(d.Link.LastDialog)?"The page asked: "+DeskShort(d.Link.LastDialog,80)+" It was answered no":"");
     }
+    // What a tile says its desk is doing. A press on Stop shows at once; the worker takes a moment to end.
+    static string DeskStateWords(Desk d){return d.Stopping && d.Active?DeskStoppingWords:d.State;}
     static string DeskShort(string text,int most){
         text=String.Join(" ",(text??"").Split((char[])null,StringSplitOptions.RemoveEmptyEntries));
         return text.Length<=most?text:text.Substring(0,most).TrimEnd()+" (cut)";
@@ -356,11 +374,12 @@ partial class Desktop {
         if(d.State==DeskFailed || (d.State==DeskStopped && d.Problem!=""))body=String.IsNullOrEmpty(body)?d.Problem:d.Problem+"\n\n"+body;
         d.Text.Text=body??"";
         Ui.Paint(d.Text,TextBlock.ForegroundProperty,ended?Token.Ink:Token.InkSoft);
-        bool review=d.ReviewId!=null && d.State==DeskWorking, question=d.QuestionId!=null && d.State==DeskWorking;
+        bool stopping=d.Stopping && d.Active;   // nothing more to press: the desk is on its way out
+        bool review=d.ReviewId!=null && d.State==DeskWorking && !stopping, question=d.QuestionId!=null && d.State==DeskWorking && !stopping;
         d.Ask.Text=review?"Asks first: "+d.ReviewText:question?d.QuestionText:"";
         d.Ask.Visibility=Show(review || question);
         d.Reply.Visibility=Show(question);
-        string shape=d.State+(review?" review":"")+(question?" question":"")+(d.CanAddTime?" time":"");
+        string shape=d.State+(stopping?" stopping":"")+(review?" review":"")+(question?" question":"")+(d.CanAddTime?" time":"");
         if(shape==d.Shape)return;
         d.Shape=shape;
         d.Actions.Children.Clear();
@@ -370,15 +389,15 @@ partial class Desktop {
             add(Ui.Secondary("Decline","Decline this step",delegate{DeskDecide(d,false);}));
         }
         if(question)add(Ui.Secondary("Send answer","Send your answer to this desk",delegate{DeskAnswer(d);}));
-        if(d.State==DeskWorking){
+        if(d.State==DeskWorking && !stopping){
             if(d.CanAddTime)add(Ui.Secondary("Add time","Give this desk its time again",delegate{d.CanAddTime=false;DeskSend(d,"time_continue",null);DeskShow(d);}));
             add(Ui.Secondary("Take over","Stop this desk's task and use its page yourself",delegate{DeskTakeOver(d);}));
         }
-        if(d.State==DeskYours){
+        if(d.State==DeskYours && !stopping){
             add(Ui.Secondary("Show page","Show this desk's page",delegate{DeskOpenTakeover(d);}));
             add(Ui.Secondary("Hand back","Let the desk go on with its task from this page",delegate{DeskHandBack(d);}));
         }
-        if(d.Active)add(Ui.Plain(d.State==DeskYours?"Close desk":"Stop","Stop this desk and close its browser",delegate{DeskStop(d);}));
+        if(d.Active && !stopping)add(Ui.Plain(d.State==DeskYours?"Close desk":"Stop","Stop this desk and close its browser",delegate{DeskStop(d);}));
         if(d.State==DeskWaiting)add(Ui.Plain("Remove","Remove this desk from the list",delegate{DeskRemove(d);}));
         if(d.State==DeskStopped || d.State==DeskFailed)add(Ui.Plain("Run again","Start this desk's task again",delegate{DeskAgain(d);}));
         d.Actions.Visibility=Show(d.Actions.Children.Count>0);
@@ -433,7 +452,8 @@ partial class Desktop {
         var review=Approval(task,Ui.Facts(DeskCountWords(count),atOnce<count?atOnce+" at once":"",minutes+" minutes each",Names[v]+" "+RunModel(v)),
             DeskDisclosure(count),"Start "+DeskCountWords(count),out accept);
         review.Owner=deskWindow;review.WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        if(review.ShowDialog()!=true)return;
+        DeskSpareBegin();
+        if(review.ShowDialog()!=true){DeskSpareDrop();return;}
         if(cfg.DeskCount!=deskCount.SelectedIndex+1 || cfg.DeskMinutes!=minutes){cfg.DeskCount=deskCount.SelectedIndex+1;cfg.DeskMinutes=minutes;SaveProfile();}
         DesksBegin(task,lines,columns,atOnce,minutes*60);
     }
@@ -453,7 +473,8 @@ partial class Desktop {
             "The plan is a task for each desk, the list to do it for and what to report. It goes into the boxes for you to read and change, and no other desk starts until you start them.\n\n"+
             DeskDisclosure(1),"Start planning",out accept);
         review.Owner=deskWindow;review.WindowStartupLocation=WindowStartupLocation.CenterOwner;
-        if(review.ShowDialog()!=true)return;
+        DeskSpareBegin();
+        if(review.ShowDialog()!=true){DeskSpareDrop();return;}
         DesksPlanBegin(goal,minutes*60);
     }
     void DesksPlanBegin(string goal,int seconds){
@@ -510,20 +531,32 @@ partial class Desktop {
                 var ignored=DeskRun(next);
             }
         }
+        // A browser made ready that no desk is about to take is not kept (Stop all pressed straight after Start).
+        if(!desks.Any(d=>d.State==DeskWaiting || d.State==DeskStarting))DeskSpareDrop();
         DesksShow();
     }
     async Task DeskRun(Desk d){
-        d.Clock.Restart();d.Stopping=d.Halted=d.Finished=d.Unchecked=false;d.Problem=d.Step=d.Result=d.Said="";d.Steps=0;d.Done.Clear();
+        d.Clock.Restart();d.Stopping=d.Halted=d.Finished=d.Unchecked=d.Spared=false;d.Problem=d.Step=d.Result=d.Said="";d.Steps=0;d.Done.Clear();
+        d.BrowserMs=d.WordMs=0;
         DeskShow(d);
         try{
+            // Its worker loads while its browser starts. The first desk of a start takes the one loaded ahead.
+            DeskAheadDrop(d);
+            if(deskAhead){
+                d.Ahead=deskSpareWorker??Task.Run(()=>DeskLoad());
+                deskSpareWorker=null;
+            }
             await deskGate.WaitAsync();
             try{
                 if(d.Stopping){DeskEnd(d,DeskStopped,null);return;}
-                d.Browser=await DeskBrowser.Start(deskExe,deskFolder,DeskStartSeconds);
+                d.Browser=await DeskSpareTake();
+                d.Spared=d.Browser!=null;
+                if(d.Browser==null)d.Browser=await DeskBrowser.Start(deskExe,deskFolder,DeskStartSeconds);
                 if(d.Stopping){DeskEnd(d,DeskStopped,null);return;}
                 d.Link=await DeskLink.Connect(d.Browser.Endpoint);
                 DeskWatch(d);
                 await d.Link.Watch((int)Theme.DeskPictureWidth*2,DeskPictureQuality,3);
+                d.BrowserMs=d.Clock.ElapsedMilliseconds;
             }finally{deskGate.Release();}
             if(d.Stopping){DeskEnd(d,DeskStopped,null);return;}
             await DeskWork(d,"");
@@ -531,16 +564,82 @@ partial class Desktop {
             DeskEnd(d,d.Stopping?DeskStopped:DeskFailed,d.Stopping?null:e.Message);
         }
     }
+    // ---- made ready ahead (pc/DESKS.md, "What makes it quick")
+    // A worker that has loaded everything and waits for its request (worker.py main, --warm).
+    // Until the request comes it holds no key and connects to nothing, as the app's own
+    // spare does (features/WarmWorker.cs).
+    sealed class DeskLoaded {public Process Worker; public Task<string> Errors;}
+    static DeskLoaded DeskLoad(){
+        try{
+            var p=Process.Start(WorkerStart(true));
+            return new DeskLoaded{Worker=p,Errors=p.StandardError.ReadToEndAsync()};
+        }catch(Exception){return null;}   // the desk starts its own and says what is wrong
+    }
+    static void DeskUnload(Task<DeskLoaded> loading){
+        if(loading==null)return;
+        loading.ContinueWith(t=>{
+            var l=t.Status==TaskStatus.RanToCompletion?t.Result:null;
+            if(l==null)return;
+            Kill(l.Worker);l.Worker.Dispose();
+        });
+    }
+    static void DeskAheadDrop(Desk d){
+        var loading=d.Ahead;d.Ahead=null;
+        DeskUnload(loading);
+    }
+    // The person pressed Start desks and is reading what they agree to. The first desk's
+    // browser and worker start now, so they are ready when the person says yes. The browser
+    // is the one a desk gets: a new profile on a blank page, with nothing sent to it. If the
+    // person says no, both end at once.
+    void DeskSpareBegin(){
+        if(!deskAhead || closing || deskSpare!=null)return;
+        string exe=DeskBrowser.Find();
+        if(exe==null)return;
+        deskSpareExe=exe;
+        string folder=deskFolder;
+        deskSpare=Task.Run(()=>DeskBrowser.Start(exe,folder,DeskStartSeconds));   // off this thread: the dialog opens first
+        DeskLater(deskSpare);
+        if(deskSpareWorker==null)deskSpareWorker=Task.Run(()=>DeskLoad());
+    }
+    void DeskSpareDrop(){
+        var ready=deskSpare;deskSpare=null;
+        if(ready!=null)ready.ContinueWith(t=>{if(t.Status==TaskStatus.RanToCompletion)t.Result.Close();});
+        var loading=deskSpareWorker;deskSpareWorker=null;
+        DeskUnload(loading);
+    }
+    // The browser started ahead, for the desk that is starting now, or null: only one that
+    // is up, still running and the browser this start uses.
+    async Task<DeskBrowser> DeskSpareTake(){
+        var ready=deskSpare;deskSpare=null;
+        if(ready==null)return null;
+        DeskBrowser b;
+        try{b=await ready;}
+        catch(Exception){return null;}   // the desk starts its own and says what is wrong
+        if(b.Running && deskSpareExe==deskExe)return b;
+        b.Close();
+        return null;
+    }
+    // A desk's new picture. Drawn only where somebody can see it: a minimised window keeps
+    // its desks working and their latest picture, and draws it when it is back.
+    bool DeskSeen(Desk d){
+        return d.Page!=null || (d.Picture!=null && deskWindow!=null && deskWindow.WindowState!=WindowState.Minimized);
+    }
+    void DeskPaint(Desk d,byte[] bytes){
+        d.Frame=bytes;
+        d.Unseen=!DeskSeen(d);
+        if(d.Unseen)return;
+        var image=DeskImage(bytes);
+        if(image==null)return;
+        if(d.Picture!=null)d.Picture.Source=image;
+        if(d.Page!=null)d.Page.Source=image;
+    }
+
     // The desk's pictures, and what to do when its browser goes away on its own.
     void DeskWatch(Desk d){
         var link=d.Link;
         link.Frame+=bytes=>{
             if(d.Link!=link)return;
-            d.Frame=bytes;
-            var image=DeskImage(bytes);
-            if(image==null)return;
-            if(d.Picture!=null)d.Picture.Source=image;
-            if(d.Page!=null)d.Page.Source=image;
+            DeskPaint(d,bytes);
         };
         link.Changed+=delegate{
             if(d.Link!=link)return;
@@ -597,9 +696,16 @@ partial class Desktop {
         int code=-1;
         workspaceCalls++;UsageMeasure();   // a working desk is time in use (features/Usage.cs)
         try{
-            using(var w=d.Worker=Process.Start(WorkerStart(false))){
+            // The worker that loaded while the browser started, if it is still there, else a new one.
+            var loading=d.Ahead;d.Ahead=null;
+            var loaded=loading==null?null:await loading;
+            if(loaded!=null && loaded.Worker.HasExited){loaded.Worker.Dispose();loaded=null;}
+            // Stop or Take over came while the worker was being fetched: it never gets the task.
+            bool wanted=!d.Stopping && !d.Taken;
+            if(!wanted && loaded!=null){Kill(loaded.Worker);loaded.Worker.Dispose();}
+            if(wanted)using(var w=d.Worker=loaded!=null?loaded.Worker:Process.Start(WorkerStart(false))){
                 DeskShow(d);DesksShow();
-                var errors=w.StandardError.ReadToEndAsync();
+                var errors=loaded!=null?loaded.Errors:w.StandardError.ReadToEndAsync();
                 var bytes=Encoding.UTF8.GetBytes(request+"\n");
                 w.StandardInput.BaseStream.Write(bytes,0,bytes.Length);w.StandardInput.BaseStream.Flush();
                 string line;
@@ -633,6 +739,7 @@ partial class Desktop {
     }
     void DeskEvent(Desk d,Dictionary<string,object> data){
         string kind=DeskWord(data,"kind"), text=DeskWord(data,"text")??"";
+        if(d.WordMs==0)d.WordMs=d.Clock.ElapsedMilliseconds;
         switch(kind){
             case "step": d.Steps++;d.Step=text;break;
             case "completed": if(d.Done.Count<DeskDoneMost)d.Done.Add(text);break;
@@ -709,6 +816,7 @@ partial class Desktop {
         if(d.State==DeskWaiting){d.State=DeskStopped;DeskShow(d);DesksShow();return;}
         if(!d.Active)return;
         d.Stopping=true;d.Taken=false;
+        DeskShow(d);   // the press shows before the worker has ended
         if(d.Worker!=null)DeskStopWorker(d);
         else if(d.State==DeskYours)DeskEnd(d,DeskStopped,null);
         // A desk that is still starting ends when its browser is up (DeskRun).
@@ -729,9 +837,11 @@ partial class Desktop {
             d.Stopping=true;
             var w=d.Worker;
             if(w!=null)Kill(w);
+            DeskAheadDrop(d);
             if(d.Link!=null){d.Link.Close();d.Link=null;}
             if(d.Browser!=null){d.Browser.Close();d.Browser=null;}
         }
+        DeskSpareDrop();
         if(deskWindow!=null)deskWindow.Close();
     }
     void DeskEnd(Desk d,string state,string problem){
@@ -739,6 +849,7 @@ partial class Desktop {
         d.ReviewId=d.QuestionId=null;d.CanAddTime=false;
         if(problem!=null)d.Problem=problem;
         if(d.Plan)DeskPlanned(d);
+        DeskAheadDrop(d);
         var take=d.Takeover;
         if(take!=null){d.Takeover=null;d.Page=null;d.AddressBox=null;d.TakeFacts=null;take.Close();}
         var link=d.Link;d.Link=null;
@@ -1111,10 +1222,19 @@ partial class Desktop {
                     DeskRules.Lines(deskLines.Text).SequenceEqual(new[]{"the first page","the second page"}) && planner.Text.Text==planner.Result,"a plan did not go into the boxes, or started desks by itself");
                 DeskExpect(DeskTable().Count==1,"the planning desk is a row of the results");
                 DesksClear();
+                // What Start desks makes ready while the person reads what they agree to: a browser and a loaded worker.
+                DeskSpareBegin();
+                DeskExpect(deskSpare!=null && deskSpareWorker!=null,"nothing was made ready ahead of the start");
+                DeskExpect(await DeskUntil(()=>deskSpare.IsCompleted && deskSpareWorker.IsCompleted,120000) && deskSpare.Status==TaskStatus.RanToCompletion &&
+                    deskSpareWorker.Result!=null,"the browser or the worker made ready ahead did not start");
+                var readied=deskSpare.Result;
+                var press=Stopwatch.StartNew();
                 var clock=Stopwatch.StartNew();
                 server.Plan("open \"PAGE\"","click 200 130","done \"presses: counted to 1; source: PAGE\"");
                 DesksBegin("Count once",new string[0],new[]{"presses"},1,300);
+                long startMs=press.ElapsedMilliseconds;
                 var first=desks[0];
+                DeskExpect(first.Row!=null && first.Row.IsVisible && first.Facts.Text.StartsWith(DeskStarting),"a start did not show its desk at once");
                 DeskExpect(first.Task.Contains("presses: ") && first.Task.Contains(DeskSheet.SourceName+": the address"),"a desk that reports facts was not told the form of its answer");
                 DeskExpect(await DeskUntil(()=>first.Ended,180000),"a desk did not end: "+first.State+", "+first.Steps+" steps, "+first.Step);
                 DeskExpect(first.State==DeskFinished,"a desk did not finish: "+first.State+": "+first.Problem);
@@ -1128,6 +1248,33 @@ partial class Desktop {
                 DeskExpect(first.Browser==null && first.Link==null && first.Worker==null,"a finished desk kept its browser");
                 DeskExpect(usage.Requests>0,"the desk's model requests were not counted");
                 long finished=clock.ElapsedMilliseconds;
+                DeskExpect(first.Spared && deskSpare==null && deskSpareWorker==null && first.Ahead==null,"the desk did not take the browser and the worker made ready for it");
+                DeskExpect(await Task.Run(()=>readied.WaitForExit(15000)),"the browser made ready ahead outlived its desk");
+
+                // A minimised window keeps the latest picture and draws nothing; back again, it shows it.
+                var drawn=first.Picture.Source;
+                deskWindow.WindowState=WindowState.Minimized;
+                DeskPaint(first,first.Frame);
+                DeskExpect(first.Unseen && first.Picture.Source==drawn,"a minimised window still draws its desks' pictures");
+                deskWindow.WindowState=WindowState.Normal;
+                DeskExpect(await DeskUntil(()=>!first.Unseen,10000) && first.Picture.Source!=drawn,"a window that is back does not show its desks' latest pictures");
+
+                // The same start with nothing made ready, to say what that is worth on this PC. One that was
+                // made ready and then refused leaves nothing behind.
+                DeskSpareBegin();
+                var refused=deskSpare;
+                DeskExpect(await DeskUntil(()=>refused.IsCompleted,120000) && refused.Status==TaskStatus.RanToCompletion,"a second browser made ready ahead did not start");
+                DeskSpareDrop();
+                DeskExpect(deskSpare==null && deskSpareWorker==null && await Task.Run(()=>refused.Result.WaitForExit(15000)),"a start that was refused left its browser running");
+                deskAhead=false;
+                server.Plan("done \"presses: none; source: none\"");
+                DesksBegin("Count once",new string[0],new[]{"presses"},1,300);
+                var plain=desks[desks.Count-1];
+                DeskExpect(await DeskUntil(()=>plain.Ended,180000) && plain.State==DeskFinished && !plain.Spared,"a desk did not finish with nothing made ready for it: "+plain.State+" "+plain.Problem);
+                deskAhead=true;
+                DeskExpect(first.BrowserMs>0 && first.BrowserMs<plain.BrowserMs,"a desk with a browser made ready did not have it sooner: "+first.BrowserMs+" ms against "+plain.BrowserMs+" ms");
+                CheckLog("desks: made ready ahead, a desk had its browser after "+first.BrowserMs+" ms and its worker's first word after "+first.WordMs+
+                    " ms; with nothing made ready, "+plain.BrowserMs+" ms and "+plain.WordMs+" ms");
 
                 server.Plan("open \"PAGE\"","wait 2000");
                 DesksBegin("Wait there",new string[0],1,300);
@@ -1136,7 +1283,11 @@ partial class Desktop {
                 DeskExpect(deskCols.Length==0 && second.Task=="Wait there","a start with no facts kept the last start's");
                 // Waiting is not a step, so the sign that the page is open is the model being asked again.
                 DeskExpect(await DeskUntil(()=>second.State==DeskWorking && second.Done.Count>=1 && server.Asked>=2,120000),"the second desk did not get to work: "+second.State+" "+second.Problem);
+                press.Restart();
                 DeskTakeOver(second);
+                long takeMs=press.ElapsedMilliseconds;
+                DeskExpect(second.Takeover!=null && second.Takeover.IsVisible && second.Page.Source!=null && second.Facts.Text.StartsWith(DeskPausing),
+                    "taking over did not show the desk's page at once");
                 DeskExpect(await DeskUntil(()=>second.State==DeskYours,20000),"taking over did not stop the desk's task: "+second.State);
                 DeskExpect(second.Takeover!=null && second.Browser!=null && second.Browser.Running && second.Worker==null,"a desk that was taken over lost its browser");
                 // The person's click goes to the page through the app's own link, now that no task runs.
@@ -1147,12 +1298,21 @@ partial class Desktop {
                 DeskExpect(await DeskUntil(()=>second.State==DeskWorking && second.Run==run+1 && server.Asked>asked,120000),"handing back did not start the desk's task again: "+second.State+" "+second.Problem);
                 DeskExpect(second.Takeover==null,"handing back left the desk's page open in its window");
                 var browser=second.Browser;
+                press.Restart();
                 DeskStop(second);
+                long stopMs=press.ElapsedMilliseconds;
+                // The press shows before the worker has ended, and leaves nothing to press twice.
+                DeskExpect(!second.Ended && second.Facts.Text.StartsWith(DeskStoppingWords) && second.Actions.Children.Count==0,"Stop did not show at once: "+second.Facts.Text);
                 DeskExpect(await DeskUntil(()=>second.Ended,20000) && second.State==DeskStopped,"Stop did not stop the desk: "+second.State);
+                DeskExpect(second.Facts.Text.StartsWith(DeskStopped),"a stopped desk still says it is stopping: "+second.Facts.Text);
+                CheckLog("desks: a press showed after "+startMs+" ms (start), "+takeMs+" ms (take over) and "+stopMs+" ms (stop); the budget is "+DeskAnswerMs+" ms");
+                DeskExpect(startMs<=DeskAnswerMs*3 && stopMs<=DeskAnswerMs*3 && takeMs<=DeskAnswerMs*5,"a press took far longer to show than the budget of "+DeskAnswerMs+" ms");
                 DeskExpect(await Task.Run(()=>browser.WaitForExit(15000)),"a stopped desk's browser is still running");
                 CheckLog("desks: a scripted task finished on a desk in "+finished+" ms; take over, hand back and Stop passed");
             }catch(Exception e){failure=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);}
             // Whatever happened, nothing is left running and the settings are the person's again.
+            deskAhead=true;DeskSpareDrop();
+            if(deskWindow!=null && deskWindow.WindowState==WindowState.Minimized)deskWindow.WindowState=WindowState.Normal;
             foreach(var d in desks.ToArray())if(d.Active || d.State==DeskWaiting)DeskStop(d);
             await DeskUntil(()=>!desks.Any(d=>d.Active),20000);
             cfg.Vendor=vendor;cfg.Addresses[VendorCustom]=address;cfg.Models[VendorCustom]=model;cfg.Keys[VendorCustom]=key;
