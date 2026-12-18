@@ -1,0 +1,161 @@
+# Desks
+
+Several tasks at once, each in a browser of its own, while you keep your screen, pointer
+and keyboard. Open it from **Desks** on the home screen (there once a model is chosen) or from the tray.
+
+## The first ten minutes
+
+The window opens with two examples under "Try one". One press fills the boxes with a small
+task on pages anyone can read (three countries from Wikipedia: capital, population,
+currency), three desks, five minutes each. Start desks is the next press, and the dialog
+before the start says who receives what.
+
+While the desks work the boxes fold away: the table fills at the top and each desk is a
+live tile under it. When they end the window says how it went ("All 3 desks finished"),
+keeps the table in view, and its one filled button is **Open spreadsheet**. That saves
+the table in `Documents\Jump Master` under a name that says when and what, and opens it
+with whatever the PC opens workbooks with; **Open presentation** does the same as slides.
+With no app for the file, its folder opens with the file selected. **New task** brings
+the boxes back.
+
+## What a desk is
+
+A desk is one task. Jump Master starts Microsoft Edge (Chrome if Edge is missing) with no
+window and a new, empty profile folder, and starts a worker for that task alone. The
+worker's native client is bound to that browser instead of an app: its frames are the
+desk's page, its element table is the page's controls, and its clicks and keys go to the
+page over the DevTools protocol on 127.0.0.1. Nothing touches your pointer, your keyboard
+or your windows, so desks run side by side with your own work and with each other.
+
+You write one task and, if you want more than one desk, a list: one desk per line
+("Find the price of the cheapest paid plan" for each of 15 companies). Up to 5 desks work
+at once; the rest start as desks end. Each row shows a live picture, the desk's last step,
+its time and, when it ends, its result.
+
+**One table, made together.** Name what every desk should report ("price, free plan,
+founded") and each desk answers in that form, with the address of the page it came from.
+The answers are read by name into one table: a row for each line, a column for each
+name, then the source. No model is asked to combine them, so nothing in the table is a
+second model's summary of the first.
+
+**Plan it for me.** Write what you want in a sentence ("compare the five most used
+invoicing tools for freelancers") and one desk plans the work: a task for each desk, the
+list, and what to report. It may search the web for the list. The plan goes into the
+boxes for you to read and change. No desk starts from a plan by itself.
+
+- **Take over** stops that desk's task, keeps its browser and gives you the page at full
+  size: your clicks and keys go to it. **Hand back** starts a new task on the same page
+  that is told the page may have changed and which steps already ran.
+- A step that sends, deletes, pays or types into a password field asks first in the desk's
+  row and waits 45 seconds. No answer is a no.
+- **Open spreadsheet** saves the table as a workbook (.xlsx: header frozen, filters on,
+  a second sheet that says what the task was and when) and opens it. **Open
+  presentation** saves it as slides (.pptx: a title, the comparison as tables, then one
+  slide for each row with its source). Both files are written by Jump Master itself, so
+  the PC needs no Office to make them. They hold text only: no formulas, links, macros
+  or pictures. Nothing is overwritten: a name that is taken gets a number. **Copy
+  results** puts the table on the clipboard.
+- Nothing leaves the PC by itself: the files are written to your own documents folder,
+  when you press, with every row in view.
+- More lines for the same task join the table. A different task starts a table of its own.
+- A result that nothing checked is marked as the model's report.
+- A desk ends at its time limit or after 3 model turns for each minute of that limit (30
+  turns in 10 minutes), whichever comes first. Its row says which.
+
+## What a desk is not
+
+- **Not a second computer.** Every desk runs in your Windows account on this PC. A page a
+  desk opens runs here, as it would in your own browser. Windows lets a PC have one
+  Windows Sandbox and one extra session at a time, so a real second desktop per task is
+  not something this can offer for more than one task.
+- **Not a security boundary.** What keeps a desk apart is: a new profile (signed out, no
+  history, no extensions), deleted when the desk closes; no downloads; no apps, folders or
+  files; password fields blacked out in what the model receives; and the same gate and
+  review as any Background task. The desk reads a page with a script of its own that the
+  page's scripts cannot reach or change, and blacks out password fields on the picture
+  after it is taken, so a page cannot take the cover away. The app and the desk's
+  task reach the browser through a port that answers only on this PC, with no password.
+  That keeps other computers out, not other accounts: someone else signed in to this PC
+  at the same time could drive a desk's browser while it runs. A page can still try to steer the model with its text. A desk has
+  only its task, your custom instructions and the pages it opened to give away, which is
+  why it starts signed out. If you sign in to a site during a takeover, the desk can act
+  there as you until it closes.
+- **Not Office.** A desk is a browser. It does not work in Excel or PowerPoint; the
+  workbook and the slides are written from the table when you save them.
+
+## What goes where
+
+| What | Goes to |
+|---|---|
+| Each task, your custom instructions, pictures of the desk's page and its list of controls | The model service chosen in Settings, and the step checker if one is set |
+| Your screen, your other apps, your files | Nobody. A desk cannot capture or read them |
+| The desk's profile (cookies, cache, anything a site stored) | `%LOCALAPPDATA%\FreefallPC\desks\`, deleted when the desk closes and swept at the next start |
+| Results | Memory, until you save or copy them or clear the list |
+
+The browser listens on 127.0.0.1 only, on a port it picks, and the address includes a
+random id. Other programs running in your Windows account could still connect to it, as
+they could to anything else of yours.
+
+## What was measured
+
+On a GitHub Windows runner (4 cores, 16 GB, Edge 159), with a probe script that is not
+part of the app:
+
+- 5 desks at once: about 10 pictures a second each; 150 to 165 MB of memory each when idle,
+  155 to 270 MB on real pages; 1.1 to 1.3 GB for the five.
+- A new desk is ready in about 2 s on its own. Five started at the same moment took 15 s,
+  so the app starts them one after another.
+- A real browser window parked off screen or minimised stops painting and takes the
+  foreground when it opens. That is why desks have no window.
+
+## What makes it quick
+
+Five habits taken from products known for feeling fast. Each one either shows the person
+their press sooner or does work nobody would see later. None changes what a desk does.
+
+| Habit | Whose | Here |
+|---|---|---|
+| Start the slow part before the last press | Instagram began a photo's upload while the caption was still being written | Pressing Start desks opens the page that says what a desk is and who receives what. While the person reads it, the first desk's browser starts and its worker loads. A yes hands both to the first desk; a no ends both at once. Nothing starts before Start desks is pressed |
+| Load while something else loads | Apple asks apps to be ready for their first picture, and starts processes ahead of a launch | Every desk's worker loads while its browser starts, not after it. Until its request comes a loaded worker holds no key and connects to nothing, like the app's own spare (`features/WarmWorker.cs`) |
+| Answer every press within 100 ms | Superhuman | A press on Start shows the tiles, on Take over the desk's page (its last small picture at once, the sharp one when it comes), on Stop the word "Stopping", before the work behind the press is done. The self-test logs the time of all three; it does not fail on them yet |
+| Show your own state first, confirm after | Linear changes its local copy and syncs later | A stopping desk says so and takes its buttons away at once; the worker's end, up to 1.5 s later, only confirms it |
+| Do not draw what nobody sees | Chrome stopped rendering tabs that are out of view | A minimised Desks window keeps its desks working and their latest pictures but decodes none of them until it is back |
+
+Looked at and left out:
+
+- **Starting every browser at once.** Measured above: five together took 15 s, against
+  about 2 s for one on its own. They stay in turn.
+- **Opening the site a task names before the model's first turn.** It would save one of
+  about 15 turns for each desk. It reads the person's sentence for an address, and only a
+  run with a real model can show the saving, so it waits for that run.
+- **Writing the spreadsheet before it is asked for.** It takes a few milliseconds; there is
+  nothing to save.
+- **A browser kept ready whenever the window is open.** About 150 MB for a start that may
+  never come.
+
+## Checks
+
+| Check | Where |
+|---|---|
+| A session bound to a real browser: read, click, type, keys, dialogs, password fields, new tabs | `clients/windows/tests/desk_browser.rs` |
+| The same against a page that fights it: its scripts answer for the browser's and it removes what is added to it; a control scrolled out of a frame; an editor with formatted text; fields that take no text; Shift with digits, and each key coming up under the name it went down under; a page that moves to another site, where the browser starts a new process, read as itself and not as a frame inside it | `clients/windows/tests/desk_browser.rs` |
+| A desk that waited sends the key and the server address its batch started with; the request that uses the last of the usage limit goes through; the start button in the shortest window | `--check` (`Check_Desks` in `features/Desks.cs`) |
+| The request rules, and a scripted model working at a desk through bridge, brain and client | `pc/tests/test_desk.py` |
+| The app's rules, browser start and link (pictures, takeover input, dialogs, tabs, closing) on any OS | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
+| Answers read by name, the plan, and the two files: written, opened again as packages, every part read as XML | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
+| An answer in named parts arrives whole from the model through brain, client and worker | `pc/tests/test_desk.py` |
+| In the built app on Windows: a desk takes the browser and the worker made ready for it (its times and those of a desk with nothing made ready are logged, not compared); a start that is refused leaves nothing running; Stop shows at once; a minimised window draws nothing and catches up when it is back; the time each press takes to show | `--check` (`DeskCheckChain` in `features/Desks.cs`) |
+| In the built app on Windows: the same link against Edge, the browser ending with the app, a planning desk filling the boxes, a scripted task from start to a row of the table, take over, hand back, Stop, both files, and the window in every state | `--check` (`Check_Desks` in `features/Desks.cs`) |
+
+The two files were also opened with openpyxl and python-pptx and drawn by LibreOffice
+while this was built. They have not been opened in Excel or PowerPoint.
+
+Not checked yet: a real model on a desk (the checks script the model, so nothing here says
+how well a model researches on the web, whether its turns are enough, or how often it
+answers in the form it is asked for; an answer that is not in that form lands whole in
+the Notes column), a desk on a PC
+other than the runner, more than one display scale, and pages inside cross-origin frames
+(their controls are not listed and their password fields are not blacked out). A frame
+drawn at another size (a transform) is not read either; it is blacked out whole when it
+holds a password field. With a usage limit and several desks, each desk can still send
+one request past the limit before it is stopped: the request is cut off as it starts.

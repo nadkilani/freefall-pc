@@ -1,0 +1,231 @@
+"""A desk (features/desk.py): the task works in a browser of its own.
+
+The policy tests need nothing. The end-to-end test runs the whole chain as the
+desktop app does: bridge.py, the brain, the native client and a real browser
+with no window, with a scripted model server in place of a provider. It needs
+a Chromium on this machine (Microsoft Edge on Windows) and skips without one,
+unless FREEFALL_DESK_E2E=1 asks for it.
+"""
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from freefall_pc import hooks, request
+from mock_model import MockModel
+
+ENDPOINT = "ws://127.0.0.1:9222/devtools/browser/0a1b2c3d-0000-4000-8000-123456789abc"
+PAGE = b"""<!doctype html><meta charset=utf-8><title>Desk page</title>
+<body style="margin:0;font:20px sans-serif">
+<h1 id=out style="position:absolute;left:100px;top:20px;margin:0">Ready</h1>
+<button id=go style="position:absolute;left:100px;top:100px;width:200px;height:60px">Count</button>
+<input id=name aria-label="Name" style="position:absolute;left:100px;top:200px;width:300px;height:40px">
+<input id=pw type=password value="hunter2" style="position:absolute;left:100px;top:300px;width:300px;height:40px">
+<script>
+document.getElementById('go').onclick=function(e){fetch('/clicked?trusted='+e.isTrusted);document.getElementById('out').textContent='Counted';};
+document.getElementById('name').addEventListener('input',function(){fetch('/typed?value='+encodeURIComponent(this.value));});
+</script>"""
+
+
+def configure(**fields):
+    req = dict(vendor="openai-compatible", model="m", key="", base_url="http://127.0.0.1:9/v1", task="Find the price",
+               context="", instructions="", desktop=True, mode="background", app="", identity="", approved=True,
+               desk={"endpoint": ENDPOINT})
+    req.update(fields)
+    hooks.load_features()
+    return request.configure(req)
+
+
+# ------------------------------------------------------------------ policy
+def test_a_desk_is_a_background_task_with_no_app():
+    cfg = configure()
+    assert cfg.dry_run is False and cfg.confirmations is True
+
+
+@pytest.mark.parametrize("endpoint", [
+    "ws://localhost:9222/devtools/browser/abc", "ws://10.0.0.7:9222/devtools/browser/abc",
+    "wss://127.0.0.1:9222/devtools/browser/abc", "ws://127.0.0.1:9222/devtools/page/abc",
+    "ws://127.0.0.1:0/devtools/browser/abc", "ws://127.0.0.1:99999/devtools/browser/abc",
+    "ws://127.0.0.1:9222/devtools/browser/", "ws://127.0.0.1:9222/devtools/browser/a/../b",
+    "ws://127.0.0.1:9222@evil.example/devtools/browser/abc", "ws://127.0.0.1:9222/devtools/browser/abc --fake",
+    "", None, 9222,
+])
+def test_a_desk_is_a_browser_on_this_computer_only(endpoint):
+    with pytest.raises(ValueError, match="browser on this computer"):
+        configure(desk={"endpoint": endpoint})
+
+
+@pytest.mark.parametrize("desk", [ENDPOINT, {}, {"endpoint": ENDPOINT, "profile": "C:\\x"}, [ENDPOINT], True])
+def test_a_desk_names_its_browser_and_nothing_else(desk):
+    # Refused either way: a value that is not a table never counts as a desk at all.
+    with pytest.raises(ValueError, match="could not be read|Choose an app"):
+        configure(desk=desk)
+
+
+@pytest.mark.parametrize("changes, said", [
+    (dict(mode="drive"), "Background"),
+    (dict(mode="guide"), "Background"),
+    (dict(mode="dry-run"), "Background"),
+    (dict(app="notepad", identity="10-20"), "its own browser"),
+    (dict(display={"number": 2, "bounds": [0, 0, 100, 100]}), "its own browser|not both"),
+    (dict(whole=True), "its own browser"),
+    (dict(vendor="controls", model="controls"), "one app|model service"),
+    (dict(screenshot="s1"), "one typed task|screenshot|could not"),
+])
+def test_a_desk_never_goes_with_the_persons_screen(changes, said):
+    with pytest.raises(ValueError, match=said):
+        configure(**changes)
+
+
+def test_background_still_needs_something_to_work_in():
+    with pytest.raises(ValueError, match="Choose an app"):
+        configure(desk=None)
+    with pytest.raises(ValueError):
+        configure(desk=False)
+
+
+def test_the_client_is_bound_to_the_desk_and_may_follow_links():
+    hooks.load_features()
+
+    class Ctx:
+        request = dict(desk={"endpoint": ENDPOINT}, desktop=True, mode="background")
+    assert hooks.option_args(Ctx)[-2:] == ["--desk", ENDPOINT]
+    assert "--open" in hooks.extra_client_args(Ctx)
+    notes = [fn(Ctx) for fn in hooks.registry().memory]
+    notes = [n for n in notes if isinstance(n, str)]
+    assert any("desk" in n and 'open "https://' in n for n in notes)
+    assert not any("Start menu" in n for n in notes), "a desk is not told it can open apps"
+
+    class Plain:
+        request = dict(desktop=True, mode="background", app="notepad")
+    assert "--desk" not in hooks.option_args(Plain)
+
+
+# ------------------------------------------------------------- end to end
+def find_browser():
+    named = os.environ.get("FREEFALL_DESK_BROWSER")
+    if named:
+        return named
+    places = []
+    for root in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
+        if os.environ.get(root):
+            places.append(os.path.join(os.environ[root], "Microsoft", "Edge", "Application", "msedge.exe"))
+    places += ["/usr/bin/microsoft-edge", "/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
+               "/opt/pw-browsers/chromium/chrome-linux64/chrome"]
+    return next((p for p in places if os.path.exists(p)), None)
+
+
+class Site:
+    """The page a desk visits, and what its scripts reported back."""
+
+    def __init__(self):
+        self.hits = []
+        owner = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                owner.hits.append(self.path)
+                body = PAGE if self.path == "/" else b""
+                self.send_response(200)
+                self.send_header("content-type", "text/html")
+                self.send_header("content-length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = "http://127.0.0.1:%d/" % self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def wait(self, part, timeout=15):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if any(part in h for h in self.hits):
+                return True
+            time.sleep(0.05)
+        return False
+
+
+@pytest.fixture
+def browser(tmp_path):
+    path = find_browser()
+    if path is None:
+        if os.environ.get("FREEFALL_DESK_E2E"):
+            pytest.fail("FREEFALL_DESK_E2E is set and no browser was found")
+        pytest.skip("no Edge or Chromium on this machine")
+    profile = tmp_path / "desk-profile"
+    args = [path, "--user-data-dir=" + str(profile), "--headless=new", "--remote-debugging-port=0", "--no-first-run",
+            "--no-default-browser-check", "--disable-sync", "--window-size=1280,800"]
+    if sys.platform != "win32":
+        args.append("--no-sandbox")
+    proc = subprocess.Popen(args + ["about:blank"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        port_file = profile / "DevToolsActivePort"
+        deadline = time.monotonic() + 90
+        while True:
+            lines = port_file.read_text().split("\n") if port_file.exists() else []
+            if len(lines) >= 2 and lines[1]:
+                break
+            assert time.monotonic() < deadline and proc.poll() is None, "the browser opened no DevTools port"
+            time.sleep(0.05)
+        yield "ws://127.0.0.1:%s%s" % (lines[0], lines[1])
+    finally:
+        proc.kill()
+        proc.wait()
+        shutil.rmtree(profile, ignore_errors=True)
+
+
+def test_a_model_works_at_a_desk_through_the_whole_chain(bridge, browser):
+    site = Site()
+    plan = [f'open "{site.url}"', "click 200 130", "click 250 220", 'type "Ada"', 'done "Counted, and the name is in"']
+    with MockModel(plan=plan) as m:
+        w = bridge.start(vendor="openai-compatible", model="m", key="", base_url=m.url, key_for=m.url,
+                         mode="background", desk={"endpoint": browser}, task="Count once and enter the name Ada",
+                         time_limit=120)
+        assert w.finish(timeout=120) == 0, (w.events, w.stderr)
+        assert "done" in w.kinds(), w.events
+        # The page got a real click and the typed text, from the desk's own browser.
+        assert site.wait("/clicked?trusted=true"), site.hits
+        assert site.wait("/typed?value=Ada"), site.hits
+        results = w.results()
+        assert results and all(r["ok"] for r in results), results
+        vias = [r["observed"].get("via") for r in results]
+        assert "desk-navigate" in vias and "desk-events" in vias, vias
+        # The model saw the page: frames went out, and the element table named its controls.
+        tables = w.trace("to_brain", "ax.elements")
+        named = [e.get("title") for t in tables for e in (t["data"].get("elements") or [])]
+        assert "Count" in named and "Counted" in named, named
+        # The password field is on the page and never in what the model was sent.
+        sent = "".join(str(r["body"]) for r in m.requests)
+        assert "hunter2" not in sent and "hunter2" not in str(w.trace())
+        assert not any(e.get("role") == "field" and e.get("title") != "Name" for t in tables
+                       for e in (t["data"].get("elements") or [])), "only the name field is listed"
+        assert m.plans(), "the model was asked"
+
+
+def test_an_answer_in_named_parts_reaches_the_app_whole(bridge, browser):
+    """The table the desks fill is read from each answer by name (pc/features/DeskSheet.cs),
+    and a planning desk answers the same way, so the answer has to arrive as it was written."""
+    answer = "Price: 12 USD a month; Free plan: yes, for 3 users; Source: https://a.example/pricing?plan=1"
+    with MockModel(plan=['done "%s"' % answer]) as m:
+        w = bridge.start(vendor="openai-compatible", model="m", key="", base_url=m.url, key_for=m.url,
+                         mode="background", desk={"endpoint": browser}, task="Find the price", time_limit=120)
+        assert w.finish(timeout=120) == 0, (w.events, w.stderr)
+        assert [e["text"] for e in w.events if e["kind"] == "summary"] == [answer], w.events
+
+
+def test_a_desk_whose_browser_is_gone_fails_plainly(bridge):
+    with MockModel(plan=['done "ok"']) as m:
+        w = bridge.start(vendor="openai-compatible", model="m", key="", base_url=m.url, key_for=m.url,
+                         mode="background", desk={"endpoint": "ws://127.0.0.1:9/devtools/browser/gone"},
+                         task="Look something up")
+        assert w.finish(timeout=60) == 1
+        assert any("desk" in t for t in w.texts("error")), w.events
+        assert not m.plans(), "nothing was sent to the model"

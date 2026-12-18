@@ -64,6 +64,11 @@ pub struct Args {
     /// `--ui-pid N`: the Jump Master app's process. Clicks and keys on its
     /// windows are never a takeover (Esc there still counts toward Esc twice).
     pub ui_pid: Option<u32>,
+    /// `--desk ws://127.0.0.1:PORT/devtools/browser/ID`: the session is bound
+    /// to a browser of its own instead of an app on the person's screen (the
+    /// Windows client's `desk`). Background mode only; it stands in for
+    /// `--private`, and the session knows the browser as "desk".
+    pub desk: Option<String>,
 }
 
 const CLIENT_FLAGS: &[&str] = &[
@@ -83,6 +88,7 @@ const CLIENT_FLAGS: &[&str] = &[
     "--live",
     "--desktop",
     "--ui-pid",
+    "--desk",
     "--help",
     "-h",
 ];
@@ -105,6 +111,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
         live: false,
         desktop: false,
         ui_pid: None,
+        desk: None,
     };
     let mut seconds_given = false;
     let mut it = args.iter();
@@ -169,9 +176,29 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
                     .filter(|p| *p != 0);
                 a.ui_pid = Some(pid.ok_or("--ui-pid needs a process id")?);
             }
+            "--desk" => {
+                if a.desk.is_some() {
+                    return Err("--desk is given twice".into());
+                }
+                a.desk = Some(value()?);
+            }
             "--help" | "-h" => return Err(USAGE.into()),
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
+    }
+    // A desk is the one thing the session is bound to: its own browser, never
+    // an app, a display or the desktop of the person as well.
+    if a.desk.is_some() {
+        if a.mode != Mode::Background {
+            return Err("--desk needs --mode background".into());
+        }
+        if a.private.is_some() || a.display.is_some() || a.desktop || a.fake || a.live || a.routines {
+            return Err(
+                "--desk binds the session to its own browser: it cannot go with --private, --display, --desktop, --fake, --live or --routines"
+                    .into(),
+            );
+        }
+        a.private = Some("desk".into());
     }
     // Background acts only on a bound app, and only --private binds one: a full
     // screen session would answer every acting line with no_target_app (#1155).
@@ -215,7 +242,7 @@ pub fn parse_args(args: &[String]) -> Result<Args, String> {
 }
 
 pub const USAGE: &str =
-    "usage: --fake [--brain URL] [--text TEXT] [--live] [--mode dry-run|guide|background|drive] [--private NAME] [--seconds N] [--marks] [--exclude-app NAME]... [--pace-slow] [--open] [--routines] [--desktop | --display N [--display-bounds X,Y,W,H]] [--ui-pid N]";
+    "usage: --fake [--brain URL] [--text TEXT] [--live] [--mode dry-run|guide|background|drive] [--private NAME] [--seconds N] [--marks] [--exclude-app NAME]... [--pace-slow] [--open] [--routines] [--desktop | --display N [--display-bounds X,Y,W,H]] [--ui-pid N] [--desk ws://127.0.0.1:PORT/devtools/browser/ID]";
 
 /// A display number for `--display`: 1 to 16, digits only.
 fn parse_display(s: &str) -> Option<u32> {
@@ -1410,6 +1437,40 @@ mod tests {
         assert!(parse_args(&s(&["--mode", "background", "--private", "notepad", "--marks"])).is_err());
         // A flag is never taken as a missing value.
         assert!(parse_args(&s(&["--private", "--marks"])).is_err());
+    }
+
+    #[test]
+    fn a_desk_is_a_background_session_bound_to_its_own_browser() {
+        let url = "ws://127.0.0.1:9222/devtools/browser/abc";
+        let a = parse_args(&s(&["--mode", "background", "--desk", url, "--open"])).unwrap();
+        assert_eq!(a.desk.as_deref(), Some(url));
+        assert_eq!(
+            a.private.as_deref(),
+            Some("desk"),
+            "the session knows the browser as its one app"
+        );
+        assert!(a.open, "a desk goes to pages with open lines");
+        assert_eq!(parse_args(&s(&["--fake"])).unwrap().desk, None);
+        for mode in ["drive", "guide", "dry-run"] {
+            assert!(parse_args(&s(&["--mode", mode, "--desk", url])).is_err(), "{mode}");
+        }
+        for extra in [
+            &["--private", "notepad"][..],
+            &["--display", "2"],
+            &["--desktop"],
+            &["--fake"],
+            &["--live"],
+            &["--routines"],
+            &["--desk", url],
+        ] {
+            let mut args = s(&["--mode", "background", "--desk", url]);
+            args.extend(s(extra));
+            assert!(parse_args(&args).is_err(), "{extra:?}");
+        }
+        assert!(
+            parse_args(&s(&["--mode", "background", "--desk", "--open"])).is_err(),
+            "a flag is never an address"
+        );
     }
 
     #[test]

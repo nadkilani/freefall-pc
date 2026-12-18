@@ -1,0 +1,548 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net.WebSockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+
+// The parts of a desk that are not interface (features/Desks.cs is the window):
+//
+//   DeskRules    pure rules: the tasks a start makes, the browser's command line,
+//                its address, keys, and the results as a table. No Windows calls.
+//   DeskBrowser  one headless Microsoft Edge (or Chrome) with a profile folder of its
+//                own, started and closed by the app. The profile is deleted on close.
+//   DeskLink     the app's own connection to that browser over the DevTools protocol:
+//                the live picture, and the person's clicks and keys during a takeover.
+//
+// The worker's native client connects to the same browser on its own
+// (clients/windows/src/desk.rs, `--desk`); nothing here acts for the model.
+static class DeskRules {
+    public const int ViewWidth=1280, ViewHeight=800, MostAtOnce=5, MostLines=40, TaskChars=2000, LineChars=300;
+    // Minutes a desk may work; the worker takes these as seconds (freefall_pc/features/time_limit.py).
+    public static readonly int[] Minutes={5,10,15,30};
+    public const string PortFile="DevToolsActivePort";
+
+    // One desk per line; no lines means one desk with the task alone.
+    public static string[] Lines(string text){
+        return (text??"").Replace("\r","").Split('\n').Select(l=>l.Trim()).Where(l=>l.Length>0).ToArray();
+    }
+    public static string TaskFor(string task,string line){
+        task=(task??"").Trim();
+        return String.IsNullOrEmpty(line)?task:task+"\n\nDo this for: "+line;
+    }
+    public static string Problem(string task,string[] lines){
+        task=(task??"").Trim();
+        if(task.Length==0)return "Write what each desk should do.";
+        if(task.Length>TaskChars)return "Keep the task under "+TaskChars.ToString("N0",CultureInfo.InvariantCulture)+" characters.";
+        if(lines.Length>MostLines)return "Desks take up to "+MostLines+" lines at a time. Remove some.";
+        if(lines.Any(l=>l.Length>LineChars))return "Keep each line under "+LineChars+" characters.";
+        return null;
+    }
+
+    // The browser's command line. Headless: a real window takes the foreground and stops
+    // painting when it is minimised or off screen (measured on a Windows runner, pc/DESKS.md).
+    // Port 0 lets the browser pick a free one; it listens on 127.0.0.1 only.
+    public static string[] BrowserArgs(string profile){
+        return new[]{"--headless=new","\"--user-data-dir="+profile+"\"","--remote-debugging-port=0","--no-first-run",
+            "--no-default-browser-check","--disable-sync","--mute-audio","--window-size="+ViewWidth+","+ViewHeight,"about:blank"};
+    }
+    static readonly Regex endpoint=new Regex("^ws://127\\.0\\.0\\.1:([1-9][0-9]{0,4})/devtools/browser/[A-Za-z0-9-]{1,64}\\z");
+    // The same rule the worker and the native client apply: this PC only, the browser's own socket.
+    public static bool EndpointOk(string url){
+        var m=endpoint.Match(url??"");
+        return m.Success && Int32.Parse(m.Groups[1].Value,CultureInfo.InvariantCulture)<=65535;
+    }
+    // The browser writes its port and socket path to a file in its profile once it listens.
+    public static string Endpoint(string portFile){
+        var lines=Lines(portFile);
+        int port;
+        if(lines.Length<2 || !Int32.TryParse(lines[0],NumberStyles.None,CultureInfo.InvariantCulture,out port))return null;
+        string url="ws://127.0.0.1:"+port.ToString(CultureInfo.InvariantCulture)+lines[1];
+        return EndpointOk(url)?url:null;
+    }
+    static readonly Regex profileName=new Regex("^[0-9a-f]{32}\\z");
+    public static bool ProfileName(string name){return profileName.IsMatch(name??"");}
+
+    // What the person typed in a takeover's address field: a web address, or words to search for.
+    public static string Address(string typed){
+        string t=(typed??"").Trim();
+        if(t.Length==0 || t.Length>2000)return null;
+        Uri u;
+        if(Regex.IsMatch(t,"^https?://",RegexOptions.IgnoreCase))
+            return Uri.TryCreate(t,UriKind.Absolute,out u) && u.Host.Length>0?u.AbsoluteUri:null;
+        if(t.IndexOf(' ')<0 && t.IndexOf('.')>0 && t.IndexOf(':')<0 && Uri.TryCreate("https://"+t,UriKind.Absolute,out u) && u.Host.IndexOf('.')>0)
+            return u.AbsoluteUri;
+        return "https://duckduckgo.com/?q="+Uri.EscapeDataString(t);
+    }
+
+    // A key that is not text, by its Windows virtual key: the names the DevTools protocol
+    // wants. `text` is what the key types (Enter), or null. False: not such a key.
+    public static bool Key(int vk,out string key,out string code,out string text){
+        text=null;
+        switch(vk){
+            case 8:key=code="Backspace";return true;
+            case 9:key=code="Tab";return true;
+            case 13:key=code="Enter";text="\r";return true;
+            case 27:key=code="Escape";return true;
+            case 33:key=code="PageUp";return true;
+            case 34:key=code="PageDown";return true;
+            case 35:key=code="End";return true;
+            case 36:key=code="Home";return true;
+            case 37:key=code="ArrowLeft";return true;
+            case 38:key=code="ArrowUp";return true;
+            case 39:key=code="ArrowRight";return true;
+            case 40:key=code="ArrowDown";return true;
+            case 46:key=code="Delete";return true;
+        }
+        key=code=null;
+        return false;
+    }
+    // Ctrl with a letter, as an editing command of the page: A, Z. (C and V use the clipboard.)
+    public static string Command(int vk){return vk==65?"selectAll":vk==90?"undo":null;}
+
+    // A point in the picture to a point on the desk's page.
+    public static bool PagePoint(double x,double y,double width,double height,out double px,out double py){
+        px=py=0;
+        if(width<=0 || height<=0 || x<0 || y<0 || x>width || y>height)return false;
+        px=Math.Round(x/width*ViewWidth,1);py=Math.Round(y/height*ViewHeight,1);
+        return true;
+    }
+
+    public static string Clock(double seconds){
+        int s=(int)Math.Max(0,Math.Floor(seconds));
+        return (s/60).ToString(CultureInfo.InvariantCulture)+":"+(s%60).ToString("00",CultureInfo.InvariantCulture);
+    }
+
+    // The results as a table. A cell that a spreadsheet would run as a formula gets a
+    // leading apostrophe: the text comes from web pages by way of a model.
+    static string Guarded(string value){
+        string v=(value??"").Replace("\r\n","\n").Replace('\r','\n');
+        return v.Length>0 && "=+-@\t".IndexOf(v[0])>=0?"'"+v:v;
+    }
+    public static string Csv(IEnumerable<string[]> rows){
+        return String.Join("\r\n",rows.Select(r=>String.Join(",",r.Select(c=>"\""+Guarded(c).Replace("\"","\"\"")+"\""))))+"\r\n";
+    }
+    // For the clipboard: pastes into a spreadsheet as rows and columns.
+    public static string Tabbed(IEnumerable<string[]> rows){
+        return String.Join("\r\n",rows.Select(r=>String.Join("\t",r.Select(c=>Regex.Replace(Guarded(c),"[\\t\\n]+"," ")))));
+    }
+}
+
+// One headless browser with a profile of its own. Windows closes it, and every process
+// it started, when Jump Master exits for any reason: the browser is held in a job object
+// whose only handle is ours.
+class DeskBrowser {
+    public string Profile, Endpoint;
+    Process process;
+    IntPtr job;
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct JobLimits {
+        public long ProcessTime, JobTime; public uint Flags; public UIntPtr MinSet, MaxSet; public uint ActiveProcesses;
+        public UIntPtr Affinity; public uint Priority, Scheduling;
+        public ulong Io1, Io2, Io3, Io4, Io5, Io6;
+        public UIntPtr ProcessMemory, JobMemory, PeakProcess, PeakJob;
+    }
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr CreateJobObject(IntPtr attributes,string name);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool SetInformationJobObject(IntPtr job,int kind,ref JobLimits limits,int length);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool AssignProcessToJobObject(IntPtr job,IntPtr process);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool TerminateJobObject(IntPtr job,uint code);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool CloseHandle(IntPtr handle);
+
+    public bool Running {get{var p=process;try{return p!=null && !p.HasExited;}catch(InvalidOperationException){return false;}}}
+    public int ProcessId {get{var p=process;return p==null?0:p.Id;}}
+    // Whether Windows holds the browser for us. False: closing still kills the browser itself.
+    public bool Held {get{return job!=IntPtr.Zero;}}
+
+    // Microsoft Edge ships with Windows 11; Chrome is the fallback.
+    public static string Find(){
+        var roots=new[]{Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData)};
+        foreach(var tail in new[]{"Microsoft\\Edge\\Application\\msedge.exe","Google\\Chrome\\Application\\chrome.exe"})
+            foreach(var root in roots){
+                if(String.IsNullOrEmpty(root))continue;
+                string path=Path.Combine(root,tail);
+                if(File.Exists(path))return path;
+            }
+        return null;
+    }
+
+    // Start a browser with a new profile under `folder` and wait until it listens.
+    // `extra`: more flags, for the check that runs this on another OS (pc/check/desk).
+    public static async Task<DeskBrowser> Start(string exe,string folder,int seconds,string extra=null){
+        var b=new DeskBrowser{Profile=Path.Combine(folder,Guid.NewGuid().ToString("N"))};
+        try{
+            Directory.CreateDirectory(b.Profile);
+            b.process=Process.Start(new ProcessStartInfo(exe,String.Join(" ",DeskRules.BrowserArgs(b.Profile))+(extra==null?"":" "+extra)){UseShellExecute=false,CreateNoWindow=true});
+            b.Hold();
+            string portFile=Path.Combine(b.Profile,DeskRules.PortFile);
+            var clock=Stopwatch.StartNew();
+            while(true){
+                if(!b.Running)throw new InvalidOperationException("The desk's browser closed as it started.");
+                b.Endpoint=DeskRules.Endpoint(ReadShared(portFile));
+                if(b.Endpoint!=null)return b;
+                if(clock.Elapsed.TotalSeconds>seconds)throw new TimeoutException("The desk's browser did not start in "+seconds+" seconds.");
+                await Task.Delay(100);
+            }
+        }catch(Exception){
+            b.Close();
+            throw;
+        }
+    }
+    static string ReadShared(string path){
+        try{
+            using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete))
+            using(var r=new StreamReader(f,Encoding.UTF8))return r.ReadToEnd();
+        }catch(IOException){return "";}
+        catch(UnauthorizedAccessException){return "";}
+    }
+    void Hold(){
+        if(Environment.OSVersion.Platform!=PlatformID.Win32NT)return;
+        job=CreateJobObject(IntPtr.Zero,null);
+        if(job==IntPtr.Zero)return;
+        var limits=new JobLimits{Flags=0x2000};   // kill on job close
+        if(!SetInformationJobObject(job,9,ref limits,Marshal.SizeOf(typeof(JobLimits))) || !AssignProcessToJobObject(job,process.Handle)){
+            CloseHandle(job);job=IntPtr.Zero;
+        }
+    }
+    // Let go of the job without ending it by name: what Windows does to our handles when
+    // Jump Master exits. Only the self-test calls this, to see that the browser then closes.
+    public void Abandon(){
+        if(job!=IntPtr.Zero){CloseHandle(job);job=IntPtr.Zero;}
+    }
+    public bool WaitForExit(int ms){
+        var p=process;
+        try{return p==null || p.WaitForExit(ms);}catch(InvalidOperationException){return true;}
+    }
+
+    // End the browser and everything it started, then delete its profile. Safe to call twice.
+    public void Close(){
+        var p=process;process=null;
+        if(job!=IntPtr.Zero){TerminateJobObject(job,1);CloseHandle(job);job=IntPtr.Zero;}
+        if(p!=null){
+            try{if(!p.HasExited)p.Kill();}
+            catch(InvalidOperationException){}
+            catch(System.ComponentModel.Win32Exception){}
+            p.Dispose();
+        }
+        string dir=Profile;Profile=null;
+        if(dir!=null)Task.Run(delegate{Remove(dir);});
+    }
+    // Delete one profile folder. Its files stay locked for a moment after the browser ends.
+    public static bool Remove(string dir){
+        if(!DeskRules.ProfileName(Path.GetFileName(dir)))return false;
+        for(int i=0;i<40;i++){
+            try{
+                if(Directory.Exists(dir))Directory.Delete(dir,true);
+                return true;
+            }catch(IOException){}
+            catch(UnauthorizedAccessException){}
+            Thread.Sleep(250);
+        }
+        return false;
+    }
+    // Profiles left by a run that ended without closing its desks. No desk is open when this runs.
+    public static void Sweep(string folder){
+        try{
+            if(!Directory.Exists(folder))return;
+            foreach(var dir in Directory.GetDirectories(folder))
+                if(DeskRules.ProfileName(Path.GetFileName(dir))){
+                    try{Directory.Delete(dir,true);}
+                    catch(IOException){}
+                    catch(UnauthorizedAccessException){}
+                }
+        }catch(IOException){}
+        catch(UnauthorizedAccessException){}
+    }
+}
+
+// The app's connection to a desk's browser. It follows the newest page, as the worker's
+// client does, and asks that page for a stream of pictures. Every member is used from the
+// thread that made the link (the UI thread): awaits come back to it.
+class DeskLink {
+    readonly ClientWebSocket socket=new ClientWebSocket();
+    readonly JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=Int32.MaxValue,RecursionLimit=200};
+    class Pending {public TaskCompletionSource<Dictionary<string,object>> Done=new TaskCompletionSource<Dictionary<string,object>>(); public string Session;}
+    readonly Dictionary<int,Pending> waiting=new Dictionary<int,Pending>();
+    readonly Dictionary<string,string> addresses=new Dictionary<string,string>();   // page id to its address
+    readonly SemaphoreSlim sending=new SemaphoreSlim(1,1);
+    readonly CancellationTokenSource closing=new CancellationTokenSource();
+    readonly List<string> pages=new List<string>();
+    const int MostBytes=32<<20, AnswerMs=20000;
+    int next, pictureWidth, pictureQuality, pictureEvery;
+    string page, session, want;
+    bool following, watching, closed, ready;
+
+    // The newest picture of the page, as JPEG bytes.
+    public event Action<byte[]> Frame;
+    // The page's address changed, or the link answered one of its dialogs.
+    public event Action Changed;
+    // The browser went away.
+    public event Action Closed;
+    public string Address="";
+    // While nobody else drives the desk, the link answers a page's own dialogs so the page
+    // is not left waiting: a notice is accepted, a question is answered no.
+    public bool AnswersDialogs;
+    // The last question it answered no, for the person to see.
+    public string LastDialog;
+    public bool Open {get{return !closed && socket.State==WebSocketState.Open;}}
+    // A page is attached and has its size.
+    public bool HasPage {get{return session!=null && ready;}}
+
+    public static async Task<DeskLink> Connect(string endpoint){
+        if(!DeskRules.EndpointOk(endpoint))throw new ArgumentException("That is not the address of a desk on this PC.");
+        var link=new DeskLink();
+        try{
+            await link.socket.ConnectAsync(new Uri(endpoint),link.closing.Token);
+            var pump=link.Pump();
+            // The browser answers with every page it has, then tells of each new one.
+            await link.Call("Target.setDiscoverTargets",Args("discover",true),false);
+            for(int i=0;i<50 && !link.HasPage && link.Open;i++)await Task.Delay(100);
+            if(!link.HasPage)throw new InvalidOperationException("The desk's browser has no page open.");
+            return link;
+        }catch(Exception){
+            link.Close();
+            throw;
+        }
+    }
+    public static Dictionary<string,object> Args(params object[] pairs){
+        var d=new Dictionary<string,object>();
+        for(int i=0;i+1<pairs.Length;i+=2)d[(string)pairs[i]]=pairs[i+1];
+        return d;
+    }
+
+    async Task Pump(){
+        var buffer=new byte[1<<16];
+        var message=new MemoryStream();
+        try{
+            while(socket.State==WebSocketState.Open){
+                var got=await socket.ReceiveAsync(new ArraySegment<byte>(buffer),closing.Token);
+                if(got.MessageType==WebSocketMessageType.Close)break;
+                message.Write(buffer,0,got.Count);
+                if(message.Length>MostBytes)break;
+                if(!got.EndOfMessage)continue;
+                string text=Encoding.UTF8.GetString(message.GetBuffer(),0,(int)message.Length);
+                message.SetLength(0);
+                Dictionary<string,object> data;
+                try{data=json.Deserialize<Dictionary<string,object>>(text);}
+                catch(ArgumentException){continue;}
+                catch(InvalidOperationException){continue;}
+                if(data!=null){
+                    try{Handle(data);}
+                    catch(InvalidCastException){}
+                    catch(KeyNotFoundException){}
+                    catch(FormatException){}
+                }
+            }
+        }catch(WebSocketException){}
+        catch(OperationCanceledException){}
+        catch(ObjectDisposedException){}
+        catch(IOException){}
+        catch(InvalidOperationException){}
+        bool told=closed;
+        closed=true;
+        foreach(var w in waiting.Values.ToArray())w.Done.TrySetException(new InvalidOperationException("The desk's browser closed."));
+        waiting.Clear();
+        if(!told && Closed!=null)Closed();
+    }
+    static Dictionary<string,object> Part(Dictionary<string,object> data,string key){
+        object v;
+        return data.TryGetValue(key,out v)?v as Dictionary<string,object>:null;
+    }
+    static string Word(Dictionary<string,object> data,string key){
+        object v;
+        return data!=null && data.TryGetValue(key,out v)?v as string:null;
+    }
+    void Handle(Dictionary<string,object> data){
+        object id;
+        if(data.TryGetValue("id",out id) && id!=null){
+            Pending call;
+            int n=Convert.ToInt32(id,CultureInfo.InvariantCulture);
+            if(!waiting.TryGetValue(n,out call))return;
+            waiting.Remove(n);
+            var error=Part(data,"error");
+            if(error!=null)call.Done.TrySetException(new InvalidOperationException(Word(error,"message")??"The desk's browser refused that."));
+            else call.Done.TrySetResult(Part(data,"result")??new Dictionary<string,object>());
+            return;
+        }
+        string method=Word(data,"method"), from=Word(data,"sessionId");
+        var args=Part(data,"params")??new Dictionary<string,object>();
+        if(method=="Target.targetCreated" || method=="Target.targetInfoChanged"){
+            var info=Part(args,"targetInfo");
+            if(info==null || Word(info,"type")!="page")return;
+            string target=Word(info,"targetId");
+            addresses[target]=Word(info,"url")??"";
+            if(method=="Target.targetCreated" && !pages.Contains(target)){pages.Add(target);want=target;Later(Follow());}
+            if(target==page)Tell();
+        }else if(method=="Target.targetDestroyed"){
+            string target=Word(args,"targetId");
+            addresses.Remove(target);
+            if(!pages.Remove(target))return;
+            if(target==page)Lost();
+            want=pages.LastOrDefault();
+            Later(Follow());
+        }else if(method=="Target.detachedFromTarget"){
+            if(Word(args,"sessionId")==session){Lost();Later(Follow());}
+        }else if(method=="Page.screencastFrame"){
+            if(from!=session)return;
+            Post("Page.screencastFrameAck",Args("sessionId",args["sessionId"]));
+            var bytes=Convert.FromBase64String((string)args["data"]);
+            if(Frame!=null)Frame(bytes);
+        }else if(method=="Page.javascriptDialogOpening"){
+            if(from!=session || !AnswersDialogs)return;
+            string kind=Word(args,"type");
+            bool accept=kind=="alert" || kind=="beforeunload";
+            Post("Page.handleJavaScriptDialog",Args("accept",accept));
+            if(accept)return;
+            LastDialog=Word(args,"message")??"";
+            if(Changed!=null)Changed();
+        }
+    }
+    // The followed page is gone: what was asked of it will never be answered.
+    void Lost(){
+        string gone=session;
+        page=null;session=null;ready=false;
+        if(gone==null)return;
+        foreach(var w in waiting.Where(x=>x.Value.Session==gone).ToArray()){
+            waiting.Remove(w.Key);
+            w.Value.Done.TrySetException(new InvalidOperationException("The desk's page closed."));
+        }
+    }
+    // The followed page's address, told when it changes.
+    void Tell(){
+        string now;
+        if(page==null || !addresses.TryGetValue(page,out now) || now==Address)return;
+        Address=now;
+        if(Changed!=null)Changed();
+    }
+    static void Later(Task work){
+        work.ContinueWith(t=>{var ignored=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+    }
+    // Attach to the page that should be shown, until that stops changing.
+    async Task Follow(){
+        if(following)return;
+        following=true;
+        try{
+            while(want!=page && Open){
+                string target=want;
+                if(target==null){Lost();break;}
+                try{
+                    if(session!=null && watching)await Call("Page.stopScreencast",null,true);
+                }catch(InvalidOperationException){}
+                try{
+                    ready=false;
+                    var got=await Call("Target.attachToTarget",Args("targetId",target,"flatten",true),false);
+                    session=(string)got["sessionId"];page=target;
+                    await Call("Page.enable",null,true);
+                    // The size the worker's client gives the page too, so a point in the picture is
+                    // the same point on the page whether or not a task is running.
+                    await Call("Emulation.setDeviceMetricsOverride",Args("width",DeskRules.ViewWidth,"height",DeskRules.ViewHeight,
+                        "deviceScaleFactor",1,"mobile",false),true);
+                    await Call("Emulation.setFocusEmulationEnabled",Args("enabled",true),true);
+                    ready=true;
+                    Tell();
+                    if(watching)await StartPictures();
+                }catch(InvalidOperationException){
+                    // The page closed while we attached: the one before it, if any.
+                    pages.Remove(target);
+                    if(page==target)Lost();
+                    if(want==target)want=pages.LastOrDefault();
+                }
+            }
+        }catch(TimeoutException){}
+        finally{following=false;}
+    }
+
+    // One call to the browser, or to the followed page. Throws InvalidOperationException
+    // when the browser refuses or is gone, TimeoutException when it does not answer.
+    public async Task<Dictionary<string,object>> Call(string method,Dictionary<string,object> args,bool onPage){
+        if(!Open)throw new InvalidOperationException("The desk's browser closed.");
+        string to=session;
+        if(onPage && to==null)throw new InvalidOperationException("The desk has no page open.");
+        int id=++next;
+        var message=new Dictionary<string,object>{{"id",id},{"method",method},{"params",args??new Dictionary<string,object>()}};
+        if(onPage)message["sessionId"]=to;
+        var call=new Pending{Session=onPage?to:null};
+        var done=call.Done;
+        waiting[id]=call;
+        var bytes=Encoding.UTF8.GetBytes(json.Serialize(message));
+        await sending.WaitAsync();
+        try{
+            await socket.SendAsync(new ArraySegment<byte>(bytes),WebSocketMessageType.Text,true,closing.Token);
+        }catch(Exception e){
+            waiting.Remove(id);
+            if(e is WebSocketException || e is OperationCanceledException || e is ObjectDisposedException || e is IOException)
+                throw new InvalidOperationException("The desk's browser closed.");
+            throw;
+        }finally{sending.Release();}
+        if(await Task.WhenAny(done.Task,Task.Delay(AnswerMs))!=done.Task){
+            waiting.Remove(id);
+            throw new TimeoutException("The desk's browser did not answer.");
+        }
+        return await done.Task;
+    }
+    // A call nobody waits for: input and acknowledgements, in the order they were made.
+    public void Post(string method,Dictionary<string,object> args){
+        if(!Open || session==null)return;
+        Later(Call(method,args,true));
+    }
+
+    // Ask the followed page for pictures no wider than `width`, and keep asking as the desk changes page.
+    public async Task Watch(int width,int quality,int every){
+        pictureWidth=width;pictureQuality=quality;pictureEvery=every;
+        if(watching && session!=null){
+            try{await Call("Page.stopScreencast",null,true);}catch(InvalidOperationException){}
+        }
+        watching=true;
+        if(session!=null)await StartPictures();
+    }
+    async Task StartPictures(){
+        await Call("Page.startScreencast",Args("format","jpeg","quality",pictureQuality,"maxWidth",pictureWidth,
+            "maxHeight",pictureWidth*DeskRules.ViewHeight/DeskRules.ViewWidth,"everyNthFrame",pictureEvery),true);
+    }
+    // One picture now, `scale` of full size: a page that is not changing sends no stream.
+    public async Task<byte[]> Picture(double scale,int quality){
+        var got=await Call("Page.captureScreenshot",Args("format","jpeg","quality",quality,"clip",
+            Args("x",0,"y",0,"width",DeskRules.ViewWidth,"height",DeskRules.ViewHeight,"scale",scale)),true);
+        return Convert.FromBase64String((string)got["data"]);
+    }
+    public async Task<string> Read(string expression){
+        var got=await Call("Runtime.evaluate",Args("expression",expression,"returnByValue",true),true);
+        var result=Part(got,"result");
+        object v;
+        return result!=null && result.TryGetValue("value",out v) && v!=null?Convert.ToString(v,CultureInfo.InvariantCulture):"";
+    }
+    public Task Go(string url){return Call("Page.navigate",Args("url",url),true);}
+
+    // ---- the person's own input during a takeover
+    public void Mouse(string type,double x,double y,string button,int buttons,int clicks,int modifiers){
+        Post("Input.dispatchMouseEvent",Args("type",type,"x",x,"y",y,"button",button,"buttons",buttons,"clickCount",clicks,"modifiers",modifiers));
+    }
+    public void Wheel(double x,double y,double dy,int modifiers){
+        Post("Input.dispatchMouseEvent",Args("type","mouseWheel","x",x,"y",y,"deltaX",0,"deltaY",dy,"modifiers",modifiers));
+    }
+    public void Key(bool down,int vk,string key,string code,string text,int modifiers,string command){
+        var a=Args("type",!down?"keyUp":text!=null?"keyDown":"rawKeyDown","windowsVirtualKeyCode",vk,"key",key,"code",code,"modifiers",modifiers);
+        if(down && text!=null)a["text"]=text;
+        if(down && command!=null)a["commands"]=new[]{command};
+        Post("Input.dispatchKeyEvent",a);
+    }
+    public void Type(string text){
+        if(!String.IsNullOrEmpty(text))Post("Input.insertText",Args("text",text));
+    }
+
+    public void Close(){
+        closed=true;
+        closing.Cancel();
+        try{socket.Abort();}catch(ObjectDisposedException){}
+        socket.Dispose();
+    }
+}

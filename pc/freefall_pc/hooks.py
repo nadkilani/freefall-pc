@@ -53,7 +53,9 @@ OUTCOMES = ("done", "stopped", "error")
 # value. Nothing that widens what is shared or acted on is ever listed here.
 # `--display N` and `--display-bounds X,Y,W,H` name the one whole display the
 # person approved instead of display 1 (request.check_display, issue 23).
-OPTION_FLAGS = frozenset({"--exclude-app", "--display", "--display-bounds"})
+# `--desk ENDPOINT` binds the session to a browser of its own instead of an
+# app on the person's screen (features/desk.py): it shares nothing of theirs.
+OPTION_FLAGS = frozenset({"--exclude-app", "--display", "--display-bounds", "--desk"})
 
 
 class Registry:

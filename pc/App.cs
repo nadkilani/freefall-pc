@@ -331,6 +331,7 @@ partial class Desktop {
     // paused or done) or Live. One filled button: Start Live, or End and Stop in the signal colour.
     void ShowHome(){
         if(PlaybookButton!=null)PlaybookButton.Visibility=Show(cfg.Vendor==7 || teaching || replaying);
+        if(deskButton!=null)deskButton.Visibility=Show(!OfflineStart);   // features/Desks.cs
         if(Go==null)return;
         // Live from the moment the microphone opens (a start still waiting on the first-time
         // dialog is not Live yet); Go ends a start under way either way (Go.Click).

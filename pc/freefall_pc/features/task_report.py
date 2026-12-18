@@ -276,7 +276,8 @@ def render(ctx, outcome, detailed):
            "Mode: " + MODES.get(req.get("mode"), "unknown"),
            "Model service: " + str(req.get("vendor", "unknown")),
            "Model: " + str(req.get("model", "") or "unknown"),
-           "Shared: " + ("one app" if req.get("app") else "the primary screen" if req.get("vendor") != "fake" else "the simulated screen"),
+           "Shared: " + ("one app" if req.get("app") else "a desk (its own browser)" if req.get("desk")
+                         else "the primary screen" if req.get("vendor") != "fake" else "the simulated screen"),
            "Freefall engine: " + getattr(freefall, "__version__", "unknown"),
            "Python: " + platform.python_version(),
            f"Duration: {took:.2f} s",

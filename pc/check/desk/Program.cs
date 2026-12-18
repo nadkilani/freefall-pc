@@ -1,0 +1,326 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+
+// Scripted cases for a desk's rules, browser and link (pc/features/DeskBrowser.cs) and for the table
+// the desks make and its two files (pc/features/DeskSheet.cs). C# 5, like the app.
+// With a browser's path as the first argument it starts that browser the way the app does and drives
+// it through the link: the live picture, the clicks and keys of a takeover, a page's own dialog, a
+// new tab, and closing. Prints one line per failure and "desk link: N checks passed" when all pass.
+static class Program {
+    static int checks, failures;
+    static void Expect(bool ok,string what){
+        checks++;
+        if(!ok){failures++;Console.WriteLine("FAIL "+what);}
+    }
+
+    // Awaits here come back to one thread, as they do on the app's UI thread: the link is written for that.
+    sealed class OneThread:SynchronizationContext {
+        readonly Queue<KeyValuePair<SendOrPostCallback,object>> work=new Queue<KeyValuePair<SendOrPostCallback,object>>();
+        public override void Post(SendOrPostCallback d,object state){
+            lock(work){work.Enqueue(new KeyValuePair<SendOrPostCallback,object>(d,state));Monitor.Pulse(work);}
+        }
+        public void Run(Task until){
+            while(!until.IsCompleted){
+                KeyValuePair<SendOrPostCallback,object> next;
+                lock(work){
+                    if(work.Count==0){Monitor.Wait(work,50);continue;}
+                    next=work.Dequeue();
+                }
+                next.Key(next.Value);
+            }
+        }
+    }
+
+    static void Rules(){
+        Expect(DeskRules.Lines(" Acme \r\n\r\nGlobex\n").SequenceEqual(new[]{"Acme","Globex"}),"lines");
+        Expect(DeskRules.TaskFor(" Find the price ","Acme")=="Find the price\n\nDo this for: Acme" && DeskRules.TaskFor("Find it","")=="Find it","task for a line");
+        Expect(DeskRules.Problem("",new string[0])!=null && DeskRules.Problem("Find it",new string[0])==null,"an empty task");
+        Expect(DeskRules.Problem("Find it",Enumerable.Repeat("x",DeskRules.MostLines+1).ToArray())!=null,"too many lines");
+        Expect(DeskRules.Problem("Find it",new[]{new string('x',DeskRules.LineChars+1)})!=null,"a long line");
+        Expect(DeskRules.Problem(new string('x',DeskRules.TaskChars+1),new string[0])!=null,"a long task");
+        Expect(DeskRules.Endpoint("9222\n/devtools/browser/0a1b-2c3d\n")=="ws://127.0.0.1:9222/devtools/browser/0a1b-2c3d","the port file");
+        foreach(var bad in new[]{"","9222","0\n/devtools/browser/a","70000\n/devtools/browser/a","9222\n/devtools/page/a","9222\n/devtools/browser/a/b",
+            "9222\n@evil.example/devtools/browser/a","-1\n/devtools/browser/a","9222\n/devtools/browser/"})
+            Expect(DeskRules.Endpoint(bad)==null,"a port file that is not a browser's: "+bad.Replace("\n","\\n"));
+        foreach(var bad in new[]{"ws://localhost:9222/devtools/browser/a","ws://127.0.0.1:9222/devtools/browser/a\n","wss://127.0.0.1:9222/devtools/browser/a",
+            "ws://127.0.0.1:9222/devtools/browser/a?x","ws://127.0.0.1:99999/devtools/browser/a","ws://127.0.0.2:9222/devtools/browser/a",null})
+            Expect(!DeskRules.EndpointOk(bad),"an address that is not this PC's browser: "+bad);
+        Expect(DeskRules.Address("example.com/a")=="https://example.com/a","an address without its scheme");
+        Expect(DeskRules.Address("http://example.com")=="http://example.com/","an address with its scheme");
+        Expect(DeskRules.Address("price of tea")=="https://duckduckgo.com/?q=price%20of%20tea","words to search for");
+        Expect(DeskRules.Address("file:///c:/x").StartsWith("https://duckduckgo.com/?q=") && DeskRules.Address("javascript:alert(1)").StartsWith("https://duckduckgo.com/?q="),"an address that is not a web address is searched for, never opened");
+        Expect(DeskRules.Address(" ")==null,"an empty address");
+        string key,code,text;
+        Expect(DeskRules.Key(13,out key,out code,out text) && key=="Enter" && text=="\r","Enter");
+        Expect(DeskRules.Key(37,out key,out code,out text) && key=="ArrowLeft" && text==null,"an arrow key");
+        Expect(!DeskRules.Key(65,out key,out code,out text),"a letter is text, not a key");
+        Expect(DeskRules.Command(65)=="selectAll" && DeskRules.Command(90)=="undo" && DeskRules.Command(66)==null,"editing commands");
+        double px,py;
+        Expect(DeskRules.PagePoint(320,200,640,400,out px,out py) && px==640 && py==400,"a point in the picture");
+        Expect(!DeskRules.PagePoint(700,10,640,400,out px,out py) && !DeskRules.PagePoint(1,1,0,0,out px,out py),"a point outside the picture");
+        Expect(DeskRules.Clock(75.9)=="1:15" && DeskRules.Clock(-3)=="0:00" && DeskRules.Clock(3600)=="60:00","the clock");
+        var table=new List<string[]>{new[]{"Desk","Result"},new[]{"1","=SUM(1,2)"},new[]{"2","said \"hi\"\nthen left"},new[]{"3","@x"},new[]{"4","-1"},new[]{"5","+1"},new[]{"6",null}};
+        Expect(DeskRules.Csv(table)=="\"Desk\",\"Result\"\r\n\"1\",\"'=SUM(1,2)\"\r\n\"2\",\"said \"\"hi\"\"\nthen left\"\r\n\"3\",\"'@x\"\r\n\"4\",\"'-1\"\r\n\"5\",\"'+1\"\r\n\"6\",\"\"\r\n","the CSV table");
+        Expect(DeskRules.Tabbed(table.Take(3))=="Desk\tResult\r\n1\t'=SUM(1,2)\r\n2\tsaid \"hi\" then left","the pasted table");
+        Expect(DeskRules.ProfileName(Guid.NewGuid().ToString("N")) && !DeskRules.ProfileName("..") && !DeskRules.ProfileName("Default") && !DeskRules.ProfileName(null),"a profile's folder name");
+        Expect(!DeskBrowser.Remove(Path.Combine(Path.GetTempPath(),"not-a-desk")),"only a profile folder is deleted");
+        var args=DeskRules.BrowserArgs("/tmp/p");
+        Expect(args.Contains("--headless=new") && args.Contains("--remote-debugging-port=0") && args.Contains("\"--user-data-dir=/tmp/p\"") &&
+            !args.Any(a=>a.Contains("remote-allow-origins") || a.Contains("remote-debugging-address")),"the browser's command line");
+    }
+
+    static async Task<bool> Until(Func<bool> done,int ms){
+        var clock=Stopwatch.StartNew();
+        while(!done()){
+            if(clock.ElapsedMilliseconds>ms)return false;
+            await Task.Delay(50);
+        }
+        return true;
+    }
+    static async Task<bool> Reads(DeskLink link,string expression,string want,int ms){
+        var clock=Stopwatch.StartNew();
+        string got=null;
+        while(true){
+            try{got=await link.Read(expression);if(got==want)return true;}
+            catch(InvalidOperationException e){got=e.Message;}
+            if(clock.ElapsedMilliseconds>ms){Console.WriteLine("   "+expression+" is "+got+", not "+want);return false;}
+            await Task.Delay(100);
+        }
+    }
+    const string Page="data:text/html,<title>Desk check</title><body style='margin:0;background:%23fff'>"+
+        "<button id=b style='position:fixed;left:100px;top:100px;width:200px;height:60px' onclick='n.textContent=+n.textContent+1'>Count</button>"+
+        "<input id=f style='position:fixed;left:100px;top:200px;width:300px;height:40px' onkeydown=\"if(event.key=='Enter')e.textContent='entered'\">"+
+        "<p id=n style='position:fixed;left:400px;top:100px'>0</p><p id=e style='position:fixed;left:400px;top:200px'>waiting</p>"+
+        "<p id=s style='position:fixed;left:0;top:300px'></p><p id=t style='position:fixed;left:0;top:400px'>0</p>"+
+        "<script>s.textContent=innerWidth+'x'+innerHeight;onmousemove=function(v){t.textContent=v.clientX+','+v.clientY}</script>";
+
+    static async Task Browser(string exe,string extra){
+        string folder=Path.Combine(Path.GetTempPath(),"jump-master-desk-check");
+        var clock=Stopwatch.StartNew();
+        var browser=await DeskBrowser.Start(exe,folder,120,extra);
+        DeskLink link=null;
+        string profile=browser.Profile;
+        try{
+            long ready=clock.ElapsedMilliseconds;
+            Expect(DeskRules.EndpointOk(browser.Endpoint) && browser.Running && Directory.Exists(profile),"the browser started with a profile of its own");
+            link=await DeskLink.Connect(browser.Endpoint);
+            Expect(link.Open && link.HasPage,"the link has the browser's page");
+            int frames=0;byte[] last=null;
+            link.Frame+=bytes=>{frames++;last=bytes;};
+            await link.Watch(480,50,1);
+            await link.Go(Page);
+            Expect(await Reads(link,"document.title","Desk check",15000),"the page opened");
+            Expect(await Reads(link,"s.textContent","1280x800",3000),"the page is 1280 by 800");
+            Expect(await Until(()=>link.Address.StartsWith("data:text/html,<title>Desk check"),5000),"the link knows the page's address");
+            link.Mouse("mouseMoved",640,400,"none",0,0,0);
+            Expect(await Reads(link,"t.textContent","640,400",5000),"the pointer moved on the page");
+            link.Mouse("mousePressed",200,130,"left",1,1,0);link.Mouse("mouseReleased",200,130,"left",0,1,0);
+            Expect(await Reads(link,"n.textContent","1",5000),"a click reached the page");
+            link.Mouse("mousePressed",150,220,"left",1,1,0);link.Mouse("mouseReleased",150,220,"left",0,1,0);
+            link.Type("Ada");
+            Expect(await Reads(link,"f.value","Ada",5000),"typed text reached the page");
+            link.Key(true,13,"Enter","Enter","\r",0,null);link.Key(false,13,"Enter","Enter",null,0,null);
+            Expect(await Reads(link,"e.textContent","entered",5000),"Enter reached the page");
+            link.Key(true,65,"a","KeyA",null,2,"selectAll");link.Key(false,65,"a","KeyA",null,2,null);
+            Expect(await Reads(link,"String(f.selectionEnd-f.selectionStart)","3",5000),"select all reached the page");
+            link.Key(true,8,"Backspace","Backspace",null,0,null);link.Key(false,8,"Backspace","Backspace",null,0,null);
+            Expect(await Reads(link,"f.value","",5000),"Backspace reached the page");
+            bool streamed=await Until(()=>frames>0,5000);
+            Expect(streamed,"the page sent pictures as it changed");
+            Expect(last!=null && last.Length>100 && last[0]==0xFF && last[1]==0xD8,"a stream picture is a JPEG");
+            var still=await link.Picture(0.375,50);
+            Expect(still.Length>100 && still[0]==0xFF && still[1]==0xD8,"a picture asked for is a JPEG");
+            // A page's own question is left alone while a task runs, and answered no while the person has the desk.
+            link.AnswersDialogs=true;
+            var asked=link.Read("n.textContent=confirm('Leave?')?'yes':'no'");
+            Expect(await Reads(link,"n.textContent","no",8000) && link.LastDialog=="Leave?","a page's question was answered no");
+            await asked;
+            var told=link.Read("alert('Saved')||'told'");
+            Expect(await told=="told" && link.LastDialog=="Leave?","a page's notice was accepted");
+            // A new tab is followed, and closing it goes back to the one before.
+            var made=await link.Call("Target.createTarget",DeskLink.Args("url","data:text/html,<title>Second tab</title>"),false);
+            Expect(await Reads(link,"document.title","Second tab",8000),"the link followed a new tab");
+            Expect(await Reads(link,"innerWidth+'x'+innerHeight","1280x800",3000),"the new tab is 1280 by 800");
+            int before=frames;
+            await link.Read("document.body.style.background='red'");
+            Expect(await Until(()=>frames>before,5000),"the new tab sends pictures");
+            await link.Call("Target.closeTarget",DeskLink.Args("targetId",made["targetId"]),false);
+            Expect(await Reads(link,"document.title","Desk check",8000),"closing the tab went back to the page before");
+            Expect(await Until(()=>link.Address.StartsWith("data:text/html,<title>Desk check"),5000),"the address is the followed page's again");
+            // Bigger pictures for a takeover, then small ones again.
+            await link.Watch(1280,70,1);
+            before=frames;last=null;
+            await link.Read("document.body.style.background='blue'");
+            Expect(await Until(()=>frames>before && last!=null,5000),"pictures at full size arrive");
+            Console.WriteLine("ready in "+ready+" ms, "+frames+" pictures, held: "+browser.Held);
+            // The browser going away is told once.
+            int closedTold=0;
+            link.Closed+=delegate{closedTold++;};
+            int pid=browser.ProcessId;
+            browser.Close();
+            Expect(await Until(()=>closedTold==1 && !link.Open,10000),"the link tells when the browser goes away");
+            bool refused=false;
+            try{await link.Read("1");}catch(InvalidOperationException){refused=true;}
+            Expect(refused,"a call after the browser closed is refused");
+            Expect(await Until(()=>!Directory.Exists(profile),20000),"the closed desk's profile was deleted");
+            bool gone=true;
+            try{gone=Process.GetProcessById(pid).HasExited;}catch(ArgumentException){}catch(InvalidOperationException){}
+            Expect(gone,"the browser's process ended");
+        }finally{
+            if(link!=null)link.Close();
+            browser.Close();
+        }
+        // Not a desk: nothing listens there.
+        bool failed=false;
+        try{await DeskLink.Connect("ws://127.0.0.1:9/devtools/browser/none");}catch(Exception){failed=true;}
+        Expect(failed,"a link to nothing fails");
+        // Leftover profiles are swept, other folders are not.
+        string stale=Path.Combine(folder,Guid.NewGuid().ToString("N")), other=Path.Combine(folder,"keep");
+        Directory.CreateDirectory(stale);Directory.CreateDirectory(other);
+        DeskBrowser.Sweep(folder);
+        Expect(!Directory.Exists(stale) && Directory.Exists(other),"the sweep deletes profiles only");
+        Directory.Delete(other);
+    }
+
+    // The shared table (pc/features/DeskSheet.cs): answers read by name, the plan, and the two files.
+    public static DeskSheet.Table Sample(){
+        var columns=new[]{"Cheapest paid plan","Free plan","Founded","Headquarters","Customers","Best for"};
+        var table=new DeskSheet.Table{Columns=columns};
+        var names=new[]{"Acme","Globex","Initech","Hooli","Umbrella","Stark & Wayne <Labs>","Wonka","Tyrell","Soylent"};
+        for(int i=0;i<names.Length;i++){
+            bool finished=i!=3;
+            string answer=finished?"Cheapest paid plan: "+(8+i*3)+" USD a month for each user, billed yearly; Free plan: "+(i%2==0?"yes, up to 3 users":"no")+
+                "; Founded: "+(2004+i)+"; Headquarters: "+(i%2==0?"Austin, Texas":"Rotterdam, the Netherlands")+"; Customers: about "+(i+1)*1200+
+                "; Best for: small teams that need \"simple\" invoicing & reports; Source: https://"+names[i].Split(' ')[0].ToLowerInvariant()+".example/pricing":"";
+            table.Rows.Add(DeskSheet.RowFor(names[i],answer,finished?"":"Stopped after 30 turns without finishing",finished?"Finished. The model's report, not checked":"Problem",finished,columns));
+        }
+        return table;
+    }
+    static void Sheet(){
+        Expect(DeskSheet.Columns(" Price, free plan;\nFounded:\nprice, Source ,").SequenceEqual(new[]{"Price","Free plan","Founded"}),"the facts to report are read from a list, each with a capital first");
+        foreach(var example in DeskSheet.Examples)
+            Expect(DeskRules.Problem(example.Task,example.Lines)==null && example.Lines.Length==3 && DeskSheet.Columns(example.Columns).Length>=2 &&
+                DeskSheet.Problem(DeskSheet.Columns(example.Columns))==null && example.Name.Length<40,"an example is a task that can start: "+example.Name);
+        Expect(DeskFiles.FileName("Find the price: of <this> / that, please, for every single one of the companies",new DateTime(2026,12,18,9,5,0),".xlsx")==
+            "Desks 2026-12-18 0905 Find the price of this that please for every.xlsx","a saved table's name: "+DeskFiles.FileName("Find the price: of <this> / that, please, for every single one of the companies",new DateTime(2026,12,18,9,5,0),".xlsx"));
+        Expect(DeskFiles.FileName("",new DateTime(2026,12,18,9,5,0),".pptx")=="Desks 2026-12-18 0905.pptx","a saved table's name with no task");
+        Expect(DeskSheet.Problem(DeskSheet.Columns("a,b,c,d,e,f,g,h,i"))!=null && DeskSheet.Problem(DeskSheet.Columns("a,b"))==null,"too many facts");
+        Expect(DeskSheet.TaskFor("Find it","Acme",new string[0])==DeskRules.TaskFor("Find it","Acme"),"a task with no facts is the task and its line");
+        string asked=DeskSheet.TaskFor("Find it","Acme",new[]{"Price","Free plan"});
+        Expect(asked.StartsWith("Find it\n\nDo this for: Acme\n\n") && asked.Contains("Price: ...; Free plan: ...; Source: "),"a desk is told the form of its answer: "+asked);
+        string rest;
+        var cells=DeskSheet.Cells("Here it is. price : 12 USD; Free plan: yes, 3 users;\nSource: https://a.example/p?x=1:2",new[]{"Price","Plan","Free plan","Source"},out rest);
+        Expect(cells.SequenceEqual(new[]{"12 USD","","yes, 3 users","https://a.example/p?x=1:2"}) && rest=="Here it is.","an answer is read by name: "+String.Join("|",cells)+" / "+rest);
+        cells=DeskSheet.Cells("The page did not load",new[]{"Price"},out rest);
+        Expect(cells[0]=="" && rest=="The page did not load","an answer with no names is kept whole");
+        cells=DeskSheet.Cells("Surprise: none. Price: 5",new[]{"Price","Prices"},out rest);
+        Expect(cells[0]=="5" && cells[1]=="" && rest=="Surprise: none.","a name inside another word is not a name: "+String.Join("|",cells)+" / "+rest);
+        // A name inside another value is not where that name's own value starts.
+        cells=DeskSheet.Cells("Description: The site advertises a free plan: three projects; Free plan: Yes; Source: https://example.com",new[]{"Description","Free plan","Source"},out rest);
+        Expect(cells.SequenceEqual(new[]{"The site advertises a free plan: three projects","Yes","https://example.com"}) && rest=="","a name inside a value cut the value: "+String.Join("|",cells));
+        cells=DeskSheet.Cells("Price: 5 USD, Free plan: yes",new[]{"Price","Free plan"},out rest);
+        Expect(cells.SequenceEqual(new[]{"5 USD","yes"}),"an answer with commas between its names is still read: "+String.Join("|",cells));
+        // A short name that ends a longer one is not taken out of the longer one's heading.
+        cells=DeskSheet.Cells("Currency: USD, US | Price: $10; Price: $12; Source: https://example.com",new[]{"Currency","US | Price","Price","Source"},out rest);
+        Expect(cells.SequenceEqual(new[]{"USD","$10","$12","https://example.com"}),"a name that ends a longer name was read out of it: "+String.Join(" / ",cells));
+        cells=DeskSheet.Cells("Plan: Pro, Free plan: yes; plan: again",new[]{"Plan","Free plan"},out rest);
+        Expect(cells.SequenceEqual(new[]{"Pro","yes; plan: again"}),"two names, one inside the other, with commas: "+String.Join(" / ",cells));
+        var row=DeskSheet.RowFor("Acme","Price: 5; Source: https://a.example","","Finished",true,new[]{"Price","Founded"});
+        Expect(row.Cells.SequenceEqual(new[]{"5",""}) && row.Source=="https://a.example" && row.Notes=="","a finished desk is a row");
+        row=DeskSheet.RowFor("Acme","","The desk's browser closed.","Problem",false,new[]{"Price"});
+        Expect(row.Cells[0]=="" && row.Notes=="The desk's browser closed.","a failed desk is a row with its problem");
+        var flat=new DeskSheet.Table{Columns=new[]{"Price"},Rows={row}}.Flat();
+        Expect(flat[0].SequenceEqual(new[]{"Item","Price","Source","Notes","Outcome"}) && flat[1].SequenceEqual(new[]{"Acme","","","The desk's browser closed.","Problem"}),"the table with facts");
+        flat=new DeskSheet.Table{Rows={DeskSheet.RowFor("","It is 5","","Finished",true,new string[0])}}.Flat();
+        Expect(flat[0].SequenceEqual(new[]{"Item","Result","Outcome"}) && flat[1].SequenceEqual(new[]{"","It is 5","Finished"}),"the table with no facts");
+
+        Expect(DeskSheet.PlanTask(" Compare CRMs ").Contains("The goal: Compare CRMs\n") && DeskSheet.PlanTask("x").Contains("Task: ") && DeskSheet.PlanTask("x").Contains("; Items: "),"the planning desk is told the form of a plan");
+        var plan=DeskSheet.ReadPlan("Task: Find the pricing of this CRM tool; Columns: Cheapest paid plan, Free plan, Founded; Items: HubSpot; Pipedrive; 3. Zoho CRM; Pipedrive");
+        Expect(plan!=null && plan.Task=="Find the pricing of this CRM tool" && plan.Columns.SequenceEqual(new[]{"Cheapest paid plan","Free plan","Founded"}) &&
+            plan.Lines.SequenceEqual(new[]{"HubSpot","Pipedrive","Zoho CRM"}),"a plan is read");
+        plan=DeskSheet.ReadPlan("Task: Find the price\nItems: Acme, Globex, Initech");
+        Expect(plan!=null && plan.Columns.Length==0 && plan.Lines.SequenceEqual(new[]{"Acme","Globex","Initech"}),"a plan with commas and no facts is read");
+        Expect(DeskSheet.ReadPlan("I could not plan this")==null && DeskSheet.ReadPlan("Task: x; Items: ")==null && DeskSheet.ReadPlan(null)==null,"an answer that is not a plan is not a plan");
+        Expect(DeskFiles.Clean("a\u0000b\u0007\tc\ud83d\ude00\ud800")=="ab\tc\ud83d\ude00","text that a file refuses is dropped");
+
+        // The two files: written, opened again as packages, and every part read as XML.
+        string keep=Environment.GetEnvironmentVariable("DESK_CHECK_FILES");
+        string folder=String.IsNullOrEmpty(keep)?Path.Combine(Path.GetTempPath(),"desk-files-"+Guid.NewGuid().ToString("N")):keep;
+        Directory.CreateDirectory(folder);
+        try{
+            var table=Sample();
+            var when=new DateTime(2026,12,18,9,30,0);
+            string task="Find the pricing of this invoicing tool and who it is for";
+            string book=Path.Combine(folder,"desks.xlsx"), show=Path.Combine(folder,"desks.pptx");
+            DeskFiles.SaveWorkbook(book,task,table,when);
+            DeskFiles.SavePresentation(show,task,table,when);
+            Expect(DeskFiles.NewPath(folder,"desks.xlsx")==Path.Combine(folder,"desks (2).xlsx") && DeskFiles.NewPath(folder,"other.xlsx")==Path.Combine(folder,"other.xlsx"),"a name that is taken gets a number");
+            // 2 groups of facts (5 and 1) on 2 pages of rows each, a title and one slide for each row.
+            Expect(DeskFiles.Slides(task,table,when).Count==1+4+9,"the slides are a title, the tables and one for each row: "+DeskFiles.Slides(task,table,when).Count);
+            // A long address of a source is in the slides whole: cut short it opens another page, or none.
+            string far="https://shop.example/products/"+new String('a',230)+"?selected=the-last-part-7781";
+            var cited=new DeskSheet.Table{Columns=new[]{"Price"}};
+            cited.Rows.Add(DeskSheet.RowFor("Acme","Price: 5; Source: "+far,"","Finished",true,cited.Columns));
+            cited.Rows.Add(DeskSheet.RowFor("Globex","Price: 6; Source: https://globex.example/p","","Finished",true,cited.Columns));
+            var citedSlides=DeskFiles.Slides(task,cited,when);
+            Expect(far.Length>260 && citedSlides.Any(x=>x.Contains("Source: "+far+"<")),"a long address of a source is cut short in the slides");
+            Expect(citedSlides.Any(x=>x.Contains("Source: https://globex.example/p. Finished<")),"a short source is no longer on one line with the outcome");
+            // The facts end above where the source starts, however long its address is.
+            var crowded=new DeskSheet.Table{Columns=new[]{"Price","Free plan","Founded","Seats","Support","Storage","Trial","Contract"}};
+            string full=String.Join("; ",crowded.Columns.Select(c=>c+": "+String.Join(" ",Enumerable.Repeat("a long answer about "+c.ToLowerInvariant(),9))));
+            crowded.Rows.Add(DeskSheet.RowFor("Acme",full+"; Source: https://shop.example/"+new String('b',1180),"","Finished",true,crowded.Columns));
+            crowded.Rows.Add(DeskSheet.RowFor("Globex",full+"; Source: https://globex.example/p","","Finished",true,crowded.Columns));
+            if(!String.IsNullOrEmpty(keep))DeskFiles.SavePresentation(Path.Combine(folder,"crowded.pptx"),task,crowded,when);
+            var crowdedSlides=DeskFiles.Slides(task,crowded,when);
+            foreach(string slide in crowdedSlides.Skip(crowdedSlides.Count-2)){
+                var facts=System.Text.RegularExpressions.Regex.Match(slide,"name=\"Facts\".*?<a:off x=\"\\d+\" y=\"(\\d+)\"/><a:ext cx=\"\\d+\" cy=\"(\\d+)\"/>");
+                var source=System.Text.RegularExpressions.Regex.Match(slide,"name=\"Source\".*?<a:off x=\"\\d+\" y=\"(\\d+)\"/>");
+                Expect(facts.Success && source.Success,"a result's slide has no facts or no source");
+                if(!facts.Success || !source.Success)continue;
+                long factsEnd=Int64.Parse(facts.Groups[1].Value)+Int64.Parse(facts.Groups[2].Value), sourceTop=Int64.Parse(source.Groups[1].Value);
+                Expect(factsEnd<sourceTop,"the facts reach "+factsEnd+" and the source starts at "+sourceTop);
+            }
+            foreach(var path in new[]{book,show})
+                using(var file=System.IO.Packaging.Package.Open(path,FileMode.Open,FileAccess.Read)){
+                    int parts=0;
+                    foreach(var part in file.GetParts()){
+                        if(part.ContentType.EndsWith("relationships+xml"))continue;
+                        var doc=new System.Xml.XmlDocument{XmlResolver=null};
+                        using(var stream=part.GetStream())doc.Load(stream);
+                        parts++;
+                        Expect(doc.DocumentElement!=null && !doc.OuterXml.Contains("<f>") && !doc.OuterXml.Contains("hlinkClick"),"a part of "+Path.GetFileName(path)+" has a formula or a link: "+part.Uri);
+                    }
+                    Expect(parts==(path==book?4:4+14),"the parts of "+Path.GetFileName(path)+": "+parts);
+                }
+            using(var file=System.IO.Packaging.Package.Open(book,FileMode.Open,FileAccess.Read)){
+                var doc=new System.Xml.XmlDocument{XmlResolver=null};
+                using(var stream=file.GetPart(new Uri("/xl/worksheets/sheet1.xml",UriKind.Relative)).GetStream())doc.Load(stream);
+                var texts=doc.GetElementsByTagName("t").Cast<System.Xml.XmlNode>().Select(n=>n.InnerText).ToList();
+                Expect(texts.Count==10*10 && texts[0]=="Item" && texts[1]=="Cheapest paid plan" && texts[10]=="Acme" && texts[11].StartsWith("8 USD") &&
+                    texts.Contains("Stark & Wayne <Labs>") && texts.Contains("Stopped after 30 turns without finishing"),"the workbook's first sheet is the table: "+texts.Count);
+                Expect(doc.OuterXml.Contains("state=\"frozen\"") && doc.OuterXml.Contains("<autoFilter ref=\"A1:J10\""),"the workbook's header is frozen and filters are on");
+            }
+        }finally{
+            if(String.IsNullOrEmpty(keep))Directory.Delete(folder,true);
+        }
+    }
+
+    static int Main(string[] argv){
+        Rules();
+        Sheet();
+        if(argv.Length>0){
+            var one=new OneThread();
+            SynchronizationContext.SetSynchronizationContext(one);
+            var run=Browser(argv[0],argv.Length>1?argv[1]:null);
+            one.Run(run);
+            if(run.IsFaulted){failures++;Console.WriteLine("FAIL the browser check threw: "+run.Exception.InnerException);}
+        }else Console.WriteLine("no browser given: rules only");
+        if(failures==0)Console.WriteLine("desk link: "+checks+" checks passed");
+        return failures==0?0:1;
+    }
+}
