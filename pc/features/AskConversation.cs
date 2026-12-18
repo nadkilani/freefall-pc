@@ -38,7 +38,8 @@ partial class Desktop {
         body.Children.Add(new Expander{Header="Review what goes to the model",Content=context,Margin=Theme.Above});
         body.Children.Add(answer);
         body.Children.Add(Ui.Field("Question or correction",input));
-        body.Children.Add(new WrapPanel{Margin=Theme.Above,Children={send,stop,open}});
+        var actions=new WrapPanel{Margin=Theme.Above,Children={send,stop,open}};
+        body.Children.Add(actions);
         body.Children.Add(state);
         page.Content=new ScrollViewer{Content=body,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         string suggestion=null,result=null;
@@ -52,6 +53,11 @@ partial class Desktop {
             if(pending==null)return;
             pending.Stop();finish();state.Text="Stopped.";
         };
+        var voice=new QuestionVoice(page,input,send,state,delegate{
+            if(sessionLocked || closing)return false;
+            cancel();clear();return true;
+        });
+        actions.Children.Add(voice.Button);
         stop.Click+=delegate{cancel();};
         open.Click+=delegate{
             if(suggestion==null || pending!=null || sessionLocked || closing)return;
@@ -64,7 +70,7 @@ partial class Desktop {
         };
         send.Click+=async delegate{
             string question=input.Text.Trim();
-            if(question.Length==0 || pending!=null || sessionLocked || closing)return;
+            if(voice.Running || question.Length==0 || pending!=null || sessionLocked || closing)return;
             clear();UsageMeasure();
             if(usage.Check()!=null || usageInterrupted!=null){state.Text="Check your session limits before asking again.";return;}
             int limit=usage.MinuteLimit>0?(int)Math.Min(95000,usage.SecondsLeft*1000):95000;

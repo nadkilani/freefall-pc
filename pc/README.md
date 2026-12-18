@@ -520,6 +520,15 @@ or shorten the source. Saving stays disabled until the whole text fits.
 you reviewed. The copy preserves the layout, loses selectable text and
 omits the original formatting. No printer or document editor is used.
 
+### Dictate a question or interrupt a reply
+
+Choose **Dictate** in Ask or **Ask in your words**. Windows English speech
+recognition listens for one question for up to 12 seconds. A recognized
+phrase replaces the draft. Check it before pressing **Try** or **Ask model**.
+Dictation alone cannot send a request or approve a change. Typing, switching
+apps, **Stop** or Esc cancels the microphone. Dictating while waiting for a
+model stops that request first. A late reply cannot replace the new draft.
+
 ### Ask in your words
 
 **Try** still runs the built-in previews without a model. For other questions,

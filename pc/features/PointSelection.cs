@@ -140,9 +140,9 @@ partial class Desktop {
         CancellationTokenSource read;
         public PointSelection Selection {get;private set;}
         public bool Busy {get{return hook!=null || read!=null;}}
-        public PointPicker(Desktop host,Window window,StackPanel panel,TextBox input,TextBlock note){
+        public PointPicker(Desktop host,Window window,StackPanel panel,TextBox input,TextBlock note,Action beforeArm=null){
             app=host;page=window;source=input;status=note;
-            point=Ui.Secondary("Point to a selection","Point to a selection in another app",Arm);
+            point=Ui.Secondary("Point to a selection","Point to a selection in another app",delegate{if(beforeArm!=null)beforeArm();Arm();});
             panel.Children.Add(point);
             source.TextChanged+=delegate{
                 if(source.Text==""){Drop();source.IsReadOnly=false;point.IsEnabled=true;}

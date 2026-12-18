@@ -61,8 +61,9 @@ partial class Desktop {
         source.AcceptsTab=false;
         var status=Ui.Note("");
         PointPicker picker=null;
+        QuestionVoice voice=null;
         Action ask=delegate{
-            if(picker.Busy || sessionLocked)return;
+            if(picker.Busy || sessionLocked || voice.Running)return;
             status.Text="";
             try{
                 if(field.Text.Length>180 || source.Text.Length>12000)throw new FormatException("Shorten the question or the pasted material.");
@@ -74,10 +75,12 @@ partial class Desktop {
         var line=new DockPanel();
         var go=Ui.Primary("Try","Preview the answer",ask);
         go.Margin=Theme.Before;DockPanel.SetDock(go,Dock.Right);
-        line.Children.Add(go);line.Children.Add(field);
+        voice=new QuestionVoice(page,field,go,status,()=>!sessionLocked && !closing && !picker.Busy);
+        DockPanel.SetDock(voice.Button,Dock.Right);
+        line.Children.Add(go);line.Children.Add(voice.Button);line.Children.Add(field);
         panel.Children.Add(Ui.Field("What would you like to try?",line));
         panel.Children.Add(Ui.Secondary("Ask in your words","Review a question for a local model",delegate{
-            if(picker.Busy || sessionLocked)return;
+            if(picker.Busy || sessionLocked || voice.Running)return;
             string text=source.Text;
             var selected=picker.Selection;
             string material=text.Length==0?"Samples\n"+SampleCounts().Rows()+"\n"+BudgetPlan.Sample:text;
@@ -85,7 +88,7 @@ partial class Desktop {
             if(request==null || selected!=picker.Selection || text!=source.Text)return;
             field.Text=request;ask();
         }));
-        picker=new PointPicker(this,page,panel,source,status);
+        picker=new PointPicker(this,page,panel,source,status,voice.End);
         panel.Children.Add(status);
         var paste=new Expander{Header="Use your own text or rows",Margin=Theme.Above,Content=new StackPanel{Children={
             Ui.Note("Paste a paragraph, two cost columns without headings, or three columns with headings for labels, totals and included counts."),
@@ -94,7 +97,7 @@ partial class Desktop {
         panel.Children.Add(paste);
         var examples=Ui.Note("Try a sample");examples.Margin=Theme.Above;panel.Children.Add(examples);
         source.TextChanged+=delegate{
-            status.Text="";
+            voice.End();status.Text="";
             if(picker.Selection!=null)paste.IsExpanded=true;
             examples.Text=source.Text.Length==0?"Try a sample":"Try a question with your material";
             paste.Header=source.Text.Length==0?"Use your own text or rows":"Using your material · "+source.Text.Length+" characters";
