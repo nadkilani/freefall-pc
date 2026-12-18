@@ -399,6 +399,43 @@ PLAYBACK_SLACK_S = 1.0
 NOT_PLAYING = float("-inf")
 BARGED_IN = "stopped: the user started talking over you"
 HEARD_STOP = "refused: the user said stop; nothing runs until they ask again"
+SPOKE_AGAIN = (
+    "not run: the user started talking again before this ran, so they had not finished."
+    " Act once on everything they said, the earlier words included."
+)
+# An act that arrives while the user is talking again after a pause is not run.
+# With a short end-of-speech silence the service ends the turn at a pause inside
+# a sentence: "Click Export as PDF. [0.6 s] Wait, click Export as CSV." got its
+# PDF click 0.65 s into the second half at 400 ms, in 7 of 8 tries. A run of
+# voice starts after VOICE_GAP_S of quiet; the act is held when earlier words
+# came before that pause (the request itself, still arriving, is not talking
+# again), the voice is still going (heard within VOICE_NOW_S), has lasted
+# VOICE_MIN_RUN_S (a key click is one loud chunk) and started within
+# SPOKE_AGAIN_WITHIN_S of now and of the earlier words, so steady noise above
+# the threshold, which never starts a new run, holds nothing. The model is told
+# once the user stops (at most SPOKE_AGAIN_MAX_S): answering while they talk
+# would start a reply over them.
+VOICE_GAP_S = 0.25
+VOICE_NOW_S = 0.3
+VOICE_MIN_RUN_S = 0.15
+SPOKE_AGAIN_WITHIN_S = 5.0
+SPOKE_AGAIN_MAX_S = 10.0
+# An act that comes before any reply audio and sooner after the user's last
+# words than the service's end-of-speech silence plus SETTLE_EXTRA_S (at most
+# SETTLE_MAX_S, the old default, which longer settings wait anyway) first waits
+# out that much quiet, so a pause that short is not the end of the request
+# either. At 400 ms Gemini ended the turn inside a 0.6 s pause and its PDF click
+# came before the second half began in 2 of 12 tries; 17 of 148 first acts came
+# under 0.7 s, and with each of them waited to 0.7 s the median (0.92 s) and the
+# quarter mark (0.79 s) were the same.
+SETTLE_EXTRA_S = 0.3
+SETTLE_MAX_S = 0.7
+# The agent's voice waits for the same quiet before it starts: a reply begun
+# inside a pause talks over the rest of the request, and with speakers the app
+# holds the microphone while the reply plays (it learns the reply's level from
+# its first 0.3 s, so words said then cannot break in), so the rest is lost.
+# Held voice is dropped when the service hears the user again (it then answers
+# the whole request), and played as soon as the quiet is long enough.
 
 TOOLS = [
     ToolSpec(
@@ -915,6 +952,8 @@ class LiveAgent:
         # when it asked for it (live.start speak: true); transcripts always do.
         self.speak = speak
         self.last_voice_t = -1e9
+        self._voice_run_t = -1e9  # when the current run of voice began (VOICE_GAP_S)
+        self._voice_before_t = -1e9  # when the voice before that run's pause ended
         self.last_tool_t = -1e9
         self.trace: list[dict[str, Any]] = []
         self.metrics = LiveMetrics()
@@ -954,6 +993,7 @@ class LiveAgent:
         self._turn_acts_inputs = 0
         self.repeats_skipped = 0
         self.stale_retries = 0
+        self.spoke_again = 0  # acts not run: the user was talking again (SPOKE_AGAIN)
         # Out-of-view entries scrolled into view, and reveals that failed.
         self.reveals = 0
         self.reveals_failed = 0
@@ -985,6 +1025,16 @@ class LiveAgent:
         # Full-duplex models (gemini-live-duplex-1) send no `interrupted` and
         # cancel no tool calls: the agent does both when the user talks.
         self.duplex = getattr(backend, "full_duplex", False) is True
+        # The quiet an act waits for after the user's last words (SETTLE_EXTRA_S):
+        # none when the model decides turns itself or the silence is not known.
+        ms = getattr(backend, "silence_ms", None)
+        known = isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms > 0
+        self.settle_s = min(ms / 1000 + SETTLE_EXTRA_S, SETTLE_MAX_S) if known and not self.duplex else 0.0
+        self.settled = 0  # acts that waited for that quiet and then ran
+        self.voice_held = 0  # replies whose voice waited for that quiet
+        self.voice_dropped = 0  # held replies dropped: the user was talking again
+        self._held_voice: list[bytes] = []
+        self._voice_gate: asyncio.Task | None = None  # see _release_voice
         self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
         self._barged: set[str] = set()  # call ids cancelled by a barge-in
         self._stop_check: asyncio.Task | None = None  # see _stop_if_still
@@ -1030,6 +1080,7 @@ class LiveAgent:
 
     async def close(self) -> None:
         self.closed = True
+        self._drop_voice()
         check = getattr(self, "_silent_check", None)
         if check is not None and not check.done():
             check.cancel()
@@ -1087,7 +1138,10 @@ class LiveAgent:
                 return
             self.metrics.audio_s += len(pcm) / 2 / 24000
             if voiced(pcm):
-                self.last_voice_t = self.s.clock.now()
+                now = self.s.clock.now()
+                if now - self.last_voice_t > VOICE_GAP_S:
+                    self._voice_before_t, self._voice_run_t = self.last_voice_t, now
+                self.last_voice_t = now
             try:
                 await self.backend.send_audio(pcm, 24000)
             except asyncio.CancelledError:
@@ -1440,13 +1494,18 @@ class LiveAgent:
         elif ev.kind == "audio_out":
             self._answered_inputs = self.user_inputs
             if self.speak and not self.heard_stop:
-                now = s.clock.now()
-                self.playing_until = max(now, self.playing_until) + len(ev.audio) / 2 / OUT_RATE
-                await s.emit_media(3, ev.audio)
+                gate = self._voice_gate
+                if (gate is not None and not gate.done()) or self._voice_waits(s.clock.now()):
+                    self._held_voice.append(ev.audio)
+                    if gate is None or gate.done():
+                        self._voice_gate = asyncio.create_task(self._release_voice())
+                else:
+                    await self._play(ev.audio)
         elif ev.kind == "activity":
             self.metrics.speech_events.append((s.clock.now(), ev.active))
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active:
+                self._drop_voice(talking=True)
                 self.user_inputs += 1
                 if getattr(self, "_call_turn_ended", False):
                     self._new_request_after_call = True
@@ -1463,6 +1522,7 @@ class LiveAgent:
             await s.emit("live.activity", who="user", active=ev.active)
         elif ev.kind == "interrupted":
             # Discard the partial reply before either turn_complete or the next reply arrives.
+            self._drop_voice(talking=True)
             self.agent_text = ""
             self._turn_calls = 0
             self.playing_until = NOT_PLAYING
@@ -1563,6 +1623,7 @@ class LiveAgent:
         voice, and refuse its tool calls until the user speaks again."""
         s = self.s
         self.heard_stop = True
+        self._drop_voice()
         self.playing_until = NOT_PLAYING
         self.agent_text = ""
         self.trace.append({"t": round(s.clock.now(), 3), "spoken_stop": True})
@@ -2143,6 +2204,10 @@ class LiveAgent:
         bad = next((w for w in waits if isinstance(w, str)), None)
         if bad is not None:
             return {"ok": False, "done": done, "error": bad}
+        if await self._spoke_again():
+            self.spoke_again += 1
+            self.trace.append({"t": round(self.s.clock.now(), 3), "spoke_again": list(batch)})
+            return {"ok": False, "done": done, "error": SPOKE_AGAIN}
         async with self.act_lock:
             if self.denials != denials:
                 return {"ok": False, "done": done, "error": QUEUED_AFTER_DENY}
@@ -2428,6 +2493,103 @@ class LiveAgent:
             self._last_click_target = None
             self.trace.append({"t": now, "undo": True, "line": line, "status": status})
             return {"ok": True, "line": line, "status": status, "remaining": self.acted_count}
+
+    async def _play(self, pcm: bytes) -> None:
+        now = self.s.clock.now()
+        self.playing_until = max(now, self.playing_until) + len(pcm) / 2 / OUT_RATE
+        await self.s.emit_media(3, pcm)
+
+    def _voice_waits(self, now: float) -> bool:
+        """A reply's voice would start inside a pause or over the user
+        talking again (see the voice note under SETTLE_MAX_S): nothing
+        playing, and the user's last words sooner than settle_s ago."""
+        quiet = now - self.last_voice_t
+        return (
+            not self.duplex
+            and now >= self.playing_until + PLAYBACK_SLACK_S
+            and quiet < self.settle_s
+            and (quiet >= VOICE_NOW_S or self._talking_again(now) is not False)
+        )
+
+    def _drop_voice(self, talking: bool = False) -> None:
+        """Forget the held voice: the user talked over it, or Live stopped."""
+        gate, self._voice_gate = getattr(self, "_voice_gate", None), None
+        if gate is not None and not gate.done() and gate is not asyncio.current_task():
+            gate.cancel()
+        if getattr(self, "_held_voice", None):
+            if talking:
+                self.voice_dropped += 1
+                self.trace.append({"t": round(self.s.clock.now(), 3), "voice_dropped": len(self._held_voice)})
+            self._held_voice = []
+
+    async def _release_voice(self) -> None:
+        """Play the held voice once the user has been quiet for settle_s. The
+        service drops it (interrupted, or the user's voice starting a new
+        turn: see _drop_voice); voice heard here only makes it wait, so a
+        cough cannot lose a reply."""
+        clock = self.s.clock
+        start = clock.now()
+        again = False
+        while True:
+            now = clock.now()
+            talking = self._talking_again(now)
+            again = again or talking is True
+            if now - self.last_voice_t >= self.settle_s or now - start >= SPOKE_AGAIN_MAX_S:
+                break
+            # Steady noise starts no new run: it holds the voice settle_s at most.
+            if now - start >= self.settle_s and not again and talking is False:
+                break
+            await asyncio.sleep(0.02)
+        self.voice_held += 1
+        self.trace.append({"t": round(clock.now(), 3), "voice_held_ms": round((clock.now() - start) * 1000)})
+        while self._held_voice and self.speak and not self.heard_stop:
+            await self._play(self._held_voice.pop(0))
+        self._held_voice = []
+        self._voice_gate = None
+
+    def _talking_again(self, now: float) -> bool | None:
+        """True when the user is talking again after a pause (see SPOKE_AGAIN),
+        None while that voice is too new to tell a word from a click, else False."""
+        voice, run = getattr(self, "last_voice_t", -1e9), getattr(self, "_voice_run_t", -1e9)
+        if (
+            run - getattr(self, "_voice_before_t", -1e9) >= SPOKE_AGAIN_WITHIN_S
+            or now - voice >= VOICE_NOW_S
+            or now - run >= SPOKE_AGAIN_WITHIN_S
+            # The agent's own voice, heard back through the speakers, is not
+            # the user: a run that began while it played holds nothing.
+            or run < getattr(self, "playing_until", NOT_PLAYING) + PLAYBACK_SLACK_S
+        ):
+            return False
+        return True if voice - run >= VOICE_MIN_RUN_S else None
+
+    async def _spoke_again(self) -> bool:
+        """The user is talking again after a pause as this act arrives (see
+        SPOKE_AGAIN): wait until they stop, then True. An act that comes before
+        any reply audio within settle_s of their last words first waits out
+        that quiet (SETTLE_EXTRA_S). False otherwise. Never on a model that
+        decides turns itself, which may act while the user talks."""
+        if getattr(self, "duplex", False):
+            return False
+        clock = self.s.clock
+        start = clock.now()
+        quiet = start - getattr(self, "last_voice_t", -1e9)
+        until = start
+        # Quiet now (not voice still going, which may be steady noise) and
+        # nothing said back yet: the model answered inside a pause.
+        if VOICE_NOW_S <= quiet < getattr(self, "settle_s", 0.0) and start >= (
+            getattr(self, "playing_until", NOT_PLAYING) + PLAYBACK_SLACK_S
+        ):
+            until = start + self.settle_s - quiet
+        while (again := self._talking_again(clock.now())) is not True:
+            if (again is False and clock.now() >= until) or clock.now() - start >= SPOKE_AGAIN_MAX_S:
+                if until > start:
+                    self.settled = getattr(self, "settled", 0) + 1
+                    self.trace.append({"t": round(clock.now(), 3), "settled_ms": round((clock.now() - start) * 1000)})
+                return False
+            await asyncio.sleep(0.02)
+        while clock.now() - self.last_voice_t < VOICE_NOW_S and clock.now() - start < SPOKE_AGAIN_MAX_S:
+            await asyncio.sleep(0.05)
+        return True
 
     async def _repeated(self, batch) -> dict:
         """The same act again within REPEAT_WINDOW_S of its success, with no
