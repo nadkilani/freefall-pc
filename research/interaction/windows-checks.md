@@ -1,7 +1,7 @@
 # Try the interaction study on Windows
 
 Use a test profile and the [fictional visit counts](week.tsv). These checks
-are for a build containing all five changes. Nothing here needs a model key.
+are for a build containing the full Ask series. The main path works offline.
 Only the optional voice step needs a microphone.
 
 ## A correction in under a minute
@@ -104,7 +104,7 @@ Excel never receives edits.
 ## Start without a key
 
 From the home window click **Ask**. Also try Ctrl + J with the companion
-focused. Leave the provider and any pending task unchanged. Use the four
+focused. Leave the provider and any pending task unchanged. Use the seven
 sample questions and check that each produces a different control. Close
 and reopen. Pasted text should be gone and no request should be sent.
 Repeat with the keyboard alone.
@@ -132,3 +132,65 @@ changing zoom, a reversed axis, tied values, swapped series, an offscreen
 point and a delayed data read. A missing or uncertain position must leave
 the comparison in the preview alone. Check that clicks reach the underlying
 window and the mark clears on deactivation and after ten seconds of inactivity.
+
+## One question on your own material
+
+Use fictional data. Each of these paths starts in **Ask** on Windows.
+
+1. Open [the tab-separated rows](question.tsv) in a text editor. Select
+   the heading and seven rows. Choose **Point to a selection** in Ask,
+   return to the editor, point inside the highlight and press Ctrl + Alt + J
+   within 30 seconds. Check the app name and text. If the editor cannot
+   expose a single range, try pasting. A paste is a snapshot with no link
+   back to the editor.
+2. Ask the Saturday question from the Excel check. Turn on **Show me how
+   to do that**. Move to 45%, then 50%. The hint should change at 50%.
+   Say or type **Keep the groups. Just explain the spike.** Then try
+   **Compare it with Thursday**. Check +970 and +600. Shorten the caption.
+   Inspect it before adding it to the preview.
+3. Choose **Present chart**. The blank window should reveal only the
+   approved comparison on request. Check that no other row appears.
+   Moving the window should clear it. Test the all-rows option separately.
+   Someone entering the room is a cue for you to hide the window manually.
+4. Change the selection and try to save. Check that the pointed path refuses
+   a stale range, even with identical text elsewhere. Clear the source.
+   Ctrl + Z should never resurrect the imported text as a paste.
+5. Paste “Expect 120 guests at 18 per ticket.” Try **Explore numbers** or
+   type **calculate #1 * #2 with #1 = 150**. Check 2,160 against 2,700.
+   Change the operation and reset. This tool takes up to 32 plain numbers
+   separated by spaces, with a decimal point and up to four decimal places.
+   Check the bracketed values and units. No result is written back.
+6. Clear the source. Try **Fit this on one page**. Compare 100% and 105%
+   spacing. Increase spacing until the text overflows and saving turns off.
+   Reduce it and inspect the new PDF. Expect one Letter page of image data.
+7. Try **What needs me?**. Switch projects and open an item to locate
+   its exact line. Repeat in **Workspace → Today → What needs me?** for
+   saved notes. The view recognizes open checkboxes and lines starting
+   with `decision:`, `risk:` or `blocked:`. Use `project:` for group names.
+   It shows the first 300 matches and makes no judgment about urgency.
+
+### Optional model and voice
+
+Use a configured Ollama or LM Studio model on this PC. Check **Ask in your
+words** with the ticket example. Ask “How much would we take in if another
+30 people came?” Inspect the material, then choose **Ask model**. The local
+service may retain or forward the text. Check any proposed calculation before
+choosing **Preview**. An ordinary answer remains unchecked text. Correct the
+question, try **Stop** mid-reply, and check that the old answer cannot open
+a preview. Try **Dictate** and stay silent for 12 seconds. A transcript
+should only fill the draft. Try again with no model configured and use the
+typed calculation.
+
+### What the Windows self-test covers
+
+`Check_ChartJourney` drives the WPF controls using the sample rows. It
+simulates a model suggestion, a selection check and a file destination.
+It rejects a late reply after changing rows, compares the two scenarios,
+returns to the original counts, refuses a changed source, and reads the
+saved workbook before and after undo. The test uses a temporary file.
+
+The live provider, microphone, Excel overlay, other apps’ selection
+providers, assistive technology, room privacy and interruption timings
+all require separate checks. The one-minute display is local. The arrival
+model is fictional. Device pairing, audience sensing and the long-term
+hardware concepts in the study remain research.
