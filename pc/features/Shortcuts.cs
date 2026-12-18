@@ -250,7 +250,13 @@ partial class Desktop {
         bool twice=!e.IsRepeat && sender==lastEscWindow && now-shortcutEsc<EscTwice;
         shortcutEsc=twice?DateTime.MinValue:now;lastEscWindow=sender;
         // Twice within a second always stops a running task.
-        if((Busy || budgetCancel!=null) && twice){e.Handled=true;Stop();return;}
+        if(budgetCancel!=null){
+            // Keep the collapsed companion open to receive the second press.
+            e.Handled=true;
+            if(twice)Stop();
+            return;
+        }
+        if(Busy && twice){e.Handled=true;Stop();return;}
         // One Esc in a field that holds text closes nothing; a second one goes on as usual.
         if(!twice && HoldsText(window)){
             e.Handled=true;
@@ -330,6 +336,15 @@ partial class Desktop {
         if(!Floating || !expanded || draft.Text!="keep this draft")throw new Exception("One Esc closed the companion or cleared the draft");
         PressEsc(bubble);
         if(expanded || draft.Text!="keep this draft")throw new Exception("Esc twice did not close the reply, or it cleared the draft");
+        budgetCancel=new System.Threading.CancellationTokenSource();
+        try{
+            shortcutEsc=DateTime.MinValue;
+            UpdateFloat();halt.Focus();
+            PressEsc(bubble);
+            if(!Floating || budgetCancel.IsCancellationRequested)throw new Exception("The companion missed the first Esc");
+            PressEsc(bubble);
+            if(!budgetCancel.IsCancellationRequested)throw new Exception("The companion missed the second Esc");
+        }finally{budgetCancel.Dispose();budgetCancel=null;UpdateFloat();}
         NewChat();
         Restore();
 
