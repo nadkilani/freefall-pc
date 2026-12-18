@@ -28,7 +28,7 @@ PROPER = {
     # Model services added with #38 and #19, the Claude model family and the Dexter pointer server (#20)
     "DeepSeek", "Vercel", "Gateway", "ChatGPT", "Codex", "Claude", "Dexter", "Decisions",
     # Key names, as printed on the keyboard
-    "Ctrl", "Alt", "Shift", "Space", "Enter", "Esc", "D", "V", "F",
+    "Ctrl", "Alt", "Shift", "Space", "Enter", "Esc", "Tab", "D", "V", "F",
     # Names of things on screen that a sentence refers to: the Stop button, the Settings page,
     # and the three mode names (kept until Nad picks new ones, DESIGN.md section 9)
     "Stop", "Settings", "Guide", "Background",
