@@ -46,6 +46,14 @@ static partial class Program {
         var ambiguous=new CountTable("Key\tAll\tPart\na\t5\t1\na with b\t9\t5\nb with c\t7\t3\nc\t2\t0");
         Expect(ambiguous.Resolve("compare a with b with c",0,out row,out percent,out intent,out baseline)!=null);
         Expect(ambiguous.Resolve("compare with b with c",0,out row,out percent,out intent,out baseline)==null && baseline==2);
+        // A second split matches only if we remove the period. Either row
+        // order must give priority to the exact pair.
+        foreach(string names in new[]{"a\t5\t1\na with b\t9\t5","a with b\t9\t5\na\t5\t1"}){
+            var exact=new CountTable("Key\tAll\tPart\n"+names+"\nb with c.\t7\t3\nc\t2\t0");
+            Expect(exact.Resolve("compare a with b with c.",-1,out row,out percent,out intent,out baseline)==null &&
+                exact.Name(row)=="a" && baseline==2);
+        }
+        Expect(ambiguous.Resolve("compare a with b with c.",0,out row,out percent,out intent,out baseline)!=null);
         var cities=new CountTable(text.Replace("Saturday","Washington, D.C."));
         Expect(cities.Resolve("compare Friday with Washington, D.C.?",-1,out row,out percent,out intent,out baseline)==null && row==0 && baseline==1);
         Expect(cities.Resolve("explain Washington, D.C.",0,out row,out percent,out intent)==null && row==1);
