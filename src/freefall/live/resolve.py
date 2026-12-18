@@ -570,6 +570,16 @@ def list_line(n: int, c: dict, side: str = "", page: bool = False) -> str:
     return line
 
 
+def repeats_address(c: dict, addresses: list[str]) -> bool:
+    """A text line that is the address bar's address again (Firefox lists
+    it beside the bar), whole or cut short: with the bar's value not listed
+    (LIST_ADDRESS_VALUE off) it is not listed either."""
+    if element_role(c) != "text":
+        return False
+    name = element_name(c).strip()
+    return len(name) >= 8 and any(a == name or a.startswith(name) or name.startswith(a) for a in addresses)
+
+
 def out_of_view(elements: Any) -> list[dict]:
     """What an ax.query answer holds scrolled out of view (its
     `out_of_view`), only while LIST_OUT_OF_VIEW is on; [] otherwise and for
@@ -654,9 +664,12 @@ class ScreenList:
         entries: dict[int, ListEntry] = {}
         size = len(LIST_HEADER)
         pages = page_rects(elements)
+        addresses = [] if LIST_ADDRESS_VALUE else [c["value"].strip() for c in elements if address_bar(c)]
         for key, count, c in _keyed(elements):
             if len(lines) >= LIST_MAX_LINES:
                 break
+            if addresses and repeats_address(c, addresses):
+                continue
             n = self.numbers.get(key)
             line = list_line(n or self.next_n, c, page=in_page(c, pages))
             if size + 1 + len(line) > LIST_MAX_CHARS:

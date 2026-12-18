@@ -47,3 +47,20 @@ def test_off_every_other_value_stays(monkeypatch):
     assert list_line(1, FORM) == '#1 field "Address" = "12 Main St"'
     assert list_line(2, SEARCHING).endswith('= "cheap flights to rome"')
     assert list_line(3, NAME).endswith('= "example.com"')
+
+
+def test_off_a_text_line_that_repeats_the_address_is_not_listed(monkeypatch):
+    from freefall.live.resolve import ScreenList
+
+    address = "file:///C:/Users/me/AppData/Local/Temp/jm-live-apps"
+    bar = el("combobox", "Search with Google or enter address", address)
+    again = dict(el("text", address), y=90)
+    cut = dict(el("text", address[:40]), y=130)
+    page = dict(el("text", "Jump Master test page"), y=200)
+    link = dict(el("link", "Jump to the end"), y=240)
+    shown, _ = ScreenList().build([bar, again, cut, page, link])
+    assert shown.count(address[:40]) == 3
+    monkeypatch.setattr(resolve, "LIST_ADDRESS_VALUE", False)
+    text, entries = ScreenList().build([bar, again, cut, page, link])
+    assert "file:///" not in text and len(entries) == 3
+    assert 'text "Jump Master test page"' in text and 'link "Jump to the end"' in text
