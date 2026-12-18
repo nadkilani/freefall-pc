@@ -1316,7 +1316,12 @@ def case_browser(case, temp, browser):
             return
         click = case.act("click_button", ["click {button:Press me}"])
         if click["ok"]:
-            case.seen("click_seen", lambda t: has(t, "button", "Pressed") or "Status: clicked" in t, click)
+            # Firefox on the test machine can stop answering UI Automation for more
+            # than ten seconds after this click (the client logs "uia: not
+            # responding" and lists only the taskbar), then carries on.
+            case.seen("click_seen", lambda t: has(t, "button", "Pressed") or "Status: clicked" in t, click, timeout=30)
+        # The next step needs a list that holds the page again, not the taskbar's.
+        case.worker.wait_list(lambda t: has(t, "field", "Your name"), after=click.get("index") or case.start, timeout=case.left(20))
         typed = case.act("type_field", ["click {field:Your name}", 'type "Jump test 42"'])
         if typed["ok"]:
             case.seen("type_seen", lambda t: "Jump test 42" in t, typed)
