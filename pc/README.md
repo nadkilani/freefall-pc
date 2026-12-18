@@ -1,12 +1,12 @@
-# Jump Master • 0.5.10 • Windows 11 x64
+# Jump Master • 0.5.11 • Windows 11 x64
 
-This guide describes Jump Master 0.5.10, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there.
+This guide describes Jump Master 0.5.11, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there.
 
 Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
 ## Quick navigation
 
-- **Getting started:** [First run](#first-run) · [Models and services](#models-and-services) · [Live voice](#live-voice) · [The floating companion](#the-floating-companion) · [Keyboard shortcuts](#keyboard-shortcuts)
+- **Getting started:** [First run](#first-run) · [Models and services](#models-and-services) · [Live voice](#live-voice) · [Desks](#desks) · [The floating companion](#the-floating-companion) · [Keyboard shortcuts](#keyboard-shortcuts)
 - **Safety and control:** [Drive](#drive) · [Hidden apps and password fields](#hidden-apps-and-password-fields) · [Usage and the usage limit](#usage-and-the-usage-limit) · [Time limit](#time-limit) · [Full access](#full-access)
 - **Workflows:** [Local commands](#local-commands) · [Routines](#routines) · [Carry items to another app](#carry-items-to-another-app) · [Local MCP client](#local-mcp-client) · [Jump Master workspace preview](#jump-master-workspace-preview)
 - **Help and building:** [Troubleshooting](#troubleshooting) · [Limits](#limits) · [Developer rebuild](#developer-rebuild)
@@ -225,6 +225,10 @@ Starting **Live** uses your Live voice service even when **Local commands** is s
 Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays. **Pause before acting** sets how long you can pause before the model answers: Quick (300 ms), Balanced (400 ms, the default) or Patient (1200 ms). A longer pause lets you stop mid-sentence without Live acting on half a request. If you start talking again before Live has acted, it waits until you stop and then acts once on everything you said, and an action that comes within 0.7 seconds of your last word (0.6 at Quick) first waits for that much quiet. In our test with Gemini Live, Balanced acted at a median 0.91 seconds after a short request against 0.98 at the old 700 ms (180 tries each, 175 and 176 right), and a 0.6-second pause in the middle of a sentence was kept together in 12 of 12 tries. Patient adds about half a second. Gemini full duplex decides turns itself and ignores it.
 
 Click **Live** on the home screen or in the companion, or press the talk shortcut once a Live key is set. It uses the mode and scope you chose, like a task. The first time for each service and kind of scope, Jump Master says what is shared and with whom, and remembers your answer. You can speak at once: the companion says **Listening** as soon as the microphone is open, and what you say while the session connects is kept on this PC and sent first when it is up (the last 15 seconds). With a Live key saved, Jump Master keeps the next worker loaded so Live starts sooner; it shares nothing and holds no microphone until you start Live. A session has no time limit. **Mute** stops sending your voice; **End**, Stop or Esc twice ends the session. Live voice is the only feature that sends your voice to a model.
+
+## Desks
+
+Desks runs several tasks at once, each in a browser of its own, while you keep your screen, pointer and keyboard. Open it from **Desks** on the home screen, which is there once a model is chosen, or from the tray. Write one task and a list, one desk for each line, and name what each desk should report. The answers fill one table that you can save as a workbook or as slides. Each desk is a copy of Microsoft Edge with no window and an empty profile, so it is signed in to nothing. Esc twice within a second stops every desk. Nobody has used Desks by hand on a released build yet. The [Desks guide](DESKS.md) covers the first ten minutes, what a desk shares, and its limits.
 
 ## Full access
 

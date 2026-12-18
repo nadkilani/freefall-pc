@@ -1,10 +1,10 @@
-Jump Master 0.5.10 is an unsigned pre-release for Windows 11 x64, put out so that Live can be tried by hand with a record of what happened. After you end a Live session, **Save report** now appears under the activity. The report lists the session in order: what was heard, what was said, each action the model asked for and how it ended. Before this build, ending Live with **End** hid the report, so a Live session never offered one.
+Jump Master 0.5.11 is an unsigned pre-release for Windows 11 x64. It adds **Desks**, which runs several tasks at once, each in a browser of its own, while you keep your screen, pointer and keyboard. Live now waits out a pause in the middle of a request, and its default pause before acting is 400 milliseconds, down from 700. The app has a new look.
 
-Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The report's contents are covered by tests. The **Save report** link after a real Live session has not been tried by hand yet. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Use this build on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has used Desks or this build by hand yet. On the test machine a desk started the machine's own Microsoft Edge and ran a scripted task with no model. No test in this build drives a desk with a real model. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Use this build on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
 
 ### How the last scored build did
 
-Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right, 0.5.7 got 295 and 0.5.8 got 296. Version 0.5.9 got 291. This build, 0.5.10, has not been scored: the test key reached Google's daily limit on 18 December 2026 before a pass could run. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
+Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right, 0.5.7 got 295 and 0.5.8 got 296. Version 0.5.9 got 291. Versions 0.5.10 and 0.5.11 have not been scored on it: the test key reached Google's daily limit on 18 December 2026 before a pass could run, and the next pass is planned for 19 December. The Live changes in this build were scored by their authors in their pull requests, on a different model in part, as the list below says. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
 
 | Request | Right | Time |
 |---|---|---|
@@ -58,6 +58,48 @@ What the passes turned up about silent turns:
 - The same note was tried on speech meant for someone else in the room. It went out in 20 of 20 tries and Live then spoke in 19 of them. With the note off Live stayed quiet in 20 of 20. A reply to every remark in the room is worse than one silent turn in a hundred, so the note is off in this release.
 
 The driver, the recordings and every run are in [`benchmarks/live-gemini/scorecard`](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) on the `bench/live` branch.
+
+### New since 0.5.10
+
+Desks, new:
+
+- **Desks** on the home screen, once a model is chosen, opens a window where you write one task and a list, one desk for each line. Each desk is a copy of Microsoft Edge with no window and an empty profile, signed in to nothing. Up to 5 work at once and the rest start as desks end.
+- Each desk shows a live picture, its last step, its time and its result. Name what every desk should report and the answers fill one table, with the address each came from.
+- **Open spreadsheet** and **Open presentation** save the table as a workbook or as slides in `Documents\Jump Master`. **Plan it for me** turns a sentence into a task, a list and columns for you to read before anything starts.
+- **Take over** gives you a desk's page at full size and **Hand back** returns it. A step that sends, deletes, pays or types into a password field asks first in the desk's row.
+- Esc twice within a second stops every desk, as it stops any other task. **Stop all desks** and closing the window do the same.
+- A password box inside a frame that comes from another site is not covered on the picture a desk sends to the model. A desk can open addresses on your own network. Both are open and written up for the next build. The [Desks guide](https://github.com/nadkilani/jump-master/blob/main/pc/DESKS.md) says what a desk shares and with whom.
+
+Live:
+
+- When you pause in the middle of a request and carry on, Live waits for the rest before it acts or speaks. In "Click Export as PDF. Wait, click Export as CSV." with a 0.6 second pause, the old code clicked PDF in 6 of 6 tries at a 400 millisecond setting and the new code clicked CSV in 6 of 6. A pause of 1.2 seconds is still cut in every try. These tries were on gemini-4-live, in pull request 248.
+- The default pause before acting is 400 milliseconds. In pull request 249 the first action came at a median 0.91 seconds against 1.00 at 700, with 150 of 151 tries right against 151 of 151, on gemini-4-live. With a 0.9 second pause in the sentence, 400 got 3 of 6 right and 700 got 6 of 6. Settings, Live voice, **Pause before acting**, Patient brings the longer pause back.
+- The companion bar shows Jump Master's reply while it speaks, and when spoken replies are off.
+- The companion bar has an **Undo** button after a step that can be undone.
+- A request typed while Live is still starting is kept and sent when Live is ready.
+- Three more cases of a step running twice are stopped: a timed wait between two copies, typing that already ran, and a second click on a place already clicked since you last spoke. The same text typed into the next field of a form still runs.
+- A second single click on another control with the same name, before the screen changes, is skipped. "Open Windows Update" missed 2 of 10 for this reason in the last scored pass. A quick follow-up after a finished turn can get the "nothing happened" note. Neither has been scored yet.
+- More slips in how the model writes a step are read the first time.
+- In File Explorer, asking for a file by part of its name now clicks the file. On the test machine it clicked the row, in view, where every earlier build clicked the Name column header.
+- A row that was scrolled into view under a list's column headers is scrolled one line further before the click.
+- Screen frames are examined on a worker thread.
+
+The look:
+
+- A slate ground in the dark palette and a chalk ground in the light one, a hairline under the header, and secondary buttons with a filled face. The signal colour stays amber and still shows only while something is live.
+
+Workspace, all early:
+
+- Select text in another app and press Ctrl + Alt + J to ask about it. The selection is read once through Windows' accessibility interface.
+- Ask a question in your own words and a model on this PC (Ollama or LM Studio at 127.0.0.1) proposes one of the built-in previews. Nothing is sent off the PC for this.
+- A preview of whether selected text fits one page, with a PDF you can save.
+- Dictate a question or a correction once and review the words before they are used. Typing interrupts dictation.
+- Build an adjustable calculation from the numbers in a selected passage, with exact values outside the slider's first range.
+- Compare two rows of a chart, meet a budget target while one expense stays fixed, shorten a proposed caption, and present only the approved comparison.
+- "What needs me?" lists open decisions and risks with the line each came from.
+- A queued **Stop** now wins over a step that has not been delivered yet.
+
+Nobody has tried Desks, the Workspace additions or the new Live behaviour by hand on the released build. They build on the Windows test machine and pass their automated checks.
 
 ### New since 0.5.9
 
