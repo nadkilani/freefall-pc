@@ -10,6 +10,9 @@ sealed partial class Notebook {
     public sealed class Step {
         public string Before, After;
         public bool WholeLine;
+        // Older encrypted steps and "replace" exports have no such flag.
+        // Their original lines may contain arbitrary literal template text.
+        public bool MatchFields;
         public static Step Learn(string before,string after){
             if(before==after)throw new ArgumentException("Edit the sample first.");
             // Match whole changed lines, so a shared letter at either end of
@@ -34,6 +37,7 @@ sealed partial class Notebook {
             string sep=before.Contains("\r\n")?"\r\n":"\n";
             var step=new Step{WholeLine=true,Before=String.Join(sep,left,head,left.Length-head-tail),
                 After=String.Join(sep,right,head,right.Length-head-tail)};
+            step.MatchFields=step.Before.Contains("{{input:") || step.Before.Contains("{{input}}");
             if(step.Apply(before,"{{input}}")!=after)throw new ArgumentException("Try a smaller edit.");
             return step;
         }
@@ -49,7 +53,9 @@ sealed partial class Notebook {
             if(target!=Before){
                 int literal=Locate(text,Before);
                 if(literal>=0 && match>=0)throw new ArgumentException("Both example and filled lines are present.");
-                if(literal>=0){match=literal;target=Before;}
+                // A Find value must actually occur. Only legacy replacements
+                // may fall back to the unfilled teaching line.
+                if(!MatchFields && literal>=0){match=literal;target=Before;}
             }
             if(match<0)throw new ArgumentException("The original line is missing.");
             return text.Substring(0,match)+replacement+text.Substring(match+target.Length);
@@ -83,7 +89,7 @@ sealed partial class Notebook {
             var fields=new List<string>();
             // A field can identify the line to replace without surviving in
             // the result. Ask once in reading order across the whole recipe.
-            foreach(string template in Steps.SelectMany(step=>new[]{step.Before,step.After})){
+            foreach(string template in Steps.SelectMany(step=>new[]{step.MatchFields?step.Before:null,step.After})){
                 if(String.IsNullOrEmpty(template))continue;
                 if(template.Contains("{{input:") && FieldPattern.Replace(template,"").Contains("{{input:"))
                     throw new ArgumentException("Use a short field name such as {{input:client}}.");

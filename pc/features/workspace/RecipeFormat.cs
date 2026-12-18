@@ -24,7 +24,8 @@ static class RecipeFormat {
         }
     }
     public static string Export(Notebook.Lesson lesson){
-        var steps=lesson.Steps.Select(s=>new[]{s.Before==null?"prepend":s.Before=="" && !s.WholeLine?"append":"replace",
+        var steps=lesson.Steps.Select(s=>new[]{s.Before==null?"prepend":s.Before=="" && !s.WholeLine?"append":
+            s.MatchFields?"replace-fields":"replace",
             s.Before??"",s.After}).ToArray();
         var text=Codec().Serialize(new object[]{Header,lesson.Name,steps});
         Parse(text);
@@ -49,7 +50,8 @@ static class RecipeFormat {
             if(values==null || values.Length!=3 || !values.All(v=>Clean(v as string)))throw new FormatException();
             string op=(string)values[0], from=(string)values[1], to=(string)values[2];
             if(from.Length>32000 || to.Length>32000)throw new FormatException();
-            if(op=="replace" && from!=to)lesson.Steps.Add(new Notebook.Step{Before=from,After=to,WholeLine=true});
+            if((op=="replace" || op=="replace-fields") && from!=to)
+                lesson.Steps.Add(new Notebook.Step{Before=from,After=to,WholeLine=true,MatchFields=op=="replace-fields"});
             else if((op=="prepend" || op=="append") && from=="" && to!="")
                 lesson.Steps.Add(new Notebook.Step{Before=op=="prepend"?null:"",After=to});
             else throw new FormatException();

@@ -204,7 +204,7 @@ def test_recipe_fields_can_match_existing_lines_without_appearing_in_the_output(
         values["{{input:previous}}"]="Maya";
         values["{{input:next}}"]="Ali";
         Expect(copy.RehearseFields("Plan\r\nOwner Maya",values)=="Plan\r\nOwner Ali");
-        foreach(var text in new[]{"Owner Chen","Owner Maya\nOwner Maya",from+"\nOwner Maya"}){
+        foreach(var text in new[]{from,"Owner Chen","Owner Maya\nOwner Maya",from+"\nOwner Maya"}){
             var failed=copy.ReviewSteps(text,values).Single();
             Expect(failed.Before==text && failed.Error!=null && failed.After==null);
         }
@@ -225,6 +225,33 @@ def test_recipe_fields_can_match_existing_lines_without_appearing_in_the_output(
             var bad=new Notebook.Lesson();
             bad.Steps.Add(Notebook.Step.Learn(invalid,to));
             try{bad.Fields();Expect(false);}catch(ArgumentException){}
+        }
+    ""","RecipeFormat.cs")
+
+
+def test_legacy_recipe_source_placeholders_remain_literal_after_reopen_and_export(tmp_path):
+    run_checks(tmp_path, r"""
+        var originals=new[]{"Owner {{input:old}}","Owner {{input:bad name}}",
+            String.Join(" ",Enumerable.Range(1,9).Select(i=>"{{input:v"+i+"}}"))};
+        using(var store=new Notebook(folder)){
+            for(int i=0;i<originals.Length;i++){
+                var text="[\"Jump Master text recipe 1\",\"Old "+i+"\",[[\"replace\",\""+
+                    originals[i]+"\",\"Owner {{input:new}}\"]]]";
+                var old=RecipeFormat.Parse(text);
+                Expect(RecipeFormat.Export(old)==text);
+                store.RememberLesson(old);
+            }
+        }
+        using(var store=new Notebook(folder)){
+            for(int i=0;i<originals.Length;i++){
+                var saved=store.Recipes().Single(l=>l.Name=="Old "+i);
+                foreach(var old in new[]{saved,RecipeFormat.Parse(RecipeFormat.Export(saved))}){
+                    Expect(old.Fields().SequenceEqual(new[]{"{{input:new}}"}));
+                    var values=old.Fields().ToDictionary(k=>k,k=>"Ali");
+                    Expect(old.RehearseFields(originals[i],values)=="Owner Ali");
+                    Expect(old.ReviewSteps("Owner Maya",values).Single().Error!=null);
+                }
+            }
         }
     ""","RecipeFormat.cs")
 
