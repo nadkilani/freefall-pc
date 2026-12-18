@@ -601,6 +601,15 @@ pub const REVEAL_DEPTH: usize = 16;
 /// Lists of one app looked in for an item by name (`find_item`), at most.
 pub const MAX_ITEM_LISTS: usize = 8;
 
+/// Whether a container of this control type is looked in for an item by
+/// name: a list (50008), a data grid (50028) or a table (50036). Never a
+/// tree: asking File Explorer's navigation tree for an item it does not hold
+/// makes it open its nodes (Network among them), and on the test machine
+/// Explorer then stopped answering for over five seconds.
+pub fn item_list_type(control_type: i32) -> bool {
+    matches!(control_type, 50008 | 50028 | 50036)
+}
+
 /// A list that makes its items only when they are scrolled to (a
 /// virtualized list: UI Automation's ItemContainerPattern), so what is
 /// scrolled away is not in the tree to read.
@@ -2203,6 +2212,17 @@ mod tests {
         assert_eq!(names(&page.children[0].children[0]), ["Home"]);
         assert_eq!(listed_rows(&e, [1280, 800]), ["document Example", "link Home"]);
         assert_eq!(budget, Budget { kept: 5, seen: 8 });
+    }
+
+    #[test]
+    fn an_item_is_looked_for_in_lists_and_grids_never_in_a_tree() {
+        for list in [50008, 50028, 50036] {
+            assert!(item_list_type(list));
+        }
+        // Tree, tree item, pane, window, combo box, menu.
+        for other in [50023, 50024, 50033, 50032, 50003, 50009] {
+            assert!(!item_list_type(other));
+        }
     }
 
     #[test]

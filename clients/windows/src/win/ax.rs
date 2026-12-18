@@ -977,6 +977,10 @@ impl WinAx {
                     if e.CurrentProcessId().map(|p| p as u32).ok() != Some(pid) {
                         continue;
                     }
+                    // Lists and grids only, never a tree (uia::item_list_type).
+                    if !e.CurrentControlType().map(|t| uia::item_list_type(t.0)).unwrap_or(false) {
+                        continue;
+                    }
                     let list = e.GetCurrentPatternAs::<IUIAutomationItemContainerPattern>(UIA_ItemContainerPatternId);
                     if let Ok(list) = list {
                         out.push(ItemList(list, pid));
