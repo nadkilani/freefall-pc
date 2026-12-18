@@ -17,7 +17,7 @@ partial class Desktop {
         static readonly Encoding Utf8=new UTF8Encoding(false,true);
         static bool Clean(string value,int max){
             return !String.IsNullOrWhiteSpace(value) && value.Length<=max && value==value.Trim() &&
-                !Regex.IsMatch(value,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]");
+                !Regex.IsMatch(value,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[^\S ]");
         }
         public static byte[] Pack(Playbook book){
             var lines=new List<string>{Header,book.Name};
@@ -75,7 +75,9 @@ partial class Desktop {
                 tip.Text="This name already exists or all 20 spaces are full.";return;
             }
             if(!ReviewShared(parent,item,bytes,false))return;
-            all.Add(item);SaveProfile();parent.Close();
+            all.Add(item);
+            if(!SaveProfile()){all.Remove(item);tip.Text="Could not save. Check storage and try importing again.";return;}
+            parent.Close();
         }catch(Exception){tip.Text="Cannot import. Check the file and the playbook format.";}
     }
     void ExportPlaybook(Window parent,TextBlock tip,Playbook item){
