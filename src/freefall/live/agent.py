@@ -235,7 +235,9 @@ ACT_SCROLLED = (
 # Each is read as the step it plainly is. Text between quotes is never touched.
 _STEP_WORDS = "|".join(sorted(set(VERBS) | set(VERB_ALIASES), key=len, reverse=True))
 _STEP_START = re.compile(rf"\s*(?:{_STEP_WORDS})\b", re.I)
-_NUMBER_THEN_JUNK = re.compile(r"""^(\s*[A-Za-z_]+\s+#\d+)\s*(?:&nbsp;|[\\"'`}\]);,.\u201c\u201d\u2018\u2019\s])+$""")
+# The junk takes spaces itself: no \s* before it, or a long run of spaces
+# is split every way before the match fails (seconds on the event loop).
+_NUMBER_THEN_JUNK = re.compile(r"""^(\s*[A-Za-z_]+\s+#\d+)(?:&nbsp;|[\\"'`}\]);,.\u201c\u201d\u2018\u2019\s])+$""")
 _NUMBER_THEN_NAME = re.compile(r"""^(\s*[A-Za-z_]+\s+#(\d+))\s*\\?"+([^"\\]+)\\?"+\s*$""")
 _BARE_SHORTCUT = re.compile(
     r"^\s*(?:(?:ctrl|control|alt|shift|win|windows|cmd|command|meta)\s*\+\s*)+[A-Za-z0-9]+\s*$", re.I
