@@ -235,6 +235,7 @@ partial class Desktop {
         // Clear activity ends the row of links under the activity, on the field's right edge.
         Clear.Padding=Theme.LinkPad;
         Ui.AsGlyph(Ui.Role(Settings,Ui.RolePlain),"Settings");
+        Ui.Paint(Settings,Control.ForegroundProperty,Token.InkSoft);
         Ui.AsGlyph(Ui.Role(Mic,Ui.RolePlain),"Hold to talk");
         Ui.AsGlyph(Ui.Role(SendTask,Ui.RoleSecondary),"Run it (Enter)");
         SendTask.Padding=Theme.NoBorder;SendTask.MinWidth=SendTask.MinHeight=0;SendTask.Width=SendTask.Height=Theme.SendSize;
@@ -542,11 +543,14 @@ partial class Desktop {
         var factLine=Ui.FactLine(facts);factLine.Margin=Theme.NoteGap;stack.Children.Add(factLine);
         var text=Ui.Text(disclosure,Theme.Body,Token.Ink);text.TextWrapping=TextWrapping.Wrap;text.TextTrimming=TextTrimming.None;text.Margin=Theme.Above;
         stack.Children.Add(text);
-        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=Theme.ActionsRow};
+        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
         var cancel=Ui.Secondary(paused?"Stay paused":"Don't start",paused?"Stay paused":"Don't start this task",delegate{review.DialogResult=false;});
         cancel.IsCancel=true;cancel.IsDefault=true;cancel.Margin=Theme.After;
         accept=Ui.Primary(allow,allow,delegate{review.DialogResult=true;});
-        buttons.Children.Add(cancel);buttons.Children.Add(accept);stack.Children.Add(buttons);review.Content=stack;
+        buttons.Children.Add(cancel);buttons.Children.Add(accept);
+        var foot=new Border{Child=buttons,BorderThickness=Theme.RuleAbove,Padding=Theme.ApprovalFootPad,Margin=Theme.ActionsRow};
+        Ui.Paint(foot,Border.BorderBrushProperty,Token.Line);
+        stack.Children.Add(foot);review.Content=stack;
         review.Loaded+=delegate{cancel.Focus();};
         return review;
     }

@@ -81,6 +81,7 @@ partial class Desktop {
         hideBar=Ui.Glyph("\uE711","Hide the companion",HideCompanion);
         chevron=Ui.Glyph("\uE70D","Show or hide the reply",delegate{Expand(!expanded);});
         submit=Ui.AsGlyph(Ui.Primary("\uE74A","Send",async delegate{await SubmitBar();}),"Send (Enter)");
+        submit.Padding=Theme.NoBorder;submit.MinWidth=submit.MinHeight=0;submit.Width=submit.Height=Theme.SendSize;submit.VerticalAlignment=VerticalAlignment.Center;
         listen=Ui.Glyph("\uE720","Talk (Ctrl + D)",ToggleTalk);
         halt=Ui.Role(Ui.Primary("Stop","Stop task",delegate{Stop();}),Ui.RoleLive);
         barPause=Ui.Plain("Pause","Pause or resume task",PauseOrResume);
@@ -120,7 +121,10 @@ partial class Desktop {
         // Feature blocks (AddCompanionCard), under the reply.
         companionHost=new StackPanel();panel.Children.Add(companionHost);FillCompanion();
 
-        var options=new DockPanel{Margin=Theme.NoteGap};body.Children.Add(options);
+        var options=new DockPanel();
+        var optionsRule=new Border{Child=options,BorderThickness=Theme.RuleAbove,Padding=Theme.CompanionFootPad,Margin=Theme.NoteGap};
+        Ui.Paint(optionsRule,Border.BorderBrushProperty,Token.Line);
+        body.Children.Add(optionsRule);
         var home=Ui.Glyph("\uE8A7","Open Jump Master",Restore);
         DockPanel.SetDock(home,Dock.Right);options.Children.Add(home);
         var clear=Ui.Glyph("\uE710","New task",delegate{if(!Busy){NewChat();Expand(true);}});
@@ -175,7 +179,7 @@ partial class Desktop {
         foreach(var b in new[]{workEnd,workHold}){b.FontWeight=FontWeights.Medium;b.Resources["RadiusControl"]=Theme.RadiusSurface;}
         // One line, centred: the state word, then what was heard, cut short with an ellipsis.
         var what=new DockPanel{VerticalAlignment=VerticalAlignment.Center,MinWidth=Theme.WorkWhatMin,LastChildFill=true};
-        workState=Ui.Text("Listening",Theme.Body,Token.Ink);workState.VerticalAlignment=VerticalAlignment.Center;
+        workState=Ui.Text("Listening",Theme.BodyStrong,Token.Ink);workState.VerticalAlignment=VerticalAlignment.Center;
         workSep=Sep();workSep.VerticalAlignment=VerticalAlignment.Center;
         workLine=Ui.Text("",Theme.Small,Token.InkSoft);
         workLine.TextWrapping=TextWrapping.NoWrap;workLine.TextTrimming=TextTrimming.CharacterEllipsis;workLine.VerticalAlignment=VerticalAlignment.Center;
