@@ -283,7 +283,18 @@ The scorecard now records, per run:
 - 360 and 390: 0.6 and 0.9 s after "Type hello world in"
 - 1790 and 1795: 0.9 s after "Fill in the form." and after "Dana Lee,"
 
-The 200/300/400 ms pass itself is not done. The key's Gemini quota ran out after about 30 runs: first six sessions at a time were refused, then three, then every session within seconds. The six runs that finished (`runs/sweep234-partial.jsonl`) are too few to read. The 0.45 and 0.6 s pauses were right at 200 and 300 ms, and the 0.9 s pause was wrong at all three settings, 1 run each.
+The 200/300/400 ms pass itself is not done. The key's Gemini quota ran out after about 30 runs.
+
+- First six sessions at a time were refused, then three, then every session within seconds.
+- After 25 idle minutes a single session went through.
+- A second try at two sessions at a time finished 2 runs in 22 minutes, each using about 6,000 tokens. So the limit is on sessions or requests, not on tokens.
+
+The eight runs that finished (`runs/sweep234-partial.jsonl`, `runs/sweep2-partial.jsonl`) are too few to read:
+
+- the 0.45 and 0.6 s pauses were right at 200 and 300 ms;
+- the 0.9 s pause was right once in 2 at 300 ms, and wrong at 200 ms (0 of 2) and at 400 ms (0 of 1).
+
+A next fix is drafted, untested on Gemini, in `unfinished-words.patch` (`git apply` from the repository root). When what was heard so far stops on a word a request cannot end on, an act or a reply waits for 1.5 s of quiet instead of the usual floor. Examples are "the", "to", "and", a trailing comma, "Type this", and "the button that says". Endings that finish a command, like "in", "on" and "that" ("Log in", "Turn it on", "Undo that"), are left out. Gemini's transcript came before the act in 388 of 428 acts at 400 ms (0.3 s ahead at the median), so it is usually there to read.
 
 Still to run, once the quota allows:
 
@@ -328,7 +339,8 @@ With the fix (`runs/fastpath-parakeet-padded.jsonl`): no transcript empty, media
 - `runs/ab-listonly.jsonl`, `runs/ab-silence.jsonl`: every run, with `variant`.
 - `runs/ab-silence3.jsonl`, `runs/ab-silence3-pause.jsonl`: the 400/500/700 ms passes.
 - `runs/ab-fixed47.jsonl` and `-extra` (first pass on the changes), `runs/ab-final47.jsonl` and `-extra` (final pass), `runs/final-default400.jsonl` (the code as committed, default setting).
-- `runs/sweep234-partial.jsonl`: the six runs of the 200/300/400 ms pass that finished before the quota ran out.
+- `runs/sweep234-partial.jsonl`, `runs/sweep2-partial.jsonl`: the runs of the 200/300/400 ms passes that finished before the quota ran out.
+- `unfinished-words.patch`: the longer wait after unfinished words, with its tests, not yet applied.
 - `runs/fastpath-parakeet.jsonl` (before the fix), `runs/fastpath-parakeet-padded.jsonl` (after), `runs/fastpath-whisper.jsonl`: one line per task: clips, what was heard, transcription ms, and the click and verdict where the matcher fired.
 - `scorecard-variants.patch`: the `listonly`, `silence`, `silence3`, `silence47` and `arms` kinds for `SCORECARD_ALT` in `scorecard.py` (`arms:0:200,300,400` takes the settings in turn); tasks 2845, 2860, 2890, 28120, 2460, 2490, 360, 390, 1790 and 1795; `SCORECARD_SPEAK=1`; the measures while the user is still talking; and a wait and retry when the service answers with a quota error.
 - `list-only.patch`: the switch tested in 1, on `2505c40`.
