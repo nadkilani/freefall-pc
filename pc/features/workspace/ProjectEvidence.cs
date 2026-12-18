@@ -145,6 +145,7 @@ sealed class ProjectEvidence {
                     var page=Xml(pkg,Related(pkg,root,tab));
                     int number=0;
                     var addresses=new HashSet<string>();
+                    var masters=new Dictionary<string,Cell>();
                     foreach(var row in Nodes(page,"row")){
                         int column=0;
                         number=row.HasAttribute("r")?Int32.Parse(row.GetAttribute("r")):number+1;
@@ -170,6 +171,13 @@ sealed class ProjectEvidence {
                             if(raw=="" && formula==null)continue;
                             var cell=new Cell{Row=number,Hidden=hidden,Address=address,Kind=kind,
                                 Value=Clip(raw,300),Formula=formula==null?null:Clip(formula.InnerText,500)};
+                            if(formula!=null && formula.GetAttribute("t")=="shared" && formula.HasAttribute("si")){
+                                string group=formula.GetAttribute("si");
+                                Cell master;
+                                if(cell.Formula!="")masters[group]=cell;
+                                else if(masters.TryGetValue(group,out master))
+                                    cell.Formula=WorkbookAudit.Translate(master,column,number);
+                            }
                             sheet.Cells.Add(cell);
                             if(!hidden){
                                 if(raw.Length+words.Length>characters)throw new InvalidDataException();
