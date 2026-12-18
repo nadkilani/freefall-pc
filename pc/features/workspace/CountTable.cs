@@ -68,7 +68,8 @@ sealed class CountTable {
             keys.SequenceEqual(other.keys) && totals.SequenceEqual(other.totals) && parts.SequenceEqual(other.parts);
     }
     public int InitialRow(string request,int selected){
-        return Match.Equals(request.Trim().TrimEnd('?','.','!'),"explain the spike")?Peak():selected;
+        return ChartCommand.Parse(request)==ChartCommand.Intent.Explain &&
+                ChartCommand.Normalize(request).EndsWith("explain the spike",StringComparison.OrdinalIgnoreCase)?Peak():selected;
     }
     public int Peak(){
         int max=totals.Max();

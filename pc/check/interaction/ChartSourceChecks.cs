@@ -20,6 +20,8 @@ static partial class Program {
         var spiky=new CountTable("Day\tViews\tSpikes\nMonday\t100\t40\nThis\t200\t60");
         Expect(spiky.InitialRow("what if this had no spikes?",0)==0 && spiky.InitialRow("explain the spike",0)==1);
         Expect(spiky.Resolve("explain this",0,out row,out percent,out intent)==null && row==0);
+        Expect(spiky.InitialRow("explain  the spike",0)==1);
+        Expect(spiky.InitialRow("Wait, keep the numbers. Just explain the spike.",-1)==1);
         var anchor=new BudgetSelection(1,"book","book","day","A1:C3",3,null,0);
         Expect(!anchor.Matches(new BudgetSelection(1,"book","book","day","A1:C3",3,null,1)));
         Expect(!anchor.Matches(new BudgetSelection(1,"book","book","day","A1:C3",3,"chart",0)));

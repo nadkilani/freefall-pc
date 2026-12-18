@@ -19,9 +19,12 @@ static class ChartCommand {
         {"stop",Intent.Discard}
     };
     public static string[] Words {get{return commands.Keys.ToArray();}}
-    public static Intent Parse(string text){
-        string normalized=String.Join(" ",text.Split(
+    public static string Normalize(string text){
+        return String.Join(" ",text.Split(
             new[]{' ','.',',','?','!','\t','\n','\r'},StringSplitOptions.RemoveEmptyEntries));
+    }
+    public static Intent Parse(string text){
+        string normalized=Normalize(text);
         Intent intent;
         return commands.TryGetValue(normalized,out intent)?intent:Intent.Unknown;
     }
