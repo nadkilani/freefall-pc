@@ -6,7 +6,7 @@ from freefall_pc import hooks
 
 
 def validate(value, req):
-    if value is not True or req.get("mode") not in ("background", "drive"):
+    if value is not True or req.get("mode") != "drive":
         raise ValueError("Unexpected toolbar setting.")
 
 

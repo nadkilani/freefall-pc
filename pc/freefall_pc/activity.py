@@ -135,7 +135,8 @@ class Activity:
                 self.stale = True
         if event.get("type") == "media.frame.meta":
             self.frames[data["seq"]] = data
-            if len(self.frames) > 16:
+            # Match clients/core's KEEP_FRAMES for delayed pointer steps.
+            if len(self.frames) > 64:
                 del self.frames[next(iter(self.frames))]
 
     async def send(self, msg):
@@ -168,12 +169,28 @@ class Activity:
         self.project(event)
 
     async def toolbar_ready(self, event):
-        if not self.ctx.request.get("avoid_toolbar") or event.get("type") != "computer.commands":
+        if (not self.ctx.request.get("avoid_toolbar") or self.ctx.request.get("mode") != "drive"
+                or event.get("type") != "computer.commands"):
             return True
         from .features.toolbar import clear
-        points = [at for cmd in (event.get("data") or {}).get("cmds", ())
-                  if isinstance(cmd, dict) and (at := self.screen_point(cmd)) is not None]
+        from freefall.commands import parse_line
+        points = []
+        for cmd in (event.get("data") or {}).get("cmds", ()):
+            if not isinstance(cmd, dict) or not isinstance(cmd.get("line"), str):
+                continue
+            verb = cmd["line"].partition(" ")[0]
+            if verb not in POINTER_VERBS:
+                continue
+            points.append(self.screen_point(cmd))
+            if verb == "drag":
+                parsed = parse_line(cmd["line"])
+                args = getattr(parsed, "args", {})
+                points.append(self.screen_point(dict(cmd, target={"x": args.get("x2"), "y": args.get("y2")})))
         if self.ctx.stopping:
+            return False
+        if None in points:
+            self.ctx.emit("error", "The pointer target lost its screen mapping. Try again with a fresh view.")
+            self.ctx.stop()
             return False
         if not points or await clear(self.ctx, points):
             return True

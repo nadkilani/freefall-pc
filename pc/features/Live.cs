@@ -159,7 +159,7 @@ partial class Desktop {
         },null);
 
         AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){
-            if(plan.Mode==2 || plan.Mode==3)request["avoid_toolbar"]=true;
+            if(plan.Mode==3)request["avoid_toolbar"]=true;
             if(plan.Live)LiveRules.AddLive(request,cfg.LiveProvider,"",cfg.LiveSpeak,LiveKeyNow,LiveRules.SilenceValue(cfg.LiveSilence),cfg.LiveSemantic);
         });
         // A mode that cannot use the scope says so before anything starts, without a dialog.

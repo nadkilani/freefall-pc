@@ -234,14 +234,17 @@ def test_toolbar_checks_all_targets_before_delivery(emitted, cleared):
         ctx = make_ctx(DESKTOP | {"mode": "drive", "avoid_toolbar": True})
         ws = Socket()
         activity = Activity(ws, ctx)
-        activity.frames = {1: {"width": 440, "height": 200, "region": [-500, 25, 440, 200]}}
+        for seq in range(1, 65):
+            activity.observe_client({"type": "media.frame.meta", "data": {
+                "seq": seq, "width": 440, "height": 200, "region": [-500, 25, 440, 200]}})
         commands = [{"cmd_id": str(x), "line": "click 1 2", "frame_seq": 1,
                      "target": {"x": x, "y": 10}} for x in (20, 100)]
+        commands[1]["line"] = "drag 100 10 220 50"
         msg = json.dumps({"type": "computer.commands", "data": {"cmds": commands}})
         send = asyncio.create_task(activity.send(msg))
         await asyncio.sleep(0)
         ticket = next(e for e in emitted if e["kind"] == "toolbar_check")
-        assert ticket["points"] == [(-480, 36), (-400, 36)]
+        assert ticket["points"] == [(-480, 36), (-400, 36), (-280, 76)]
         ready(ctx, {"id": "old", "clear": True})
         assert not ws.sent
         ready(ctx, {"id": ticket["id"], "clear": cleared})
