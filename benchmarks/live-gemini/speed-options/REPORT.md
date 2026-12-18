@@ -250,7 +250,7 @@ Two changes after this pass, from two of those failures: a wait of a set time be
 
 The setting: Balanced (`LiveRules.cs`, index 1, the default) is 400 ms; Quick stays 300 and Patient 1200. The saved setting is the index, so whoever had Balanced now gets 400. `live_silence_ms` in `config.py` is 400.
 
-### Below 400 ms: what was done, and what is still to measure
+### Below 400 ms: the fixes, and why lower is not faster
 
 The remaining double actions are fixed (commit `7be5ccf`):
 
@@ -283,24 +283,64 @@ The scorecard now records, per run:
 - 360 and 390: 0.6 and 0.9 s after "Type hello world in"
 - 1790 and 1795: 0.9 s after "Fill in the form." and after "Dana Lee,"
 
-The 200/300/400 ms pass itself is not done. The key's Gemini quota ran out after about 30 runs.
+#### The passes
 
-- First six sessions at a time were refused, then three, then every session within seconds.
-- After 25 idle minutes a single session went through.
-- A second try at two sessions at a time finished 2 runs in 22 minutes, each using about 6,000 tokens. So the limit is on sessions or requests, not on tokens.
+The key's quota for `gemini-live-1`, the app's default, ran out after about 30 runs of the first pass:
 
-The eight runs that finished (`runs/sweep234-partial.jsonl`, `runs/sweep2-partial.jsonl`) are too few to read:
+- first six sessions at a time were refused, then three, then every session;
+- after 25 idle minutes a single session went through;
+- two at a time finished 2 runs in 22 minutes, each run using about 6,000 tokens, so the limit is on sessions or requests, not tokens;
+- three hours later every session was still refused, while text models answered on the same key.
 
-- the 0.45 and 0.6 s pauses were right at 200 and 300 ms;
-- the 0.9 s pause was right once in 2 at 300 ms, and wrong at 200 ms (0 of 2) and at 400 ms (0 of 1).
+The eight runs that finished are in `runs/sweep234-partial.jsonl` and `runs/sweep2-partial.jsonl`. Every pass below ran on `gemini-4-live`, the other Live model the key reaches. All arms in a pass ran on the same model, interleaved run by run, with the voice played as in the app.
 
-A next fix is drafted, untested on Gemini, in `unfinished-words.patch` (`git apply` from the repository root). When what was heard so far stops on a word a request cannot end on, an act or a reply waits for 1.5 s of quiet instead of the usual floor. Examples are "the", "to", "and", a trailing comma, "Type this", and "the button that says". Endings that finish a command, like "in", "on" and "that" ("Log in", "Turn it on", "Undo that"), are left out. Gemini's transcript came before the act in 388 of 428 acts at 400 ms (0.3 s ahead at the median), so it is usually there to read.
+Every task, 200, 300 and 400 ms in turn (`runs/g4sweep.jsonl`, 6 runs a task, so 2 a setting):
 
-Still to run, once the quota allows:
+| Setting | Regular tasks right | Tool call arrives, median | First voice, median |
+|---|---:|---:|---:|
+| 200 ms | 65 of 68 | 0.82 s | 1.42 s |
+| 300 ms | 68 of 68 | 0.78 s | 1.38 s |
+| 400 ms | 65 of 68 | 0.79 s | 1.44 s |
 
-- every task plus the pause tasks at 200, 300 and 400 ms in turn, with the voice played and the new code;
-- the mid-request and per-arm summaries;
-- then the fixes those point to, and another pass.
+- Pause tasks (2845, 2860, 2890, 360, 390, 2460, 2490, 1790, 1795): 15, 17 and 15 of 18.
+- Two-request tasks (13, 15, 16, 20, 115): 14, 16 and 15 of 18.
+- No wrong run follows the setting:
+  - the 0.9 s pause before "No, wait" (2890) clicked PDF at 200 and at 400 ms, 2 of 2 each;
+  - "No, the other one" (15) got "clicking CSV" said and no call, the model's slip at every setting;
+  - the form with a 0.9 s pause after "Dana Lee," (1795) failed once at each setting;
+  - task 115 asked "which export button?" in all 4 runs at 200 and 300 ms, against 0 of 2 at 400. Two runs a setting cannot tell that from chance.
+- Live's voice started before the user had finished in 4 of 36 pause-task runs at every setting. All of them came after "Type this." or "Fill in the form." and a 0.9 s pause, which is longer than the 0.7 s wait even at 400 ms.
+
+Does the setting do anything? 100, 400 and 1200 ms on 21 single-request tasks and the 0.6 s pause (`runs/g4knob.jsonl`, 9 runs a task, 3 a setting):
+
+| Setting | Right | Tool call arrives, median (quarter marks) | First voice, median |
+|---|---:|---:|---:|
+| 100 ms | 61 of 63 | 0.85 s (0.76 to 0.95) | 1.43 s |
+| 400 ms | 63 of 63 | 0.80 s (0.71 to 0.93) | 1.44 s |
+| 1200 ms | 63 of 63 | 1.42 s (1.39 to 1.46) | 2.01 s |
+
+- Above 400 ms the setting adds its time.
+- Below 400 ms it gains nothing.
+- At 100 ms the 0.3 s breath in "Click Export as PDF. No, wait, click Export as CSV." (task 28) ended the turn, and PDF was clicked in 2 of 3 runs.
+- The 0.6 s pause was right in all 9 runs; the hold caught the early click at 100 and at 400 ms.
+
+Is it the service's end-of-speech wait? Our side can end the turn itself (`SCORECARD_MANUAL_END_MS`: Gemini's detection off, the end of the turn sent a set time after the clip's last word, which is sooner than any real detector could know). Run on the same 21 tasks, 3 runs each, side by side (`runs/g4man150.jsonl`, `runs/g4man300.jsonl`, `runs/g4auto400.jsonl`):
+
+| Turn ended by | Right | Tool call arrives, median | First voice, median |
+|---|---:|---:|---:|
+| our side, 150 ms after the last word | 62 of 63 | 0.83 s | 1.41 s |
+| our side, 300 ms after | 63 of 63 | 0.77 s | 1.37 s |
+| Gemini, 400 ms setting | 63 of 63 | 0.83 s | 1.46 s |
+
+At 400 ms or less, the time is the model's own: about 0.8 s from the end of speech to a tool call, however soon it learns the turn is over.
+
+#### What to do
+
+- **Keep 400 ms as the default.** Below it nothing is faster on Gemini, and the turn ends inside shorter breaths, as at 100 ms. With the hold, the floor and the voice wait, 200 and 300 ms were as accurate as 400 in these passes, but they buy nothing.
+- **Quick (300 ms) is no quicker** than Balanced on this evidence.
+- **The earlier passes agree.** On `gemini-live-1`, 400 against 700 ms moved the median first act by 0.07 s (0.91 against 0.98 s), far less than the 0.3 s difference in the setting. A pass of 200 against 400 ms on `gemini-live-1` would confirm the same floor there, once its quota is back.
+- **What would be faster is not the pause.** It is a model that answers sooner, or acting on simple commands without the model (section 3).
+- **`unfinished-words.patch` is still untested on Gemini.** When what was heard so far stops on a word a request cannot end on, it makes an act or a reply wait for 1.5 s of quiet instead of the usual floor. Examples are "the", "to", "and", a trailing comma, "Type this", and "the button that says". Endings that finish a command, like "in", "on" and "that" ("Log in", "Turn it on", "Undo that"), are left out. It is aimed at the 0.9 s pauses above, where a reply can start before the user goes on. Gemini's transcript came before the act in 388 of 428 acts at 400 ms (0.3 s ahead at the median), so it is usually there to read.
 
 ## 3. A simple click with no model
 
@@ -340,6 +380,7 @@ With the fix (`runs/fastpath-parakeet-padded.jsonl`): no transcript empty, media
 - `runs/ab-silence3.jsonl`, `runs/ab-silence3-pause.jsonl`: the 400/500/700 ms passes.
 - `runs/ab-fixed47.jsonl` and `-extra` (first pass on the changes), `runs/ab-final47.jsonl` and `-extra` (final pass), `runs/final-default400.jsonl` (the code as committed, default setting).
 - `runs/sweep234-partial.jsonl`, `runs/sweep2-partial.jsonl`: the runs of the 200/300/400 ms passes that finished before the quota ran out.
+- `runs/g4sweep.jsonl` (200/300/400 ms, every task), `runs/g4knob.jsonl` (100/400/1200 ms), `runs/g4man150.jsonl`, `runs/g4man300.jsonl` and `runs/g4auto400.jsonl` (turns ended by our side against the service): `gemini-4-live`, voice played.
 - `unfinished-words.patch`: the longer wait after unfinished words, with its tests, not yet applied.
 - `runs/fastpath-parakeet.jsonl` (before the fix), `runs/fastpath-parakeet-padded.jsonl` (after), `runs/fastpath-whisper.jsonl`: one line per task: clips, what was heard, transcription ms, and the click and verdict where the matcher fired.
 - `scorecard-variants.patch`: the `listonly`, `silence`, `silence3`, `silence47` and `arms` kinds for `SCORECARD_ALT` in `scorecard.py` (`arms:0:200,300,400` takes the settings in turn); tasks 2845, 2860, 2890, 28120, 2460, 2490, 360, 390, 1790 and 1795; `SCORECARD_SPEAK=1`; the measures while the user is still talking; and a wait and retry when the service answers with a quota error.
