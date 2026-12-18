@@ -526,6 +526,7 @@ partial class Desktop {
     // Stop: ends hands-free listening, discards a paused task, or stops the running one.
     void Stop(){
         abortPlaybook=true;
+        if(lessonWindow!=null)lessonWindow.Close();
         CloseWatch();
         if(chartCancel!=null){
             chartCancel.Cancel();

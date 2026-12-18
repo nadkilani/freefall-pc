@@ -98,7 +98,7 @@ partial class Desktop {
         Action<string,Action> button=(label,click)=>{
             var b=Ui.Secondary(label,label,click);b.Margin=Theme.After;bottom.Children.Add(b);
         };
-        bool execute=false,preview=false;
+        bool execute=false,preview=false,coach=false;
         var inputs=new Dictionary<string,TextBox>(StringComparer.OrdinalIgnoreCase);
         TaughtStep[] resolved=null;
         var targets=new Dictionary<string,string>();
@@ -180,6 +180,7 @@ partial class Desktop {
                 }
             }else{
                 button("Rehearse",()=>launch(true));button("Run steps",()=>launch(false));
+                button("Guide me",delegate{coach=true;launch(true);if(!execute)coach=false;});
                 button("Delete",delegate{
                     if(MessageBox.Show(page,"Delete this saved playbook?",all[i-1].Name,MessageBoxButton.YesNo,
                         MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
@@ -193,16 +194,18 @@ partial class Desktop {
         choices.SelectedIndex=lesson.Count!=0 || all.Count==0?0:1;
         page.ShowDialog();
         PlaybookCaption();
-        if(execute)RunPlaybook(resolved,targets,preview);
+        if(execute)RunLesson(resolved,targets,preview,coach);
     }
-    async void RunPlaybook(TaughtStep[] steps,Dictionary<string,string> targets,bool preview){
+    async void RunLesson(TaughtStep[] steps,Dictionary<string,string> targets,bool preview,bool coach){
+        if(coach)preview=true;
         if(closing || replaying || Busy || liveOn || live || paused || recording || reviewing || mcpTaskId!=0 ||
            cfg.Vendor!=7 || steps.Length==0 || steps.Length>StepLimit || Prompt.Text.Trim()!="")return;
         int original=mode;
         int count=0;
         replaying=true;abortPlaybook=false;PlaybookCaption();
         try{
-            foreach(var step in steps){
+            while(count<steps.Length){
+                var step=steps[count];
                 if(closing || abortPlaybook || paused || Busy || cfg.Vendor!=7)break;
                 string id=targets[BindingName(step)];
                 expectedIdentity=id;
@@ -216,6 +219,12 @@ partial class Desktop {
                 Prompt.Text="Click "+step.Label;
                 await Run();
                 if(!stepAccepted || abortPlaybook || paused || closing)break;
+                if(coach){
+                    expectedStep=null;
+                    int choice=LessonPrompt(step,count,steps.Length);
+                    if(choice<0 || abortPlaybook || paused || closing)break;
+                    if(choice==0)continue;
+                }
                 count++;
             }
         }catch(Exception){Add("Issue","Could not continue this playbook. Check the selected applications.");}
@@ -224,7 +233,7 @@ partial class Desktop {
             replaying=false;expectedStep=null;expectedIdentity=null;PlaybookCaption();
             if(!closing){
                 if(!paused){SetMode(original,false);Apps();}
-                Add(count==steps.Length?"Jump Master":"Issue",(preview?"Rehearsal found ":"Windows acknowledged ")+count+
+                Add(count==steps.Length?"Jump Master":"Issue",(coach?"You confirmed ":preview?"Rehearsal found ":"Windows acknowledged ")+count+
                     " of "+steps.Length+" steps."+(count<steps.Length?" Stopped before continuing. Check the latest step.":""));
             }
         }
