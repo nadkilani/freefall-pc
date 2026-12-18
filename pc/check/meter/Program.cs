@@ -111,6 +111,26 @@ static class Program {
         Expect(t.Check()==null && t.SecondsLeft==120,"two more minutes");
         Expect(UsageMeter.Clock(3725)=="1:02:05" && UsageMeter.Clock(59.9)=="0:59","clock");
 
+        // An optional USD spend limit: warning before, pause at, AllowMore raises by one limit.
+        var c=new UsageMeter(0,0,0.50m);
+        Expect(c.Limited && c.Budget()["usd"].Equals(0.5) && c.Budget()["requests"]==null && c.Budget()["seconds"]==null,"usd budget before spend");
+        c.Live("c-live",1000,200,5,0.30m);
+        Expect(c.Warning()==null && c.Check()==null,"no warning at $0.30 of $0.50");
+        c.Live("c-live",2000,400,10,0.42m);
+        Expect(c.Warning()=="Jump Master pauses after $0.08 USD more.",c.Warning()??"null");
+        Expect(c.Check()==null,"not paused with $0.08 left");
+        c.Live("c-live",3000,600,15,0.50m);
+        Expect(c.Check()=="cost" && c.Budget()["usd"].Equals(0.0),"paused at spend limit");
+        Expect(c.PauseText()=="Paused at your estimated spend limit of $0.50 USD.",c.PauseText()??"null");
+        Expect(c.AllowText()=="Allow $0.50 USD more",c.AllowText());
+        c.AllowMore();
+        Expect(c.Paused==null && c.UsdLeft==0.50m && c.Check()==null,"allow more gives another $0.50 from here");
+        c.Reset(0,0,0.50m);
+        Expect(c.EstimatedUsd==0m && c.Paused==null && !c.Shown,"reset clears spend and pause");
+        var fallback=new UsageMeter(0,0);
+        fallback.Paused="cost";
+        Expect(fallback.PauseText()=="Paused at your estimated spend limit.",fallback.PauseText()??"null");
+
         // Listening time and uncounted checks are said; time in use.
         var l=new UsageMeter(0,0);
         l.ListeningSeconds=192;l.ActiveSeconds=340;l.ChecksUncounted=true;
