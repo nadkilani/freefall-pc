@@ -174,9 +174,21 @@ class Activity:
             await self.ws.send(msg)
             return
         event = json.loads(msg)
+        # Hooks track sent IDs for future correction and confirmation.
+        # A Stop already in the pipe must not add a phantom history entry.
+        if event.get("type") == "computer.commands":
+            channel = self.ctx.control_channel
+            if self.ctx.stopping or (channel is not None and not await channel.before_commands(self.ctx)):
+                return
         out, changed = await run_hooks(hooks.registry().brain_messages, self.ctx, event)
         for item in out:
             if not await self.dispatch_ready(item):
+                # Stop can also arrive during hooks or toolbar work. Remove
+                # only this unsent batch from the pending acknowledgements.
+                sent = self.ctx.state.get("correction", {}).get("sent", {})
+                for cmd in (item.get("data") or {}).get("cmds", ()):
+                    if isinstance(cmd, dict) and isinstance(cmd.get("cmd_id"), str):
+                        sent.pop(cmd["cmd_id"], None)
                 return
             self.cursor(item)
             await self.ws.send(json.dumps(item) if changed else msg)
@@ -190,17 +202,24 @@ class Activity:
         await self.ws.send(msg)
         self.project(event)
 
+    async def commands_enabled(self):
+        channel = self.ctx.control_channel
+        if channel is None:
+            await asyncio.sleep(0)  # allow already queued callbacks without a pipe
+        elif not await channel.before_commands(self.ctx):
+            return False
+        return not self.ctx.stopping
+
     async def dispatch_ready(self, event):
         """Check both command routes after any asynchronous toolbar work."""
         if event.get("type") != "computer.commands":
             return True
         if self.ctx.stopping or not await self.toolbar_ready(event):
             return False
-        # Let already queued control callbacks (including Stop) run before
-        # a model reply can dispatch. No fixed delay or retry.
-        await asyncio.sleep(0)
+        if not await self.commands_enabled():
+            return False
         correction = self.ctx.state.get("correction", {})
-        if self.ctx.stopping or correction.get("frozen"):
+        if correction.get("frozen"):
             return False
         retired = correction.get("superseded_ids")
         return not retired or not any(
