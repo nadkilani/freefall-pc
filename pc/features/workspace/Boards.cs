@@ -12,7 +12,8 @@ sealed partial class Notebook {
         public string Topic;
         public bool Tasks,Risks,Notes;
         public static Board Build(string prompt){
-            var m=Regex.Match(prompt.Trim(),@"^(?:(?:build |make |create )?(?:a )?(?:dashboard|board) for )?(.+?)(?: with ((?:(?:tasks|risks|notes|and| |,)+))[.!?]?)?$",
+            const string sections=@"(?:tasks|risks|notes|and| |,)+";
+            var m=Regex.Match(prompt.Trim(),@"^(?:(?:build |make |create )?(?:a )?(?:dashboard|board) for )?(.+?)(?: with ("+sections+@")[.!?]?)?$",
                 RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
             string topic=m.Groups[1].Value.Trim(),parts=m.Groups[2].Value.ToLowerInvariant();
             if(topic=="" || topic.Length>100 || topic.Any(Char.IsControl))throw new ArgumentException();
