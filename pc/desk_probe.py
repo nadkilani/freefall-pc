@@ -139,7 +139,7 @@ def tree_memory(pid):
         procs = [root] + root.children(recursive=True)
     except psutil.Error:
         return {"processes": 0, "rss_mb": 0, "unique_mb": None}
-    rss, unique, have_unique = 0, 0, True
+    rss, unique, read_unique = 0, 0, 0
     count = 0
     for p in procs:
         try:
@@ -149,9 +149,10 @@ def tree_memory(pid):
             continue
         try:
             unique += p.memory_full_info().uss
+            read_unique += 1
         except (psutil.Error, AttributeError):
-            have_unique = False
-    return {"processes": count, "rss_mb": round(rss / 2**20), "unique_mb": round(unique / 2**20) if have_unique else None}
+            pass
+    return {"processes": count, "rss_mb": round(rss / 2**20), "unique_mb": round(unique / 2**20), "unique_read_of": read_unique}
 
 
 def still_running(pid):
@@ -183,7 +184,13 @@ class Desk:
         self.frames, self.last_frame, self.first_frame_at = 0, None, None
 
     async def start(self):
+        # `stage` names what was running when a start fails; `stages` times each one.
+        self.stage, self.stages = "launch", {}
         t0 = time.monotonic()
+
+        def reached(name):
+            self.stages[self.stage + "_ms"] = round((time.monotonic() - t0) * 1000)
+            self.stage = name
         args = [self.browser, "--user-data-dir=" + self.profile, "--remote-debugging-port=0",
                 "--no-first-run", "--no-default-browser-check", "--disable-sync",
                 "--window-size=1280,800"] + self.extra
@@ -209,15 +216,23 @@ class Desk:
         else:
             raise RuntimeError("the browser did not open its DevTools port in 60 s")
         self.report["port_ms"] = round((time.monotonic() - t0) * 1000)
-        self.ws = await websockets.connect("ws://127.0.0.1:%s%s" % (lines[0], lines[1]), max_size=None)
+        reached("connect")
+        self.ws = await websockets.connect("ws://127.0.0.1:%s%s" % (lines[0], lines[1]), max_size=None, open_timeout=120)
         self.cdp = Cdp(self.ws)
-        targets = (await self.cdp.send("Target.getTargets"))["targetInfos"]
+        reached("targets")
+        targets = (await self.cdp.send("Target.getTargets", timeout=120))["targetInfos"]
+        self.report["targets"] = [t["type"] + ":" + t["url"][:40] for t in targets]
         pages = [t for t in targets if t["type"] == "page"]
-        target = pages[0]["targetId"] if pages else (await self.cdp.send("Target.createTarget", {"url": "about:blank"}))["targetId"]
-        self.session = (await self.cdp.send("Target.attachToTarget", {"targetId": target, "flatten": True}))["sessionId"]
-        await self.page("Page.enable")
-        await self.goto(self.url)
+        target = pages[0]["targetId"] if pages else (await self.cdp.send("Target.createTarget", {"url": "about:blank"}, timeout=120))["targetId"]
+        reached("attach")
+        self.session = (await self.cdp.send("Target.attachToTarget", {"targetId": target, "flatten": True}, timeout=120))["sessionId"]
+        reached("page_enable")
+        await self.page("Page.enable", timeout=120)
+        reached("navigate")
+        await self.goto(self.url, timeout=120)
+        reached("ready")
         self.report["ready_ms"] = round((time.monotonic() - t0) * 1000)
+        self.report["stages"] = self.stages
         self.report["version"] = (await self.cdp.send("Browser.getVersion")).get("product")
 
     async def page(self, method, params=None, timeout=30):
@@ -230,7 +245,7 @@ class Desk:
             if not loaded.done():
                 loaded.set_result(True)
         self.cdp.on(self.session, "Page.loadEventFired", done)
-        result = await self.page("Page.navigate", {"url": url})
+        result = await self.page("Page.navigate", {"url": url}, timeout=timeout)
         if result.get("errorText"):
             raise RuntimeError(result["errorText"])
         await asyncio.wait_for(loaded, timeout)
@@ -322,8 +337,13 @@ async def run(opts):
     report["all_ready_ms"] = round((time.monotonic() - t0) * 1000)
     for d, outcome in zip(desks, started):
         if isinstance(outcome, Exception):
-            d.report["error"] = "start: %s" % outcome
-            fail("desk %d did not start: %s" % (d.index, outcome))
+            d.report["error"] = "start, at %s: %s" % (d.stage, str(outcome) or type(outcome).__name__)
+            d.report["stages"] = d.stages
+            fail("desk %d did not start, at %s: %s" % (d.index, d.stage, str(outcome) or type(outcome).__name__))
+            try:
+                d.proc.kill()
+            except Exception:
+                pass
     live = [d for d in desks if "error" not in d.report]
 
     # 3 (set): the same site at every desk, each with its own cookie and stored value.
@@ -403,6 +423,37 @@ async def run(opts):
             fail("desk %d left processes after closing: %s" % (d.index, left))
     report["desks"] = [d.report for d in desks]
 
+    # 4 again: the same profiles a second time, now that each exists on disk.
+    warm = [Desk(d.index, browser, work, url) for d in desks]
+    t0 = time.monotonic()
+    again = await asyncio.gather(*[d.start() for d in warm], return_exceptions=True)
+    report["warm"] = {"all_ready_ms": round((time.monotonic() - t0) * 1000),
+                      "ready_ms": [d.report.get("ready_ms") for d in warm],
+                      "errors": ["desk %d at %s: %s" % (d.index, d.stage, str(o) or type(o).__name__) for d, o in zip(warm, again) if isinstance(o, Exception)]}
+    for d, o in zip(warm, again):
+        if isinstance(o, Exception):
+            try:
+                d.proc.kill()
+            except Exception:
+                pass
+        else:
+            await d.close()
+    # One at a time, each on a new profile: what a single extra desk costs to start.
+    alone = []
+    for i in range(2):
+        d = Desk(50 + i, browser, work, url)
+        try:
+            await d.start()
+            alone.append(d.report.get("stages"))
+            await d.close()
+        except Exception as e:
+            alone.append("at %s: %s" % (d.stage, str(e) or type(e).__name__))
+            try:
+                d.proc.kill()
+            except Exception:
+                pass
+    report["alone_new_profile"] = alone
+
     if opts.headed:
         # 6: a desk with a real window, parked off screen, then minimised.
         headed = {"foreground_before": foreground()}
@@ -465,7 +516,8 @@ def main():
                    "unique_mb": [d.get("memory_idle", {}).get("unique_mb") for d in desks],
                    "real_mb": [d.get("memory_real_page", {}).get("unique_mb") for d in desks],
                    "all_mb": report.get("memory_all_desks_mb"), "all_real_mb": report.get("memory_all_desks_real_pages_mb"),
-                   "headed": report.get("headed"), "failures": report["failures"][:5]}
+                   "warm": report.get("warm"), "alone": report.get("alone_new_profile"),
+                   "stages": [d.get("stages") for d in report.get("desks", [])], "failures": report["failures"][:5]}
         print("::notice title=desk probe::" + json.dumps(summary))
     sys.exit(0 if report["ok"] else 1)
 
