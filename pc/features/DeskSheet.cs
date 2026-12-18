@@ -81,7 +81,7 @@ static class DeskSheet {
     }
     // Where a name starts in an answer, as "Name:" at the start of a word. -1 when it is not there.
     // asked: only where the form that was asked for puts a name, at the start or after a separator.
-    static int Find(string text,string name,List<int[]> taken,bool asked,out int after){
+    static int Find(string text,string name,string[] names,List<int[]> taken,bool asked,out int after){
         after=0;
         for(int from=0;from<text.Length;){
             int at=text.IndexOf(name,from,StringComparison.OrdinalIgnoreCase);
@@ -94,10 +94,25 @@ static class DeskSheet {
                 while(before>=0 && (text[before]==' ' || text[before]=='\t'))before--;
                 starts=before<0 || text[before]==';' || text[before]=='\n' || text[before]=='\r' || text[before]=='|';
             }
-            if(starts && end<text.Length && text[end]==':' && !taken.Any(t=>at>=t[0] && at<t[1])){after=end+1;return at;}
+            if(starts && end<text.Length && text[end]==':' && !taken.Any(t=>at<t[1] && end+1>t[0]) && !Within(text,at,name,names)){after=end+1;return at;}
             from=at+1;
         }
         return -1;
+    }
+    // Whether the name found here is the end of a longer name's heading: the "Price:" of "US | Price:".
+    static bool Within(string text,int at,string name,string[] names){
+        foreach(string longer in names){
+            if(longer.Length<=name.Length)continue;
+            for(int from=Math.Max(0,at-longer.Length);from<=at;){
+                int start=text.IndexOf(longer,from,StringComparison.OrdinalIgnoreCase);
+                if(start<0 || start>at)break;
+                int end=start+longer.Length;
+                while(end<text.Length && text[end]==' ')end++;
+                if(start+longer.Length>=at+name.Length && (start==0 || !Char.IsLetterOrDigit(text[start-1])) && end<text.Length && text[end]==':')return true;
+                from=start+1;
+            }
+        }
+        return false;
     }
     static string Tidy(string value){
         value=Regex.Replace(value??"",@"[ \t]*[\r\n]+[ \t]*","\n").Trim().TrimEnd(';','|',',').Trim();
@@ -112,19 +127,20 @@ static class DeskSheet {
         // Longer names first, so "Plan" is never found inside "Free plan:". A name is taken where the
         // form that was asked for puts it, at the start or after a separator. Only a name the answer
         // has nowhere like that is looked for anywhere else, so the words "free plan:" inside one
-        // value never stand for the Free plan that follows it.
+        // value never stand for the Free plan that follows it. A name is never taken out of a longer
+        // name's heading either, and no two names share any of the answer.
         var order=Enumerable.Range(0,names.Length).OrderByDescending(n=>names[n].Length).ToArray();
         foreach(bool asked in new[]{true,false})
             foreach(int i in order){
                 if(marks.Any(m=>m[2]==i))continue;
-                int after, at=Find(answer,names[i],marks,asked,out after);
+                int after, at=Find(answer,names[i],names,marks,asked,out after);
                 if(at>=0)marks.Add(new[]{at,after,i});
             }
         marks.Sort((a,b)=>a[0].CompareTo(b[0]));
         rest=Tidy(marks.Count==0?answer:answer.Substring(0,marks[0][0]));
         for(int k=0;k<marks.Count;k++){
             int end=k+1<marks.Count?marks[k+1][0]:answer.Length;
-            cells[marks[k][2]]=Tidy(answer.Substring(marks[k][1],end-marks[k][1]));
+            cells[marks[k][2]]=Tidy(answer.Substring(marks[k][1],Math.Max(0,end-marks[k][1])));
         }
         return cells;
     }
@@ -393,14 +409,17 @@ static class DeskFiles {
             }
             if(r.Notes!="")body.Append(Para(Short(r.Notes,table.Columns.Length==0?1100:320),table.Columns.Length==0?16:12,false,table.Columns.Length==0?Ink:Soft,body.Length==0?0:12));
             if(body.Length==0)body.Append(Para("Nothing was reported.",16,false,Soft));
+            // The facts end a clear gap above the source, which starts higher the longer its address is.
+            long sourceTop=SourceTop(r.Source);
             slides.Add(Slide(Box(2,"Title",Edge,480000,wide,640000,Para(Short(r.Item==""?"Result":r.Item,90),28,true,Ink))+
-                Box(3,"Facts",Edge,1300000,wide,4500000,body.ToString())+
-                Box(4,"Source",Edge,SourceTop(r.Source),wide,SlideHigh-SourceTop(r.Source)-Edge/4,SourceParas(r))));
+                Box(3,"Facts",Edge,FactsTop,wide,sourceTop-FactsTop-FactsGap,body.ToString())+
+                Box(4,"Source",Edge,sourceTop,wide,SlideHigh-sourceTop-Edge/4,SourceParas(r))));
         }
         return slides;
     }
     // Where an answer came from, whole: an address cut short opens another page, or none.
     // A long one is set smaller on lines of its own, and its box starts higher to hold them.
+    const long FactsTop=1300000, FactsGap=200000;
     const int SourceLine=150;   // characters of an address on one line of the box, at the small size
     static int SourceLines(string source){return source.Length<=SourceLine?1:(source.Length+SourceLine-1)/SourceLine;}
     static long SourceTop(string source){return 6000000-Math.Min(8,SourceLines(source??"")-1)*140000L;}

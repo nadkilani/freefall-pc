@@ -84,7 +84,13 @@ pub struct Browser {
     closed: bool,
     /// The desk's own script world in the page shown, made when first needed.
     /// A page that goes elsewhere takes it away, and the next read makes one.
-    world: Option<i64>,
+    /// Kept by the name the browser gives it across all its processes: a
+    /// context's number starts again in each process, so after a page moved
+    /// to another site the old number can be some other frame's.
+    world: Option<String>,
+    /// The desk's worlds the browser listed while one was being made:
+    /// number, name across processes, frame.
+    listed: Vec<(i64, String, String)>,
     /// What happened that the run's log should say: a prompt closed, a tab followed.
     pub notes: Vec<String>,
 }
@@ -112,6 +118,7 @@ impl Browser {
             session: String::new(),
             closed: false,
             world: None,
+            listed: Vec::new(),
             notes: Vec::new(),
         };
         b.browser_call("Target.setDiscoverTargets", json!({ "discover": true }))?;
@@ -223,6 +230,18 @@ impl Browser {
                     self.sessions.remove(id);
                 }
             }
+            Some("Runtime.executionContextCreated")
+                if p["context"]["name"] == WORLD_NAME && msg["sessionId"].as_str() == Some(self.session.as_str()) =>
+            {
+                let c = &p["context"];
+                if let (Some(id), Some(unique), Some(frame)) = (
+                    c["id"].as_i64(),
+                    c["uniqueId"].as_str(),
+                    c["auxData"]["frameId"].as_str(),
+                ) {
+                    self.listed.push((id, unique.to_string(), frame.to_string()));
+                }
+            }
             Some("Page.javascriptDialogOpening") => {
                 // An alert is closed and a leave-this-page prompt is let through; a
                 // question is answered no. Sent without waiting: the page is held
@@ -319,9 +338,9 @@ impl Browser {
 
     /// The desk's script world in the page shown: the page's elements, and
     /// none of what the page's scripts did to the browser's own functions.
-    fn world(&mut self) -> Result<i64, String> {
-        if let Some(id) = self.world {
-            return Ok(id);
+    fn world(&mut self) -> Result<String, String> {
+        if let Some(id) = &self.world {
+            return Ok(id.clone());
         }
         let tree = self.call("Page.getFrameTree", json!({}))?;
         let frame = tree["frameTree"]["frame"]["id"]
@@ -335,8 +354,20 @@ impl Browser {
         let id = made["executionContextId"]
             .as_i64()
             .ok_or("the desk's browser gave no script world")?;
-        self.world = Some(id);
-        Ok(id)
+        // The browser lists its contexts, each with its name across processes,
+        // when asked to report them; it is asked only for as long as that takes,
+        // so a page's console is never copied to the desk.
+        self.listed.clear();
+        let asked = self.call("Runtime.enable", json!({}));
+        self.call("Runtime.disable", json!({})).ok();
+        asked?;
+        let unique = std::mem::take(&mut self.listed)
+            .into_iter()
+            .find(|w| w.0 == id && w.2 == frame)
+            .map(|w| w.1)
+            .ok_or("Cannot find the desk's script world: the page went elsewhere")?;
+        self.world = Some(unique.clone());
+        Ok(unique)
     }
 
     /// Run a script over the page and return its value, waited for when it is
@@ -345,18 +376,19 @@ impl Browser {
     /// nothing of what a read finds.
     pub fn eval(&mut self, script: &str) -> Result<Value, String> {
         for again in [true, false] {
-            let world = self.world()?;
-            let answer = self.call(
-                "Runtime.evaluate",
-                json!({ "expression": script, "contextId": world, "returnByValue": true, "awaitPromise": true }),
-            );
+            let answer = self.world().and_then(|world| {
+                self.call(
+                    "Runtime.evaluate",
+                    json!({ "expression": script, "uniqueContextId": world, "returnByValue": true, "awaitPromise": true }),
+                )
+            });
             let r = match answer {
                 Ok(r) => r,
                 Err(e) => {
                     self.world = None;
                     // The page went elsewhere since the world was made and the
                     // script never started: once more, in the new page's world.
-                    if again && !self.closed && e.contains("Cannot find") {
+                    if again && !self.closed && (e.contains("Cannot find") || e.contains("uniqueContextId not found")) {
                         continue;
                     }
                     return Err(e);
@@ -1066,23 +1098,26 @@ impl DeskInput {
             b.settle();
             return Ok(());
         }
-        let shift_only = self.modifiers & !8 == 0;
-        let text = def
+        // What the key is called follows Shift, going down and coming up alike:
+        // a page that pairs the two by name sees `@` released, not `2`.
+        let typed = def
             .text
             .as_ref()
-            .filter(|_| down && shift_only)
             .map(|t| if self.modifiers & 8 != 0 { shifted(t) } else { t.clone() });
+        let key = match &typed {
+            Some(t) if def.vk != 13 => t.clone(),
+            _ => def.key.clone(),
+        };
+        // Only a key going down with nothing but Shift held types anything.
+        let text = typed.filter(|_| down && self.modifiers & !8 == 0);
         let kind = match (down, &text) {
             (true, Some(_)) => "keyDown",
             (true, None) => "rawKeyDown",
             (false, _) => "keyUp",
         };
-        let mut params = json!({ "type": kind, "key": def.key, "code": def.code, "windowsVirtualKeyCode": def.vk, "modifiers": self.modifiers });
+        let mut params = json!({ "type": kind, "key": key, "code": def.code, "windowsVirtualKeyCode": def.vk, "modifiers": self.modifiers });
         if let Some(t) = text {
             params["text"] = json!(t);
-            if def.vk != 13 {
-                params["key"] = json!(t);
-            }
         }
         b.call("Input.dispatchKeyEvent", params)?;
         let name = name.to_ascii_lowercase();
