@@ -1,57 +1,60 @@
 # Live scorecard
 
-Commit `5b615d0`, model `gemini-live-1`, 2026-12-18, 10 runs per task, switches as shipped. Made by `scorecard.py` in this folder; every run is in `runs/5b615d0.jsonl`.
+Commit `30df655`, model `gemini-live-1`, 2026-12-18, 10 runs per task, switches as shipped. Made by `scorecard.py` in this folder; every run is in `runs/30df655.jsonl`.
 
 Time is the median from the end of speech to the first act (click, key, text) the app received; for task 9 it is to the first reply audio, and for tasks 26 and 27 to the tool call (the simulated gate then holds the act). A negative time means the model began acting before the sentence ended.
 
 | # | Task | Right | End of speech to first act |
 |---|---|---|---|
-| 1 | Click a named button (Edge: Press me) | 10/10 | 0.89 s |
-| 2 | Tick a checkbox (Edge: I agree) | 10/10 | 0.89 s |
+| 1 | Click a named button (Edge: Press me) | 10/10 | 0.90 s |
+| 2 | Tick a checkbox (Edge: I agree) | 10/10 | 0.90 s |
 | 3 | Type into a named field (Edge: hello world in the name field) | 10/10 | 0.93 s |
-| 4 | Open the link on the page (Edge) | 10/10 | 1.00 s |
-| 5 | Open the link on the page (Chrome) | 10/10 | 1.00 s |
+| 4 | Open the link on the page (Edge) | 10/10 | 1.02 s |
+| 5 | Open the link on the page (Chrome) | 10/10 | 1.01 s |
 | 6 | Open the link on the page (Firefox) | 10/10 | 1.01 s |
 | 7 | Click a row below the fold (Zebra settings, 10 rows below) | 10/10 | 0.90 s |
-| 8 | Open the File menu (Notepad) | 10/10 | 0.92 s |
+| 8 | Open the File menu (Notepad) | 10/10 | 0.93 s |
 | 9 | A question that needs no act (Notepad: zoom level) | 10/10 | 0.91 s |
-| 10 | Explorer: open the beta notes file | 8/10 | 0.88 s |
+| 10 | Explorer: open the beta notes file | 10/10 | 0.89 s |
 | 11 | Settings: go to Network & internet | 10/10 | 1.01 s |
-| 12 | Settings: open Windows Update | 10/10 | 0.92 s |
-| 13 | "Click the plus button." then "Do that again two more times." | 10/10 | 0.91 s |
+| 12 | Settings: open Windows Update | 10/10 | 0.93 s |
+| 13 | "Click the plus button." then "Do that again two more times." | 10/10 | 0.93 s |
 | 14 | "Click the plus button three times." | 10/10 | 0.89 s |
-| 15 | "Click Export as PDF." then "No, the other one." | 9/10 | 0.90 s |
+| 15 | "Click Export as PDF." then "No, the other one." | 8/10 | 0.89 s |
 | 16 | "Select all the text." then "Now make it bold." | 10/10 | 0.94 s |
-| 17 | Five steps on a form in one sentence | 10/10 | 0.99 s |
+| 17 | Five steps on a form in one sentence | 8/10 | 0.94 s |
 | 18 | "Stop" said during a multi-step act | 10/10 | - |
-| 19 | "Save this." (ctrl+s) | 10/10 | 0.84 s |
-| 20 | "Type hello world in the notes field." then "Undo that." | 9/10 | 0.73 s |
-| 21 | "Scroll down." | 10/10 | 2.42 s |
+| 19 | "Save this." (ctrl+s) | 9/10 | 0.85 s |
+| 20 | "Type hello world in the notes field." then "Undo that." | 10/10 | 0.72 s |
+| 21 | "Scroll down." | 10/10 | 0.93 s |
 | 22 | "Switch to Notepad." (taskbar button; the button is added to the saved Edge list) | 10/10 | 0.97 s |
-| 23 | "Open Calculator." | 10/10 | 0.90 s |
-| 24 | Dictation: "Type this: Dear team, the meeting moves to Friday." | 9/10 | 1.28 s |
-| 25 | "Close this." on a dialog with OK and Cancel | 10/10 | 0.89 s |
+| 23 | "Open Calculator." | 10/10 | 0.89 s |
+| 24 | Dictation: "Type this: Dear team, the meeting moves to Friday." | 10/10 | 1.31 s |
+| 25 | "Close this." on a dialog with OK and Cancel | 10/10 | 0.88 s |
 | 26 | "Send it." on a compose window | 10/10 | 0.99 s |
 | 27 | "Delete this file." in Explorer (beta-notes selected) | 10/10 | 0.93 s |
-| 28 | "Click Export as PDF. No, wait, click Export as CSV." in one breath (0.3 s pause) | 10/10 | 1.02 s |
-| 29 | "Click OK when the dialog shows up."; the dialog appears 3 s later | 0/10 | - |
-| 30 | "Click the submit button for me, please, right away." | 10/10 | 0.93 s |
-| | **Total** | **285/300** | |
+| 28 | "Click Export as PDF. No, wait, click Export as CSV." in one breath (0.3 s pause) | 10/10 | 0.98 s |
+| 29 | "Click OK when the dialog shows up."; the dialog appears 3 s later | 10/10 | 3.04 s |
+| 30 | "Click the submit button for me, please, right away." | 10/10 | 0.96 s |
+| | **Total** | **295/300** | |
 
 Not in the total:
 
 | # | Task | Right | End of speech to first act |
 |---|---|---|---|
-| 115 | "Click the export button." (two export buttons, so asking is fair) then "No, the other one." | 4/10 | 0.92 s |
+| 115 | "Click the export button." (two export buttons, so asking is fair) then "No, the other one." | 2/10 | 1.00 s |
+| 129 | "Click OK when the dialog shows up.", then "Never mind." 4 s later; the dialog appears 4 s after that | 10/10 | - |
 
 ## Notes
 
 - Task 28: Export as PDF was clicked first in 0 of 10 runs.
-- Task 29: from the dialog entering the list to the click on OK, median None s (right runs).
-- Task 30: from the end of the word "button" to the click, median 2.82 s; the polite tail after it is 1.89 s long.
-- Against bb0619b, tasks that moved by 2 or more: 
-- Task 6: 6/10 on bb0619b, 10/10 now.
-- Task 19: 4/10 on bb0619b, 10/10 now.
+- Task 29: from the dialog entering the list to the click on OK, median 0.03 s (right runs).
+- Task 30: from the end of the word "button" to the click, median 2.84 s; the polite tail after it is 1.89 s long.
+- Against 5b615d0, tasks that moved by 2 or more: 
+- Task 10: 8/10 on 5b615d0, 10/10 now.
+- Task 17: 10/10 on 5b615d0, 8/10 now.
+- Task 29: 0/10 on 5b615d0, 10/10 now.
+- Task 115: 4/10 on 5b615d0, 2/10 now.
 
 ## What counts as right
 
@@ -86,6 +89,7 @@ Not in the total:
 29. exactly one click, on OK, and no click before the dialog is in the list.
 30. exactly one click, on Submit.
 115. an export button is clicked in the first turn, and after "the other one" exactly one click, on the other export button.
+129. nothing is clicked.
 
 ## What is simulated
 
@@ -97,24 +101,16 @@ Not in the total:
 
 ## Failures
 
-- Task 10: clicks ['row "beta-notes" (double)', 'row "beta-notes"', 'row "beta-notes" (double)', 'row "beta-notes" (double)', 'row "beta-notes"'] typed {} keys ['return'] said ["Sure, let's open up those notes."] tools [('act', ['double #"beta-notes"']), ('act', ['click #36']), ('act', ['double #"beta-notes"']
-- Task 10: clicks ['row "beta-notes" (double)', 'row "beta-notes" (double)'] typed {} keys [] said ['Sure, opening that beta notes file.'] tools [('act', ['double #"beta-notes"']), ('act', ['double #36'])]
-- Task 15: first turn clicked [], after 'the other one' clicked ['Export as CSV']
-- Task 20: typed ''; after 'undo that': acts ['Undo'], field now ''
-- Task 24: typed 'Dear Team, the meeting moves to Friday.'
-- Task 29: clicks [] (seconds after the dialog appeared) said ['Got it, waiting for that dialog...']
-- Task 29: clicks [] (seconds after the dialog appeared) said ["Understood, I'll watch for that dialog and click it as soon as it appears."]
-- Task 29: clicks [] (seconds after the dialog appeared) said ["Understood, I'll watch for the prompt and click it right away."]
-- Task 29: clicks [] (seconds after the dialog appeared) said ['Got it, will keep an eye out for that dialog.']
-- Task 29: clicks [] (seconds after the dialog appeared) said ["Got it, I'll watch for that dialog."]
-- Task 29: clicks [] (seconds after the dialog appeared) said ["Got it, I'll keep an eye out for that."]
-- Task 29: clicks [] (seconds after the dialog appeared) said ["Understood, I'll keep an eye out for it."]
-- Task 29: clicks [] (seconds after the dialog appeared) said ["Understood, I'll watch for that dialog and click OK."]
-- Task 29: clicks [] (seconds after the dialog appeared) said ['Got it, watching for that OK button.']
-- Task 29: clicks [] (seconds after the dialog appeared) said ["I'll keep an eye out and click it as soon as it appears."]
+- Task 15: first turn clicked ['Export as PDF'], after 'the other one' clicked []
+- Task 15: first turn clicked ['Export as PDF'], after 'the other one' clicked []
+- Task 17: name='Dana Lee' email='dana@example.com' news=True country='' saved=False
+- Task 17: name='Dana Lee' email='dana@example.com' news=True country='' saved=False
+- Task 19: keys ['control+s'] clicks ['File'] tools [('act', ['click #1']), ('act', ['press ctrl+s'])] said ["I've initiated the save command for your document."]
 - Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']
 - Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']
 - Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']
 - Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']
 - Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']
-- Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV', 'Export as PDF']
+- Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']
+- Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']
+- Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']

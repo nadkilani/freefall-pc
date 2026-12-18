@@ -1,6 +1,6 @@
 # Live scorecard
 
-Commit `5b615d0-waitfor`, model `gemini-live-1`, 2026-12-18, 5 runs per task, FREEFALL_LIVE_WAIT_FOR=1 and the other switches as shipped. Made by `scorecard.py` in this folder; every run is in `runs/5b615d0-waitfor.jsonl`.
+Commit `5b615d0-waitfor`, model `gemini-live-1`, 2026-12-18, 5 runs per task, switches as shipped. Made by `scorecard.py` in this folder; every run is in `runs/5b615d0-waitfor.jsonl`.
 
 Time is the median from the end of speech to the first act (click, key, text) the app received; for task 9 it is to the first reply audio, and for tasks 26 and 27 to the tool call (the simulated gate then holds the act). A negative time means the model began acting before the sentence ended.
 
