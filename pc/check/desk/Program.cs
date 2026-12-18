@@ -233,6 +233,8 @@ static class Program {
         // A short name that ends a longer one is not taken out of the longer one's heading.
         cells=DeskSheet.Cells("Currency: USD, US | Price: $10; Price: $12; Source: https://example.com",new[]{"Currency","US | Price","Price","Source"},out rest);
         Expect(cells.SequenceEqual(new[]{"USD","$10","$12","https://example.com"}),"a name that ends a longer name was read out of it: "+String.Join(" / ",cells));
+        cells=DeskSheet.Cells("Currency: US | Price: $12; US | Price: $10; Source: https://example.com",new[]{"Currency","Price","US | Price","Source"},out rest);
+        Expect(cells.SequenceEqual(new[]{"US","$12","$10","https://example.com"}),"a longer name with a place of its own took a shorter one's heading: "+String.Join(" / ",cells));
         cells=DeskSheet.Cells("Plan: Pro, Free plan: yes; plan: again",new[]{"Plan","Free plan"},out rest);
         Expect(cells.SequenceEqual(new[]{"Pro","yes; plan: again"}),"two names, one inside the other, with commas: "+String.Join(" / ",cells));
         var row=DeskSheet.RowFor("Acme","Price: 5; Source: https://a.example","","Finished",true,new[]{"Price","Founded"});

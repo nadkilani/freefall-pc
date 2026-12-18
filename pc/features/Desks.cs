@@ -45,6 +45,7 @@ partial class Desktop {
     // The model a desk's requests go to, taken whole at one moment: a key never meets an address saved later.
     class DeskModelUse {
         public int Vendor; public string Model="", Key="";
+        public string Checker="";   // who else receives the desk's task and pictures to check its steps; "" when nobody off this PC does
         public Dictionary<string,object> Fields=new Dictionary<string,object>();
     }
     class Desk {
@@ -55,7 +56,7 @@ partial class Desktop {
         // What its answer's own source page says of it (DeskProof), and whether that is still being read.
         public string Proof; public bool Proving; public long ProofMs;
         public bool Plan;   // this desk plans the others: its answer fills the boxes and is no row of the table
-        public DeskModelUse Use;   // set when the desk was run again: the model as Settings had it then
+        public DeskModelUse Use;   // the model as Settings had it when the desk's batch started, or when it was run again
         public readonly List<string> Done=new List<string>();
         public readonly Stopwatch Clock=new Stopwatch();
         public string ReviewId, ReviewText, QuestionId, QuestionText;
@@ -94,6 +95,7 @@ partial class Desktop {
     Dictionary<string,object> deskModelFields=new Dictionary<string,object>();
     static readonly string[] DeskModelNames={"base_url","key_for","decider","decider_key","model_speed"};
     int deskNumber, deskLimit=1, deskSeconds=600, deskVendor;
+    string deskChecker="";
 
     void Init_Desks(){
         deskFolder=Path.Combine(Folder,"desks");
@@ -266,7 +268,8 @@ partial class Desktop {
         if(!busy)deskTick.Stop();
         if(deskHome!=null){
             deskHome.Visibility=Show(busy);
-            deskHomeFacts.Text=Ui.Facts(DeskCountWords(active)+" working",waiting>0?waiting+" waiting":"",Names[deskVendor]+" receives their pages");
+            var who=desks.Where(d=>d.Active || d.State==DeskWaiting).Select(d=>Names[DeskUseOf(d).Vendor]).Distinct().ToArray();
+            deskHomeFacts.Text=Ui.Facts(DeskCountWords(active)+" working",waiting>0?waiting+" waiting":"",String.Join(" and ",who)+(who.Length>1?" receive":" receives")+" their pages");
         }
         if(busy)SetState("desks",DeskCountWords(active+waiting)+" working",StateAttention+1);else ClearState("desks");
         if(deskWindow==null)return;
@@ -499,7 +502,7 @@ partial class Desktop {
     }
     void DesksPlanBegin(string goal,int seconds){
         DesksReadyToRun(1,seconds);
-        var d=new Desk{Number=++deskNumber,Line="Plan",Task=DeskSheet.PlanTask(goal),Plan=true};
+        var d=new Desk{Number=++deskNumber,Line="Plan",Task=DeskSheet.PlanTask(goal),Plan=true,Use=DeskBatchUse()};
         desks.Add(d);
         if(deskRows!=null)deskRows.Children.Add(DeskRow(d));
         DesksPump();
@@ -523,7 +526,7 @@ partial class Desktop {
     void DesksReadyToRun(int atOnce,int seconds){
         deskEditing=false;
         var use=DeskUseNow();
-        deskVendor=use.Vendor;deskModel=use.Model;deskKey=use.Key;deskModelFields=use.Fields;
+        deskVendor=use.Vendor;deskModel=use.Model;deskKey=use.Key;deskModelFields=use.Fields;deskChecker=use.Checker;
         deskExe=DeskBrowser.Find();deskLimit=Math.Max(1,Math.Min(DeskRules.MostAtOnce,atOnce));deskSeconds=seconds;
     }
     void DesksBegin(string task,string[] lines,string[] columns,int atOnce,int seconds){
@@ -535,8 +538,9 @@ partial class Desktop {
                 if(deskRows!=null && old.Row!=null)deskRows.Children.Remove(old.Row);
             }
         deskCols=columns;deskTopic=task;
+        var use=DeskBatchUse();
         foreach(var line in lines.Length==0?new[]{""}:lines){
-            var d=new Desk{Number=++deskNumber,Line=line,Task=DeskSheet.TaskFor(task,line,columns)};
+            var d=new Desk{Number=++deskNumber,Line=line,Task=DeskSheet.TaskFor(task,line,columns),Use=use};
             desks.Add(d);
             if(deskRows!=null)deskRows.Children.Add(DeskRow(d));
         }
@@ -599,13 +603,22 @@ partial class Desktop {
     // ---- the desk's worker: one task, as App.cs runs the main one
     DeskModelUse DeskUseNow(){
         int v=cfg.Vendor;
-        return new DeskModelUse{Vendor=v,Model=RunModel(v),Key=RunKey(v),
+        return new DeskModelUse{Vendor=v,Model=RunModel(v),Key=RunKey(v),Checker=DeskCheckerName(),
             Fields=DeskFeatureFields(new RunPlan{Task="",Scope="Desk",App="",Identity="",Mode=2,Vendor=v})};
     }
-    // The model of this desk: the one its batch started with, or the one it was run again with.
-    DeskModelUse DeskUseOf(Desk d){
-        return d.Use??new DeskModelUse{Vendor=deskVendor,Model=deskModel,Key=deskKey,Fields=deskModelFields};
+    // Who else receives a desk's task and pictures to check its steps, as the start names them:
+    // "" when the check is offline or a model on this PC.
+    string DeskCheckerName(){
+        if(CheckerSpec(cfg)==null)return "";
+        int c=VendorIndex(CheckerVendor(cfg));
+        return c==VendorOllama || c==VendorLmStudio?"":cfg.Checker=="decisions"?"OpenAI Decisions":Names[c];
     }
+    // The model the desks of the last start share. Each desk keeps it as its own, so a later
+    // start with other settings changes nothing for a desk that is waiting or is run again.
+    DeskModelUse DeskBatchUse(){
+        return new DeskModelUse{Vendor=deskVendor,Model=deskModel,Key=deskKey,Fields=deskModelFields,Checker=deskChecker};
+    }
+    DeskModelUse DeskUseOf(Desk d){return d.Use??DeskBatchUse();}
     Dictionary<string,object> DeskRequest(Desk d,string context){
         var use=DeskUseOf(d);
         var fields=new Dictionary<string,object>{{"vendor",Vendors[use.Vendor]},{"model",use.Model},{"key",use.Key},
@@ -870,13 +883,18 @@ partial class Desktop {
         if(deskRows!=null && d.Row!=null)deskRows.Children.Remove(d.Row);
         DesksShow();
     }
-    // The start named who receives the desks' pages. Another model is another start.
-    string DeskAgainProblem(){
-        return cfg.Vendor==deskVendor?null:"These desks started with "+Names[deskVendor]+". Clear them and start again to use "+Names[cfg.Vendor]+".";
+    // A desk's start named who receives its pages. Run again keeps to that: another model, or a
+    // check of its steps by someone the start did not name, is another start.
+    string DeskAgainProblem(Desk d){
+        var was=DeskUseOf(d);
+        if(cfg.Vendor!=was.Vendor)return "This desk started with "+Names[was.Vendor]+". Start it as a new task to use "+Names[cfg.Vendor]+".";
+        string checker=DeskCheckerName();
+        if(checker!="" && checker!=was.Checker)return "This desk started without "+checker+" checking its steps. Start it as a new task to use that check.";
+        return null;
     }
     void DeskAgain(Desk d){
         if(d.State!=DeskStopped && d.State!=DeskFailed)return;
-        string problem=DeskReady()??DeskAgainProblem();
+        string problem=DeskReady()??DeskAgainProblem(d);
         DeskSay(problem);
         if(problem!=null)return;
         // Run again is checked against Settings as they are now, so it runs with them: an address or
@@ -1344,22 +1362,38 @@ partial class Desktop {
         DeskExpect((string)queued["key"]=="key-one" && (string)queued["base_url"]=="https://one.example/v1" && (string)queued["key_for"]=="https://one.example/v1",
             "a desk that waited sends the old key to a server address saved since: "+queued["key"]+" to "+(queued.ContainsKey("base_url")?queued["base_url"]:"no address"));
         // A desk run again takes what Settings hold then, and only that desk does.
-        DeskExpect(DeskAgainProblem()==null,"a desk cannot be run again with the model its batch started with");
-        var again=new Desk{Number=8,Task="Find it",Browser=probe.Browser,Use=DeskUseNow()};
+        var again=new Desk{Number=8,Task="Find it",Browser=probe.Browser,Use=DeskBatchUse()};
+        DeskExpect(DeskAgainProblem(again)==null,"a desk cannot be run again with the model it started with");
+        again.Use=DeskUseNow();
         var retried=DeskRequest(again,"");
         queued=DeskRequest(probe,"");
         DeskExpect((string)retried["key"]=="key-two" && (string)retried["base_url"]=="https://two.example/v1" && (string)retried["key_for"]=="https://two.example/v1",
             "a desk run again goes to the address its batch started with: "+(retried.ContainsKey("base_url")?retried["base_url"]:"no address"));
         DeskExpect((string)queued["key"]=="key-one" && (string)queued["base_url"]=="https://one.example/v1","running one desk again changed where the others send");
+        // Who receives a desk's pages is the desk's own, from its start: desks started later with
+        // another model change neither where a waiting desk sends nor whether an older one can run again.
+        string savedChecker=cfg.Checker, savedDeskChecker=deskChecker;
+        cfg.Checker="";
+        var older=new Desk{Number=9,Task="Find it",Browser=probe.Browser,Use=DeskUseNow()};
         cfg.Vendor=3;
-        DeskExpect((DeskAgainProblem()??"").Contains("Clear them and start again"),"a desk can be run again with a model its start never named");
+        DeskExpect((DeskAgainProblem(older)??"").Contains("Start it as a new task"),"a desk can be run again with a model its start never named");
+        DesksReadyToRun(1,600);
+        DeskExpect((string)DeskRequest(older,"")["key"]=="key-two" && (string)DeskRequest(older,"")["vendor"]==Vendors[VendorCustom],"desks started later changed where an older desk sends");
         cfg.Vendor=VendorCustom;
+        DeskExpect(DeskAgainProblem(older)==null,"desks started later with another model stop an older desk from running again with its own");
+        cfg.Checker="decisions";
+        DeskExpect((DeskAgainProblem(older)??"").Contains("OpenAI Decisions"),"a desk run again sends its pages to a checker its start never named");
+        older.Use=DeskUseNow();
+        DeskExpect(DeskAgainProblem(older)==null,"a desk started with a checker cannot be run again with it");
+        cfg.Checker="";
+        DeskExpect(DeskAgainProblem(older)==null,"a desk cannot be run again with fewer receivers than it started with");
+        cfg.Checker=savedChecker;
         DesksReadyToRun(1,600);
         var fresh=DeskRequest(probe,"");
         DeskExpect((string)fresh["key"]=="key-two" && (string)fresh["base_url"]=="https://two.example/v1","desks started after a change in Settings do not use it");
         cfg.Vendor=savedVendor;cfg.Addresses[VendorCustom]=savedAddress;cfg.Keys[VendorCustom]=savedKey;cfg.KeyAddresses[VendorCustom]=savedKeyAddress;
         deskVendor=savedVendor;deskExe=savedExe;deskLimit=savedLimit;deskSeconds=savedSeconds;deskEditing=savedEditing;
-        deskModelFields=new Dictionary<string,object>();
+        deskModelFields=new Dictionary<string,object>();deskChecker=savedDeskChecker;
 
         // The usage limit, shared by the desks: the request that uses the last of it goes through with
         // its answer, a desk still waiting never starts, and a request past the limit stops its desk.
