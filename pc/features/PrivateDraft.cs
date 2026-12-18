@@ -44,9 +44,16 @@ partial class Desktop {
         return null;
     }
     bool HoldPrivateReply(string text){
+        if(!liveOn && (Demo || cfg.Vendor==7))return false;
         if(!SensitiveText(text))return false;
-        workTyping=true;
-        Add("Issue","Possible key or password. This text was not sent. The current task may continue. Use Stop to end it.");
+        const string warning="Possible key or password. Nothing sent. The current task may continue. Use Stop to end it.";
+        if(Floating && draftWarning!=null){
+            workTyping=true;
+            draftWarning.Text=warning;
+            draftWarning.Visibility=Visibility.Visible;
+            ShowWorkBar();
+            Expand(true);
+        }else Add("Privacy",warning);
         return true;
     }
     void Init_PrivateDraft(){
@@ -82,6 +89,8 @@ partial class Desktop {
         bool saved=cfg.LocalTasksOnly;
         try{
             cfg.LocalTasksOnly=false;
+            if((Demo || cfg.Vendor==7) && HoldPrivateReply("password = sample"))
+                throw new Exception("Offline draft was blocked");
             string tooLong=new string('x',65537);
             if(MaskDraft(tooLong,true)!=null || !SensitiveText(tooLong))throw new Exception("Unchecked draft was accepted");
             foreach(var token in new[]{"sk-"+new string('x',24),"AQ."+new string('Y',28),"password = two words",
