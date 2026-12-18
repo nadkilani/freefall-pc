@@ -1269,6 +1269,7 @@ partial class Desktop {
                 DeskExpect(first.Frame!=null && DeskImage(first.Frame)!=null,"the desk left no picture");
                 DeskExpect(first.Browser==null && first.Link==null && first.Worker==null,"a finished desk kept its browser");
                 DeskExpect(usage.Requests>0,"the desk's model requests were not counted");
+                long finished=clock.ElapsedMilliseconds;
                 // Its source page is read by its own browser, with no model: what it reported is on the page it named.
                 DeskExpect(await DeskUntil(()=>!first.Proving,20000),"reading a finished desk's source did not end");
                 DeskExpect(first.Proof==DeskProof.FoundWords(1) && DeskTable()[1][4]==DeskFinished+". "+DeskProof.FoundWords(1),"an answer that is on its source page is not said to be: "+first.Proof+" / "+DeskTable()[1][4]);
