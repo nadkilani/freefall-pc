@@ -103,6 +103,8 @@ partial class Desktop {
         TaughtStep[] resolved=null;
         var targets=new Dictionary<string,string>();
         Action<bool> launch=dry=>{
+            if(cfg.Vendor!=7){tip.Text="Choose Local commands first.";return;}
+            if(coach && !cfg.Marks){tip.Text="Turn on pointer marks in Settings to see each step.";return;}
             if(selected==null || selected.Count==0 || !String.IsNullOrWhiteSpace(Prompt.Text)){
                 tip.Text="Choose steps and clear the task field before running.";return;
             }
