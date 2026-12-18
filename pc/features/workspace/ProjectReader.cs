@@ -83,11 +83,11 @@ partial class Desktop {
                 string file=paths[versions.SelectedIndex],words=query.Text.Trim();
                 work=new CancellationTokenSource();
                 var token=work.Token;
-                versions.IsEnabled=tools.IsEnabled=options.IsEnabled=false;
-                cancel.Visibility=Visibility.Visible;
+                UpdateActions();
                 string[] results={"Working","Working","Working"};
                 Action display=()=>Report(String.Join("\r\n\r\n",results.Select((s,i)=>ProjectReader.Name(i)+"\r\n"+s)),
-                    Path.GetFileNameWithoutExtension(file)+"   ·   "+results.Count(s=>s=="Working")+" running");
+                    Ui.Facts(VersionLabel(file),results.All(s=>s!="Working")?
+                        (token.IsCancellationRequested?"Stopped":"Checks finished"):results.Count(s=>s!="Working")+" of 3 finished"));
                 try{
                     display();
                     await Task.WhenAll(Enumerable.Range(0,3).Select(async i=>{
@@ -96,8 +96,7 @@ partial class Desktop {
                         display();
                     }));
                 }finally{
-                    versions.IsEnabled=tools.IsEnabled=options.IsEnabled=true;cancel.Visibility=Visibility.Collapsed;
-                    work.Dispose();work=null;
+                    work.Dispose();work=null;UpdateActions();
                 }
             }
         }

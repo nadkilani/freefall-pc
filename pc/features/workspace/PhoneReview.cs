@@ -25,21 +25,44 @@ sealed class PhonePage {
 <meta name='viewport' content='width=device-width, initial-scale=1'>
 <meta http-equiv='Content-Security-Policy' content=""default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"">
 <title>Review board</title>
-<style>body{font:17px/1.5 system-ui;color:#18342e;background:#f4f6f3;max-width:38rem;margin:auto;padding:1rem;overflow-wrap:anywhere}
-section{padding:1rem;background:white;border-radius:1rem;margin:1rem 0}p{white-space:pre-wrap}
-textarea,button,select{box-sizing:border-box;font:inherit;padding:.6rem;border-radius:.5rem;border:1px solid #87988f;width:100%;margin:.4rem 0}
-button{color:white;background:#156657;cursor:pointer}small{font-weight:600}</style>
-<main><small>Jump Master / Board review</small><h1>");
-        html.Append(WebUtility.HtmlEncode(topic)).Append("</h1><p>Offline copy. Mark items for follow-up and save your feedback. No changes are applied to the PC.</p>");
-        for(int i=0;i<rows.Length;i++)
-            html.Append("<section><p>").Append(WebUtility.HtmlEncode(rows[i])).Append("</p><label>Review <select><option>Skip</option><option>Looks good</option><option>Needs work</option></select></label><label>Comment<textarea maxlength='300'></textarea></label></section>");
-        html.Append("<button id='save'>Save feedback</button><p id='status' role='status'></p></main><script>const key='").Append(key).Append(@"';
-document.querySelector('#save').onclick=()=>{
+<style>
+:root{color-scheme:light dark;--ink:#142e2a;--sub:#49635b;--paper:#f8f8f3;--line:#cbd6cf;--field:white;--accent:#156657}
+@media(prefers-color-scheme:dark){:root{--ink:#f2f5ef;--sub:#bad0c8;--paper:#102522;--line:#49635b;--field:#193531;--accent:#85d2b6}}
+*{box-sizing:border-box}
+body{font:16px/1.5 system-ui;color:var(--ink);background:var(--paper);max-width:40rem;margin:auto;padding:1.2rem;overflow-wrap:anywhere}
+h1{font-size:2rem;line-height:1.1;margin:.5rem 0}p{margin:.5rem 0 1rem;white-space:pre-wrap}
+small,label{font-weight:600;color:var(--sub)}section{border-top:1px solid var(--line);padding:1.2rem 0}
+textarea,button,select{display:block;font:inherit;color:var(--ink);font-weight:400;background:var(--field);padding:.7rem;border-radius:.55rem;border:1px solid var(--line);width:100%;margin:.4rem 0 .8rem}
+textarea{resize:vertical}button{background:var(--accent);color:var(--paper);cursor:pointer;font-weight:600}
+footer{position:sticky;bottom:0;background:var(--paper);padding:.6rem 0 max(.4rem,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+footer p{margin:0;font-size:.9rem}button:disabled{opacity:.55;cursor:default}progress{width:100%;accent-color:var(--accent)}
+section:focus-within{border-color:var(--accent)}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+html{scroll-padding-bottom:10rem}
+</style>
+<main><small>Jump Master / Offline review</small><h1>");
+        html.Append(WebUtility.HtmlEncode(topic)).Append("</h1><p>Choose a response or leave a comment. Save your feedback before closing this page. Your PC stays unchanged.</p>");
+        for(int i=0;i<rows.Length;i++){
+            var t=tiles[i];
+            html.Append("<section><small>").Append(i+1).Append(" / ").Append(WebUtility.HtmlEncode(t.Heading))
+                .Append(" · ").Append(WebUtility.HtmlEncode(t.Note.Title)).Append("</small><p>")
+                .Append(WebUtility.HtmlEncode(Excerpt(t))).Append("</p><label>Response<select><option>Skip</option><option>Looks good</option><option>Needs work</option></select></label><label>Comment (optional)<textarea rows='2' maxlength='300'></textarea></label></section>");
+        }
+        html.Append("<footer><small id='count'></small><progress aria-label='Items with feedback'></progress><button id='save' disabled>Save feedback</button><p id='status' role='status'></p></footer></main><script>const key='").Append(key).Append(@"';
+const sections=Array.from(document.querySelectorAll('section')),save=document.querySelector('#save'),statusLine=document.querySelector('#status');
+const meter=document.querySelector('progress');meter.max=sections.length;
+function update(){
+ const n=sections.filter(s=>s.querySelector('select').selectedIndex>0||s.querySelector('textarea').value.trim()).length;
+ document.querySelector('#count').textContent=n+' of '+sections.length+' with feedback';
+ meter.value=n;save.disabled=n===0;statusLine.textContent='';
+}
+document.addEventListener('input',update);document.addEventListener('change',update);update();
+save.onclick=()=>{
+if(save.disabled)return;
 const out=['JM1',key];
 document.querySelectorAll('section').forEach(s=>out.push(s.querySelector('select').selectedIndex+' '+s.querySelector('textarea').value.replace(/[\r\n\t\u2028\u2029]/g,' ')));
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out.join('\n')],{type:'text/plain;charset=utf-8'}));
 a.download='feedback.txt';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
-document.querySelector('#status').textContent='Return feedback.txt to the PC. Open the same board to read it.';
+statusLine.textContent='Return feedback.txt to your PC. Open the same board and choose Phone review, then Read feedback.';
 };</script></html>");
         return new PhonePage{Html=html.ToString(),Key=key,Summary=summary};
     }
@@ -81,11 +104,13 @@ partial class Desktop {
             var packet=PhonePage.Build(board.Topic,rows);
             var page=Sheet("Phone review");page.Owner=parent;
             var root=new DockPanel{Margin=Theme.WindowPad};page.Content=root;
+            DockTop(root,Ui.Text("Review on a phone",Theme.SayLarge,Token.Ink));
+            DockTop(root,Ui.FactLine(board.Topic,rows.Length+(rows.Length==1?" item":" items")));
             DockTop(root,Ui.Note("Anyone with the page can read these excerpts. Transfer it privately and open it in a browser. Bring the feedback file back to this unchanged board. Feedback is unverified and only creates a draft."));
             var bar=new WrapPanel();DockTop(root,bar);
             var status=Ui.Note("");DockTop(root,status);
             root.Children.Add(ReadBox("Page contents",packet.Summary));
-            bar.Children.Add(Ui.Secondary("Save page","Save an unencrypted copy",delegate{
+            bar.Children.Add(Ui.Primary("Save page","Save an unencrypted copy",delegate{
                 var d=new SaveFileDialog{Filter="Web page|*.html",DefaultExt=".html",FileName="review.html"};
                 if(d.ShowDialog(page)!=true)return;
                 try{

@@ -58,26 +58,53 @@ partial class Desktop {
                 DockTop(pane,include);
                 DockTop(pane,Ui.Note(saved.Root));
                 var bar=new WrapPanel{Margin=Theme.Above};DockPanel.SetDock(bar,Dock.Bottom);pane.Children.Add(bar);
+                var find=Ui.TextField("Filter saved files",160);DockTop(pane,Ui.Field("Find a file",find));
+                var selection=Ui.FactLine("");DockTop(pane,selection);
                 var items=new StackPanel();var picks=new Dictionary<string,CheckBox>();
                 foreach(var row in saved.Files.OrderBy(x=>x.Key)){
-                    var box=Ui.Toggle(row.Key+"   ·   "+row.Value.Length+" bytes");box.Margin=Theme.Below;
+                    var box=Ui.Toggle(row.Key);box.Margin=Theme.NoteGap;
+                    var name=Ui.Text(row.Key,Theme.Body,Token.Ink);name.TextWrapping=TextWrapping.Wrap;
+                    box.Content=name;box.ToolTip=row.Key;
                     picks.Add(row.Key,box);items.Children.Add(box);
                 }
-                pane.Children.Add(new ScrollViewer{Content=items,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
-                Add(bar,"Select all",delegate{foreach(var p in picks.Values)p.IsChecked=true;});
-                Add(bar,"Clear",delegate{foreach(var p in picks.Values)p.IsChecked=false;});
-                Add(bar,"Recover copy",delegate{if(picks.Values.Any(b=>b.IsChecked==true))page.DialogResult=true;});
+                var scroll=ScrollArea(items);pane.Children.Add(scroll);
+                var all=Ui.Secondary("Select shown","Select all matching files",null);
+                var clear=Ui.Plain("Clear all","Clear all selections including hidden files",null);
+                var recover=Ui.Primary("Recover copy","Choose where to save the copy",null);
+                foreach(var b in new[]{all,clear,recover}){b.Margin=Theme.After;bar.Children.Add(b);}
+                Func<CheckBox,bool> shown=b=>b.Visibility==Visibility.Visible;
+                Action update=delegate{
+                    var selected=picks.Where(p=>p.Value.IsChecked==true).ToArray();
+                    int hidden=selected.Count(x=>!shown(x.Value));
+                    long size=selected.Sum(x=>(long)saved.Files[x.Key].Length);
+                    int matches=picks.Values.Count(shown);
+                    selection.Text=Ui.Facts(matches+(matches==1?" match":" matches"),selected.Length+" selected",
+                        hidden>0?hidden+" hidden by search":"",size.ToString("N0")+(size==1?" byte from history":" bytes from history"));
+                    clear.IsEnabled=recover.IsEnabled=selected.Length>0;
+                    all.IsEnabled=picks.Values.Any(b=>shown(b) && b.IsChecked!=true);
+                };
+                foreach(var b in picks.Values)b.Click+=delegate{update();};
+                find.TextChanged+=delegate{
+                    foreach(var pair in picks)pair.Value.Visibility=Desktop.Show(pair.Key.IndexOf(find.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0);
+                    scroll.ScrollToTop();update();
+                };
+                all.Click+=delegate{foreach(var b in picks.Values.Where(shown))b.IsChecked=true;update();};
+                clear.Click+=delegate{foreach(var b in picks.Values)b.IsChecked=false;update();};
+                string target=null;
+                recover.Click+=delegate{
+                    target=Choose("Choose where to save a new unencrypted copy.");
+                    if(target!=null)page.DialogResult=true;
+                };
+                update();page.Loaded+=delegate{find.Focus();};
                 if(page.ShowDialog()!=true)return;
                 var names=picks.Where(p=>p.Value.IsChecked==true).Select(p=>p.Key).ToArray();
                 bool combined=include.IsChecked==true;
-                var target=Choose("Choose where to save a new unencrypted copy.");
-                if(target==null)return;
                 Run(stop=>{
                     var disk=combined?ProjectVault.Remaining(saved.Root,stop,names):new ProjectVault.Version();
                     var copy=SelectedRecovery.Prepare(saved,disk,names);
                     var output=SelectedRecovery.Write(copy,target,stop);
                     return ()=>Report(output+"\r\n\r\nEarlier versions\r\n"+String.Join("\r\n",names),
-                        "Verified "+copy.Files.Count+" files. Originals unchanged.");
+                        "Verified "+copy.Files.Count+(copy.Files.Count==1?" file.":" files.")+" Originals unchanged.");
                 });
             }
         }

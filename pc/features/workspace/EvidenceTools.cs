@@ -25,7 +25,8 @@ partial class Desktop {
         sealed partial class ProjectDesk {
             readonly TextBox query=Ui.TextField("Search the selected snapshot",160);
             partial void SetupTools(){
-                options.Children.Add(Ui.Field("Find evidence across documents, slides and spreadsheets",query));
+                var row=new DockPanel();DockPanel.SetDock(history,Dock.Right);row.Children.Add(history);row.Children.Add(query);
+                options.Children.Add(Ui.Field("Search the selected version or all saved versions",row));
                 query.KeyDown+=(s,e)=>{if(e.Key==Key.Enter){e.Handled=true;Search();}};
                 Add(tools,"Find evidence",Search);
                 Add(tools,"Use as draft",ToDraft);

@@ -12,7 +12,7 @@ sealed partial class Notebook {
         public string Topic;
         public bool Tasks,Risks,Notes;
         public static Board Build(string prompt){
-            const string sections=@"(?:tasks|risks|notes|and| |,)+";
+            const string sections=@"(?:tasks|risks|notes)(?:\s*(?:,| and |, and )\s*(?:tasks|risks|notes))*";
             var m=Regex.Match(prompt.Trim(),@"^(?:(?:build |make |create )?(?:a )?(?:dashboard|board) for )?(.+?)(?: with ("+sections+@")[.!?]?)?$",
                 RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
             string topic=m.Groups[1].Value.Trim(),parts=m.Groups[2].Value.ToLowerInvariant();
@@ -35,11 +35,12 @@ sealed partial class Notebook {
     public sealed class Tile {
         public string Heading,Text,Stable;
         public Note Note;
+        public Agenda Task;
     }
     public IEnumerable<Tile> Tiles(Board b){
         var notes=Find(b.Topic).ToArray();
         if(b.Tasks)foreach(var a in Agenda.Ordered(notes).Where(a=>!a.Suggested))
-            yield return new Tile{Heading="Tasks",Text=a.When(DateTime.Today)+"   ·   "+a.Text,Stable=a.Text,Note=a.Note};
+            yield return new Tile{Heading="Tasks",Text=a.When(DateTime.Today)+"   ·   "+a.Caption(),Stable=a.Text,Note=a.Note,Task=a};
         if(b.Risks)foreach(var n in notes)
             foreach(var line in n.Body.Split('\n').Where(s=>Regex.IsMatch(s,@"\b(risks?|blocked|overdue|delay(?:ed)?|pending)\b",RegexOptions.IgnoreCase)))
                 yield return new Tile{Heading="Risks",Text=line.Trim(),Note=n};
@@ -56,7 +57,7 @@ partial class Desktop {
                 var note=store.Save(null,"launch","[ ] call\nrisk pending");
                 var board=Notebook.Board.Build("make a board for launch with tasks and risks.");
                 store.RememberBoard(board,false);
-                if(board.Notes || store.Tiles(board).Count()!=2 || Notebook.Board.Build("topic?").Topic!="topic?")throw new Exception("Board filters");
+                if(Notebook.Board.Build("launch with tasks, risks, and notes").Topic!="launch" || board.Notes || store.Tiles(board).Count()!=2 || Notebook.Board.Build("topic?").Topic!="topic?")throw new Exception("Board filters");
                 board.Notes=true;
                 store.Save(note,"launch","[x] call\nrisk pending");
             }
@@ -71,44 +72,76 @@ partial class Desktop {
     sealed partial class Workspace {
         void Boards(){
             var page=Sheet("Boards");var root=new DockPanel{Margin=Theme.WindowPad};page.Content=root;
-            DockTop(root,Ui.Text("Boards",Theme.SayLarge,Token.Ink));
-            var prompt=Ui.TextField("Topic or board description",160);
-            DockTop(root,Ui.Field("Try “make a board for launch with tasks and risks” or just enter a topic",prompt));
+            var header=new DockPanel();DockTop(root,header);
             var choices=Ui.Choice("Saved boards",null);
-            choices.Width=Theme.CardWidth/2;choices.Margin=Theme.After;
+            choices.Width=Theme.CardWidth;DockPanel.SetDock(choices,Dock.Right);header.Children.Add(choices);
+            header.Children.Add(Ui.Text("Boards",Theme.SayLarge,Token.Ink));
+            var prompt=Ui.TextField("Topic or board description",160);
+            var entry=new DockPanel();DockTop(root,Ui.Field("Topic or board description",entry));
+            var build=Ui.Primary("Build","Build board",null);build.Margin=Theme.Before;
+            DockPanel.SetDock(build,Dock.Right);entry.Children.Add(build);entry.Children.Add(prompt);
             var buttons=new WrapPanel();DockTop(root,buttons);
             var tasks=Ui.Toggle("Tasks");var risks=Ui.Toggle("Risks");var notes=Ui.Toggle("Notes");
-            var info=Ui.Note("Boards read saved notes. Risk labels come from keywords and need review.");
-            DockTop(root,info);
-            var list=new StackPanel();root.Children.Add(ScrollArea(list));
+            var toggles=new[]{tasks,risks,notes};
+            foreach(var t in toggles){t.Margin=Theme.After;buttons.Children.Add(t);}
+            var info=Ui.Note("");DockTop(root,info);
+            var list=new StackPanel();var scroll=ScrollArea(list);root.Children.Add(scroll);
             Notebook.Board board=null;
+            var save=Ui.Secondary("Save view","Save view on this PC",null);
+            var phone=Ui.Secondary("Phone review","Preview a copy for phone review",null);
+            var forget=Ui.Plain("Forget view","Remove the saved view",null);
+            foreach(var b in new[]{save,phone,forget}){b.Margin=Theme.After;buttons.Children.Add(b);}
+            Func<bool> saved=()=>board!=null && book.SavedBoards().Any(x=>String.Equals(x.Topic,board.Topic,StringComparison.OrdinalIgnoreCase));
             Action render=delegate{
-                list.Children.Clear();
-                if(board==null)return;
-                board.Tasks=tasks.IsChecked==true;board.Risks=risks.IsChecked==true;board.Notes=notes.IsChecked==true;
-                var cards=book.Tiles(board).ToLookup(t=>t.Heading);
-                info.Text=board.Topic+"   ·   "+cards.SelectMany(g=>g).Select(t=>t.Note.Id).Distinct().Count()+
-                    " source notes. Review possible risks before acting.";
-                foreach(var group in cards){
-                    var heading=Ui.Text(group.Key+"   "+group.Count(),Theme.SayLarge,Token.Ink);
-                    heading.Margin=Theme.Below;list.Children.Add(heading);
-                    foreach(var tile in group.Take(30)){
-                        var row=new DockPanel{Margin=Theme.Below};
-                        var open=Ui.Secondary("Open","Open "+tile.Note.Title,delegate{page.Close();OpenNote(tile.Note);});
-                        DockPanel.SetDock(open,Dock.Right);row.Children.Add(open);
-                        var detail=new StackPanel{Margin=Theme.After};
-                        detail.Children.Add(Ui.FactLine(tile.Note.Title));
-                        int len=tile.Text.Length>350 && Char.IsHighSurrogate(tile.Text[349])?349:350;
-                        detail.Children.Add(Ui.Text(tile.Text.Length>350?tile.Text.Substring(0,len)+"…":tile.Text,Theme.Body,Token.Ink));
-                        row.Children.Add(detail);
-                        list.Children.Add(row);
-                    }
-                    if(group.Count()>30)list.Children.Add(Ui.Note("Showing the first 30. Try a narrower topic."));
+                list.Children.Clear();scroll.ScrollToTop();
+                bool ready=board!=null && prompt.Text==board.Topic;
+                foreach(var t in toggles)t.IsEnabled=ready;
+                build.IsEnabled=!String.IsNullOrWhiteSpace(prompt.Text);
+                save.IsEnabled=phone.IsEnabled=false;forget.IsEnabled=ready && saved();
+                if(!ready){
+                    info.Text=build.IsEnabled?"Press Enter to build this view.":"Enter a topic from your notes or choose a saved board.";
+                    list.Children.Add(Ui.Text("Try a board for a project",Theme.Say,Token.Ink));
+                    list.Children.Add(Ui.Note("For example, type “make a board for launch with tasks and risks”. Boards read notes you’ve saved on this PC."));
+                    return;
                 }
-                if(!cards.Any())list.Children.Add(Ui.Note("No matching items. Check the topic and selected sections."));
+                board.Tasks=tasks.IsChecked==true;board.Risks=risks.IsChecked==true;board.Notes=notes.IsChecked==true;
+                if(!board.Tasks && !board.Risks && !board.Notes){info.Text="Choose at least one section.";return;}
+                save.IsEnabled=true;
+                var items=book.Tiles(board).ToArray();
+                int sources=items.Select(t=>t.Note.Id).Distinct().Count();
+                phone.IsEnabled=items.Length>0 && items.Length<=24;
+                info.Text=Ui.Facts(sources+(sources==1?" source note":" source notes"),
+                    items.Length>24?"Choose fewer sections for phone review (up to 24 items).":"",
+                    board.Risks?"Check possible risks against the original notes.":"");
+                foreach(var group in items.GroupBy(t=>t.Heading)){
+                    var heading=Ui.Text(group.Key+"   "+group.Count(),Theme.SayLarge,Token.Ink);
+                    heading.Margin=Theme.NoteGap;list.Children.Add(heading);
+                    int offset=0;
+                    var more=Ui.Plain("Show more","Show more "+group.Key.ToLowerInvariant(),null);
+                    var rows=new StackPanel();list.Children.Add(rows);list.Children.Add(more);
+                    Action next=delegate{
+                        foreach(var tile in group.Skip(offset).Take(20)){
+                            var open=Ui.Secondary("Open","Open "+tile.Note.Title,delegate{
+                                if(tile.Task!=null)VisitTask(page,tile.Task,false);
+                                else{page.Close();OpenNote(tile.Note);}
+                            });
+                            var text=tile.Task==null?tile.Text:tile.Task.Caption();
+                            if(text.Length>350)text=text.Substring(0,Char.IsHighSurrogate(text[349])?349:350)+"…";
+                            ResultRow(rows,Ui.Facts(tile.Note.Title,tile.Task==null?"":tile.Task.When(DateTime.Today)),text,open);
+                            offset++;
+                        }
+                        more.Visibility=Desktop.Show(offset<group.Count());
+                    };
+                    more.Click+=delegate{next();};next();
+                }
+                if(items.Length==0)list.Children.Add(Ui.Note("No matches. Check the topic or include another section."));
             };
+            bool updating=false;
             Action<Notebook.Board> select=b=>{
-                board=b;tasks.IsChecked=b.Tasks;risks.IsChecked=b.Risks;notes.IsChecked=b.Notes;prompt.Text=b.Topic;render();
+                updating=true;board=b;tasks.IsChecked=b.Tasks;risks.IsChecked=b.Risks;notes.IsChecked=b.Notes;
+                prompt.Text=b.Topic;prompt.CaretIndex=prompt.Text.Length;
+                choices.SelectedIndex=book.SavedBoards().ToList().FindIndex(x=>x.Topic==b.Topic)+1;
+                updating=false;render();
             };
             Action refresh=delegate{
                 choices.Items.Clear();choices.Items.Add("Saved boards");
@@ -116,30 +149,32 @@ partial class Desktop {
                 choices.SelectedIndex=0;
             };
             choices.SelectionChanged+=delegate{
-                if(choices.SelectedIndex<=0)return;
+                if(updating || choices.SelectedIndex<=0)return;
                 var b=book.SavedBoards().ElementAt(choices.SelectedIndex-1);
                 select(new Notebook.Board{Topic=b.Topic,Tasks=b.Tasks,Risks=b.Risks,Notes=b.Notes});
             };
-            refresh();buttons.Children.Add(choices);
-            Action<string,Action> button=(name,fn)=>{var b=Ui.Secondary(name,name,fn);b.Margin=Theme.After;buttons.Children.Add(b);};
-            button("Build",delegate{
+            prompt.TextChanged+=delegate{if(!updating){choices.SelectedIndex=0;render();}};
+            Action create=delegate{
                 try{select(Notebook.Board.Build(prompt.Text));}
-                catch(Exception){info.Text="Enter a short topic.";}
-            });
-            foreach(var t in new[]{tasks,risks,notes}){t.Margin=Theme.After;t.Click+=delegate{render();};buttons.Children.Add(t);}
-            Action<bool> save=remove=>{
-                if(board==null || board.Topic!=prompt.Text){info.Text="Build the board first.";return;}
-                try{
-                    book.RememberBoard(board,remove);refresh();
-                    info.Text=remove?"Removed the saved view. Your notes stay unchanged.":"Saved this view on your PC.";
-                }catch(Exception){info.Text="Choose a section and keep up to 20 boards. Check storage.";}
+                catch(RegexMatchTimeoutException){info.Text="Try a shorter description.";}
+                catch(ArgumentException){info.Text="Enter a topic up to 100 characters and choose tasks, risks or notes.";}
             };
-            button("Save view",()=>save(false));button("Forget view",()=>save(true));
-            button("Phone review",delegate{
-                if(board==null || prompt.Text!=board.Topic){info.Text="Build the board first.";return;}
-                ReviewOnPhone(page,board,info);
-            });
-            if(choices.Items.Count>1)choices.SelectedIndex=1;
+            build.Click+=delegate{create();};
+            prompt.KeyDown+=(s,e)=>{if(e.Key==System.Windows.Input.Key.Enter){e.Handled=true;if(build.IsEnabled)create();}};
+            foreach(var t in toggles)t.Click+=delegate{render();};
+            Action<bool> remember=remove=>{
+                if(remove && MessageBox.Show(page,"Forget the saved view for “"+board.Topic+"”? Your notes stay on this PC.",
+                    "Forget view",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                try{
+                    book.RememberBoard(board,remove);refresh();select(board);
+                    info.Text=remove?"Removed the saved view. Your notes stay unchanged.":"Saved this view on your PC.";
+                }catch(ArgumentException){info.Text="You can keep 20 boards. Forget a saved view first.";}
+                catch(Exception){info.Text="Could not save the change. Check storage and try again.";}
+            };
+            save.Click+=delegate{remember(false);};forget.Click+=delegate{remember(true);};
+            phone.Click+=delegate{ReviewOnPhone(page,board,info);};
+            refresh();if(choices.Items.Count>1)choices.SelectedIndex=1;else render();
+            page.Loaded+=delegate{prompt.Focus();prompt.SelectAll();};
             page.ShowDialog();
         }
     }
