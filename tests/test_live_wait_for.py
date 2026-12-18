@@ -424,3 +424,14 @@ def test_a_tool_named_with_a_prefix_is_that_tool():
 
     asyncio.run(run())
     assert sent(act) == ["click 640 412"]
+
+
+def test_the_person_is_told_what_is_being_waited_for_once():
+    a, _, _ = agent([NAME], appear_after=4, appear=[OK])
+    asyncio.run(a.tool_act(['wait @"OK" 5', 'click @"OK"']))
+    says = [c for c in a.s.emit.await_args_list if c.args and c.args[0] == "say"]
+    assert len(says) == 1 and says[0].kwargs["text"] == 'Waiting for "OK" to appear. Say "never mind" to stop.'
+    # Already there: nothing to tell.
+    b, _, _ = agent([NAME, OK])
+    asyncio.run(b.tool_act(['wait @"OK" 5', 'click @"OK"']))
+    assert not [c for c in b.s.emit.await_args_list if c.args and c.args[0] == "say"]

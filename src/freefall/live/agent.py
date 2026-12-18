@@ -115,6 +115,7 @@ CHECK_LINE = (
 )
 
 TOOL_NAMES = frozenset({"act", "find", "check", "say", "task", "draw"})
+WAITING = 'Waiting for "{target}" to appear. Say "never mind" to stop.'
 ACT_WAITED = (
     "{target} is on screen now. The act had no line after the wait, so nothing was clicked: "
     "if the user asked for a click, send it now."
@@ -2024,6 +2025,7 @@ class LiveAgent:
         rn = role_and_name(w.desc) if entry is None and w.desc else None
         t0 = time.perf_counter()
         deadline = t0 + w.seconds
+        told = False
         store = r.elements
         while True:
             previous = store.latest if store is not None else None
@@ -2047,6 +2049,11 @@ class LiveAgent:
             remaining = deadline - time.perf_counter()
             if remaining <= 0:
                 break
+            if not told:
+                # The person sees that something is being waited for and how
+                # to end it; without this the wait is invisible.
+                told = True
+                await self.s.emit("say", text=WAITING.format(target=wanted[:60]))
             await r._wait_for_retry(wanted, previous, min(WAIT_FOR_POLL_S, remaining), seq)
         self.trace.append({"t": round(self.s.clock.now(), 3), "wait_timed_out": label, "s": w.seconds})
         verbs = set()
