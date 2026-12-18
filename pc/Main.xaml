@@ -67,7 +67,7 @@
    <Setter Property="Cursor" Value="Hand"/>
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="CheckBox">
     <DockPanel Background="Transparent">
-     <Border x:Name="box" Width="{DynamicResource CheckSize}" Height="{DynamicResource CheckSize}" VerticalAlignment="Center" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource InkSoft}" BorderThickness="{DynamicResource Hairline}" CornerRadius="{DynamicResource RadiusControl}">
+     <Border x:Name="box" Width="{DynamicResource CheckSize}" Height="{DynamicResource CheckSize}" VerticalAlignment="Center" Background="{DynamicResource Raised}" BorderBrush="{DynamicResource InkSoft}" BorderThickness="{DynamicResource Hairline}" CornerRadius="{DynamicResource RadiusCheck}">
       <TextBlock x:Name="tick" Text="&#xE73E;" FontFamily="{DynamicResource FontGlyphs}" FontSize="{DynamicResource SizeTick}" Foreground="{DynamicResource Ground}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden"/>
      </Border>
      <ContentPresenter Margin="{DynamicResource CheckGap}" VerticalAlignment="Center"/>

@@ -216,6 +216,8 @@ static class Theme {
     public const double S1=4, S2=8, S3=12, S4=16, S6=24, S8=32;
     // RadiusBar: the companion bar while it works. RadiusSurface also rounds the large buttons and the task field.
     public static readonly CornerRadius RadiusControl=new CornerRadius(6), RadiusSurface=new CornerRadius(10), RadiusBar=new CornerRadius(14);
+    // A tick box is 16 across, so the control radius would round it into a circle, which reads as a choice of one.
+    public static readonly CornerRadius RadiusCheck=new CornerRadius(4);
     public static readonly Thickness Hairline=new Thickness(1), NoBorder=new Thickness(0), Rule=new Thickness(0,0,0,1),
         FocusLine=new Thickness(2), FocusGap=new Thickness(-3);
     public static readonly TimeSpan Motion=TimeSpan.FromMilliseconds(120);
