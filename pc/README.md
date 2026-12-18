@@ -112,6 +112,10 @@ Jump Master listens only on this PC (127.0.0.1), with a new random key each time
 
 ## Hidden apps and password fields
 
+Press **Ctrl + Shift + H** in an idle task field for a local text preview. Jump Master masks likely credentials and email addresses. **Replace draft** only edits the field. Check the result before submitting it. Likely credentials also block model requests, typed Live messages, answers and corrections. A blocked correction does not stop an existing task.
+
+**Request privacy** in Settings can limit desktop tasks to Local commands and the offline demo. This limits desktop task dispatch only. It does not disable other network features such as Workspace services. Pattern matching can miss secrets. It cannot sanitize images, speech or arbitrary content inside another app.
+
 Before a screen image leaves the client, Jump Master paints every password field it can find solid black, with a small margin, at any display scale. It finds them through Windows UI Automation, so it only knows about fields an app marks as password fields; most Windows apps and browsers do, some do not. If the focused field might be a password field but cannot be checked, or a field moves while the image is taken, the image is not sent. After 2 seconds of holding images, the activity list says "The screen is paused" with the reason, and no step runs until images flow again.
 
 Jump Master cannot recognise a password, a code or an account number anywhere else. For apps that show those, use Settings, **Apps Jump Master never shares**: one program name per line. It starts with common password managers and authenticators, which you can edit. When you share the whole desktop or a display, the windows of those apps are blacked out in every image (the taskbar and desktop are never treated as one of them). None of them can be chosen as the one shared app; the app list marks them "never shared". The review before each task says what is hidden. The names stay on this PC and are never sent to the model.

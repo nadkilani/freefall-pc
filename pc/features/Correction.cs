@@ -63,6 +63,7 @@ partial class Desktop {
         if(liveOn)return LiveTyped(text);   // Live has no task to change: typed text is a request to Live
         text=(text??"").Trim();
         if(!Busy || cancelled || reviewing || text.Length==0 || !CorrectionOffered())return false;
+        if(HoldPrivateReply(text))return true;
         if(questionId!=null)return AnswerQuestion(text);
         string chosen=Scope.SelectedIndex>=0 && Scope.SelectedIndex<identities.Count?identities[Scope.SelectedIndex]:null;
         if(!TaskChange.SameTask(correctionPlan.Identity,correctionPlan.Mode,chosen,mode))return false;
