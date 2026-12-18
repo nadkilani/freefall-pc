@@ -50,7 +50,8 @@ partial class Desktop {
         "Cut travel by 10%",
         "Make this less formal",
         "Fit this on one page",
-        "Find a time for "+TimeQuestion.Title("new york")+" and "+TimeQuestion.Title("berlin")
+        "Find a time for "+TimeQuestion.Title("new york")+" and "+TimeQuestion.Title("berlin"),
+        "Explore numbers"
     };
     StackPanel QuestionPanel(Window page){
         var panel=new StackPanel{Margin=Theme.WindowPad};
@@ -83,7 +84,7 @@ partial class Desktop {
             if(picker.Busy || sessionLocked || voice.Running)return;
             string text=source.Text;
             var selected=picker.Selection;
-            string material=text.Length==0?"Samples\n"+SampleCounts().Rows()+"\n"+BudgetPlan.Sample:text;
+            string material=text.Length==0?"Samples\n"+SampleCounts().Rows()+"\n"+BudgetPlan.Sample:QuantityTool.Material(text);
             var request=Converse(page,field.Text,QuestionWords.Start,material,q=>QuestionWords.StartingPreview(q,text));
             if(request==null || selected!=picker.Selection || text!=source.Text)return;
             field.Text=request;ask();
@@ -133,7 +134,12 @@ partial class Desktop {
         var page=PreviewPage(owner,"Ask on this PC");
         if(selected!=null)BesideSource(page,selected.Handle.ToInt32());
         FrameworkElement answer;
-        if(PaperCopy.Accepts(request))answer=new PaperPreview(sample?PaperSample:source,origin,page,()=>CheckCopySource(page,check));
+        if(QuantityTool.Accepts(request)){
+            string passage=sample?QuantityTool.Sample:source;
+            var numbers=new QuantityTool(passage);
+            if(!numbers.Parse(request))throw new FormatException("Use two different numbers from the passage. Choose plain positive numbers separated by spaces, without units or commas attached.");
+            answer=new QuantityView(numbers,origin,passage,page,Converse);
+        }else if(PaperCopy.Accepts(request))answer=new PaperPreview(sample?PaperSample:source,origin,page,()=>CheckCopySource(page,check));
         else if(PlainWriting.Accepts(request)){
             var writing=new PlainWriting(sample?"Please do not hesitate to call at 15:30. In order to join, use the link.":source);
             answer=new WritingView(writing,origin+". Save a separate, unencrypted text file to keep the proposal.","Save a copy",async delegate(string text){
@@ -183,7 +189,8 @@ partial class Desktop {
             if(!ChartSource.Question(SampleQuestions[0]) ||
                data.Resolve(SampleQuestions[0],-1,out target,out percent,out intent)!=null ||
                data.Scenario(target,percent)!=1700 || !BudgetPlan.Accepts(SampleQuestions[1]) ||
-               !PlainWriting.Accepts(SampleQuestions[2]) || !PaperCopy.Accepts(SampleQuestions[3]) || !TimeQuestion.Accepts(SampleQuestions[4]))
+               !PlainWriting.Accepts(SampleQuestions[2]) || !PaperCopy.Accepts(SampleQuestions[3]) || !TimeQuestion.Accepts(SampleQuestions[4]) ||
+               !new QuantityTool(QuantityTool.Sample).Parse(SampleQuestions[5]))
                 throw new Exception("Missing question example");
         }finally{page.Close();}
         return Task.FromResult(0);

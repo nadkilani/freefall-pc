@@ -17,6 +17,7 @@
     <Compile Include="../../features/workspace/CountTable.cs" />
     <Compile Include="../../features/workspace/PaperCopy.cs" />
     <Compile Include="../../features/workspace/QuestionWords.cs" />
+    <Compile Include="../../features/workspace/QuantityTool.cs" />
     <Compile Include="../../features/workspace/PlainWriting.cs" />
     <Compile Include="../../features/workspace/TimeQuestion.cs" />
     <Compile Include="../../features/workspace/ChartSource.cs" />
