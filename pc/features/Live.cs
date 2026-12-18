@@ -844,6 +844,7 @@ partial class Desktop {
                     barAside=true;liveConnected=true;cfg.LiveSpeak=false;ShowWorkBar();
                     expect(workLine.Text=="Opening the file menu","companion bar shows the reply unquoted when replies are muted");
                     Dispatch(new Dictionary<string,object>{{"kind","live_text"},{"role","user"},{"text","Thanks"},{"final",true}});
+                    ShowWorkBar();
                     expect(!liveShowReply && workLine.Text.Contains("Thanks"),"user speech switches companion bar back to quoted request");
                 }finally{barAside=savedAside0;liveConnected=savedConn0;cfg.LiveSpeak=savedSpeak0;ShowWorkBar();}
             }
