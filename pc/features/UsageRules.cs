@@ -30,21 +30,30 @@ class UsageMeter {
     public double ActiveSeconds, ListeningSeconds;
     public int RequestLimit, MinuteLimit, RequestAllowance;
     public double SecondAllowance;
-    public string Paused;   // null, "requests" or "time"
+    public decimal UsdLimit, UsdAllowance;
+    public string Paused;   // null, "requests", "time" or "cost"
     readonly HashSet<string> started=new HashSet<string>(StringComparer.Ordinal), ended=new HashSet<string>(StringComparer.Ordinal);
 
-    public UsageMeter(int requestLimit,int minuteLimit){Reset(requestLimit,minuteLimit);}
+    public UsageMeter(int requestLimit,int minuteLimit,decimal usdLimit=0m){Reset(requestLimit,minuteLimit,usdLimit);}
 
     // A new session: nothing counted, the configured limit, not paused.
-    public void Reset(int requestLimit,int minuteLimit){
+    public void Reset(int requestLimit,int minuteLimit,decimal usdLimit=0m){
         Requests=Reported=Unreported=Images=0;InputTokens=OutputTokens=0;ChecksUncounted=false;
         ActiveSeconds=ListeningSeconds=0;Paused=null;started.Clear();ended.Clear();live.Clear();
         liteReported=0;liteUsd=0;liveCost.Clear();
-        RequestLimit=Math.Max(0,requestLimit);MinuteLimit=Math.Max(0,minuteLimit);
-        RequestAllowance=RequestLimit;SecondAllowance=MinuteLimit*60.0;
+        RequestLimit=Math.Max(0,requestLimit);MinuteLimit=Math.Max(0,minuteLimit);UsdLimit=Math.Max(0m,usdLimit);
+        RequestAllowance=RequestLimit;SecondAllowance=MinuteLimit*60.0;UsdAllowance=UsdLimit;
+    }
+    // Apply new Settings limits to the active session without clearing accumulated usage.
+    public void UpdateLimits(int requestLimit,int minuteLimit,decimal usdLimit=0m){
+        int rl=Math.Max(0,requestLimit), ml=Math.Max(0,minuteLimit);
+        decimal ul=Math.Max(0m,usdLimit);
+        if(rl!=RequestLimit){RequestLimit=rl;RequestAllowance=rl;if(Paused=="requests" && (rl==0 || Requests<RequestAllowance))Paused=null;}
+        if(ml!=MinuteLimit){MinuteLimit=ml;SecondAllowance=ml*60.0;if(Paused=="time" && (ml==0 || ActiveSeconds<SecondAllowance))Paused=null;}
+        if(ul!=UsdLimit){UsdLimit=ul;UsdAllowance=ul;if(Paused=="cost" && (ul==0m || EstimatedUsd<UsdAllowance))Paused=null;}
     }
     public bool Shown {get{return Requests>0 || ActiveSeconds>=1 || ListeningSeconds>=1 || Paused!=null;}}
-    public bool Limited {get{return RequestLimit>0 || MinuteLimit>0;}}
+    public bool Limited {get{return RequestLimit>0 || MinuteLimit>0 || UsdLimit>0m;}}
     public int Running {get{return Math.Max(0,Requests-Reported-Unreported);}}
 
     // A request started. False when this id was seen before.
@@ -107,6 +116,17 @@ class UsageMeter {
     static string FormatUsd(decimal usd){
         return usd>0 && usd<0.0001m?"under $0.0001":"$"+usd.ToString("0.0000",CultureInfo.InvariantCulture);
     }
+    public static string FormatUsdLimit(decimal usd){
+        return "$"+usd.ToString("0.00##",CultureInfo.InvariantCulture);
+    }
+
+    public decimal EstimatedUsd {
+        get{
+            decimal total=liteUsd;
+            foreach(var v in liveCost.Values)total+=v;
+            return total;
+        }
+    }
 
     public string Estimate(){
         if(liteReported==0)return null;
@@ -124,11 +144,13 @@ class UsageMeter {
     // ---- the limit
     public int RequestsLeft {get{return RequestLimit==0?-1:Math.Max(0,RequestAllowance-Requests);}}
     public double SecondsLeft {get{return MinuteLimit==0?-1:Math.Max(0,SecondAllowance-ActiveSeconds);}}
+    public decimal UsdLeft {get{return UsdLimit==0m?-1m:Math.Max(0m,UsdAllowance-EstimatedUsd);}}
     // Pause when the limit is reached; returns the reason, or null.
     public string Check(){
         if(Paused!=null)return Paused;
         if(RequestLimit>0 && Requests>=RequestAllowance)Paused="requests";
         else if(MinuteLimit>0 && ActiveSeconds>=SecondAllowance)Paused="time";
+        else if(UsdLimit>0m && EstimatedUsd>=UsdAllowance)Paused="cost";
         return Paused;
     }
     // What is left for the next task, for the request field usage_budget; null without a limit.
@@ -137,12 +159,14 @@ class UsageMeter {
         var b=new Dictionary<string,object>();
         b["requests"]=RequestLimit>0?(object)RequestsLeft:null;
         b["seconds"]=MinuteLimit>0?(object)Math.Round(SecondsLeft,1):null;
+        b["usd"]=UsdLimit>0m?(object)Math.Round((double)UsdLeft,4):null;
         return b;
     }
     // One more limit, from the person's click. Only what is used up grows.
     public void AllowMore(){
         if(RequestLimit>0 && RequestsLeft==0)RequestAllowance=Requests+RequestLimit;
         if(MinuteLimit>0 && SecondsLeft<=0)SecondAllowance=ActiveSeconds+MinuteLimit*60.0;
+        if(UsdLimit>0m && UsdLeft<=0m)UsdAllowance=EstimatedUsd+UsdLimit;
         Paused=null;
     }
 
@@ -176,7 +200,7 @@ class UsageMeter {
         if(ActiveSeconds>=1)f.Add(Clock(ActiveSeconds)+" in use");
         return f.ToArray();
     }
-    // A warning before the limit, or null: within a fifth of it (at least 1 request or 1 minute).
+    // A warning before the limit, or null: within a fifth of it (at least 1 request, 1 minute, or $0.01).
     public string Warning(){
         if(Paused!=null)return null;
         var parts=new List<string>();
@@ -188,11 +212,16 @@ class UsageMeter {
             double left=SecondsLeft;
             if(left<=Math.Max(60,MinuteLimit*12))parts.Add("in "+Clock(left)+" of use");
         }
+        if(UsdLimit>0m){
+            decimal left=UsdLeft;
+            if(left<=Math.Max(0.01m,UsdLimit/5m))parts.Add("after "+FormatUsdLimit(left)+" USD more");
+        }
         return parts.Count==0?null:"Jump Master pauses "+String.Join(" or ",parts)+".";
     }
     public string PauseText(){
         if(Paused=="requests")return "Paused at your limit of "+Count(RequestAllowance,"model request","model requests")+".";
         if(Paused=="time")return "Paused at your limit of "+Count((long)Math.Round(SecondAllowance/60),"minute","minutes")+" in use.";
+        if(Paused=="cost")return UsdAllowance>0m?"Paused at your estimated spend limit of "+FormatUsdLimit(UsdAllowance)+" USD.":"Paused at your estimated spend limit.";
         return null;
     }
     // The button that allows more: says how much.
@@ -200,6 +229,7 @@ class UsageMeter {
         var parts=new List<string>();
         if(RequestLimit>0 && RequestsLeft==0)parts.Add(Count(RequestLimit,"more request","more requests"));
         if(MinuteLimit>0 && SecondsLeft<=0)parts.Add(Count(MinuteLimit,"more minute","more minutes"));
+        if(UsdLimit>0m && UsdLeft<=0m)parts.Add(FormatUsdLimit(UsdLimit)+" USD more");
         return parts.Count==0?"Allow more":"Allow "+String.Join(" and ",parts);
     }
 }
