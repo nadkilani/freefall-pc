@@ -17,3 +17,9 @@ The in-memory search reads saved content only. Excel values can be raw numbers o
 **Check Excel** scans visible worksheet rows in XLSX files in the selected snapshot. It reports stored Excel errors, broken references, repeated rows, interrupted formula patterns and simple vertical SUM ranges that omit the preceding numeric cell. Some flags may be intentional. Direct dependents are examples from simple same-sheet formulas.
 
 Use the filename, sheet and cell address to inspect the original. Jump Master does not write to Excel or recalculate formulas. Save a fresh snapshot after making corrections. Only the first 500 findings are collected and the report shows up to 80.
+
+## Build a briefing
+
+Select a snapshot, optionally enter a subject and choose **Build briefing**. Four local jobs collect source highlights, match English action and risk phrases, and review saved Excel files. The subject ranks highlights only. Action, risk and workbook checks cover the full snapshot. Each group offers up to six items. This is extractive and can miss important context.
+
+Review the source labels, edit the excerpts or uncheck them, and adjust the report title. **Export Word and PowerPoint** creates two editable files in a new folder. The Word report retains the full reviewed entries. Slides shorten long text and references. The copies are outside the encrypted archive and may sync if the output folder is shared. No Office installation or model key is required to export.
