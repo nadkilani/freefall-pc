@@ -32,9 +32,14 @@ sealed class ProjectEvidence {
     long budget=24000000,readLimit=72000000;
     int remaining=50000;
     int characters=24000000;
+    int reservedRows,reservedChars;
     ProjectEvidence(CancellationToken token){stop=token;}
     public static ProjectEvidence Read(ProjectVault.Version v,CancellationToken token){
         var result=new ProjectEvidence(token);
+        if(v.Files.Keys.Any(k=>!k.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase))){
+            result.reservedRows=12500;
+            result.reservedChars=6000000;
+        }
         foreach(var file in v.Files.OrderByDescending(f=>f.Key.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)).ThenBy(f=>f.Key)){
             token.ThrowIfCancellationRequested();
             int n=result.Lines.Count, count=result.Sheets.Count;
@@ -156,7 +161,7 @@ sealed class ProjectEvidence {
                         if(number<1 || number>1048576)throw new InvalidDataException();
                         bool hidden=row.GetAttribute("hidden")=="1" || row.GetAttribute("hidden")=="true";
                         var words=new StringBuilder();
-                        bool include=!hidden && remaining>0;
+                        bool include=!hidden && remaining>reservedRows;
                         foreach(var c in Nodes(row,"c")){
                             if(sheet.Cells.Count>=50000)throw new InvalidDataException();
                             string kind=c.GetAttribute("t"),address=c.GetAttribute("r");
@@ -186,7 +191,7 @@ sealed class ProjectEvidence {
                             sheet.Cells.Add(cell);
                             if(include){
                                 string display=raw==""?"[uncalculated]":raw;
-                                if(words.Length+address.Length+display.Length+4>characters)include=false;
+                                if(words.Length+address.Length+display.Length+4>characters-reservedChars)include=false;
                                 else words.Append(address).Append(' ').Append(display).Append("   ");
                             }
                         }
