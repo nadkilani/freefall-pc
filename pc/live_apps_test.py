@@ -930,6 +930,7 @@ def run_cases(cases, report, make_worker, total_deadline, app_timeout=APP_TIMEOU
                     worker = None
                     continue
             limit = app_timeout + CASE_EXTRA_S.get(name, 0.0)
+            leave_task_view(report, name)
             case = Case(name, report, worker, timeout=min(limit, total_deadline - time.monotonic()),
                         lists_dir=lists_dir)
             try:
@@ -1706,7 +1707,9 @@ def case_extra(case, temp):
     """Paint if it is there, else Task Manager: a list arrives and one click works."""
     system = Path(os.environ.get("SystemRoot", "C:\\Windows")) / "System32"
     if (system / "mspaint.exe").exists():
-        app, image, target = "Paint", "mspaint.exe", "{button/tab/menuitem:Pencil|View|Home|Brushes}"
+        # Never "View": with another window in front it named the taskbar's
+        # "Task View" button, and Task View then covered every app after it.
+        app, image, target = "Paint", "mspaint.exe", "{button/tab/menuitem:Pencil|Brushes|Eraser|Home}"
     else:
         app, image, target = "Task Manager", "Taskmgr.exe", "{tab/menuitem/button/row/radio:Performance|More details}"
     case.step("which", True, detail=app)
@@ -1854,6 +1857,26 @@ def lists_since(worker, index):
         named = [x[:40] for x in rows if " tab " in x or " row \"jm-file" in x]
         out.append(f"list: {len(rows)} lines; " + "; ".join(named[:3] + named[-2:]))
     return "\n".join(out) or "no list after the act"
+
+
+def leave_task_view(report, name):
+    """Esc when Task View (or the Start menu's search) is in front before an
+    app's steps: one stray click on the taskbar must not hide every app
+    after it. Reported when it was needed."""
+    if sys.platform != "win32":
+        return
+    try:
+        title = win().foreground() or ""
+        if title.strip() not in ("Task View", "Task Switching", "Search"):
+            return
+        import ctypes
+
+        for flags in (0, 2):  # VK_ESCAPE down, then up
+            ctypes.windll.user32.keybd_event(0x1B, 0, flags, 0)
+        time.sleep(0.8)
+        report.add(name, "left_task_view", True, detail=f"{title!r} was in front; Esc sent; now {win().foreground()!r}")
+    except Exception as exc:  # noqa: BLE001 - a courtesy before the case, never its failure
+        report.add(name, "left_task_view", True, detail=f"{type(exc).__name__}: {exc}")
 
 
 def front_window():
