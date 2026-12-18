@@ -1964,6 +1964,9 @@ class LiveAgent:
                         ):
                             self._last_act = (last[0], last[1], last[2], self.s.clock.now())
                             return await self._repeated(batch)
+                        act_frame = self.s.ring.newest()
+                        if act_frame is not None:
+                            seq_before = act_frame.seq
                         out = await self.s.live_act([resolved])
                         status = out[-1] if out else "no result"
                         if not status.rstrip().endswith("(error: stale_target)") or attempt == STALE_RETRIES:
@@ -2009,18 +2012,16 @@ class LiveAgent:
                 and self.lists_ok
                 and self.resolver.screen.sent
             ):
-                # Closed-loop post-action perception: wait briefly for the app to
-                # settle (returns immediately on the first changed frame), then
-                # refresh the UIA list so the model sees newly opened menus/dialogs
-                # right inside the tool result (or learns that nothing changed).
-                frame_changed = False
-                if seq_before >= 0:
-                    wait_s = getattr(self, "POST_ACT_WAIT_S", 0.15)
-                    after = await self.s.ring.wait_for(
-                        lambda f, seq=seq_before: f.seq > seq and f.changed,
-                        wait_s,
-                    )
-                    frame_changed = after is not None
+                # Closed-loop post-action perception: wait up to POST_ACT_WAIT_S
+                # (300 ms, covering the 250 ms native capture cadence) for the
+                # first post-action frame. Only emit screen_changed=False when a
+                # post-action frame was actually observed with changed=False.
+                wait_s = getattr(self, "POST_ACT_WAIT_S", 0.30)
+                after = await self.s.ring.wait_for(
+                    lambda f, seq=seq_before: f.seq > seq,
+                    wait_s,
+                )
+                frame_changed = after is not None and bool(after.changed)
                 list_changed = False
                 if frame_changed:
                     try:
@@ -2034,7 +2035,7 @@ class LiveAgent:
                     post_changed = True
                 elif frame_changed:
                     post_changed = True
-                elif any(_CLICK_LINE.match(r_line) for r_line in ran):
+                elif after is not None and not after.changed and any(_CLICK_LINE.match(r_line) for r_line in ran):
                     post_changed = False
             self._lists_at_act = self._lists_sent()
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())

@@ -29,7 +29,7 @@ class _FakeBackend:
         return True
 
 
-def _make_agent(elements_seq: list[list[dict]], *, mode: str = "background", push_changed_frame: bool = False):
+def _make_agent(elements_seq: list[list[dict]], *, mode: str = "background", post_frame_changed: bool | None = None):
     ring = FrameRing(4)
     ring.push(Frame(jpeg=b"f1", width=800, height=600, t=0.0, seq=1, changed=True))
     clock = _Clock()
@@ -42,8 +42,8 @@ def _make_agent(elements_seq: list[list[dict]], *, mode: str = "background", pus
     async def live_act(lines):
         if idx["i"] + 1 < len(elements_seq):
             idx["i"] += 1
-        if push_changed_frame:
-            ring.push(Frame(jpeg=b"f2", width=800, height=600, t=0.05, seq=2, changed=True))
+        if post_frame_changed is not None:
+            ring.push(Frame(jpeg=b"f2", width=800, height=600, t=0.05, seq=2, changed=post_frame_changed))
         return [f"{lines[0]} (ok)"]
 
     @contextmanager
@@ -74,7 +74,7 @@ def test_tool_act_returns_screen_changes_when_click_opens_new_controls():
     ]
 
     async def run():
-        agent, _ = _make_agent([before, after], push_changed_frame=True)
+        agent, _ = _make_agent([before, after], post_frame_changed=True)
         assert await agent.refresh_list() is True
         res = await agent.tool_act(["click #1"])
         assert res["ok"] is True
@@ -86,17 +86,25 @@ def test_tool_act_returns_screen_changes_when_click_opens_new_controls():
     asyncio.run(run())
 
 
-def test_tool_act_flags_no_change_when_click_has_no_effect():
+def test_tool_act_flags_no_change_only_when_unchanged_frame_observed():
     same = [{"role": "button", "title": "File", "x": 10, "y": 10, "w": 60, "h": 24}]
 
     async def run():
-        agent, _ = _make_agent([same, same], push_changed_frame=False)
+        agent, _ = _make_agent([same, same], post_frame_changed=False)
         assert await agent.refresh_list() is True
         res = await agent.tool_act(["click #1"])
         assert res["ok"] is True
         assert res["note"] == ACT_DONE
         assert res.get("screen_changed") is False
         assert "screen_changes" not in res
+
+        # When no post-action frame arrives before timeout, do not falsely claim no change.
+        no_frame_agent, _ = _make_agent([same, same], post_frame_changed=None)
+        assert await no_frame_agent.refresh_list() is True
+        res2 = await no_frame_agent.tool_act(["click #1"])
+        assert res2["ok"] is True
+        assert "screen_changed" not in res2
+        assert "screen_changes" not in res2
 
     asyncio.run(run())
 
@@ -109,7 +117,7 @@ def test_tool_act_skips_post_refresh_in_dry_run():
     ]
 
     async def run():
-        agent, _ = _make_agent([before, after], mode="dry-run", push_changed_frame=False)
+        agent, _ = _make_agent([before, after], mode="dry-run", post_frame_changed=True)
         assert await agent.refresh_list() is True
         res = await agent.tool_act(["click #1"])
         assert res["ok"] is True
