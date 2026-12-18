@@ -1982,6 +1982,14 @@ def case_browser_out_of_view(case, temp, browser):
         click = case.act("click_button", ["click {button:Press me}"])
         if click["ok"]:
             case.seen("click_seen", lambda t: has(t, "button", "Pressed") or "Status: clicked" in t, click)
+        else:
+            # Firefox, two runs: the button was in the list and the click
+            # said it was no longer on screen. What was in front, and what
+            # did the newest list hold?
+            newest = case.worker.newest_list(case.start) or ""
+            case.step("click_failed_front", True, detail=win().describe_front(), limit=320)
+            case.step("click_failed_list", True, limit=400,
+                      detail=f"Press me listed={'Press me' in newest}; " + describe_list(newest, 6))
         text = case.worker.newest_list(case.start) or text
         far_click(case, text, lambda nm: bool(ROW.search(nm)),
                   # Firefox names a row with its bullet ("• List entry 40"); the page's
