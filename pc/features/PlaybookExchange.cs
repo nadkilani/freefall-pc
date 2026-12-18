@@ -53,12 +53,19 @@ partial class Desktop {
         var page=new Window{Title="Review playbook",Owner=parent,Width=Theme.PageWidth,Height=parent.ActualHeight,
             WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false};
         Ui.Paint(page,Window.BackgroundProperty,Token.Ground);Ui.Paint(page,Window.ForegroundProperty,Token.Ink);
+        page.SetResourceReference(Window.FontFamilyProperty,"FontSans");page.FontSize=Theme.SizeBody;
+        page.SourceInitialized+=delegate{Chrome(page);};
         var pane=new DockPanel{Margin=Theme.WindowPad};page.Content=pane;
+        var heading=Ui.Text(saving?"Export a playbook":"Review before importing",Theme.SayLarge,Token.Ink);
+        DockPanel.SetDock(heading,Dock.Top);pane.Children.Add(heading);
         var notice=Ui.Note(saving?"Anyone with the file can read these names. Check each label for private information.":
             "Check the source and every control. Running this later can change real apps. Import only saves the steps.");
-        DockPanel.SetDock(notice,Dock.Top);pane.Children.Add(notice);
+        notice.Margin=Theme.RowPad;DockPanel.SetDock(notice,Dock.Top);pane.Children.Add(notice);
         var confirm=Ui.Primary(saving?"Choose destination":"Import without running","Confirm review",delegate{page.DialogResult=true;});
-        DockPanel.SetDock(confirm,Dock.Bottom);pane.Children.Add(confirm);
+        var bar=new WrapPanel{Margin=Theme.Above};DockPanel.SetDock(bar,Dock.Bottom);pane.Children.Add(bar);
+        confirm.Margin=Theme.After;bar.Children.Add(confirm);
+        var cancel=Ui.Plain("Cancel","Cancel review",delegate{page.DialogResult=false;});cancel.IsCancel=true;
+        bar.Children.Add(cancel);page.Loaded+=delegate{cancel.Focus();};
         var detail=Ui.TextArea("Playbook details",20000);detail.Text=SharedSteps.Describe(book,bytes);
         detail.Height=Double.NaN;detail.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;detail.IsReadOnly=true;
         pane.Children.Add(detail);

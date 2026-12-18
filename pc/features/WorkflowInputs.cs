@@ -12,14 +12,17 @@ partial class Desktop {
         return new TaughtStep{App=s.App,Slot=s.Slot,Role=s.Role,Input=s.Input,
             Label=String.IsNullOrEmpty(s.Input)?s.Label:""};
     }
+    static bool ValidAnswer(string value){
+        return !String.IsNullOrWhiteSpace(value) && value.Length<=96 &&
+            !Regex.IsMatch(value,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[^\S ]|[.!?]\s*\z");
+    }
     static TaughtStep[] BindInputs(IEnumerable<TaughtStep> template,IDictionary<string,string> answers){
         return template.Select(step=>{
             var s=TemplateStep(step);
             if(!String.IsNullOrEmpty(s.Input)){
                 string value;
                 if(!ValidInput(s.Input) || !answers.TryGetValue(s.Input,out value) ||
-                    String.IsNullOrWhiteSpace(value) || value.Length>96 ||
-                    Regex.IsMatch(value,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[^\S ]|[.!?]\s*\z"))
+                    !ValidAnswer(value))
                     throw new ArgumentException("Enter one exact label without trailing punctuation for "+s.Input+".");
                 s.Label=value.Trim();
             }
