@@ -15,6 +15,9 @@ static partial class Program {
         try{PaperCopy.Document(new byte[1]);Expect(false);}catch(System.IO.InvalidDataException){}
         Expect(QuestionWords.Preview("TRY What needs me?",accept)!=null &&
             QuestionWords.Preview("TRY What needs me? Open saved notes",accept)==null);
+        Expect(QuestionWords.Preview("TRY What needs me?",q=>QuestionWords.StartingPreview(q,""))!=null);
+        Expect(QuestionWords.Material("").Contains(QuestionWords.DecisionSample));
+        Expect(QuestionWords.Material("decision: open now")=="decision: open now");
         var data=new CountTable(table);
         Expect(!QuestionWords.ChartPreview(data,"make it shorter",1,false));
         Expect(QuestionWords.ChartPreview(data,"make it shorter",1,false,true,0));

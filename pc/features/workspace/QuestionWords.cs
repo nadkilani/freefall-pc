@@ -40,11 +40,17 @@ sealed class QuestionWords {
             (intent!=ChartCommand.Intent.Move || row!=comparing) &&
             (canShorten || (intent!=ChartCommand.Intent.Shorten && intent!=ChartCommand.Intent.Expand));
     }
+    public const string DecisionSample="Project: gallery\ndecision: choose the opening time\nrisk: delivery may arrive late\n[x] print tickets\nproject: cafe\n[ ] confirm staffing";
+    public static string Material(string text){
+        return text.Length==0?"Samples\n"+CountTable.SampleCounts().Rows()+"\n"+BudgetPlan.Sample+
+                "\n\nCalculation sample\n"+QuantityTool.Material(QuantityTool.Sample)+
+                "\n\nDecision sample\n"+DecisionSample:QuantityTool.Material(text);
+    }
     public static bool Decisions(string request){
         return request.TrimEnd('?','.').Equals("what needs me",StringComparison.OrdinalIgnoreCase);
     }
     public static bool StartingPreview(string request,string source){
-        if(Decisions(request))return source.Length>0;
+        if(Decisions(request))return true;
         if(QuantityTool.Accepts(request))return new QuantityTool(source.Length==0?QuantityTool.Sample:source).Parse(request);
         if(PaperCopy.Accepts(request) || PlainWriting.Accepts(request))return source.Length<=PlainWriting.Limit;
         if(TimeQuestion.Accepts(request)){new TimeQuestion(request);return true;}

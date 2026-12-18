@@ -85,8 +85,7 @@ partial class Desktop {
             if(picker.Busy || sessionLocked || voice.Running)return;
             string text=source.Text;
             var selected=picker.Selection;
-            string material=text.Length==0?"Samples\n"+CountTable.SampleCounts().Rows()+"\n"+BudgetPlan.Sample+
-                "\n\nCalculation sample\n"+QuantityTool.Material(QuantityTool.Sample):QuantityTool.Material(text);
+            string material=QuestionWords.Material(text);
             var request=Converse(page,field.Text,QuestionWords.Start,material,q=>QuestionWords.StartingPreview(q,text));
             if(request==null || selected!=picker.Selection || text!=source.Text)return;
             field.Text=request;ask();
@@ -135,7 +134,7 @@ partial class Desktop {
             if(!sample)throw new FormatException("Clear the source first. This rehearsal uses fictional arrivals only.");
             answer=new ArrivalView();
         }else if(QuestionWords.Decisions(request)){
-            var note=new Notebook.Note{Title=origin,Body=sample?DecisionView.Sample:source};
+            var note=new Notebook.Note{Title=origin,Body=sample?QuestionWords.DecisionSample:source};
             answer=new DecisionView(new[]{note},origin);
         }else if(QuantityTool.Accepts(request)){
             string passage=sample?QuantityTool.Sample:source;
