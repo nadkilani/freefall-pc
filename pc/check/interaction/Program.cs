@@ -7,6 +7,11 @@ static partial class Program {
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
         CheckReport();
         CheckArrivals();
+        Expect(ChartCommand.Parse("Wait. Keep them, just explain the spike.")==ChartCommand.Intent.Explain);
+        Expect(ChartCommand.Parse("KEEP half")==ChartCommand.Intent.Half);
+        Expect(ChartCommand.Parse("stop")==ChartCommand.Intent.Discard);
+        foreach(string s in new[]{"add caption","send","keep half and save","show for one minute","do not stop",""})
+            Expect(ChartCommand.Parse(s)==ChartCommand.Intent.Unknown);
         var week=VisitWeek.Sample();
         Expect(week.Scenario(5,0)==1700 && week.Scenario(5,50)==2080 && week.Scenario(5,100)==2460);
         Expect(week.Caption(5).Contains("+840") && week.Caption(5).Contains("+760"));

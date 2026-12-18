@@ -1,0 +1,118 @@
+using System;
+using System.Linq;
+using System.Speech.Recognition;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Microsoft.Win32;
+
+sealed partial class VisitPreview {
+    readonly TextBlock speechStatus=Ui.Note("");
+    readonly TextBox phrase=Ui.TextField("Chart request",120);
+    readonly Button microphone=Ui.Secondary("Speak once","Listen for one local chart request",null);
+    readonly StackPanel requests=new StackPanel();
+    readonly DispatcherTimer timeout=new DispatcherTimer{Interval=TimeSpan.FromSeconds(8)};
+    SpeechRecognitionEngine listening;
+
+    public void AddRequests(Window page){
+        var line=new DockPanel();
+        var apply=Ui.Secondary("Try","Try the typed request on this chart",delegate{Interpret(phrase.Text);});
+        foreach(var b in new[]{microphone,apply}){
+            DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;line.Children.Add(b);
+        }
+        line.Children.Add(phrase);
+        requests.Children.Add(Ui.Field("Type or speak one request",line));
+        requests.Children.Add(Ui.Note("Try “keep half”, “remove school visits”, “keep them and explain” or “discard preview”. Speech uses Windows English recognition on this PC for up to 8 seconds."));
+        requests.Children.Add(speechStatus);
+        Children.Insert(Children.IndexOf(control),requests);
+        phrase.KeyDown+=(s,e)=>{
+            if(e.Key==Key.Enter){e.Handled=true;Interpret(phrase.Text);}
+        };
+        microphone.Click+=delegate{
+            if(listening!=null){EndListening();return;}
+            Listen(page);
+        };
+        timeout.Tick+=delegate{EndListening();};
+        phrase.TextChanged+=delegate{EndListening();};
+        day.DropDownOpened+=delegate{EndListening();};
+        share.ValueChanged+=delegate{EndListening();};
+        page.Deactivated+=delegate{EndListening();};
+        page.Closed+=delegate{EndListening();};
+        page.PreviewKeyDown+=(s,e)=>{
+            if(e.Key==Key.Escape && listening!=null){e.Handled=true;EndListening();}
+        };
+    }
+
+    void Interpret(string text,bool typed=true){
+        EndListening();
+        if(stage==Stage.Added)return;
+        var intent=ChartCommand.Parse(text);
+        switch(intent){
+            case ChartCommand.Intent.Remove:
+            case ChartCommand.Intent.Half:
+                if(week.School(Selected)==0){speechStatus.Text="This day has no school visits.";return;}
+                Change(Stage.Compare);
+                if(intent==ChartCommand.Intent.Half)share.Value=50;
+                break;
+            case ChartCommand.Intent.Explain:
+                Change(Stage.Draft);
+                break;
+            case ChartCommand.Intent.Discard:
+                CancelPreview();
+                break;
+            default:
+                speechStatus.Text="Choose a phrase from the examples.";
+                return;
+        }
+        if(typed)phrase.Clear();
+        speechStatus.Text="";
+    }
+    void Listen(Window page){
+        if(!page.IsActive || stage==Stage.Added)return;
+        try{
+            var info=SpeechRecognitionEngine.InstalledRecognizers().FirstOrDefault(r=>r.Culture.TwoLetterISOLanguageName=="en");
+            if(info==null){speechStatus.Text="Install Windows English speech recognition or type a request.";return;}
+            var engine=listening=new SpeechRecognitionEngine(info);
+            var grammar=new GrammarBuilder{Culture=info.Culture};
+            grammar.Append(new Choices(ChartCommand.Words));
+            engine.LoadGrammar(new Grammar(grammar));
+            engine.RecognizeCompleted+=(sender,e)=>Dispatcher.BeginInvoke(new Action(delegate{
+                // A new press gets a new engine. Neither a late callback nor a
+                // result for a different target may change this preview.
+                if(listening!=engine)return;
+                var result=e.Cancelled || e.Error!=null?null:e.Result;
+                string command=result!=null && result.Confidence>=0.70f?result.Text:null;
+                EndListening();
+                if(!page.IsActive)return;
+                if(command==null){speechStatus.Text="Could not recognize a request. Try again or type it.";return;}
+                Interpret(command,false);
+            }));
+            SystemEvents.SessionSwitch+=StopSpeechOnSwitch;
+            Ui.Role(microphone,Ui.RoleLive);microphone.Content="Stop";
+            AutomationProperties.SetName(microphone,"Stop listening");
+            speechStatus.Text="Listening on this PC. Press Esc to stop.";
+            timeout.Start();
+            engine.SetInputToDefaultAudioDevice();
+            engine.RecognizeAsync(RecognizeMode.Single);
+        }catch(Exception){
+            EndListening();
+            speechStatus.Text="Could not start speech. Check the microphone or type a request.";
+        }
+    }
+    void StopSpeechOnSwitch(object sender,SessionSwitchEventArgs e){
+        Dispatcher.BeginInvoke(new Action(EndListening),DispatcherPriority.Send);
+    }
+    void EndListening(){
+        var old=listening;
+        if(old==null)return;
+        listening=null;timeout.Stop();
+        SystemEvents.SessionSwitch-=StopSpeechOnSwitch;
+        try{old.RecognizeAsyncCancel();}catch(InvalidOperationException){}
+        finally{old.Dispose();}
+        Ui.Role(microphone,Ui.RoleSecondary);microphone.Content="Speak once";
+        AutomationProperties.SetName(microphone,"Listen for one local chart request");
+        speechStatus.Text="Microphone off.";
+    }
+}

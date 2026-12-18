@@ -15,6 +15,7 @@ partial class Desktop {
         }
         void ShowWeek(Window page,VisitWeek week,bool practice){
             var preview=new VisitPreview(week,practice);
+            preview.AddRequests(page);
             if(practice)preview.Children.Add(Ui.Secondary("Paste visits","Open a separate chart from pasted rows",()=>PasteVisits(page)));
             preview.AddPresentation(delegate{
                 var window=Sheet("Visit presentation");
@@ -25,7 +26,7 @@ partial class Desktop {
             page.KeyDown+=(s,e)=>{
                 if(e.Key!=Key.Escape)return;
                 e.Handled=true;
-                if(!preview.CancelPreview())page.Close();
+                if(!e.IsRepeat && !preview.CancelPreview())page.Close();
             };
             page.ShowDialog();
         }
@@ -33,6 +34,18 @@ partial class Desktop {
 
     Task Check_VisitPreview(){
         VisitPreview.Check();
+        // Synthetic data only. The Windows build uploads these renders.
+        var page=new Window{Width=Theme.PageWidth+Theme.CardWidth,Height=Theme.PageWidth+Theme.S8,
+            ShowInTaskbar=false,ShowActivated=false};
+        try{
+            var preview=new VisitPreview(VisitWeek.Sample());
+            preview.AddRequests(page);
+            page.Content=new ScrollViewer{Content=preview,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
+            page.Show();
+            preview.ExerciseRequests(delegate(string name){Snapshot(name,page);});
+            page.Content=new ArrivalView();
+            Snapshot("arrival-rehearsal",page);
+        }finally{page.Close();}
         return Task.FromResult(0);
     }
 }
@@ -100,6 +113,7 @@ sealed partial class VisitPreview : StackPanel {
     }
 
     void Change(Stage next){
+        EndListening();
         exportStatus.Text="";
         stage=next;
         if(stage==Stage.Compare)share.Value=0;
@@ -117,6 +131,7 @@ sealed partial class VisitPreview : StackPanel {
     void Refresh(){
         int i=Selected;
         day.IsEnabled=stage!=Stage.Added;
+        requests.Visibility=stage==Stage.Added || stage==Stage.Draft?Visibility.Collapsed:Visibility.Visible;
         compare.Visibility=stage==Stage.Source?Visibility.Visible:Visibility.Collapsed;
         compare.IsEnabled=week.School(i)>0;
         explain.Visibility=stage==Stage.Source || stage==Stage.Compare?Visibility.Visible:Visibility.Collapsed;
@@ -168,12 +183,22 @@ sealed partial class VisitPreview : StackPanel {
         }
     }
 
+    public void ExerciseRequests(Action<string> render){
+        Interpret("keep half");
+        render("visit-scenario");
+        Interpret("wait, keep them, just explain the spike");
+        if(stage!=Stage.Draft || listening!=null)throw new Exception("Correction changed microphone state");
+        render("visit-correction");
+        Interpret("save report");
+        if(stage!=Stage.Draft)throw new Exception("Unexpected chart command");
+    }
+
     public static void Check(){
         var view=new VisitPreview(VisitWeek.Sample());
-        view.Change(Stage.Compare);view.share.Value=50;
+        view.Interpret("keep half");
         if(!view.report.Text.Contains(2080.ToString("N0")))throw new Exception("Chart preview");
         if(!view.CancelPreview() || view.stage!=Stage.Source)throw new Exception("Cancel preview");
-        view.Change(Stage.Compare);view.Change(Stage.Draft);
+        view.Change(Stage.Compare);view.Interpret("keep them and explain");
         if(view.control.Visibility!=Visibility.Collapsed || view.caption.Text!=view.week.Caption(5))throw new Exception("Draft mismatch");
         view.day.SelectedIndex=3;
         if(view.stage!=Stage.Source || view.caption.Text!="")throw new Exception("Stale caption");

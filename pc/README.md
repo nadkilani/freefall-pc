@@ -445,3 +445,13 @@ walkway** moves the second arrival six minutes later in the model. Try another
 group size, change the entry rate or open a second entrance. The figures
 describe the instant the second bus unloads. This is an offline exercise
 with fictional assumptions. It cannot predict safe capacity or control doors.
+
+### Redirect a chart preview
+
+In **Visit chart**, type a phrase and press Enter, or choose **Speak once**
+for one English request with Windows speech recognition. Try “keep half”,
+“remove school visits”, “wait, keep them, just explain the spike” or
+“discard preview”. These are local commands with a fixed vocabulary. They
+change only the preview. Adding a caption, exporting and presenting still
+take a separate button press. **Stop** or Esc ends listening. Switching
+windows or changing the selected day also ends listening. No key is used.
