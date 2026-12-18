@@ -67,8 +67,8 @@ SAID = LiveEvent("transcript_out", text="Sure, on it...")
 END = LiveEvent("turn_complete")
 
 
-def test_it_is_off_by_default(monkeypatch):
-    assert resolve.LIVE_NUDGE is False
+def test_it_is_on_by_default_and_the_switch_turns_it_off(monkeypatch):
+    assert resolve.LIVE_NUDGE is True
     a = nudged_agent(monkeypatch, on=False)
     turn(a, SAID, END)
     assert a.backend.send_text.await_count == 0

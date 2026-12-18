@@ -518,11 +518,16 @@ if os.environ.get("FREEFALL_LIVE_WAIT_FOR", "").strip() == "0":
 # In 410 saved runs that was 13 of 44 misses; a rule of "no tool call, the
 # reply opens with a word of agreement, and it is not a question" fit 12 of
 # the 13 and none of the 26 turns where saying something and doing nothing
-# was right (answers, stops, questions back). Off until it is measured live.
-# FREEFALL_LIVE_NUDGE=1 turns it on (read once, here).
-LIVE_NUDGE = False
-if os.environ.get("FREEFALL_LIVE_NUDGE", "").strip() == "1":
-    LIVE_NUDGE = True
+# was right (answers, stops, questions back). Measured live on gemini-live-1:
+# the first version sent 100 of 102 notes after the act had run (the model
+# speaks its confirmation as a turn of its own). The second, which asks
+# whether a tool call came for this request, sent 6 notes in 100 runs, none
+# after an act, nothing done twice, and the model then acted in 3 of the 5
+# turns that needed it; the whole scorecard with it on at n=5 was 150/150.
+# FREEFALL_LIVE_NUDGE=0 turns it off (read once, here).
+LIVE_NUDGE = True
+if os.environ.get("FREEFALL_LIVE_NUDGE", "").strip() == "0":
+    LIVE_NUDGE = False
 _ADDRESS_NAME = re.compile(r"\baddress\b", re.I)
 _ADDRESS_VALUE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|[a-z]:[/\\]|www\.|[\w-]+(?:\.[\w-]+)+(?:[/:?#]|$))", re.I)
 

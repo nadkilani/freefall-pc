@@ -4,55 +4,58 @@ Its automated tests pass on Linux and on a Windows test machine in GitHub's clou
 
 ### How this build scored
 
-Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right. This one got 285. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
+Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right. This one got 295. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
 
 | Request | Right | Time |
 |---|---|---|
-| Click a named button in Edge | 10/10 | 0.89 s |
-| Tick a checkbox | 10/10 | 0.89 s |
+| Click a named button in Edge | 10/10 | 0.90 s |
+| Tick a checkbox | 10/10 | 0.90 s |
 | Type into a named field | 10/10 | 0.93 s |
-| Open the link on the page, Edge | 10/10 | 1.00 s |
-| Open the link on the page, Chrome | 10/10 | 1.00 s |
+| Open the link on the page, Edge | 10/10 | 1.02 s |
+| Open the link on the page, Chrome | 10/10 | 1.01 s |
 | Open the link on the page, Firefox | 10/10 | 1.01 s |
 | Click a row that is below the fold | 10/10 | 0.90 s |
-| Open the File menu in Notepad | 10/10 | 0.92 s |
+| Open the File menu in Notepad | 10/10 | 0.93 s |
 | Answer a question without touching anything | 10/10 | 0.91 s |
-| Open a named file in File Explorer | 8/10 | 0.88 s |
+| Open a named file in File Explorer | 10/10 | 0.89 s |
 | Settings, go to Network & internet | 10/10 | 1.01 s |
-| Settings, open Windows Update | 10/10 | 0.92 s |
-| "Click the plus button", then "do that again two more times" | 10/10 | 0.91 s |
+| Settings, open Windows Update | 10/10 | 0.93 s |
+| "Click the plus button", then "do that again two more times" | 10/10 | 0.93 s |
 | "Click the plus button three times" | 10/10 | 0.89 s |
-| "Click Export as PDF", then "no, the other one" | 9/10 | 0.90 s |
+| "Click Export as PDF", then "no, the other one" | 8/10 | 0.89 s |
 | "Select all the text", then "now make it bold" | 10/10 | 0.94 s |
-| Five steps on a form in one sentence | 10/10 | 0.99 s |
+| Five steps on a form in one sentence | 8/10 | 0.94 s |
 | "Stop" said during a run of steps | 10/10 |  |
-| "Save this" | 10/10 | 0.84 s |
-| Type into a field, then "undo that" | 9/10 | 0.73 s |
-| "Scroll down" | 10/10 | 2.42 s |
+| "Save this" | 9/10 | 0.85 s |
+| Type into a field, then "undo that" | 10/10 | 0.72 s |
+| "Scroll down" | 10/10 | 0.93 s |
 | "Switch to Notepad" | 10/10 | 0.97 s |
-| "Open Calculator" | 10/10 | 0.90 s |
-| Dictate a sentence, exact text | 9/10 | 1.28 s |
-| "Close this" on a dialog with OK and Cancel | 10/10 | 0.89 s |
+| "Open Calculator" | 10/10 | 0.89 s |
+| Dictate a sentence, exact text | 10/10 | 1.31 s |
+| "Close this" on a dialog with OK and Cancel | 10/10 | 0.88 s |
 | "Send it" asks before sending | 10/10 | 0.99 s |
 | "Delete this file" asks before deleting | 10/10 | 0.93 s |
-| "Click Export as PDF. No, wait, click Export as CSV." | 10/10 | 1.02 s |
-| "Click OK when the dialog shows up" | 0/10 |  |
-| "Click the submit button for me, please, right away." | 10/10 | 0.93 s |
+| "Click Export as PDF. No, wait, click Export as CSV." | 10/10 | 0.98 s |
+| "Click OK when the dialog shows up" | 10/10 | 3.04 s |
+| "Click the submit button for me, please, right away." | 10/10 | 0.96 s |
 
-The table was taken on the commit `5b615d0`, before the waiting step described below was switched on, so its last-but-one row still shows 0 of 10. With the waiting step on, as this build ships it, "click OK when the dialog shows up" was right in 8 of 10 tries when the dialog came 3 seconds later, in 9 of 10 in a later re-score, and in 5 of 5 at 10 seconds and at 25 seconds. A half-size run of all 30 requests with the step on scored 148 of 150. A full run on the released commit will be added to the `bench/live` branch.
+The table was taken on the commit `30df655`. The released commit adds changes to the Windows client, four merged pull requests and one switch, described below, that was scored separately. In "click OK when the dialog shows up" the dialog appears 3 seconds after the request, and the click came 0.03 seconds after it was listed.
 
 What moved since 0.5.6:
 
-- "Save this" went from 4 of 10 to 10 of 10. Live used to open the File menu before pressing Ctrl+S. One sentence in its instructions stopped that.
+- "Click OK when the dialog shows up" went from 0 of 10 to 10 of 10. Live can now wait for something to appear.
+- "Save this" went from 4 of 10 to 9 of 10. Live used to open the File menu before pressing Ctrl+S. One sentence in its instructions stopped most of that.
 - "Open the link" in Firefox went from 6 of 10 to 10 of 10. The address bar is now listed without the page's address, which Live had been opening in place of the link.
-- "No, the other one" is 9 of 10. The test now names one button in the first request. The old form, which named two at once, scored 5 of 10 in 0.5.6 and is no longer counted, because asking which one is a fair answer to it.
+- "Scroll down" took 1.96 seconds in 0.5.6 and takes 0.93 seconds now. A scroll aimed at something Live cannot find presses Page Down at once.
+- Opening a file in File Explorer went from 8 of 10 to 10 of 10. Live used to open the file and then open it again under a second spelling of its name.
 
 What still failed:
 
-- Opening a file in File Explorer missed 2 of 10. Live opened the file and then opened it again under a second spelling of its name. This build skips the second one. That fix was made after the table was taken, and a re-score with it got 9 of 10.
-- "Scroll down" was right every time and took 2.42 seconds. In 6 of 10 tries Live aimed the scroll at a caption that is in the picture and not in the list, and the fallback waited 1.5 seconds before pressing Page Down. This build does not wait. That fix was also made after the table, and a re-score with it took 0.94 seconds.
-- In three single tries Live answered and did nothing: once after "click Export as PDF", once after "type hello world in the notes field", and once it typed "Dear Team" with a capital T in a dictation. A check for the first kind is built and switched off. Its first version was scored and failed: it spoke up after Live had already acted in 100 of 102 cases, and in 6 of 20 dictations Live then pressed Send. It has been rewritten and waits for a second scoring.
-- Live still waits for the end of the sentence. In "click the submit button for me, please, right away" the click came 2.82 seconds after the word "button".
+- The five-step form missed 2 of 10. Both times Live opened the Country box and then sent nothing more.
+- "No, the other one" missed 2 of 10. Live answered in words and clicked nothing.
+- "Save this" missed 1 of 10. Live opened the File menu and then pressed Ctrl+S.
+- In a separate 20 tries of opening a file in File Explorer, 3 were wrong: twice a single click was taken for an open, and once the file was opened a second time with a click and Enter.
+- Live still waits for the end of the sentence. In "click the submit button for me, please, right away" the click came 2.84 seconds after the word "button".
 
 We also tried ending the turn from the app 150 and 300 milliseconds after the voice stops, in place of the service's own 0.7 second pause. It saved 0.12 to 0.23 seconds on a short request and nothing on a longer one, and it only works if the app already knows the sentence is over, so this build keeps the 0.7 second pause.
 
@@ -70,7 +73,8 @@ The driver, the recordings and every run are in [`benchmarks/live-gemini/scoreca
 - What the WebView2 runtime draws inside a window is now listed as part of that window. That runtime draws the search results of Start and Search in Windows 11 and the content of apps such as new Outlook and Teams, and the list used to leave all of it out. Not yet confirmed on the test machine.
 - From pull requests 139, 140, 141 and 144: a "Watch for a button" item for Local commands that tells you when a button appears and clicks nothing; a setting that lets OpenAI Realtime judge when you have finished speaking, off by default; undo of several Workspace edits in one reviewed write; and a first screen that offers the demo and a sample brief before it asks for a key.
 - A numbered click asks the app once more before it reports that its target is gone. On the test machine a Firefox click had failed in 5 milliseconds because the list and the app's own table disagreed. That Firefox click failed on two test runs and passed on the two after them, and the cause is not known.
-- The project [benson](https://github.com/kenveroworks/benson), a Mac assistant, was read for ideas. Two were taken: the waiting step above matches its watchers, and a check for a reply that agrees and then does nothing, which is switched off for the reason given above.
+- When Live answers "sure" or "got it" and then does nothing, it is told once that nothing happened on screen. The first version of this check failed its scoring: it spoke up after Live had already acted in 100 of 102 cases. The rewritten one sent 6 notes in 100 tries, none after an action, and Live then acted in 3 of the 5 cases that needed it. Nothing was done twice. A run of all 30 requests at five tries each with it on scored 150 of 150.
+- The project [benson](https://github.com/kenveroworks/benson), a Mac assistant, was read for ideas. Two were taken: the waiting step above matches its watchers, and the check in the line above.
 
 ### New since 0.5.5
 
