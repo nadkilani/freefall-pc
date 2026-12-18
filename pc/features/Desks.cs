@@ -139,6 +139,20 @@ partial class Desktop {
         deskFacts=Ui.FactLine("");
         DeskDock(pane,deskFacts,Theme.NoteGap);
 
+        // A first task nobody has to write: one press fills the boxes, and Start desks is next.
+        // Above the boxes, on one line: on a laptop screen what is under them is out of view.
+        deskTry=new StackPanel{Orientation=Orientation.Horizontal};
+        var tryLabel=Ui.Text("Try one",Theme.Small,Token.InkSoft);
+        tryLabel.VerticalAlignment=VerticalAlignment.Center;tryLabel.Margin=Theme.After;
+        deskTry.Children.Add(tryLabel);
+        foreach(var example in DeskSheet.Examples){
+            var e=example;
+            var b=Ui.Plain(e.Name,"Fill the boxes with this task. No desk starts until you start them",delegate{DeskExample(e);});
+            b.Padding=Theme.LinkPad;b.Margin=Theme.After;
+            deskTry.Children.Add(b);
+        }
+        DeskDock(pane,deskTry,Theme.Above);
+
         // The boxes, while nothing works. While desks work the window is theirs: one line says the task.
         deskForm=new StackPanel();
         deskTask=Ui.TextArea("What each desk should do",DeskRules.TaskChars);
@@ -184,18 +198,7 @@ partial class Desktop {
             "You watch every desk here, can take over any of them, and get what they found as one table.");
         var list=new StackPanel();
         deskGrid=new Grid{Margin=Theme.Below};deskGridShape=null;
-        // A first task nobody has to write: one press fills the boxes, and Start desks is next.
-        deskTry=new StackPanel{Margin=Theme.Above};
-        deskTry.Children.Add(Ui.Text("Try one",Theme.Small,Token.InkSoft));
-        var tries=new StackPanel{Orientation=Orientation.Horizontal};
-        foreach(var example in DeskSheet.Examples){
-            var e=example;
-            var b=Ui.Plain(e.Name,"Fill the boxes with this task. No desk starts until you start them",delegate{DeskExample(e);});
-            b.Padding=Theme.LinkPad;b.Margin=Theme.MeterGap;
-            tries.Children.Add(b);
-        }
-        deskTry.Children.Add(tries);
-        list.Children.Add(deskEmpty);list.Children.Add(deskTry);list.Children.Add(deskGrid);list.Children.Add(deskRows);
+        list.Children.Add(deskEmpty);list.Children.Add(deskGrid);list.Children.Add(deskRows);
         pane.Children.Add(new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=Theme.Above});
         return pane;
     }
@@ -1284,6 +1287,10 @@ partial class Desktop {
             var offered=DeskSheet.Examples.Select(e=>FindAll<Button>(deskTry).FirstOrDefault(b=>(string)b.Content==e.Name)).ToList();
             DeskExpect(deskTry.IsVisible && offered.All(b=>b!=null && b.IsVisible) &&
                 !deskSave.IsVisible && !deskDeck.IsVisible && !deskNew.IsVisible,"the empty window does not offer its examples, or offers results it does not have");
+            // Nothing a first run needs is under the fold, whatever the screen: the examples and Start are in view as the window opens.
+            double floor=((FrameworkElement)deskWindow.Content).ActualHeight;
+            DeskExpect(offered.Concat(new[]{deskStart}).All(b=>b.TransformToAncestor((Visual)deskWindow.Content).Transform(new Point(0,b.ActualHeight)).Y<=floor),
+                "an example or the start button is out of view until the window is scrolled or made taller");
             offered[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             DeskExpect(deskTask.Text==DeskSheet.Examples[0].Task && DeskRules.Lines(deskLines.Text).SequenceEqual(DeskSheet.Examples[0].Lines) &&
                 DeskSheet.Columns(deskColumns.Text).Length==3 && deskCount.SelectedIndex==2 && DeskRules.Minutes[deskMinutes.SelectedIndex]==DeskSheet.ExampleMinutes &&
