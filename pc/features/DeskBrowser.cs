@@ -282,6 +282,9 @@ class DeskLink {
     bool following, watching, closed, ready;
 
     // The newest picture of the page, as JPEG bytes.
+    // The addresses the pages of this browser have had, oldest first (DeskProof.Address of each).
+    const int MostSeen=400;
+    readonly List<string> seen=new List<string>();
     public event Action<byte[]> Frame;
     // The page's address changed, or the link answered one of its dialogs.
     public event Action Changed;
@@ -380,6 +383,11 @@ class DeskLink {
             if(info==null || Word(info,"type")!="page")return;
             string target=Word(info,"targetId");
             addresses[target]=Word(info,"url")??"";
+            string had=DeskProof.Address(addresses[target]);
+            if(had!="" && !seen.Contains(had)){
+                if(seen.Count>=MostSeen)seen.RemoveAt(0);
+                seen.Add(had);
+            }
             if(method=="Target.targetCreated" && !pages.Contains(target)){pages.Add(target);want=target;Later(Follow());}
             if(target==page)Tell();
         }else if(method=="Target.targetDestroyed"){
@@ -513,6 +521,24 @@ class DeskLink {
         var got=await Call("Page.captureScreenshot",Args("format","jpeg","quality",quality,"clip",
             Args("x",0,"y",0,"width",DeskRules.ViewWidth,"height",DeskRules.ViewHeight,"scale",scale)),true);
         return Convert.FromBase64String((string)got["data"]);
+    }
+    // Whether a page of this browser has had this address since the link was made.
+    public bool Had(string address){
+        string a=DeskProof.Address(address);
+        return a!="" && seen.Contains(a);
+    }
+    // A script's value, read apart from the page's own scripts: it sees the page's
+    // elements and text, and nothing the page did to the browser's functions.
+    public async Task<string> ReadApart(string expression){
+        var tree=await Call("Page.getFrameTree",null,true);
+        var frame=Part(Part(tree,"frameTree")??new Dictionary<string,object>(),"frame");
+        string id=frame==null?null:Word(frame,"id");
+        if(id==null)throw new InvalidOperationException("The desk has no page open.");
+        var world=await Call("Page.createIsolatedWorld",Args("frameId",id,"worldName","jump-master-desk"),true);
+        var got=await Call("Runtime.evaluate",Args("expression",expression,"contextId",world["executionContextId"],"returnByValue",true),true);
+        var result=Part(got,"result");
+        object v;
+        return result!=null && result.TryGetValue("value",out v) && v!=null?Convert.ToString(v,CultureInfo.InvariantCulture):"";
     }
     public async Task<string> Read(string expression){
         var got=await Call("Runtime.evaluate",Args("expression",expression,"returnByValue",true),true);

@@ -1,0 +1,84 @@
+// Whether what a desk reported is on the page it named as its source (pc/DESKS.md).
+// No model has a say in it: the page's text is read by the desk's own browser before it
+// closes, and each reported value is looked for in that text as it was written. It says
+// what is on the page, not what is true, and it cannot judge a bare yes or no.
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+
+static class DeskProof {
+    public const int PageChars=600000;   // the most of a page's text that is read
+    public const int WaitMs=6000;        // the longest a page gets to come back
+    public const string NotOpenedWords="Its source is not a page this desk had open";
+    public static string FoundWords(int values){return values==1?"1 value found on its source page":values+" values found on its source page";}
+    public static string MissingWords(IEnumerable<string> names){return "Not on its source page as written: "+String.Join(", ",names);}
+
+    // Words that say nothing a page could confirm.
+    static readonly string[] Small={"the","and","for","with","from","per","each","about","around","over","under","than","that","this","its","are","was",
+        "yes","not","none","true","false","found","unknown"};
+
+    static bool Groups(string text,int at){
+        // Exactly three digits follow, as after the comma of 10,639,726.
+        int n=0;
+        while(at+n<text.Length && Char.IsDigit(text[at+n]))n++;
+        return n==3;
+    }
+    // Text as it is compared: lower case, every mark a space, and a number's digits together:
+    // "10,639,726" is 10639726 and "10.6" stays 10.6.
+    public static string Flat(string text){
+        text=text??"";
+        var b=new StringBuilder(text.Length);
+        for(int i=0;i<text.Length;i++){
+            char c=text[i];
+            if(Char.IsLetterOrDigit(c)){b.Append(Char.ToLowerInvariant(c));continue;}
+            bool between=i>0 && i+1<text.Length && Char.IsDigit(text[i-1]) && Char.IsDigit(text[i+1]);
+            if(between && c=='.'){b.Append('.');continue;}
+            if(between && (c==',' || c=='\u00A0' || c=='\u202F' || c=='\u2009') && Groups(text,i+1))continue;
+            if(b.Length>0 && b[b.Length-1]!=' ')b.Append(' ');
+        }
+        return b.ToString().Trim();
+    }
+    // Whether a reported value is in a page's text (given as Flat, with a space at each end):
+    // the value as a whole, or every word of it that says something. null when there is
+    // nothing to look for: an empty value, "not found", a bare yes or no.
+    public static bool? OnPage(string value,string page){
+        string v=Flat(value);
+        var words=v.Split(' ').Where(w=>w.Any(Char.IsDigit) || (w.Length>=3 && !Small.Contains(w))).Distinct().ToArray();
+        if(words.Length==0)return null;
+        if(page.IndexOf(" "+v+" ",StringComparison.Ordinal)>=0)return true;
+        return words.All(w=>page.IndexOf(" "+w+" ",StringComparison.Ordinal)>=0);
+    }
+    // What to say of a row whose source page was read. null when no value could be looked for.
+    public static string Words(string[] names,string[] cells,string pageText){
+        string page=" "+Flat(pageText)+" ";
+        var missing=new List<string>();
+        int found=0;
+        for(int i=0;i<names.Length && i<cells.Length;i++){
+            bool? on=OnPage(cells[i],page);
+            if(on==true)found++;
+            else if(on==false)missing.Add(names[i]);
+        }
+        return missing.Count>0?MissingWords(missing):found>0?FoundWords(found):null;
+    }
+    // The web address in a Source cell, as written. "" when there is none.
+    public static string Link(string source){
+        foreach(var part in (source??"").Split(new[]{' ','\t','\n','\r'},StringSplitOptions.RemoveEmptyEntries)){
+            string word=part.TrimStart('<','(','[','"','\'').TrimEnd('>',']','"','\'','.',',',';');
+            // A closing bracket belongs to the sentence unless the address opened one: .../Mercury_(planet)
+            while(word.EndsWith(")",StringComparison.Ordinal) && word.Count(c=>c==')')>word.Count(c=>c=='('))word=word.Substring(0,word.Length-1).TrimEnd('.',',',';');
+            Uri u;
+            if(Uri.TryCreate(word,UriKind.Absolute,out u) && (u.Scheme=="http" || u.Scheme=="https"))return word;
+        }
+        return "";
+    }
+    // An address as two are compared: the same page whether written with http or https, with
+    // or without www, a closing slash or a place on the page. "" when it is not a web address.
+    public static string Address(string url){
+        Uri u;
+        if(!Uri.TryCreate(Link(url),UriKind.Absolute,out u))return "";
+        string host=u.Host.ToLowerInvariant();
+        if(host.StartsWith("www.",StringComparison.Ordinal))host=host.Substring(4);
+        return host+(u.IsDefaultPort?"":":"+u.Port)+Uri.UnescapeDataString(u.AbsolutePath).TrimEnd('/')+Uri.UnescapeDataString(u.Query);
+    }
+}

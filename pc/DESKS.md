@@ -38,6 +38,16 @@ The answers are read by name into one table: a row for each line, a column for e
 name, then the source. No model is asked to combine them, so nothing in the table is a
 second model's summary of the first.
 
+**Each answer against its own source.** When a desk finishes, its browser reads the page
+the answer names as its source, and each reported value is looked for in that page's text
+as it was written. No model is asked. The row then says one of three things: how many
+values were found on the source page; which were not there as written; or that the
+source is not a page the desk had open. A number is found whole, however its digits are
+grouped (10,639,726 and 10 639 726 are the same; 10.6 million is not). This says what is
+on the page, not what is true: a value the model reworded or rounded shows as not found
+as written, a bare yes or no is not looked for, and a page can be wrong. The browser goes
+nowhere the desk has not been.
+
 **Plan it for me.** Write what you want in a sentence ("compare the five most used
 invoicing tools for freelancers") and one desk plans the work: a task for each desk, the
 list, and what to report. It may search the web for the list. The plan goes into the
@@ -111,6 +121,9 @@ part of the app:
 |---|---|
 | A session bound to a real browser: read, click, type, keys, dialogs, password fields, new tabs | `clients/windows/tests/desk_browser.rs` |
 | The same against a page that fights it: its scripts answer for the browser's and it removes what is added to it; a control scrolled out of a frame; an editor with formatted text; fields that take no text; Shift with digits | `clients/windows/tests/desk_browser.rs` |
+| A reported value against a page's text, the address in a source cell, and two addresses of one page | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
+| A page's text read apart from the page's scripts, against a page whose script answers for the browser | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
+| In the built app on Windows: a finished desk's source page is read by its own browser and the row says its value was found | `--check` (`Check_Desks` in `features/Desks.cs`) |
 | A desk that waited sends the key and the server address its batch started with; the request that uses the last of the usage limit goes through; the start button in the shortest window | `--check` (`Check_Desks` in `features/Desks.cs`) |
 | The request rules, and a scripted model working at a desk through bridge, brain and client | `pc/tests/test_desk.py` |
 | The app's rules, browser start and link (pictures, takeover input, dialogs, tabs, closing) on any OS | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
