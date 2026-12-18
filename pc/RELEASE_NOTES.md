@@ -70,11 +70,6 @@ Live:
 - While Live is muted, both windows say the microphone is off and what is still shared. The Mute button keeps its width when it changes to Unmute.
 - While Live starts, the hint under the main button names the stage it is at: starting, connecting to the screen, connecting to the service.
 - A long Live turn wraps on the home screen, and its tooltip shows all of it.
-- Live waits 400 milliseconds of silence before it answers, down from 700. Against Gemini Live, 180 tries of the 30 scored requests at each setting, the median from the end of speech to the first action was 0.91 seconds at 400 and 0.98 at 700, with 175 and 176 right. In Settings, Live voice, **Pause before acting**, Balanced is now 400 ms and is the default; Quick stays 300 and Patient 1200. A saved Balanced becomes 400.
-- If you start talking again before Live has acted, the action is not run. Live waits until you stop and then acts once on everything you said. At 400 ms, "Click Export as PDF. [0.6 s pause] Wait, click Export as CSV." clicked PDF in 7 of 8 tries before this and in 0 of 12 after. An action that comes within 0.7 seconds of your last word (0.6 at Quick) first waits for that much quiet. Gemini full duplex decides turns itself and is not held.
-- A dictation or a form is not typed twice when Live sends it again in pieces: the type line alone right after the action that typed it, or a form sent in two parts and then whole. Two equal clicks with a timed wait between them run once, and a single click on a place already clicked since you last spoke is not run again. Each of these was seen once or twice in several hundred tries.
-- `wait "France" 30`, written without the @, is read as a wait for "France". A wait line Live cannot read stops the action before its first line. It used to run the lines before it, and Live then said it would try again and did not.
-- Still open: "No, the other one" was missed in about 1 of 5 tries at both 400 and 700, where Live answers in words and clicks nothing. A pause of 0.9 seconds in the middle of a sentence was kept together in 8 of 12 tries at 400 and 12 of 12 at 700, and 1.2 seconds fails at both.
 
 The first screen and the companion:
 

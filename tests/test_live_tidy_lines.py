@@ -19,6 +19,14 @@ from tests.test_live_screen_list import CANCEL, SEND, TO, agent, number
         ('click #1"', ["click #1"]),
         ("click #1}", ["click #1"]),
         ('click #1\\"', ["click #1"]),
+        # gemini-live-1 wrote these too; each was refused, and once the model
+        # did not send it again and the dictation was never typed.
+        ("click #1;", ["click #1"]),
+        ("click #1&nbsp;", ["click #1"]),
+        ("click #1 &nbsp;", ["click #1"]),
+        ("click #1\u201d", ["click #1"]),
+        ("click #1 .", ["click #1"]),
+        ("click #1`", ["click #1"]),
         ('click #1, type "hello world"', ["click #1", 'type "hello world"']),
         ('click #1,type "hello world"', ["click #1", 'type "hello world"']),
         ('wait @"France" 10,click @"France"', ['wait @"France" 10', 'click @"France"']),

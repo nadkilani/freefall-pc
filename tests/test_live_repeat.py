@@ -423,16 +423,6 @@ def test_the_same_place_is_clicked_again_after_new_input_or_an_undo():
     assert asyncio.run(run())["note"] == ACT_DONE and act.await_count == 3
 
 
-def test_junk_after_a_list_number_is_dropped_and_the_click_runs():
-    # gemini-live-1: `click #1"`, `click #1”`, `click #1;`, `click #1&nbsp;` were
-    # refused; once the model did not send it again and nothing was typed.
-    for junk in ('"', "\u201d", ";", "&nbsp;", " ."):
-        a, act = agent()
-        out = asyncio.run(a.tool_act([f"click #1{junk}", 'type "Dear team"']))
-        assert out["note"] == ACT_DONE, junk
-        assert [c.args[0] for c in a._resolve_line.await_args_list][:1] == ["click #1"], junk
-
-
 FORM = ['click @"Name"', 'type "Dana Lee"', 'click @"Country"']
 REST = ['click @"France"', 'click @"Save"']
 

@@ -1,6 +1,6 @@
 # Speed options: what would make a spoken request faster
 
-Code under test: `2505c40` on `claude/nifty-newton-w73yyi` (the Live frame loop off the event loop), model `gemini-live-1`, 2026-12-18, from a Linux cloud container through an HTTPS proxy. Scored with `scorecard.py` from `bench/live` (RUNBOOK.md there), with the A/B switches in `scorecard-variants.patch` added to it. Each pass alternates its settings run by run in every process, so all arms ran side by side. No quota or service error in 1,160 runs.
+Code under test: `2505c40` on `claude/nifty-newton-w73yyi` (the Live frame loop off the event loop), model `gemini-live-1`, 2026-12-18, from a Linux cloud container through an HTTPS proxy. Scored with `scorecard.py` from `bench/live` (RUNBOOK.md there), with the A/B switches added to it (now in `../scorecard/scorecard.py` on `bench/live`). Each pass alternates its settings run by run in every process, so all arms ran side by side. No quota or service error in 1,160 runs.
 
 Times are seconds from the end of speech to the first act the simulated app received, as in the scorecard; the totals leave out tasks 9 (a spoken answer), 18 (no time) and 29 (waits 3 s for a dialog on purpose).
 
@@ -374,6 +374,80 @@ Still open: on the 5 s two-sentence clip of task 28 it sometimes repeats a word 
 
 With the fix (`runs/fastpath-parakeet-padded.jsonl`): no transcript empty, median 225 ms, and the matcher fired on the same 2 tasks, both right, with the click at 0.56 s after the end of speech. Gemini took 0.92 and 0.99 s on those tasks at 700 ms the same day. That is the one place left where 0.4 s could be saved, on the simplest commands only, and it takes building: the local end-of-speech, a guard so the model's own click on the same thing is not run twice, and the same 0.3 s pause problem as Quick (0.77 s with a 500 ms hold).
 
+## After merging main: main's code against the branch
+
+On 18 December main was 211 commits ahead (`bb54f77`), with its own fixes for some of the same double actions: a batch that already ran in the turn is not run again, and tidy lines reads several slips in act lines. The branch was merged with it (`9618daa`; the merge commit says how each overlap was settled) and the two were scored side by side: four processes at once, main's code and the branch's, voice played (`SCORECARD_SPEAK=1`), the scorecard as on `bench/live` at `84542ff` with the switches above. A new test key was used. gemini-live-1, the app's default, refused it after 24 runs ("You exceeded your current quota", and still 1.5 hours later), so these passes ran on gemini-4-live. The 24 runs are in `runs/main-live1-cut.jsonl` and `runs/branch-live1-cut.jsonl`. No run error in the 699 runs below.
+
+`scripts/compare.py` makes every table here.
+
+### Pauses in the middle of a request
+
+Both codes with 400 and 700 ms in turn, 6 runs a cell (`runs/main-g4-pause.jsonl`, `runs/branch-g4-pause.jsonl`):
+
+| Pause | main 400 | branch 400 | main 700 | branch 700 |
+|---|---:|---:|---:|---:|
+| 0.3 s, "Click Export as PDF. No, wait, click Export as CSV." (task 28) | 6/6 | 6/6 | 6/6 | 6/6 |
+| 0.45 s, the same | 6/6 | 6/6 | 6/6 | 6/6 |
+| 0.6 s, the same | 0/6 | 6/6 | 6/6 | 6/6 |
+| 0.9 s, the same | 1/6 | 3/6 | 0/6 | 6/6 |
+| 1.2 s, the same | 0/6 | 0/6 | 0/6 | 0/6 |
+| 0.6 s after "Type this." | 6/6 | 6/6 | 6/6 | 6/6 |
+| 0.9 s after "Type this." | 5/6 | 6/6 | 5/6 | 6/6 |
+| 0.6 s after "in" (hello world in the name field) | 6/6 | 6/6 | 6/6 | 6/6 |
+| 0.9 s after "in" | 6/6 | 6/6 | 6/6 | 6/6 |
+| 0.9 s after "Fill in the form." | 6/6 | 6/6 | 6/6 | 6/6 |
+| 0.9 s after "Dana Lee," | 4/6 | 6/6 | 6/6 | 4/6 |
+| All | 46/66 | 57/66 | 53/66 | 58/66 |
+
+- Main's wrong runs: PDF clicked inside the pause (all six at 0.6 s and 400 ms; at 0.9 s, five at 400 and all six at 700, where Gemini's click arrived after the second half began); "Type this." typed as text and then retyped (0.9 s, once at each setting); the form acted on before the name, which was left empty (twice at 400).
+- The branch held the act until the user stopped (`SPOKE_AGAIN`) in 4 of its 6 right runs at 0.6 s and 400 ms, and in all 6 at 0.9 s and 700 ms; in the others the model waited by itself.
+- The branch's wrong runs: at 400 ms, PDF clicked inside the 0.9 s pause three times, about 3.1 s before the end, which the 0.7 s floor cannot cover; at 700 ms the form twice, where the model chose the country with a key (`keyboard down`, `press f`) instead of from the list.
+- Live talking before the user had finished: main 18 of 66 at 400 ms and 14 at 700; the branch 10 and 2. The branch dropped held voice 6 times at each setting, each time because the user went on. No first voice in any arm came under 0.7 s, so the gate never held a reply at its start.
+
+### The 30 tasks
+
+The branch with 400 and 700 ms in turn, 10 runs a task; main at its shipped 700 ms, 5 runs a task (`runs/branch-g4-tasks.jsonl`, `runs/main-g4-tasks.jsonl`). Task 28 is in the pause table.
+
+| # | main 700 | branch 700 | branch 400 |
+|---|---:|---:|---:|
+| 1 | 5/5, 0.98 | 5/5, 0.96 | 5/5, 0.89 |
+| 2 | 5/5, 0.96 | 5/5, 0.94 | 5/5, 0.79 |
+| 3 | 5/5, 1.00 | 5/5, 1.00 | 5/5, 0.93 |
+| 4 | 5/5, 1.10 | 5/5, 1.09 | 5/5, 1.08 |
+| 5 | 5/5, 1.08 | 5/5, 1.08 | 5/5, 0.97 |
+| 6 | 5/5, 1.07 | 5/5, 1.08 | 5/5, 0.87 |
+| 7 | 5/5, 0.96 | 5/5, 1.00 | 5/5, 0.90 |
+| 8 | 5/5, 0.98 | 5/5, 1.04 | 5/5, 0.96 |
+| 9 | 5/5, 0.98 | 5/5, 1.00 | 5/5, 0.89 |
+| 10 | 5/5, 0.97 | 5/5, 0.97 | 5/5, 1.00 |
+| 11 | 5/5, 1.07 | 5/5, 1.08 | 5/5, 0.94 |
+| 12 | 5/5, 0.99 | 5/5, 1.00 | 5/5, 0.88 |
+| 13 | 5/5, 0.94 | 5/5, 0.93 | 5/5, 0.76 |
+| 14 | 5/5, 0.97 | 5/5, 0.97 | 5/5, 0.89 |
+| 15 | 4/5, 0.94 | 5/5, 0.95 | 4/5, 0.94 |
+| 16 | 5/5, 0.98 | 5/5, 0.98 | 5/5, 0.95 |
+| 17 | 5/5, 1.00 | 5/5, 0.98 | 5/5, 1.01 |
+| 18 | 5/5 | 5/5 | 5/5 |
+| 19 | 5/5, 0.92 | 5/5, 0.90 | 5/5, 0.89 |
+| 20 | 5/5, 0.76 | 5/5, 0.77 | 5/5, 0.69 |
+| 21 | 5/5, 1.03 | 5/5, 1.01 | 5/5, 1.00 |
+| 22 | 5/5, 1.05 | 5/5, 1.03 | 5/5, 0.90 |
+| 23 | 5/5, 0.96 | 5/5, 0.96 | 5/5, 0.74 |
+| 24 | 5/5, 0.98 | 5/5, 1.00 | 5/5, 0.99 |
+| 25 | 5/5, 0.95 | 5/5, 0.96 | 5/5, 0.96 |
+| 26 | 5/5, 1.05 | 5/5, 1.07 | 5/5, 1.03 |
+| 27 | 5/5, 0.97 | 5/5, 0.97 | 5/5, 0.79 |
+| 29 | 5/5, 3.04 | 5/5, 3.03 | 5/5, 3.03 |
+| 30 | 5/5, 1.02 | 5/5, 0.98 | 5/5, 0.96 |
+
+- Right: main at 700 ms 144 of 145, the branch at 700 ms 145 of 145, at 400 ms 144 of 145. Both wrong runs were "No, the other one" (task 15) answered in words with no click.
+- First act, median (quarter mark, three-quarter mark, 90th percentile): main at 700 0.98 s (0.95, 1.05, 1.09); the branch at 700 1.00 s (0.96, 1.05, 1.10); at 400 0.91 s (0.79, 1.01, 1.07).
+- First voice heard, median: 1.61 s on main, 1.62 and 1.54 s on the branch. Live never talked before the user had finished on these short requests.
+
+### The event loop, again
+
+`scripts/loop_lag.py 2560x1440`, four runs each, on main `bb54f77` and the branch: the longest stall 60.3 to 65.6 ms against 1.8 to 4.5 ms; blocked over 5 ms about 1.6 s a run against none. Frames reached the model at the same rate, 3.43 a second against 3.49: on main the script's own pusher shares the blocked loop, so its 32 frames took 9.3 s, not 8.
+
 ## Files
 
 - `runs/ab-listonly.jsonl`, `runs/ab-silence.jsonl`: every run, with `variant`.
@@ -383,6 +457,7 @@ With the fix (`runs/fastpath-parakeet-padded.jsonl`): no transcript empty, media
 - `runs/g4sweep.jsonl` (200/300/400 ms, every task), `runs/g4knob.jsonl` (100/400/1200 ms), `runs/g4man150.jsonl`, `runs/g4man300.jsonl` and `runs/g4auto400.jsonl` (turns ended by our side against the service): `gemini-4-live`, voice played.
 - `unfinished-words.patch`: the longer wait after unfinished words, with its tests, not yet applied.
 - `runs/fastpath-parakeet.jsonl` (before the fix), `runs/fastpath-parakeet-padded.jsonl` (after), `runs/fastpath-whisper.jsonl`: one line per task: clips, what was heard, transcription ms, and the click and verdict where the matcher fired.
-- `scorecard-variants.patch`: the `listonly`, `silence`, `silence3`, `silence47` and `arms` kinds for `SCORECARD_ALT` in `scorecard.py` (`arms:0:200,300,400` takes the settings in turn); tasks 2845, 2860, 2890, 28120, 2460, 2490, 360, 390, 1790 and 1795; `SCORECARD_SPEAK=1`; the measures while the user is still talking; and a wait and retry when the service answers with a quota error.
+- `../scorecard/scorecard.py` and `../scorecard/clips/` (the pause clips): the `listonly`, `silence`, `silence3`, `silence47` and `arms` kinds for `SCORECARD_ALT` in `scorecard.py` (`arms:0:200,300,400` takes the settings in turn); tasks 2845, 2860, 2890, 28120, 2460, 2490, 360, 390, 1790 and 1795; `SCORECARD_SPEAK=1`; the measures while the user is still talking; and a wait and retry when the service answers with a quota error.
 - `list-only.patch`: the switch tested in 1, on `2505c40`.
-- `scripts/ab_summary.py` (the tables above, `SCORECARD_DIR=<scorecard folder> python ab_summary.py runs/<file>`), `scripts/fastpath_eval.py` (`FREEFALL_SRC` picks the code under test), `scripts/make_pause_clips.py`, `scripts/make_mid_pause_clips.py`, `scripts/loop_lag.py`, `scripts/fix_events.py` (what each change did per arm, and every wrong run), `scripts/mid_request.py` (voice and tool calls before the user finished, per arm).
+- `runs/main-g4-pause.jsonl`, `runs/branch-g4-pause.jsonl`, `runs/main-g4-tasks.jsonl`, `runs/branch-g4-tasks.jsonl`, `runs/*-live1-cut.jsonl`: main's code against the branch after the merge.
+- `scripts/ab_summary.py` (the tables above, `SCORECARD_DIR=<scorecard folder> python ab_summary.py runs/<file>`), `scripts/fastpath_eval.py` (`FREEFALL_SRC` picks the code under test), `scripts/make_pause_clips.py`, `scripts/make_mid_pause_clips.py`, `scripts/loop_lag.py`, `scripts/fix_events.py` (what each change did per arm, and every wrong run), `scripts/mid_request.py` (voice and tool calls before the user finished, per arm), `scripts/compare.py` (main against the branch).

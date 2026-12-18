@@ -25,9 +25,9 @@ static class LiveRules {
     // Pause before acting (`live.silence_ms`, the provider's end-of-speech silence):
     // 0 Quick (300 ms), 1 Balanced (400 ms, the default), 2 Patient (1200 ms). The
     // profile saves the index, so everyone on the default moves with Balanced. Against
-    // the real Gemini Live service 400 ms answered about 0.1 s sooner than 700 (0.85
-    // against 0.96 s); the agent holds an act that arrives once the user is talking
-    // again, which 400 ms needs at a pause of half a second or more mid-sentence.
+    // the real Gemini Live service 400 ms acted about 0.07 s sooner than 700 (median
+    // 0.91 against 0.98 s, 180 tries each); the agent holds an act that arrives once
+    // the user is talking again, which 400 ms needs at a pause of half a second or more.
     public static readonly int[] SilenceMs={300,400,1200};
     public static readonly string[] SilenceNames={"Quick (300 ms)","Balanced (400 ms)","Patient (1200 ms)"};
     public static int SilenceIndex(int saved){return saved>=0 && saved<SilenceMs.Length?saved:1;}

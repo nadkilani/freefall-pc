@@ -132,20 +132,6 @@ def test_a_wait_the_client_cannot_run_stops_the_act_before_its_first_line():
     assert act.await_count == 0
 
 
-def test_a_form_typed_after_a_wait_is_not_filled_twice():
-    # gemini-live-1 sent this nine-line batch twice, 1 s apart, with no new
-    # input: the name and email were typed twice and Save pressed twice.
-    a, _, act = agent([NAME, OK])
-    lines = ['click @"Name"', 'type "Dana Lee"', 'wait @"OK" 2', 'click @"OK"']
-
-    async def run():
-        return await a.tool_act(lines), await a.tool_act(lines)
-
-    first, second = asyncio.run(run())
-    assert first["ok"] is True and second.get("repeated") is True
-    assert sent(act) == ["click 80 72", 'type "Dana Lee"', "click 640 412"]
-
-
 def test_wait_300_is_unchanged():
     a, calls, act = agent([NAME])
     out = asyncio.run(a.tool_act(["wait 300"]))
