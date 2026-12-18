@@ -2,7 +2,7 @@
 
 This guide describes Jump Master 0.5.7, an unsigned release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer has used Live voice by hand with a Gemini key on one Windows 11 PC, and it worked well there. Nobody has tried Drive by hand on a real PC yet.
 
-Jump Master (formerly Freefall PC) is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
+Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
 ## Quick navigation
 

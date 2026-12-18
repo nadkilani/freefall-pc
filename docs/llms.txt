@@ -1,6 +1,6 @@
 # Jump Master
 
-> Jump Master (formerly Freefall PC) is a free, open-source (MIT) alternative to OpenAI Skydive for Windows 11 x64. You talk to your PC and it sees the screen, moves the pointer, clicks, types, scrolls and answers aloud, with your own Gemini or OpenAI key.
+> Jump Master is a free, open-source (MIT) alternative to OpenAI Skydive for Windows 11 x64. You talk to your PC and it sees the screen, moves the pointer, clicks, types, scrolls and answers aloud, with your own Gemini or OpenAI key.
 
 Repository: https://github.com/nadkilani/jump-master
 Website: https://nadkilani.github.io/jump-master/
