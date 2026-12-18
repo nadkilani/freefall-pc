@@ -154,3 +154,16 @@ def _tests_do_not_depend_on_the_host(request: pytest.FixtureRequest, monkeypatch
     yield
     if problems:
         pytest.fail("this test depends on the OS it runs on:\n  " + "\n  ".join(sorted(set(problems))))
+
+
+@pytest.fixture(autouse=True)
+def _screen_list_holds_what_is_on_screen(monkeypatch):
+    """The Live tests here were written for a screen list of what is on
+    screen, with stand-ins for the client that are never asked what is
+    scrolled out of view. They run with LIST_OUT_OF_VIEW off. The tests of
+    that switch (test_live_out_of_view.py, test_live_virtual_rows.py) turn it
+    on themselves, test_live_out_of_view.py checks what a fresh process
+    starts with, and the Windows checks run the real apps as shipped."""
+    from freefall.live import resolve
+
+    monkeypatch.setattr(resolve, "LIST_OUT_OF_VIEW", False)

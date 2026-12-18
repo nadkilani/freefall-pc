@@ -429,22 +429,48 @@ LIST_ROLES = ACTIONABLE | INTERACTIVE | {"document"}
 KNOWN_FRESH_S = 1.5  # elements read by ax.query count as the screen now for this long
 # Rows, links, buttons and fields the app has but that are scrolled out of
 # view are listed too, after everything on screen and marked "(below, out of
-# view)", and a click on one scrolls it into view first. Off until a real Live
-# model is measured with it; FREEFALL_LIST_OUT_OF_VIEW=1 turns it on (read
-# once, here). Off, nothing is asked of the client and no list changes.
-LIST_OUT_OF_VIEW = False
-if os.environ.get("FREEFALL_LIST_OUT_OF_VIEW", "").strip() == "1":
-    LIST_OUT_OF_VIEW = True
+# view)", and a click on one scrolls it into view first. On: with
+# gemini-live-1, "Click Zebra settings" with the row below the fold was right
+# in 20 of 20 tries against 6 of 10 without, in about 0.9 s from the end of
+# speech against 4.6 s, and 49 of 50 other requests on real Windows lists
+# stayed right. FREEFALL_LIST_OUT_OF_VIEW=0 turns it off (read once, here):
+# then nothing is asked of the client and no list changes.
+LIST_OUT_OF_VIEW = True
+if os.environ.get("FREEFALL_LIST_OUT_OF_VIEW", "").strip() == "0":
+    LIST_OUT_OF_VIEW = False
 # Mark what sits inside a web page or document: `#43 link "Jump to the end"
 # (in page)`. On a real Edge list the model took "open the link" to mean the
 # address bar or the browser's own "Manage favorites now" link in 10 of 10
 # tries; the page's link was one line among fifty with nothing to tell it
-# apart. Off until a real Live model is measured with it;
-# FREEFALL_LIST_PAGE_MARK=1 turns it on (read once, here).
+# apart. Off: measured with gemini-live-1 on real Edge, Chrome and Firefox
+# lists, "open the link" was right in 27 of 60 tries with the mark and 46 of
+# 60 without. FREEFALL_LIST_PAGE_MARK=1 turns it on (read once, here).
 LIST_PAGE_MARK = False
 if os.environ.get("FREEFALL_LIST_PAGE_MARK", "").strip() == "1":
     LIST_PAGE_MARK = True
 PAGE_MIN_PX = 200  # a document smaller than this each way is a field, not a page
+# The browser's address bar is listed with the page's address as its value:
+# `#34 field "Address and search bar" = "example.com/page"`. Asked to "open
+# the link", gemini-live-1 opened or submitted that value in every one of its
+# failures (about a quarter of 60 tries on real Edge, Chrome and Firefox
+# lists). FREEFALL_LIST_ADDRESS_VALUE=0 lists the bar without its value
+# (read once, here). On until that is measured.
+LIST_ADDRESS_VALUE = True
+if os.environ.get("FREEFALL_LIST_ADDRESS_VALUE", "").strip() == "0":
+    LIST_ADDRESS_VALUE = False
+_ADDRESS_NAME = re.compile(r"\baddress\b", re.I)
+_ADDRESS_VALUE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|[a-z]:[/\\]|www\.|[\w-]+(?:\.[\w-]+)+(?:[/:?#]|$))", re.I)
+
+
+def address_bar(c: dict) -> bool:
+    """A browser's address bar showing an address: a field or combo box
+    named for an address whose value is a web address or a file path, in one
+    piece. Never a form's "Address" field holding "12 Main St"."""
+    value = c.get("value")
+    if element_role(c) not in ("field", "textfield", "combobox") or not isinstance(value, str):
+        return False
+    value = value.strip()
+    return bool(_ADDRESS_NAME.search(element_name(c))) and " " not in value and bool(_ADDRESS_VALUE.match(value))
 LIST_OUT_OF_VIEW_MAX = 60  # out-of-view entries in one list, at most (the client sends no more)
 
 
@@ -531,7 +557,7 @@ def list_line(n: int, c: dict, side: str = "", page: bool = False) -> str:
     if name:
         line += " " + quote(name[:LIST_NAME_CHARS])
     value = c.get("value")
-    if isinstance(value, str) and value and value != name:
+    if isinstance(value, str) and value and value != name and (LIST_ADDRESS_VALUE or not address_bar(c)):
         line += " = " + quote(value[:LIST_NAME_CHARS])
     if c.get("enabled") is False:
         line += " (disabled)"

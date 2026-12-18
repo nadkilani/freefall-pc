@@ -2110,7 +2110,10 @@ def main(total_s=TOTAL_S, out_of_view_s=OUT_OF_VIEW_S, item_lookup=False):
             report.finish()
         return
     try:
-        worker = run_cases(cases, report, make_worker, started + total_s)
+        # First with the switch off (it is on by default): the lists as they
+        # read before it existed, to compare against.
+        off = dict(os.environ, **{OUT_OF_VIEW_ENV: "0"})
+        worker = run_cases(cases, report, lambda: make_worker(off), started + total_s)
         save_client_log(report, worker)
         check_off_pass(report, lists_of(workers))
         # The same apps with the switch on, for this worker only.

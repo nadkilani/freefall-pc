@@ -943,15 +943,18 @@ class LiveAgent:
             return False
         store = r.elements
         if store is not None and store.latest is not None:
-            f = self.s.ring.newest()
-            table = await store.wait_for(f.seq, f.width, f.height, timeout=0.3) if f is not None else store.latest
-            elements = list(table.elements.values()) if table is not None else None
-            if r.lists_out_of_view:
-                # The pushed table holds nothing out of view: ask the
-                # client, which reads both at once (only with the switch on).
-                asked = await r.refresh()
-                if asked is not None:
-                    elements = asked
+            # The pushed table holds nothing out of view: with the switch on
+            # the client is asked, which reads both at once and reads the
+            # screen as it is now, so the table for the newest frame is not
+            # waited for. An answer with no element at all (a window that
+            # did not answer in time) never blanks a table that has some.
+            asked = await r.refresh() if r.lists_out_of_view else None
+            if asked:
+                elements = asked
+            else:
+                f = self.s.ring.newest()
+                table = await store.wait_for(f.seq, f.width, f.height, timeout=0.3) if f is not None else store.latest
+                elements = list(table.elements.values()) if table is not None else asked
         else:
             if self._list_tried and not self._list_busy():
                 return False

@@ -373,3 +373,20 @@ def test_the_session_asks_for_out_of_view_only_when_told_and_reveals_with_the_el
     assert fields["reveal"] == {k: ZEBRA[k] for k in ("role", "title", "x", "y", "w", "h", "side")}
     assert shown.revealed["y"] == 500 and shown.reveal_error is None
     assert plain.revealed is None and asked.revealed is None
+
+
+def test_a_fresh_process_lists_out_of_view_unless_told_not_to():
+    import os
+    import subprocess
+    import sys
+
+    def started(value):
+        env = {k: v for k, v in os.environ.items() if k != "FREEFALL_LIST_OUT_OF_VIEW"}
+        if value is not None:
+            env["FREEFALL_LIST_OUT_OF_VIEW"] = value
+        code = "from freefall.live import resolve; print(resolve.LIST_OUT_OF_VIEW, resolve.LIST_PAGE_MARK)"
+        return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout.split()
+
+    assert started(None) == ["True", "False"]
+    assert started("1") == ["True", "False"]
+    assert started("0") == ["False", "False"]
