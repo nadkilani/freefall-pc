@@ -189,7 +189,7 @@ partial class Desktop {
         bool voice=liveOn || livePending;
         workMeter.Visibility=Show(liveOn && !liveMuted);
         LiveMeterDraw(workMeter);
-        workState.Text=voice?(liveOn?liveWord:"Starting"):paused?"Paused":"Working";
+        workState.Text=voice?(liveOn?liveWord:"Starting"):Busy && cancelled?(paused?"Pausing":"Stopping"):paused?"Paused":"Working";
         string line=voice?liveHeard:currentTask;
         workLine.Text=String.IsNullOrWhiteSpace(line)?(voice?"Say what you want done":""):Quoted(LiveRules.Tail(line,WorkLineChars));
         if(voice && ConnectionStep!=""){
@@ -213,7 +213,7 @@ partial class Desktop {
         workEnd.Content=voice?"End":"Stop";
         System.Windows.Automation.AutomationProperties.SetName(workEnd,voice?"End live voice":"Stop task");
         workEnd.ToolTip=voice?"End live voice":"Stop task";
-        workType.Visibility=Show(!voice || liveOn);
+        workType.Visibility=Show(voice?liveOn:!paused && !cancelled);
         workType.ToolTip=voice?"Type instead":"Change the task";
         System.Windows.Automation.AutomationProperties.SetName(workType,voice?"Type instead":"Change the task");
     }
@@ -354,7 +354,7 @@ partial class Desktop {
         // Live: the dot, the state and Stop take the signal colour; Stop is the one filled button.
         halt.Visibility=Show(Busy || paused || previewCancel!=null);
         barPause.Visibility=PauseTask.Visibility;barPause.Content=PauseTask.Content;barPause.IsEnabled=PauseTask.IsEnabled;
-        draft.IsEnabled=listen.IsEnabled=!paused && previewCancel==null;
+        draft.IsEnabled=listen.IsEnabled=!paused && !(Busy && cancelled) && previewCancel==null;
         UpdateSubmit();
         Ui.Role(submit,Busy || paused?Ui.RolePlain:Ui.RolePrimary);
         Ui.Paint(liveDot,Shape.FillProperty,Busy?Token.Signal:Token.InkFaint);

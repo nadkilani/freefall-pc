@@ -224,6 +224,10 @@ partial class Desktop {
     // The person's click: one more limit, then the interrupted task again, through its approval.
     void UsageAllowMore(){
         if(Busy || usage.Paused==null)return;
+        if(usageInterrupted!=null && Prompt.Text.Length>0 && Prompt.Text!=usageInterrupted){
+            Add("Issue","Your draft has changed. Clear it to resume the earlier task, or stop that task to keep editing.");
+            return;
+        }
         usage.AllowMore();
         ClearState("usage");
         string task=usageInterrupted;
@@ -292,6 +296,11 @@ partial class Desktop {
             try{Prompt.Text="scroll up";await Run();}finally{TaskStarting-=count;}
             if(started!=0 || Busy || usage.Paused!="requests" || Prompt.Text!="scroll up")throw new Exception("A task ran past the usage limit");
             if(usageViews[0].Actions.Visibility!=Visibility.Visible || usageViews[0].Card.Visibility!=Visibility.Visible)throw new Exception("No way to go on after the pause");
+            usageInterrupted="original request";
+            UsageAllowMore();
+            if(usage.Paused!="requests" || Prompt.Text!="scroll up" || Busy)
+                throw new Exception("Allow more replaced a different draft");
+            usageInterrupted=null;
             usage.AllowMore();ClearState("usage");
             if(usage.Check()!=null || usage.RequestsLeft!=1)throw new Exception("Allow more did not allow one more request");
         }finally{cfg.UsageRequests=saved;Prompt.Clear();Back();}

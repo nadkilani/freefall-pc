@@ -318,6 +318,10 @@ so a shadow or a long scroll area cannot change the shape of the letters.
 key check has a Stop check button. Leaving setup stops the check and discards late
 answers so they cannot replace a settings edit.
 
+**18 December 2026. Interrupted tasks.** Pausing and stopping appear while the worker
+winds down. A resume in another app instance needs a fresh choice, even with a
+remembered service. Stay paused and Stop both leave a new draft intact.
+
 ## 10. Windows testing
 
 The development preview passed the desktop self-check and two-window practice check
