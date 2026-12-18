@@ -70,6 +70,8 @@ Settings has a **Full access** section for people who want the fewest interrupti
 | Find a named button with no model | Local commands | Windows reads the app's controls locally. No model and no cloud request. |
 | See a safe example | Offline demo | A simulated screen and a fixed script. |
 
+Local commands were recorded sorting a table in Excel and formatting a heading in Word by voice, with no model. [The Office demo page](docs/windows/office-demo.md) has the four commands to try, the times and what failed.
+
 ## How fast it is
 
 We timed our Live code against the real Gemini Live service on 17 December 2026. The test ran on a cloud machine with a simulated screen. It played a recorded spoken request and measured from the end of the speech to the finished click.
