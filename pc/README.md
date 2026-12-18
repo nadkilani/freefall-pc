@@ -409,3 +409,12 @@ Open **Recipes**, choose a recipe, inspect the complete captured rules and choos
 ### Build the offline Jump Master preview
 
 After building the Windows package, run `pwsh -File pc/preview.ps1`. This creates a new folder and ZIP under dist. Use `-SourceName` to specify the packaged runtime folder under dist and `-BuildName` to select a fresh output folder. The script runs the desktop walkthrough in a temporary profile before packaging. See [WORKSPACE.md](WORKSPACE.md) for the preview guide and separate storage location.
+
+### Preview a change to a chart
+
+Open **Workspace → Visit chart**. Select a day on the line or use the day list.
+Choose **Try fewer school visits** and use the slider or arrow keys. Keeping 50%
+on Saturday shows 2,080 visits. The source still contains 2,460. Choose
+**Explain original** to drop the scenario, then **Add caption** or **Discard preview**.
+Esc dismisses a proposal first. **Undo caption** removes the caption. The sample
+runs locally without a model or microphone. Closing the window clears the exercise.

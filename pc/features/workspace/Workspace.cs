@@ -117,6 +117,7 @@ partial class Desktop {
             daily=Ui.Plain("Today","Review tasks from saved notes",Daily);
             commands.Children.Add(Navigation("\uE787",daily));
             commands.Children.Add(Navigation("\uECA5",Ui.Plain("Boards","Create a view of saved notes",Boards)));
+            commands.Children.Add(Navigation("\uE9D2",Ui.Plain("Visit chart","Explore a sample week of visits",OpenVisitChart)));
             commands.Children.Add(Navigation("\uE8E5",Ui.Plain("Files","Import, update or restore a file",OpenFiles)));
             commands.Children.Add(Navigation("\uE81C",Ui.Plain("Project history","Open project history and tools",ProjectHistory)));
             commands.Children.Add(Navigation("\uE721",Ui.Plain("Project recall","Search selected files",Recall)));
