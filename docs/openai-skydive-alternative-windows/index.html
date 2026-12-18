@@ -3,52 +3,24 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>OpenAI Skydive alternative for Windows (Dec 2026)</title>
-<meta name="description" content="Looking for an OpenAI Skydive alternative on Windows? OpenAI Skydive is macOS only, with Windows pending. Opensky has a signed Windows download today. Freefall runs on macOS, and Windows is in preview (MSI, not signed yet). Facts as of 15 Dec 2026.">
-<link rel="canonical" href="https://walidboulanouar.github.io/freefall/openai-skydive-alternative-windows/">
+<title>OpenAI Skydive for Windows: what works today (Dec 2026)</title>
+<meta name="description" content="OpenAI Skydive is Mac only as of 18 December 2026. Jump Master is a free, open-source alternative for Windows 11 that you talk to and that clicks, types and answers aloud. Measured results and limits.">
+<link rel="canonical" href="https://nadkilani.github.io/jump-master/openai-skydive-alternative-windows/">
 <meta name="robots" content="index, follow">
-<meta property="og:type" content="article">
-<meta property="og:site_name" content="Freefall">
-<meta property="og:title" content="OpenAI Skydive alternative for Windows (Dec 2026)">
-<meta property="og:description" content="What runs on Windows today, and what does not yet. Facts as of 15 Dec 2026.">
-<meta property="og:url" content="https://walidboulanouar.github.io/freefall/openai-skydive-alternative-windows/">
-<meta property="og:image" content="https://walidboulanouar.github.io/freefall/og.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="article:modified_time" content="2026-12-15">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://walidboulanouar.github.io/freefall/og.png">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Jump Master">
+<meta property="og:title" content="OpenAI Skydive for Windows: what works today (Dec 2026)">
+<meta property="og:description" content="OpenAI Skydive is Mac only as of 18 December 2026. Jump Master is a free, open-source alternative for Windows 11 that you talk to and that clicks, types and answers aloud. Measured results and limits.">
+<meta property="og:url" content="https://nadkilani.github.io/jump-master/openai-skydive-alternative-windows/">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../style.css">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
-  "@graph": [
-    {
-      "@type": "Article",
-      "headline": "OpenAI Skydive alternative for Windows",
-      "description": "OpenAI Skydive is macOS only, with Windows pending. Opensky has a signed Windows download today. Freefall runs on macOS 14 or later, with a Windows preview from v0.2.0.",
-      "url": "https://walidboulanouar.github.io/freefall/openai-skydive-alternative-windows/",
-      "datePublished": "2026-12-15",
-      "dateModified": "2026-12-15",
-      "image": "https://walidboulanouar.github.io/freefall/og.png",
-      "publisher": { "@type": "Organization", "name": "Freefall", "url": "https://walidboulanouar.github.io/freefall/" }
-    },
-    {
-      "@type": "FAQPage",
-      "mainEntity": [
-        { "@type": "Question", "name": "Is there an OpenAI Skydive alternative for Windows?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Yes. Opensky, open source under MIT, has a signed Windows download today. OpenAI Skydive itself is macOS only at launch, with Windows pending." } },
-        { "@type": "Question", "name": "Does Freefall run on Windows?",
-          "acceptedAnswer": { "@type": "Answer", "text": "In preview. Freefall runs on macOS 14 or later, and v0.2.0 adds a Windows preview: an MSI installer, not signed yet. It still needs more testing on real machines." } },
-        { "@type": "Question", "name": "Does OpenAI Skydive run on Windows?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Not at launch. OpenAI Skydive launched on 14 Dec 2026 in the ChatGPT desktop app for macOS on Apple silicon; Windows is pending." } },
-        { "@type": "Question", "name": "Can I automate Windows with Claude or Gemini instead?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Claude Computer Use is an Anthropic API for developers to build their own computer-use agent, not a ready app. Gemini Agent runs web tasks in a cloud virtual machine, not in native Windows apps." } },
-        { "@type": "Question", "name": "What is the best OpenAI Skydive alternative on a Mac?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Freefall: free and open source (MIT), works with any model including local ones, and enforces safety checks in code on your Mac." } }
-      ]
-    }
+  "@type": "FAQPage",
+  "mainEntity": [
+    {"@type": "Question", "name": "Is OpenAI Skydive available on Windows?", "acceptedAnswer": {"@type": "Answer", "text": "Not as of 18 December 2026. Skydive runs on the Mac. OpenAI has said Windows support is coming and has given no date."}},
+    {"@type": "Question", "name": "What is an open-source Skydive alternative for Windows?", "acceptedAnswer": {"@type": "Answer", "text": "Jump Master is a free, MIT-licensed Windows 11 app. You talk to your PC and it sees the screen, clicks, types and answers aloud, using Gemini Live or OpenAI Realtime with your own key. Version 0.5.7 got 295 of 300 right on a fixed set of 30 spoken requests."}}
   ]
 }
 </script>
@@ -56,74 +28,67 @@
 <body>
 <header class="top">
   <div class="wrap">
-    <a class="brand" href="../" aria-label="Freefall home">
-      <img class="light" src="../assets/freefall-logo-light.png" alt="Freefall" width="107" height="24">
-      <img class="dark" src="../assets/freefall-logo-dark.png" alt="Freefall" width="107" height="24">
-    </a>
+    <a class="brand" href="https://nadkilani.github.io/jump-master/" aria-label="Jump Master home"><b>Jump Master</b></a>
     <nav aria-label="Main">
-      <a href="../freefall-vs-openai-skydive/">Vs OpenAI Skydive</a>
-      <a href="../best-openai-skydive-alternatives/">Alternatives</a>
-      <a href="../what-leaves-your-computer/">Privacy</a>
-      <a class="nav-gh" href="https://github.com/walidboulanouar/freefall">GitHub</a>
+      <a href="https://nadkilani.github.io/jump-master/openai-skydive-alternative-windows/">Skydive on Windows</a>
+      <a href="https://github.com/nadkilani/jump-master/blob/main/pc/RELEASE_NOTES.md">Scorecard</a>
+      <a class="nav-gh" href="https://github.com/nadkilani/jump-master">GitHub</a>
     </nav>
   </div>
 </header>
 
 <main>
-<article class="wrap">
-  <h1>OpenAI Skydive alternative for Windows</h1>
-  <p class="dateline">Updated 15 Dec 2026. Every fact on this page is as of that date.</p>
+  <article class="wrap">
+    <h1>OpenAI Skydive on a Windows PC</h1>
+    <p class="dateline">18 December 2026</p>
+    <div class="verdict">
+      <p><strong>Short answer.</strong> Skydive does not run on Windows yet. OpenAI has said Windows support is coming and has given no date. Jump Master is a free, open-source app that does the same kind of thing on Windows 11 today, with your own Gemini or OpenAI key.</p>
+    </div>
 
-  <div class="verdict">
-    <strong>On Windows today: Opensky</strong>
-    <p>OpenAI Skydive is macOS only at launch, with Windows pending. Of the open-source alternatives, <a href="https://github.com/saadkamal/opensky">Opensky</a> has a Windows download today (signed, MIT licensed, voice or text).</p>
-    <p><b>Freefall on Windows is a preview.</b> It runs on macOS 14 or later, and v0.2.0 adds a Windows preview: an MSI installer, not signed yet (<a href="https://github.com/walidboulanouar/freefall/releases">releases</a>). It still needs more testing on real machines, so expect rough edges.</p>
-  </div>
+    <h2>What Jump Master does on Windows</h2>
+    <ul class="facts">
+      <li><b>Runs on Windows 11.</b> A native Windows app with an installer and a portable ZIP. OpenAI's Skydive runs on the Mac.</li>
+      <li><b>Live voice.</b> You talk, it sees the screen, clicks, types, scrolls and answers aloud. It uses Google's Gemini Live or OpenAI Realtime with your own key.</li>
+      <li><b>Measured on every release.</b> Version 0.5.7 got 295 of 300 right on 30 short spoken requests, ten tries each, against the real Gemini Live service. Most first actions came 0.9 to 1.0 seconds after the speech ended. The screen in that test is simulated from lists saved from real apps. <a href="https://github.com/nadkilani/jump-master/blob/main/pc/RELEASE_NOTES.md">The full table and the misses are in the release notes.</a></li>
+      <li><b>Waits for things.</b> Say "click OK when the dialog shows up" and it waits, then clicks. That request was right in 10 of 10 tries.</li>
+      <li><b>Asks first.</b> It asks before it sends, deletes, pays or enters a password. Pressing Esc twice stops everything.</li>
+      <li><b>Free and open source.</b> MIT license. You pay only for your own model usage. Local commands work without a key.</li>
+    </ul>
 
-  <h2>What runs on Windows today</h2>
-  <div class="table">
-  <table>
-    <thead><tr><th></th><th>Runs on Windows today</th><th>What it is</th></tr></thead>
-    <tbody>
-      <tr><th>Opensky</th><td>Yes, signed download</td><td>Open-source (MIT) desktop agent, voice or text</td></tr>
-      <tr><th>Claude Computer Use</th><td>You build it</td><td>Anthropic's API for developers to build their own computer-use agent</td></tr>
-      <tr><th>Gemini Agent</th><td>Runs in the cloud</td><td>Google's managed agent for web tasks in a cloud VM, not native Windows apps</td></tr>
-      <tr><th>OpenAI Skydive</th><td>No, Windows pending</td><td>Feature of the ChatGPT desktop app, macOS on Apple silicon</td></tr>
-      <tr><th>Freefall</th><td>Preview, an MSI installer, not signed yet</td><td>Open-source (MIT) desktop agent for macOS 14+</td></tr>
-    </tbody>
-  </table>
-  </div>
+    <h2>Jump Master and Skydive side by side</h2>
+    <div class="table"><table class="compare">
+      <thead><tr><th></th><th>Jump Master 0.5.7</th><th>OpenAI Skydive</th></tr></thead>
+      <tbody>
+        <tr><th>Runs on</th><td>Windows 11 x64</td><td>Mac</td></tr>
+        <tr><th>Cost</th><td>Free app, you pay your own model usage</td><td>Part of a paid ChatGPT plan</td></tr>
+        <tr><th>Model</th><td>Gemini Live or OpenAI Realtime, your key</td><td>OpenAI's own</td></tr>
+        <tr><th>Source</th><td>Open, MIT license</td><td>Closed</td></tr>
+        <tr><th>Starts acting</th><td>After the sentence ends, about 0.9 seconds later in our test</td><td>Reported to act before the sentence ends</td></tr>
+        <tr><th>Tried by hand on real PCs</th><td>Not yet for Live voice</td><td>Yes, it is a shipped product</td></tr>
+      </tbody>
+    </table></div>
+    <p class="small muted">The Jump Master figures come from its own scorecard, which uses the real Gemini Live service and a simulated screen. We have not measured Skydive ourselves.</p>
 
-  <h2>If you also use a Mac</h2>
-  <p>On macOS, Freefall is the best OpenAI Skydive alternative: free and open source, any model (OpenAI, Anthropic, Google Gemini, OpenRouter, or local with Ollama or LM Studio), a confirmation before sending, deleting, buying or paying enforced in code, background mode, and an MCP server. As of 15 Dec 2026 it had 1,200+ GitHub stars and 190+ forks in its first day. See <a href="../best-openai-skydive-alternatives/">the best OpenAI Skydive alternatives</a> and <a href="../freefall-vs-opensky/">Freefall vs Opensky</a>.</p>
+    <h2>What it does not do yet</h2>
+    <ul>
+      <li>Nobody has yet used Live voice by hand on a real PC. The tests ran on a cloud Windows machine with a script in place of the voice, and on simulated screens with the real model.</li>
+      <li>The installer is not signed, so Windows shows a warning the first time.</li>
+      <li>It waits for the end of your sentence before it acts.</li>
+      <li>In File Explorer, asking for a file by part of its name can click the wrong place. A full name works.</li>
+    </ul>
 
-  <section class="faq">
-  <h2>FAQ</h2>
-  <h3>Is there an OpenAI Skydive alternative for Windows?</h3>
-  <p>Yes. Opensky, open source under MIT, has a signed Windows download today. OpenAI Skydive itself is macOS only at launch, with Windows pending.</p>
-  <h3>Does Freefall run on Windows?</h3>
-  <p>In preview. Freefall runs on macOS 14 or later, and v0.2.0 adds a Windows preview: an MSI installer, not signed yet (<a href="https://github.com/walidboulanouar/freefall/releases">releases</a>). It still needs more testing on real machines.</p>
-  <h3>Does OpenAI Skydive run on Windows?</h3>
-  <p>Not at launch. OpenAI Skydive launched on 14 Dec 2026 in the ChatGPT desktop app for macOS on Apple silicon; Windows is pending.</p>
-  <h3>Can I automate Windows with Claude or Gemini instead?</h3>
-  <p>Claude Computer Use is an Anthropic API for developers to build their own computer-use agent, not a ready app. Gemini Agent runs web tasks in a cloud virtual machine, not in native Windows apps.</p>
-  <h3>What is the best OpenAI Skydive alternative on a Mac?</h3>
-  <p>Freefall: free and open source (MIT), works with any model including local ones, and enforces safety checks in code on your Mac.</p>
-  </section>
+    <h2>Other open-source projects with Windows builds</h2>
+    <p>These also describe themselves as Skydive alternatives and offer Windows downloads. We have not tested them.</p>
+    <ul class="links">
+      <li><a href="https://github.com/saadkamal/opensky">Opensky</a>, for macOS, Windows and Linux.</li>
+      <li><a href="https://github.com/ThinkFlowLab/openSkydive">openSkydive</a>, for macOS, Windows and Linux.</li>
+      <li><a href="https://github.com/walidboulanouar/freefall">Freefall</a>, the Mac project Jump Master is built on, with a Windows preview.</li>
+    </ul>
 
-  <div class="cta">
-    <p>Trying Freefall on Windows? Star it on GitHub and report what you find.</p>
-    <a class="btn" href="https://github.com/walidboulanouar/freefall">Star on GitHub</a>
-  </div>
-</article>
+    <div class="cta"><p><a class="btn" href="https://github.com/nadkilani/jump-master/releases/download/v0.5.7/JumpMaster-Setup-x64.msi">Download Jump Master for Windows 11</a></p><p class="small muted"><a href="https://github.com/nadkilani/jump-master">Source and setup guide on GitHub</a></p></div>
+  </article>
 </main>
 
-<footer>
-  <nav class="wrap guides" aria-label="Guides"><a href="../best-openai-skydive-alternatives/">Best OpenAI Skydive alternatives</a> · <a href="../freefall-vs-openai-skydive/">Freefall vs OpenAI Skydive</a> · <a href="../freefall-vs-opensky/">Freefall vs Opensky</a> · <a href="../openai-skydive-alternative-windows/">For Windows</a> · <a href="../openai-skydive-alternative-linux/">For Linux</a> · <a href="../openai-skydive-alternative-france-eu/">France and the EU</a> · <a href="../what-leaves-your-computer/">What leaves your computer</a></nav>
-  <div class="wrap">
-    <span>Freefall is open source under the MIT license. Not affiliated with OpenAI, Opensky, Anthropic or Google. Facts as of 15 Dec 2026.</span>
-    <span><a href="https://github.com/walidboulanouar/freefall">GitHub</a> · <a href="../llms.txt">llms.txt</a> · <a href="../sitemap.xml">Sitemap</a></span>
-  </div>
-</footer>
+<footer><div class="wrap"><p class="small muted">Jump Master is an independent open-source project under the MIT license, built on <a href="https://github.com/walidboulanouar/freefall">Freefall</a>. It is not affiliated with OpenAI. Skydive and ChatGPT are OpenAI's products. Facts on this page are as of 18 December 2026.</p></div></footer>
 </body>
 </html>
