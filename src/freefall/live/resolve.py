@@ -19,6 +19,7 @@ import re
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Awaitable, Callable
 
 from ..capture.ring import FrameRing
@@ -122,11 +123,24 @@ INTERACTIVE = (
 )
 
 
+_WORDS_RE = re.compile(r"[a-z0-9]+")
+
+
+@lru_cache(maxsize=2048)
+def _words_tuple(text: str) -> tuple[str, ...]:
+    return tuple(
+        w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+        for w in _WORDS_RE.findall(text.lower())
+    )
+
+
+@lru_cache(maxsize=2048)
+def _word_set(text: str) -> frozenset[str]:
+    return frozenset(_words_tuple(text))
+
+
 def words(text: str) -> list[str]:
-    out = []
-    for w in re.findall(r"[a-z0-9]+", text.lower()):
-        out.append(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
-    return out
+    return list(_words_tuple(text))
 
 
 @dataclass
@@ -182,7 +196,9 @@ for _group in _SYNONYM_GROUPS:
 
 
 def score_candidate(target_words: list[str], roles: set[str] | None, c: dict, synonyms: bool = False) -> float:
-    cw = set(words(candidate_text(c)))
+    if c.get("w", 1) <= 0 or c.get("h", 1) <= 0:
+        return 0.0
+    cw = _word_set(candidate_text(c))
     if not target_words:
         s = 0.6 if roles else 0.0
     else:
@@ -200,8 +216,6 @@ def score_candidate(target_words: list[str], roles: set[str] | None, c: dict, sy
         s *= 0.8
     elif role not in INTERACTIVE:
         s *= 0.6
-    if c.get("w", 1) <= 0 or c.get("h", 1) <= 0:
-        s = 0.0
     return min(s, 1.0)
 
 
@@ -229,7 +243,7 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
         # themselves match nothing, so a direct name always wins, and only
         # for one clear candidate: two that fit as well are a question for
         # the chooser or the grounder, never a guess. No ordinals over them.
-        if ordinal is not None:
+        if ordinal is not None or not any(w in _SYNONYMS for w in content):
             return None
         alias = [(score_candidate(content, roles, c, synonyms=True), c) for c in candidates]
         alias = [(s, c) for s, c in alias if s >= threshold]
@@ -528,6 +542,31 @@ if os.environ.get("FREEFALL_LIVE_WAIT_FOR", "").strip() == "0":
 LIVE_NUDGE = True
 if os.environ.get("FREEFALL_LIVE_NUDGE", "").strip() == "0":
     LIVE_NUDGE = False
+# The Live model sometimes hears a request and returns nothing at all: no
+# voice and no tool call. In three scorecard passes on gemini-live-1 (2a524a6,
+# ad045bf, 7b25bda) that was 9 of the 900 tries, and in each one the service
+# had sent the words of the request. A few seconds after the last words with
+# no answer of any kind, the model is told once what was said. In those
+# passes no tool call came before the words it answered, and 99 of 100 first
+# tool calls came within 2.5 s of the last words.
+# Scored on e872aaa (18 December 2026): in 200 tries with a 9 s wait the note
+# went out twice and the model then acted, right both times, and three silent
+# tries got no note for a reason not found. On 20 tries of speech meant for
+# someone else the note went out every time and the model then spoke in 19,
+# where with the note off it stayed quiet in 20 of 20. A reply to every aside
+# in the room costs more than one silent turn in a hundred, so it is off.
+# FREEFALL_LIVE_SILENT_NOTE=1 turns it on (read once, here).
+LIVE_SILENT_NOTE = False
+if os.environ.get("FREEFALL_LIVE_SILENT_NOTE", "").strip() == "1":
+    LIVE_SILENT_NOTE = True
+# Small slips in how the Live model writes a step (a stray quote after a
+# number, two steps joined by a comma, a shortcut with no `press`) are read
+# as the step they plainly are, where the line used to be refused and sent
+# again. See tidy_line in agent.py for the forms and how often each was seen.
+# FREEFALL_LIVE_TIDY_LINES=0 turns it off (read once, here).
+LIVE_TIDY_LINES = True
+if os.environ.get("FREEFALL_LIVE_TIDY_LINES", "").strip() == "0":
+    LIVE_TIDY_LINES = False
 _ADDRESS_NAME = re.compile(r"\baddress\b", re.I)
 _ADDRESS_VALUE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|[a-z]:[/\\]|www\.|[\w-]+(?:\.[\w-]+)+(?:[/:?#]|$))", re.I)
 

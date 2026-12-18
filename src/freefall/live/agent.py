@@ -50,7 +50,7 @@ from .resolve import (
 from ..brain.prompt import named
 from ..platforms import resolve_platform
 
-_PROMPT = """You are Freefall, a voice and screen assistant on the user's {computer}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
+_PROMPT = """You are Jump Master, a voice and screen assistant on the user's {computer}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 
 Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.
 
@@ -221,6 +221,61 @@ ACT_SCROLLED = (
     "Scrolled. screen_list is what is visible now. If what the user asked for is in it, act on it by its "
     "number now. If it is not, press pagedown again (up to three times) before you say it is not there."
 )
+# Slips in how the Live models write a line, each seen in the scorecard runs
+# (23 of 960 tries had a line refused for one of them, the model then sent
+# it again about a second later, and 2 of the 23 tries ended wrong):
+#   click #1"            a stray quote or bracket after the number
+#   click #1"Export as PDF"   the element's own name glued to its number
+#   click #1, type "hello"    two steps on one line
+#   wait @"France" 10,        a comma left at the end
+#   ctrl+s                    a shortcut with no `press`
+#   click #1<control character>thought ...   its thinking after a step
+# Each is read as the step it plainly is. Text between quotes is never touched.
+_STEP_WORDS = "|".join(sorted(set(VERBS) | set(VERB_ALIASES), key=len, reverse=True))
+_STEP_START = re.compile(rf"\s*(?:{_STEP_WORDS})\b", re.I)
+_NUMBER_THEN_JUNK = re.compile(r"""^(\s*[A-Za-z_]+\s+#\d+)\s*[\\"'}\])]+\s*$""")
+_NUMBER_THEN_NAME = re.compile(r"""^(\s*[A-Za-z_]+\s+#(\d+))\s*\\?"+([^"\\]+)\\?"+\s*$""")
+_BARE_SHORTCUT = re.compile(
+    r"^\s*(?:(?:ctrl|control|alt|shift|win|windows|cmd|command|meta)\s*\+\s*)+[A-Za-z0-9]+\s*$", re.I
+)
+
+
+def tidy_line(line: str) -> list[str]:
+    """One line as the model wrote it, as the steps it holds (see the list of
+    slips above). A line with none of them comes back unchanged."""
+    parts: list[str] = []
+    start, quoted, i = 0, False, 0
+    while i < len(line):
+        c = line[i]
+        if c == "\\" and quoted:
+            i += 2
+            continue
+        if c == '"':
+            quoted = not quoted
+        elif not quoted and (ord(c) < 32 and c != "\t"):
+            # Nothing a step holds comes after a control character.
+            line = line[:i]
+            break
+        elif not quoted and c == "," and (not line[i + 1 :].strip() or _STEP_START.match(line[i + 1 :])):
+            parts.append(line[start:i])
+            start = i + 1
+        i += 1
+    parts.append(line[start:])
+    out = []
+    for part in parts:
+        if not part.strip():
+            continue
+        if len(parts) > 1:
+            part = part.strip()
+        m = _NUMBER_THEN_JUNK.match(part)
+        if m:
+            part = m.group(1)
+        elif _BARE_SHORTCUT.match(part):
+            part = "press " + re.sub(r"\s+", "", part)
+        out.append(part)
+    return out or [line]
+
+
 _ESCAPED_ONLY = re.compile(r'''^(\s*type\s+)\\"(.*)\\"\s*$''', re.S)
 
 
@@ -252,6 +307,12 @@ GONE_RECHECK_S = 0.4  # pause before the second look for a numbered element that
 NUDGE = (
     "[Freefall note] You answered but sent no tool call, so nothing happened on screen. "
     "If the user asked for an action, call act now. If there is nothing to do, say nothing more."
+)
+
+
+SILENT_NOTE = (
+    '[Freefall note] The user said: "{heard}". You have not answered. '
+    "If that was a request, act on it or answer now. If it was not meant for you, say nothing."
 )
 
 
@@ -752,6 +813,7 @@ class LiveAgent:
     # this long without one, or after a final transcript or the model's turn.
     UTTERANCE_GAP_S = 1.5
     STOP_SETTLE_S = 0.35  # a lone "stop" waits this long for more words of the same sentence
+    SILENT_TURN_S = 4.0  # words heard and no answer of any kind for this long: one note
     # Audio or frame sends that keep failing this long (every send failed, none
     # went through) end Live with an error; a shorter failure (the provider's
     # socket being replaced) only drops what could not be sent.
@@ -859,6 +921,9 @@ class LiveAgent:
         self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
         self._barged: set[str] = set()  # call ids cancelled by a barge-in
         self._stop_check: asyncio.Task | None = None  # see _stop_if_still
+        self._silent_check: asyncio.Task | None = None  # see _note_if_silent
+        self._answered_inputs = -1  # the request the model last answered (voice or tool call)
+        self._silent_noted = -1  # the request the silent-turn note last went out for
         # Set by a spoken "stop" until the user speaks again: the agent's
         # voice is dropped and its tool calls (duplex ones come late) refused.
         self.heard_stop = False
@@ -898,6 +963,9 @@ class LiveAgent:
 
     async def close(self) -> None:
         self.closed = True
+        check = getattr(self, "_silent_check", None)
+        if check is not None and not check.done():
+            check.cancel()
         self.cancel_tools()
         # A provider disconnect initiates shutdown from the event loop task itself.
         others = [t for t in self.loops if t is not asyncio.current_task()]
@@ -1099,11 +1167,11 @@ class LiveAgent:
             table = await store.next_table(table)
             self._list_wake.set()
 
-    async def refresh_list(self) -> bool:
+    async def refresh_list(self, *, force: bool = False) -> bool:
         """Read the elements and send a list if it changed. A table the
         client pushes for each frame is used as is; otherwise the client is
         asked (ax.query, what find reads) once at the start, then only while
-        the session is busy."""
+        the session is busy (or when `force=True` right after an action)."""
         r = self.resolver
         if r is None or not self.lists_ok or self._held():
             return False
@@ -1122,7 +1190,7 @@ class LiveAgent:
                 table = await store.wait_for(f.seq, f.width, f.height, timeout=0.3) if f is not None else store.latest
                 elements = list(table.elements.values()) if table is not None else asked
         else:
-            if self._list_tried and not self._list_busy():
+            if not force and self._list_tried and not self._list_busy():
                 return False
             elements = await r.refresh()
             # Tried once the client answered with elements; an empty answer
@@ -1153,6 +1221,7 @@ class LiveAgent:
                 return False
             now = self.s.clock.now()
             r.screen.record(text, entries, now, is_diff=(wire != text))
+            self._last_list_wire = wire
             self._list_t = now
             self._act_list_until = -1e9  # the one list an act is owed has gone out
             self.metrics.lists_sent += 1
@@ -1194,6 +1263,7 @@ class LiveAgent:
         if ev.kind == "tool_call":
             self._turn_calls = getattr(self, "_turn_calls", 0) + 1
             self._called_inputs, self._called_t = getattr(self, "user_inputs", 0), s.clock.now()
+            self._answered_inputs = self._called_inputs
             if ev.call_id and (ev.call_id in self._tool_tasks or ev.call_id in self._answered):
                 # The same call again (a reconnect that resends it): never a
                 # second click. A running call answers when it finishes.
@@ -1246,6 +1316,12 @@ class LiveAgent:
                     self.user_inputs += 1
                 self._utterance_open = not ev.final
                 self._last_heard_t = now
+                if resolve.LIVE_SILENT_NOTE and getattr(self, "_silent_noted", -1) != self.user_inputs:
+                    # Each new piece of the sentence starts the wait again.
+                    check = getattr(self, "_silent_check", None)
+                    if check is not None and not check.done():
+                        check.cancel()
+                    self._silent_check = asyncio.create_task(self._note_if_silent(self.user_inputs))
             heard = self.user_text + ev.text
             self.user_text = heard if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
@@ -1266,8 +1342,10 @@ class LiveAgent:
             if self.heard_stop:
                 return
             self.agent_text += ev.text
+            self._answered_inputs = self.user_inputs
             await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
+            self._answered_inputs = self.user_inputs
             if self.speak and not self.heard_stop:
                 now = s.clock.now()
                 self.playing_until = max(now, self.playing_until) + len(ev.audio) / 2 / OUT_RATE
@@ -1354,6 +1432,29 @@ class LiveAgent:
         await asyncio.sleep(self.STOP_SETTLE_S)
         if not self.closed and not self.heard_stop and self.user_inputs == utterance and is_stop(self.user_text):
             await self._spoken_stop()
+
+    async def _note_if_silent(self, utterance: int) -> None:
+        """The service sent the words of a request and the model then sent
+        nothing, no voice and no tool call: tell it once what was said. A
+        stop word, a request the model answered, and one the user has
+        already followed with another get no note."""
+        await asyncio.sleep(self.SILENT_TURN_S)
+        heard = " ".join(self.user_text.split())
+        if (
+            self.closed
+            or self.heard_stop
+            or self.user_inputs != utterance
+            or getattr(self, "_answered_inputs", -1) == utterance
+            or getattr(self, "_silent_noted", -1) == utterance
+            or self._tool_tasks
+            or not any(c.isalpha() for c in heard)
+            or is_stop(heard)
+        ):
+            return
+        self._silent_noted = utterance
+        self.silent_notes = getattr(self, "silent_notes", 0) + 1
+        self.trace.append({"t": round(self.s.clock.now(), 3), "silent_note": heard[-120:]})
+        await self.backend.send_text(SILENT_NOTE.format(heard=heard[-300:].replace('"', "'")))
 
     async def _spoken_stop(self) -> None:
         """The user's whole utterance was a stop word ("stop", "arrête"...):
@@ -1855,6 +1956,20 @@ class LiveAgent:
                 resolved = _move_points(resolved, pts, moved)
         return resolved, None
 
+    def _without_own_name(self, line: str) -> str:
+        """`click #1"Export as PDF"` where #1 is Export as PDF in the list is
+        `click #1`. Any other text after the number is left for the parser
+        to refuse: it may be text the model meant to type."""
+        m = _NUMBER_THEN_NAME.match(line)
+        if not m:
+            return line
+        said = " ".join(m.group(3).split()).casefold()
+        screen = getattr(self.resolver, "screen", None)
+        for (_role, name, _nth), n in getattr(screen, "numbers", {}).items():
+            if n == int(m.group(2)) and " ".join(str(name).split()).casefold() == said:
+                return m.group(1)
+        return line
+
     def _denials_at_queue(self) -> int:
         """The denial count when this call was queued; the current count for
         a call made directly rather than through _on_event."""
@@ -1869,6 +1984,8 @@ class LiveAgent:
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
         lines = [_scroll_words(_ESCAPED_ONLY.sub(_unescape, str(l))) for l in lines]
+        if resolve.LIVE_TIDY_LINES:
+            lines = [self._without_own_name(part) for l in lines for part in tidy_line(l)]
         if not lines:
             return {"ok": False, "error": "no lines"}
         # Refuse an oversized batch before taking the turn or sending a line.
@@ -1943,6 +2060,8 @@ class LiveAgent:
                 # first; only asked for with LIST_OUT_OF_VIEW on.
                 r = getattr(self, "resolver", None)
                 reveal = {"reveal": True} if r is not None and r.lists_out_of_view else {}
+                frame_before = self.s.ring.newest()
+                seq_before = frame_before.seq if frame_before is not None else -1
                 ran: list[str] = []
                 for i, line in enumerate(batch):
                     if waits[i] is not None:
@@ -1975,6 +2094,9 @@ class LiveAgent:
                         ):
                             self._last_act = (last[0], last[1], last[2], self.s.clock.now())
                             return await self._repeated(batch)
+                        act_frame = self.s.ring.newest()
+                        if act_frame is not None:
+                            seq_before = act_frame.seq
                         out = await self.s.live_act([resolved])
                         status = out[-1] if out else "no result"
                         if not status.rstrip().endswith("(error: stale_target)") or attempt == STALE_RETRIES:
@@ -1996,7 +2118,10 @@ class LiveAgent:
                         self._count_undoable(ran[:-1])  # the lines before it did run
                         return {"ok": False, "done": done, "error": status}
             scrolled = all(_SCROLL_LINE.match(line) for line in key)
+            planned = getattr(self.s, "mode", None) == "dry-run"
             self._nav_moved = False
+            post_diff: str | None = None
+            post_changed: bool | None = None
             if scrolled:
                 shown = self.resolver.screen.last_text if self.resolver is not None else None
                 # Send the list of what scrolled into view before the result,
@@ -2009,6 +2134,39 @@ class LiveAgent:
                     if errors is not None:
                         errors.append(f"screen list after scroll: {exc}"[:200])
                 self._nav_moved = self.resolver is not None and self.resolver.screen.last_text != shown
+            elif (
+                not planned
+                and not (waits and waits[-1] is not None)
+                and seq_before >= 0
+                and self.resolver is not None
+                and self.lists_ok
+                and self.resolver.screen.sent
+            ):
+                # Closed-loop post-action perception: wait up to POST_ACT_WAIT_S
+                # (300 ms, covering the 250 ms native capture cadence) for the
+                # first post-action frame. Only emit screen_changed=False when a
+                # post-action frame was actually observed with changed=False.
+                wait_s = getattr(self, "POST_ACT_WAIT_S", 0.30)
+                after = await self.s.ring.wait_for(
+                    lambda f, seq=seq_before: f.seq > seq,
+                    wait_s,
+                )
+                frame_changed = after is not None and bool(after.changed)
+                list_changed = False
+                if frame_changed:
+                    try:
+                        list_changed = await self.refresh_list(force=True)
+                    except Exception as exc:
+                        errors = getattr(getattr(self, "metrics", None), "errors", None)
+                        if errors is not None:
+                            errors.append(f"screen list after act: {exc}"[:200])
+                if list_changed and getattr(self, "_last_list_wire", None):
+                    post_diff = self._last_list_wire
+                    post_changed = True
+                elif frame_changed:
+                    post_changed = True
+                elif after is not None and not after.changed and any(_CLICK_LINE.match(r_line) for r_line in ran):
+                    post_changed = False
             self._lists_at_act = self._lists_sent()
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
             if len(key) >= 2 and not nav:
@@ -2017,7 +2175,6 @@ class LiveAgent:
                 self._turn_acts[key] = self.s.clock.now()
             self._last_resolved = tuple(ran)
             self._count_undoable(ran)
-        planned = getattr(self.s, "mode", None) == "dry-run"
         if scrolled and not planned and self.resolver is not None and self.resolver.screen.last_text:
             # The list itself, in the result: the model reads a tool result
             # within the turn, but not a list sent as context beside it.
@@ -2026,7 +2183,12 @@ class LiveAgent:
             # A wait with nothing after it (1 of 20 tries): the model then
             # told the user the dialog never appeared. Say what happened.
             return {"ok": True, "done": done, "note": ACT_WAITED.format(target=waits[-1].label)}
-        return {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
+        result: dict[str, Any] = {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
+        if post_diff is not None:
+            result["screen_changes"] = post_diff
+        elif post_changed is False:
+            result["screen_changed"] = False
+        return result
 
     def _count_undoable(self, ran) -> None:
         """Bookkeeping for undo(): one more act batch whose lines ran and

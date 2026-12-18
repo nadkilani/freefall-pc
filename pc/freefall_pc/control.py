@@ -9,6 +9,7 @@ it has not exited about 1.5 s later).
 import asyncio
 import json
 import os
+import queue
 import threading
 
 from . import events, hooks
@@ -54,6 +55,8 @@ class ControlChannel:
         self.loop = None
         self.ctx = None
         self.waiting = []
+        self._accept_requests = False
+        self._requests = queue.Queue()
 
     def start(self):
         threading.Thread(target=self._read, name="freefall-control", daemon=True).start()
@@ -63,6 +66,7 @@ class ControlChannel:
         """Start dispatching to `ctx` on `loop`; lines that came earlier go first, in order."""
         # Called on `loop`: earlier lines run now, later ones are scheduled after them.
         with self.lock:
+            self._accept_requests = False
             self.ctx, self.loop = ctx, loop
             waiting, self.waiting = self.waiting, []
         for line in waiting:
@@ -72,6 +76,16 @@ class ControlChannel:
         with self.lock:
             self.ctx = self.loop = None
 
+    def accept_next(self):
+        """Wait for the next task request line while idle between keep-alive tasks."""
+        with self.lock:
+            self._accept_requests = True
+            self.waiting.clear()
+
+    def next_request(self):
+        """Block until the next task request line arrives, or return None on EOF."""
+        return self._requests.get()
+
     def _read(self):
         while True:
             try:
@@ -79,6 +93,11 @@ class ControlChannel:
             except (OSError, ValueError):
                 line = b""
             if not line:
+                with self.lock:
+                    idle = self._accept_requests
+                if idle:
+                    self._requests.put(None)
+                    return
                 self.on_eof()
                 return
             if len(line) > LIMIT and not line.endswith(b"\n"):
@@ -86,14 +105,33 @@ class ControlChannel:
                 while line and not line.endswith(b"\n"):
                     line = self.stream.readline(LIMIT + 1)
                 if not line:
+                    with self.lock:
+                        idle = self._accept_requests
+                    if idle:
+                        self._requests.put(None)
+                        return
                     self.on_eof()
                     return
                 continue
             with self.lock:
                 loop = self.loop
+                idle = self._accept_requests
                 if loop is None:
-                    self.waiting.append(line)
+                    if idle:
+                        pass
+                    else:
+                        self.waiting.append(line)
+                        continue
+            if loop is None and idle:
+                try:
+                    parsed = json.loads(line.decode("utf-8-sig", errors="replace"))
+                except ValueError:
                     continue
+                if isinstance(parsed, dict) and "op" not in parsed:
+                    with self.lock:
+                        self._accept_requests = False
+                    self._requests.put(line)
+                continue
             try:
                 loop.call_soon_threadsafe(self.dispatch, line)
             except RuntimeError:  # the task already ended

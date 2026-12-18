@@ -151,10 +151,10 @@ partial class Desktop {
         Cancel.Click += delegate { ReturnHome(); };
         Prompt.TextChanged += delegate { Hint.Visibility=Show(Prompt.Text.Length==0);SyncDraft(); };
         // Start Live; End while Live runs or starts; Stop while a typed task runs or is paused.
-        Go.Click += async delegate {
+        Go.Click += delegate {
             if(liveOn || livePending)StartOrEndLive();
-            else if(Busy || paused || taskLive)Stop();
-            else if(OfflineStart)await RunDemo();
+            else if(Busy || paused || taskLive || budgetCancel!=null)Stop();
+            else if(OfflineStart)OpenKeyPage();   // features/FirstKey.cs
             else StartOrEndLive();
         };
         SendTask.Click += async delegate { if(!Busy && !paused) await Run(); };
@@ -163,12 +163,12 @@ partial class Desktop {
             e.Handled=true;
             if(!e.IsRepeat && !Busy && !paused) await Run();
         };
-        TryFirst.Click += delegate {
-            if(OfflineStart)OpenSampleBrief();
+        TryFirst.Click += async delegate {
+            if(OfflineStart)await RunDemo();
             else TryRequest(ExampleTask(true));
         };
         TrySecond.Click += delegate {
-            if(OfflineStart){if(!PracticeBusy())LiveKeyMissing();}
+            if(OfflineStart){if(!PracticeBusy()){Restore();Edit();}}
             else TryRequest(ExampleTask(false));
         };
         win.PreviewKeyDown += async (s,e)=>{
@@ -327,14 +327,17 @@ partial class Desktop {
         if(Go==null)return;
         // Live from the moment the microphone opens (a start still waiting on the first-time
         // dialog is not Live yet); Go ends a start under way either way (Go.Click).
-        bool liveNow=liveOn, task=Busy || paused || taskLive, stop=liveNow || task;
+        bool liveNow=liveOn, task=Busy || paused || taskLive || budgetCancel!=null, stop=liveNow || task;
         bool hot=taskLive || liveNow;
         LiveMeter.Visibility=Show(liveOn);
         Headline.Text=liveNow?liveWord:paused?"Paused":task?(OfflineStart?"Running demo":"Working"):
-            OfflineStart?"Try Jump Master offline":"What do you want done?";
+            OfflineStart?"Add your Gemini key":"What do you want done?";
         Hint.Text=Demo?"Typed tasks use a fixed example":cfg.Vendor==7?"Ctrl + L to list controls":"Or type it here";
         Said.Visibility=Show(liveNow && (SaidYou.Text.Length>0 || SaidReply.Text.Length>0));
-        TaskField.Visibility=Show(!liveNow);
+        // With no key saved the key field takes the task field's place (features/FirstKey.cs), except while the demo runs.
+        bool keyFirst=OfflineStart && !task;
+        TaskField.Visibility=Show(!liveNow && !keyFirst);
+        KeyBlock.Visibility=Show(keyFirst);
         bool fresh=!activity && !task && !liveNow;
         TryBlock.Visibility=Show(fresh);
         Scroll.Visibility=Show(!fresh);
@@ -342,8 +345,8 @@ partial class Desktop {
         // Before you start the buttons sit under the heading; during Live, under the activity.
         Grid.SetRow(StartRow,liveNow?6:2);
         StartRow.Margin=liveNow?Theme.LiveStartGap:Theme.StartGap;
-        GoText.Text=liveNow?"End":task?"Stop":OfflineStart?"Run demo":LiveReady?"Start Live":"Set up Live";
-        Go.ToolTip=OfflineStart && !stop?"Run a sample task without sharing your screen":GoText.Text;
+        GoText.Text=liveNow?"End":task?"Stop":OfflineStart?"Get a free key":LiveReady?"Start Live":"Set up Live";
+        Go.ToolTip=OfflineStart && !stop?"Open Google AI Studio in your browser":GoText.Text;
         GoGlyph.Visibility=Show(!stop && !OfflineStart);
         Go.Padding=stop?Theme.LargeTextPad:Theme.LargePad;
         Ui.Role(Go,stop?Ui.RoleLive:Ui.RolePrimary);
@@ -351,12 +354,14 @@ partial class Desktop {
         MuteLive.Visibility=Show(liveOn);
         MuteLive.Content=liveMuted?"Unmute":"Mute";
         // One hint beside the button: the talk shortcut, why Live cannot start yet, or how to stop.
-        Hotkey.Text=liveNow?"Esc twice stops everything":task?"":OfflineStart?"No key or screen sharing":LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
+        Hotkey.Text=liveNow?"Esc twice stops everything":task?"":OfflineStart?(keyAsked?"Copy the key, then come back":"Opens Google AI Studio"):LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
         ShowExamplesTitle();
-        TryFirst.Content=OfflineStart?"Try a sample brief":Quoted(ExampleTask(true));
-        TryFirst.ToolTip=OfflineStart?"Open an unsaved sample in the workspace":"Put this in the task field";
-        TrySecond.Content=OfflineStart?"Set up Live voice":Quoted(ExampleTask(false));
-        TrySecond.ToolTip=OfflineStart?"Open Settings to add a key":"Put this in the task field";
+        TryFirst.Content=OfflineStart?"Run the demo":Quoted(ExampleTask(true));
+        TryFirst.ToolTip=OfflineStart?"Run a sample task on a simulated screen, with no key":"Put this in the task field";
+        TrySecond.Content=OfflineStart?"Use another service":Quoted(ExampleTask(false));
+        TryRow.Orientation=OfflineStart?Orientation.Horizontal:Orientation.Vertical;
+        TrySecond.Margin=OfflineStart?Theme.BeforeWide:Theme.NoBorder;
+        TrySecond.ToolTip=OfflineStart?"Choose OpenAI, Anthropic, a local model or another service in Settings":"Put this in the task field";
         // The footer: the Live or model service, the mode, the scope. The demo has no mode or scope to choose.
         Provider.Content=LiveReady?LiveName:Current;
         Provider.ToolTip=LiveReady?Ui.Facts("Live voice: "+LiveName,"Typed tasks: "+Current,"Change them in Settings"):"Change the model in Settings";
@@ -548,6 +553,12 @@ partial class Desktop {
         abortPlaybook=true;
         if(lessonWindow!=null)lessonWindow.Close();
         CloseWatch();
+        if(budgetCancel!=null){
+            budgetCancel.Cancel();
+            if(consentWindow!=null)consentWindow.Close();
+            if(budgetWindow!=null)budgetWindow.Close();
+            Status.Text="Stopped";return;
+        }
         if(chartCancel!=null){
             chartCancel.Cancel();
             if(live)Disconnect("");
@@ -627,6 +638,10 @@ partial class Desktop {
             string problem;
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
             if(!String.IsNullOrEmpty(problem)){Add("Issue",problem);return;}
+        }
+        if(vendor==7 && !liveRun && !reviewPointer && String.Equals(plan.Task,"preview budget",StringComparison.OrdinalIgnoreCase)){
+            if(mcpTaskId>0 || resume || inSession || routedLocal || Demo){Add("Issue","Start the budget preview directly with Local commands.");return;}
+            await ExcelBudget(plan);return;
         }
         if(vendor==7 && !liveRun && !reviewPointer && ExcelChartWords(plan.Task??"")){
             if(mcpTaskId>0 || resume){Add("Issue","Start the Excel copy directly from Jump Master.");return;}
@@ -709,25 +724,50 @@ partial class Desktop {
                 {"identity",identities[index]},{"approved",true}};
             foreach(var fill in requestHooks)fill(plan,fields);
             if(routedLocal)fields["instructions"]="";
+            bool keepAlive=!liveRun && !screenshot && !Demo && !testing && NeedsSpare(vendor,LiveReady);
+            if(keepAlive)fields["keep_alive"]=true;
             if(screenshot)fields["screenshot"]=StartScreenshot();
             var request=json.Serialize(fields);
             if(live){CancelPreview();dispatchAt=speechClock.ElapsedMilliseconds;}
             // The worker started ahead, if one is waiting (it has loaded everything), else a new one.
-            using(worker=TakeSpare()??Process.Start(WorkerStart(false))){
+            var taken=TakeSpare();
+            var w=taken??Process.Start(WorkerStart(false));
+            bool returned=false;
+            try{
+                worker=w;
                 PauseState();if(Floating)Expand(false);else UpdateFloat();
-                var errors=worker.StandardError.ReadToEndAsync();
+                Task<string> errors=taken==null?w.StandardError.ReadToEndAsync():null;
                 var bytes=Encoding.UTF8.GetBytes(request+"\n");
-                worker.StandardInput.BaseStream.Write(bytes,0,bytes.Length); worker.StandardInput.BaseStream.Flush();
+                w.StandardInput.BaseStream.Write(bytes,0,bytes.Length); w.StandardInput.BaseStream.Flush();
                 string line;
-                while((line=await worker.StandardOutput.ReadLineAsync())!=null){
+                int readyCode=-1;
+                while((line=await w.StandardOutput.ReadLineAsync())!=null){
                     if(cancelled || epoch!=runEpoch)continue;
                     // A line that is not one JSON object is skipped: ending this loop would leave the worker running with Stop gone.
                     Dictionary<string,object> data;
                     try{data=json.Deserialize<Dictionary<string,object>>(line);}catch(ArgumentException){continue;}catch(InvalidOperationException){continue;}
-                    if(data!=null)Dispatch(data);
+                    if(data==null)continue;
+                    object kindObj;
+                    if(keepAlive && data.TryGetValue("kind",out kindObj) && (kindObj as string)=="worker_ready"){
+                        object codeObj;
+                        readyCode=data.TryGetValue("code",out codeObj) && codeObj is int?(int)codeObj:0;
+                        break;
+                    }
+                    Dispatch(data);
                 }
-                await errors; worker.WaitForExit();
-                if((!finished || worker.ExitCode!=0) && !cancelled && !failed){failed=true;Add("Issue","The task ended early. Check that the runtime folder is intact, then run it again.");}
+                if(readyCode==0 && !cancelled && !failed && finished && epoch==runEpoch){
+                    worker=null;
+                    returned=ReturnSpare(w);
+                }else{
+                    if(errors!=null && !keepAlive)await errors;
+                    w.WaitForExit();
+                    if((!finished || w.ExitCode!=0) && !cancelled && !failed){failed=true;Add("Issue","The task ended early. Check that the runtime folder is intact, then run it again.");}
+                }
+            }finally{
+                if(!returned){
+                    Kill(w);
+                    w.Dispose();
+                }
             }
         }catch(Exception e){if(!cancelled && epoch==runEpoch){failed=true;Add("Issue",e.Message);}}
         finally{

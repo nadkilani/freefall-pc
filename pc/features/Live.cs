@@ -311,7 +311,8 @@ partial class Desktop {
     }
     void LiveMicFailed(string why){
         SetLiveMuted(true);
-        Add("Voice","The microphone is off. "+why);
+        // The two causes a first session meets most, said with their fix (features/FirstKey.cs).
+        Add("Voice",FirstKeyRules.MicProblem(testing || SetupNative.waveInGetNumDevs()>0,testing || MicrophoneAllowed(),why));
         LiveShow();
     }
     void CloseLiveMic(){
@@ -864,7 +865,7 @@ partial class Desktop {
                 expect(liveEarly.Bytes>0,"a start under way keeps what it heard");
                 await StartLiveVoice();
                 expect(!liveOn && liveMic==null && liveEarly.Bytes==0 && !states.ContainsKey("live") && !Busy,"End while Live starts ends the start and lets what was heard go");
-                expect(GoText.Text==(OfflineStart?"Run demo":LiveReady?"Start Live":"Set up Live") && Go.Tag as string==Ui.RolePrimary,"the idle state shows after a start is ended");
+                expect(GoText.Text==(OfflineStart?"Get a free key":LiveReady?"Start Live":"Set up Live") && Go.Tag as string==Ui.RolePrimary,"the idle state shows after a start is ended");
             }finally{livePending=false;}
 
             // A Live key alone starts Live: the request names a service it can use.

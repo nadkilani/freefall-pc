@@ -997,7 +997,7 @@ class Session:
                 draw_visible="draw.visible" in self.capabilities and not self.local,
                 # `draw.marks` alone: a subset (draw.MARK_VERBS), see BrainConfig.
                 draw_marks="draw.marks" in self.capabilities and "draw" not in self.capabilities,
-                assistant_name=getattr(cfg, "assistant_name", "Freefall"),
+                assistant_name=getattr(cfg, "assistant_name", "Jump Master"),
             ),
         )
         if planning and not self.local and self.mode == "background":
@@ -1107,6 +1107,21 @@ class Session:
             intent = instant.match(
                 text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app
             )
+            if (
+                intent is None
+                and (mode or self.mode) != "guide"
+                and self.private_capture
+                and "elements" in self.capabilities
+                and self.elements is not None
+                and self.elements.latest is not None
+            ):
+                known = self.elements.latest.elements
+                # Click, then typing into a named field, then the in-app search box.
+                intent = (
+                    instant.match_element(text, known)
+                    or instant.match_type_element(text, known)
+                    or instant.match_search_element(text, known)
+                )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
         self.require_key(provider or self.cfg.provider)
@@ -1349,10 +1364,45 @@ class Session:
                     raise instant.InstantError(f"Nothing was done: the app stopped sending the screen ({why}).")
                 frame = self.ring.newest() or await self.ring.wait_first()
                 if frame is None:
-                    raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
-                lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
+                    raise instant.InstantError("No screen frame yet: Jump Master needs Screen Recording to act.")
+                pinned_table = None
+                if intent.kind in ("click_element", "type_element", "search_element"):
+                    table = (
+                        await self.elements.wait_for(frame.seq, frame.width, frame.height)
+                        if self.elements is not None
+                        else None
+                    )
+                    if table is None and self.elements is not None:
+                        table = self.elements.latest
+                    known = table.elements if table else None
+                    if intent.kind == "click_element":
+                        n = instant.resolve_element(intent.text, intent.role_hint, known)
+                        if n is None:
+                            raise instant.InstantError(
+                                f"Could not find a single visible control named “{intent.text}”."
+                            )
+                        lines = [f"press #{n}"]
+                    elif intent.kind == "search_element":
+                        n = instant.resolve_search_field(known)
+                        if n is None:
+                            raise instant.InstantError("Could not find a single visible search field.")
+                        from ..commands import quote as _quote
+
+                        lines = [f"type #{n} {_quote(intent.text)}", "press return"]
+                    else:
+                        n = instant.resolve_text_field(intent.target, known)
+                        if n is None:
+                            raise instant.InstantError(
+                                f"Could not find a single visible field named “{intent.target}”."
+                            )
+                        from ..commands import quote as _quote
+
+                        lines = [f"type #{n} {_quote(intent.text)}"]
+                    pinned_table = table
+                else:
+                    lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 await self.publish_tasks()
-                await b.raw(lines)
+                await b.raw(lines, table=pinned_table)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
             if failed or len(b.timings) < len(lines):

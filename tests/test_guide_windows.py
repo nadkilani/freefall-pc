@@ -13,6 +13,9 @@ from freefall.brain.prompt import GUIDE_PROMPT, GUIDE_PROMPT_V1, guide_prompt, s
 from freefall.platforms import this_computer
 
 # sha256 of the prompts before #22 (git b7b5742), so any change to them fails here.
+# They were taken when the prompts said "You are Freefall". Pull request 202 made
+# the name Jump Master, so the name is put back before the comparison (sha below)
+# and everything else in the text is still held to the same bytes.
 MAC_GUIDE = "01611d578e2929f995583666e32a21864fce86f8658fcd08444d3c9d3633aa91"
 MAC_GUIDE_V1 = "f22792deec3786867b3aa782c34dc29d29ebef53ca6b3dde569582b5d4da3ffd"
 # Every Guide variant (draw, elements, grid, visible drawings) in this order.
@@ -28,8 +31,12 @@ MAC_WORDS = re.compile(
 )
 
 
+def old_name(text):
+    return text.replace("You are Jump Master", "You are Freefall")
+
+
 def sha(text):
-    return hashlib.sha256(text.encode()).hexdigest()
+    return hashlib.sha256(old_name(text).encode()).hexdigest()
 
 
 def variants(platform):
@@ -43,7 +50,7 @@ def test_mac_guide_prompts_are_unchanged_byte_for_byte():
     for platform, digest in ALL_VARIANTS.items():
         combo = hashlib.sha256()
         for prompt in variants(platform):
-            combo.update(prompt.encode())
+            combo.update(old_name(prompt).encode())
         assert combo.hexdigest() == digest, platform
 
 

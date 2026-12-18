@@ -1,6 +1,6 @@
-# Jump Master • 0.5.8 • Windows 11 x64
+# Jump Master • 0.5.9 • Windows 11 x64
 
-This guide describes Jump Master 0.5.8, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Nobody has used 0.5.8 by hand yet, and 0.5.7 is still the latest full release.
+This guide describes Jump Master 0.5.9, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Nobody has used 0.5.9 by hand yet, and 0.5.7 is still the latest full release.
 
 Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
@@ -29,14 +29,16 @@ Close the old app before installing Jump Master. The per-user MSI replaces the p
 
 ## First run
 
-In the development preview, with the offline demo selected and no Live key, choose **Run demo** for a simulated task, **Try a sample brief** for a local draft in Workspace or **Set up Live voice** to enter a provider key. The demo waits until your current task field is clear.
-
 1. Open the app. Start JumpMaster.exe from the unpacked portable folder, or install JumpMaster-Setup-x64.msi and open Jump Master from Start. If you use the portable folder, keep the runtime folder, JumpMasterPractice.exe and freefall-windows.exe beside JumpMaster.exe.
-2. Click **Run demo** (or type a task and press Enter). Version 0.5.7 called this button **Run the demo first**. The demo uses a simulated screen, simulated input and a fixed script. It needs no API key and sends nothing. A task you type in demo mode can get the same example back.
-3. Choose a model. Click **Offline demo** or the gear to open Settings. **Local commands** handles simple tasks with no model and no network. For tasks that need ordinary language or reading the screen, choose OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, a custom server or your ChatGPT plan (see Models and services). Replace the suggested ID with a model that can read images and that your account or server actually serves. Hosted models need their own API key and may charge you. Local servers use localhost on port 11434 for Ollama or 1234 for LM Studio.
-4. Choose what to share. Open an app with nothing private in it, click refresh, and select it in the list. The number beside the name is its process ID. Sharing one app can include every visible window of that app. If several copies are open, Jump Master keeps to the copy you selected, and a closed or replaced copy is never swapped for another. Restore a minimized window before sharing it. Windows Terminal cannot be chosen. Store apps that Windows draws inside a shared frame, such as Calculator and Settings, cannot be chosen yet. **Whole desktop** shares the display with the window in front, on any of your displays, including other applications.
-5. Start with **Dry run** and a request like “Find the Name field and show me the steps to fill it.” Read the sharing dialog before you approve it. A real session can send screen images, the text of the app's controls and your request to the provider you chose, even in Dry run. Keep sensitive windows closed. Password fields are blacked out in every screen image and their values are left out of the text, but only in apps that mark them as password fields. Other secrets on screen can still be sent (see Hidden apps and password fields).
-6. Move on to Guide or Background when you are ready. **Guide** explains and points, and never types or clicks. **Background** can type and press controls in the one app you selected without moving your mouse, and it asks for permission for each task. **Drive** uses your real mouse pointer and keyboard, on the whole desktop or in one app (see Drive). When a step needs your approval, a review window appears beside the app. It shows the step, where it goes (recipient, address or path, when Jump Master can tell) and the visible fields, never password values. If the app is minimized or not on the main screen, the review appears by Jump Master's own window instead and says so. Check the step and the fields against the app, then choose Allow once, Decline or Stop task. A changed screen or an expired review needs a fresh request. Test in documents you can throw away. The safety gate cannot guarantee that every model action is safe.
+2. Add a Gemini key. With no key saved, the first screen says **Add your Gemini key**. Click **Get a free key** and Google AI Studio opens in your browser. Sign in, accept Google's terms and copy the key it shows. Come back to Jump Master. It reads a copied Gemini key when its window comes to the front, and **Paste** does the same by hand. Anything else on the clipboard is left alone. Jump Master then checks the key with one short text request to Google. That takes a few seconds, and up to a minute for a key made a moment ago, because Google can refuse a new key at first. A key that works is saved with your settings, encrypted by Windows for your user, and is used for Live voice and for typed tasks. Google gives the key at no charge with daily limits. With no billing set up on the key, Google may use what it receives to improve its products and people there may read it.
+3. Click **Start Live** and say what you want done. The first time, a dialog says what is shared and with whom. The first session suggests something to say. If the microphone does not open, the activity says whether no microphone is connected or Windows is blocking it, and you can type requests until it is fixed.
+
+The demo needs no key. Choose **Run the demo** under More options on the first screen. It uses a simulated screen, simulated input and a fixed script, and sends nothing. **Use another service** opens Settings, where the steps below apply. Versions up to 0.5.8 opened on the demo and had the key field in Settings under Live voice.
+
+4. To use another model, click the service name at the bottom of the window or the gear to open Settings. **Local commands** handles simple tasks with no model and no network. For tasks that need ordinary language or reading the screen, choose OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, a custom server or your ChatGPT plan (see Models and services). Replace the suggested ID with a model that can read images and that your account or server actually serves. Hosted models need their own API key and may charge you. Local servers use localhost on port 11434 for Ollama or 1234 for LM Studio.
+5. Choose what to share. Open an app with nothing private in it, click refresh, and select it in the list. The number beside the name is its process ID. Sharing one app can include every visible window of that app. If several copies are open, Jump Master keeps to the copy you selected, and a closed or replaced copy is never swapped for another. Restore a minimized window before sharing it. Windows Terminal cannot be chosen. Store apps that Windows draws inside a shared frame, such as Calculator and Settings, cannot be chosen yet. **Whole desktop** shares the display with the window in front, on any of your displays, including other applications.
+6. To be careful, start with **Dry run** and a request like “Find the Name field and show me the steps to fill it.” Read the sharing dialog before you approve it. A real session can send screen images, the text of the app's controls and your request to the provider you chose, even in Dry run. Keep sensitive windows closed. Password fields are blacked out in every screen image and their values are left out of the text, but only in apps that mark them as password fields. Other secrets on screen can still be sent (see Hidden apps and password fields).
+7. Move on to Guide or Background when you are ready. **Guide** explains and points, and never types or clicks. **Background** can type and press controls in the one app you selected without moving your mouse, and it asks for permission for each task. **Drive** uses your real mouse pointer and keyboard, on the whole desktop or in one app (see Drive). When a step needs your approval, a review window appears beside the app. It shows the step, where it goes (recipient, address or path, when Jump Master can tell) and the visible fields, never password values. If the app is minimized or not on the main screen, the review appears by Jump Master's own window instead and says so. Check the step and the fields against the app, then choose Allow once, Decline or Stop task. A changed screen or an expired review needs a fresh request. Test in documents you can throw away. The safety gate cannot guarantee that every model action is safe.
 
 In the preview, choose Local commands and an app. Try **List controls** or **Find controls save**. Selecting an example fills the task field. Press **Ctrl + Z** before sending to restore your previous draft.
 
@@ -409,3 +411,90 @@ Open **Recipes**, choose a recipe, inspect the complete captured rules and choos
 ### Build the offline Jump Master preview
 
 After building the Windows package, run `pwsh -File pc/preview.ps1`. This creates a new folder and ZIP under dist. Use `-SourceName` to specify the packaged runtime folder under dist and `-BuildName` to select a fresh output folder. The script runs the desktop walkthrough in a temporary profile before packaging. See [WORKSPACE.md](WORKSPACE.md) for the preview guide and separate storage location.
+
+### Preview a change to a chart
+
+Open **Workspace → Visit chart**. Select a day on the line or use the day list.
+Choose **Try fewer school visits** and use the slider or arrow keys. Keeping 50%
+on Saturday shows 2,080 visits. The source still contains 2,460. Choose
+**Explain original** to drop the scenario, then **Add caption** or **Discard preview**.
+Esc dismisses a proposal first. **Undo caption** removes the caption. The sample
+runs locally without a model or microphone. Closing the window clears the exercise.
+
+**Paste visits** opens a separate chart for selected spreadsheet values. Copy
+seven rows in Monday to Sunday order. Use three tab-separated columns for
+weekday, total visits and school visits. Use whole numbers without separators,
+no headings. A pasted week is a snapshot. Reopen it from fresh rows after
+editing Excel. Add a caption and choose **Save report** to create a new,
+unencrypted HTML file with the original totals and the caption, which includes
+school counts. The app checks the bytes it wrote and refuses to overwrite a
+file. Undo only affects the open chart.
+
+After adding a caption, **Present chart** opens a separate local window.
+Choose **Show for one minute** to show seven totals and the caption, including
+any counts in that sentence. The window starts no screen sharing. To present
+in a meeting, share only that window, never your desktop. Esc or **Hide now**
+clears the view. Leaving the window, a session, display or power change, or
+the timer also clears it. Stop sharing before closing the blank window.
+The timer runs on the app thread. A stalled app may delay clearing. The app
+cannot detect a new guest or remove a screenshot someone already took.
+
+### Rehearse arrivals
+
+Open **Workspace → Rehearse arrivals**. Both buses unload 32 people at
+10 am. The entrance holds 40 and admits four people per minute. **Clear
+walkway** moves the second arrival six minutes later in the model. Try another
+group size, change the entry rate or open a second entrance. The figures
+describe the instant the second bus unloads. This is an offline exercise
+with fictional assumptions. It cannot predict safe capacity or control doors.
+
+### Redirect a chart preview
+
+In **Visit chart**, type a phrase and press Enter, or choose **Speak once**
+for one English request with Windows speech recognition. Try “keep half”,
+“remove school visits”, “wait, keep them, just explain the spike” or
+“discard preview”. These are local commands with a fixed vocabulary. They
+change only the preview. Adding a caption, exporting and presenting still
+take a separate button press. **Stop** or Esc ends listening. Switching
+windows or changing the selected day also ends listening. No key is used.
+
+### What if we cut travel by 10%?
+
+In **Workspace**, choose **What if** on an empty draft to try a sample budget.
+For your own budget, paste two spreadsheet columns (label and amount, no headers)
+into a draft. Select the complete rows you want to compare, or use the entire note.
+Use 2 to 100 unique labels and nonnegative amounts with up to two decimal places.
+Use a decimal point and omit currency signs and thousands separators.
+
+Type **cut travel by 10%** or **set travel to 500** using the exact row name.
+Select a row and try **total 2800** to reach a target by changing that row alone.
+The two bars show the original and proposed amounts. Percentages always refer to
+the original amount. Undo steps back, Reset returns to the source and Esc closes
+the preview. **Review draft** shows both versions before you apply the change.
+Only the draft changes. Ctrl + Z reverses it. Saving the note is a separate step.
+
+To try the same preview directly from desktop Excel, select a single rectangle
+of label and amount cells. Use visible, unmerged rows with plain values. In
+Jump Master, choose **Local commands**, select Excel in Guide, Background or
+Drive and run **preview budget**. Check the workbook, sheet and range before
+choosing **Read selection**. Jump Master reads the selection coordinates first
+and asks before reading cell values, including rows outside the viewport.
+
+The preview is a snapshot. Later changes in Excel do not appear in it.
+**Review changes** lists just the affected rows and total. Close the preview
+to discard it. This command never writes to the source workbook.
+
+To keep a scenario, choose **Review export** from a draft preview or
+**Review changes** from an Excel preview. Check the changed rows and expand
+the unchanged rows to see everything included. **Save a copy** writes a new,
+unencrypted .xlsx file with all rows in source order, original and proposed
+amounts, differences and totals. Use a new filename. The workbook contains
+static values, without formulas, macros or links to the source. Saving a copy
+does not apply changes to a draft. Undo and Reset only affect the preview.
+
+Choose **Present totals** after making a change to open a separate, initially
+blank window. **Show for one minute** displays only the two totals and their
+difference. Esc, **Hide now**, losing focus, locking the PC or changing the
+display clears the figures. A cleared window cannot restart. If using a call,
+share only that window and stop sharing before closing it. Jump Master does
+not start a call, share a screen or detect who is watching.
