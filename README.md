@@ -9,7 +9,7 @@ Jump Master is an open-source alternative to OpenAI Skydive for Windows 11 x64. 
 > [!WARNING]
 > **Version 0.5.7 is not signed.** Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer has used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first. Use it on work you can afford to redo.
 >
-> **Version 0.5.8 is a newer pre-release.** It fixes steps that Live sometimes ran twice and adds a search box in Settings, taught sequences of steps and more Workspace and Office tools. Nobody has used it by hand yet. Get it from the [v0.5.8 release](https://github.com/nadkilani/jump-master/releases/tag/v0.5.8).
+> **Version 0.5.9 is a newer pre-release.** With no key saved, its first screen opens Google AI Studio for you, reads the key you copy there, checks it and is ready for Live. Nobody has used it by hand yet. Get it from the [v0.5.9 release](https://github.com/nadkilani/jump-master/releases/tag/v0.5.9).
 
 ![Jump Master during a Live session: it shows what you said, what it answered and the two steps it took, with End and Mute buttons](pc/screenshots/home-live.png)
 
@@ -108,7 +108,7 @@ An app that starts for the first time on a fresh machine takes longer to show up
 
 We then gave those real screen lists to the real Gemini Live model with spoken requests such as "click Submit" and "tick the box". It chose the right control in 50 of 55 tries, and its first action came 0.70 to 0.99 seconds after the speech ended. The five misses were one request, "open the link" on a browser page, where it chose the address bar or one of the browser's own buttons every time.
 
-Since 18 December 2026 every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service. Version 0.5.6 got 269 of 300 right. Version 0.5.7 got 295 of 300 and the 0.5.8 pre-release got 296, with most first actions 0.9 to 1.0 seconds after the speech ended. "Click OK when the dialog shows up" went from 0 of 10 to 10 of 10, "save this" from 4 to 9, and "open the link" in Firefox from 6 to 10. The screen in this test is simulated from lists saved from real apps, so it measures what the model chooses and how fast, and it does not measure a real PC. The full table is at the top of the [release scorecard](pc/RELEASE_NOTES.md).
+Since 18 December 2026 every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service. Version 0.5.6 got 269 of 300 right. Version 0.5.7 got 295 of 300, the 0.5.8 pre-release got 296 and the 0.5.9 pre-release got 291, with most first actions 0.9 to 1.0 seconds after the speech ended. "Click OK when the dialog shows up" went from 0 of 10 to 10 of 10, "save this" from 4 to 9, and "open the link" in Firefox from 6 to 10. The screen in this test is simulated from lists saved from real apps, so it measures what the model chooses and how fast, and it does not measure a real PC. The full table is at the top of the [release scorecard](pc/RELEASE_NOTES.md).
 
 Nobody has timed the whole chain, from a voice to a click, on a real Windows PC yet. The driver and the raw results for the Gemini test are on the [`bench/live`](https://github.com/nadkilani/jump-master/tree/bench/live) branch.
 

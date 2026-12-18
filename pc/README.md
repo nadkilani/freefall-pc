@@ -1,6 +1,6 @@
-# Jump Master • 0.5.8 • Windows 11 x64
+# Jump Master • 0.5.9 • Windows 11 x64
 
-This guide describes Jump Master 0.5.8, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Nobody has used 0.5.8 by hand yet, and 0.5.7 is still the latest full release.
+This guide describes Jump Master 0.5.9, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Nobody has used 0.5.9 by hand yet, and 0.5.7 is still the latest full release.
 
 Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 

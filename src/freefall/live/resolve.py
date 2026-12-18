@@ -549,10 +549,16 @@ if os.environ.get("FREEFALL_LIVE_NUDGE", "").strip() == "0":
 # no answer of any kind, the model is told once what was said. In those
 # passes no tool call came before the words it answered, and 99 of 100 first
 # tool calls came within 2.5 s of the last words.
-# FREEFALL_LIVE_SILENT_NOTE=0 turns it off (read once, here).
-LIVE_SILENT_NOTE = True
-if os.environ.get("FREEFALL_LIVE_SILENT_NOTE", "").strip() == "0":
-    LIVE_SILENT_NOTE = False
+# Scored on e872aaa (18 December 2026): in 200 tries with a 9 s wait the note
+# went out twice and the model then acted, right both times, and three silent
+# tries got no note for a reason not found. On 20 tries of speech meant for
+# someone else the note went out every time and the model then spoke in 19,
+# where with the note off it stayed quiet in 20 of 20. A reply to every aside
+# in the room costs more than one silent turn in a hundred, so it is off.
+# FREEFALL_LIVE_SILENT_NOTE=1 turns it on (read once, here).
+LIVE_SILENT_NOTE = False
+if os.environ.get("FREEFALL_LIVE_SILENT_NOTE", "").strip() == "1":
+    LIVE_SILENT_NOTE = True
 # Small slips in how the Live model writes a step (a stray quote after a
 # number, two steps joined by a comma, a shortcut with no `press`) are read
 # as the step they plainly are, where the line used to be refused and sent

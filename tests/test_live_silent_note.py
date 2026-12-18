@@ -41,8 +41,9 @@ def heard(text, final=True):
     return LiveEvent("transcript_in", text=text, final=final)
 
 
-def test_it_is_on_by_default():
-    assert resolve.LIVE_SILENT_NOTE is True
+def test_it_is_off_by_default():
+    # It answered speech meant for someone else in 19 of 20 scored tries (resolve.py).
+    assert resolve.LIVE_SILENT_NOTE is False
 
 
 def test_words_heard_and_no_answer_get_one_note_with_the_words(monkeypatch):

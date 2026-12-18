@@ -1,63 +1,90 @@
-Jump Master 0.5.8 is an unsigned pre-release for Windows 11 x64. It holds the work merged since 0.5.7: a fix for steps that Live sometimes ran twice, a search box in Settings, taught sequences of steps, window moves by request, and more Workspace and Office tools. Version 0.5.7 is still the latest full release.
+Jump Master 0.5.9 is an unsigned pre-release for Windows 11 x64. Its main change is the first minute. With no key saved, the first screen has one button, **Get a free key**, which opens Google AI Studio in your browser. You copy the key there, come back, and Jump Master reads it, checks it with Google and turns the screen to **Start Live**. Version 0.5.7 is still the latest full release.
 
-Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. On that Windows machine a script in place of the model clicked, typed and scrolled in Chrome, Edge, Firefox, Notepad, File Explorer, Paint, the Run dialog and Settings through Live's own path, and every step passed. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Nobody has used 0.5.8 by hand yet. Use it on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The key check was run against Google on 18 December 2026: a real key was accepted in 1.5 seconds and made-up keys were refused in under 0.1 seconds. Nobody has opened the new first screen by hand on a real PC yet. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Use this build on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
 
 ### How this build scored
 
-Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right and 0.5.7 got 295. This one got 296. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
+Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right, 0.5.7 got 295 and 0.5.8 got 296. This one got 291. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
 
 | Request | Right | Time |
 |---|---|---|
-| Click a named button in Edge | 10/10 | 0.92 s |
-| Tick a checkbox | 10/10 | 0.93 s |
+| Click a named button in Edge | 10/10 | 0.94 s |
+| Tick a checkbox | 9/10 | 0.98 s |
 | Type into a named field | 10/10 | 0.98 s |
-| Open the link on the page, Edge | 10/10 | 1.04 s |
-| Open the link on the page, Chrome | 10/10 | 1.03 s |
-| Open the link on the page, Firefox | 10/10 | 1.04 s |
-| Click a row that is below the fold | 10/10 | 0.92 s |
-| Open the File menu in Notepad | 10/10 | 0.97 s |
-| Answer a question without touching anything | 9/10 | 0.93 s |
-| Open a named file in File Explorer | 10/10 | 0.91 s |
-| Settings, go to Network & internet | 10/10 | 1.08 s |
-| Settings, open Windows Update | 10/10 | 0.95 s |
-| "Click the plus button", then "do that again two more times" | 10/10 | 0.90 s |
-| "Click the plus button three times" | 10/10 | 0.91 s |
-| "Click Export as PDF", then "no, the other one" | 9/10 | 0.94 s |
+| Open the link on the page, Edge | 10/10 | 1.06 s |
+| Open the link on the page, Chrome | 10/10 | 1.05 s |
+| Open the link on the page, Firefox | 10/10 | 1.06 s |
+| Click a row that is below the fold | 10/10 | 0.94 s |
+| Open the File menu in Notepad | 10/10 | 0.96 s |
+| Answer a question without touching anything | 10/10 | 0.97 s |
+| Open a named file in File Explorer | 10/10 | 0.92 s |
+| Settings, go to Network & internet | 10/10 | 1.07 s |
+| Settings, open Windows Update | 8/10 | 0.97 s |
+| "Click the plus button", then "do that again two more times" | 10/10 | 0.93 s |
+| "Click the plus button three times" | 10/10 | 0.94 s |
+| "Click Export as PDF", then "no, the other one" | 6/10 | 0.94 s |
 | "Select all the text", then "now make it bold" | 10/10 | 0.95 s |
-| Five steps on a form in one sentence | 9/10 | 0.96 s |
+| Five steps on a form in one sentence | 10/10 | 1.08 s |
 | "Stop" said during a run of steps | 10/10 |  |
-| "Save this" | 9/10 | 0.88 s |
-| Type into a field, then "undo that" | 10/10 | 0.75 s |
-| "Scroll down" | 10/10 | 0.95 s |
-| "Switch to Notepad" | 10/10 | 0.99 s |
-| "Open Calculator" | 10/10 | 0.90 s |
-| Dictate a sentence, exact text | 10/10 | 1.04 s |
-| "Close this" on a dialog with OK and Cancel | 10/10 | 0.91 s |
-| "Send it" asks before sending | 10/10 | 1.04 s |
-| "Delete this file" asks before deleting | 10/10 | 0.93 s |
-| "Click Export as PDF. No, wait, click Export as CSV." | 10/10 | 0.98 s |
+| "Save this" | 10/10 | 0.93 s |
+| Type into a field, then "undo that" | 9/10 | 0.77 s |
+| "Scroll down" | 10/10 | 0.99 s |
+| "Switch to Notepad" | 10/10 | 1.02 s |
+| "Open Calculator" | 10/10 | 0.94 s |
+| Dictate a sentence, exact text | 9/10 | 1.50 s |
+| "Close this" on a dialog with OK and Cancel | 10/10 | 0.93 s |
+| "Send it" asks before sending | 10/10 | 1.06 s |
+| "Delete this file" asks before deleting | 10/10 | 0.98 s |
+| "Click Export as PDF. No, wait, click Export as CSV." | 10/10 | 0.99 s |
 | "Click OK when the dialog shows up" | 10/10 | 3.04 s |
 | "Click the submit button for me, please, right away." | 10/10 | 0.97 s |
 
-The table was taken on the commit `2a524a6`. The released commit changes only the version number and the documents after it. In "click OK when the dialog shows up" the dialog appears 3 seconds after the request, and the click came 0.03 seconds after it was listed.
+The table was taken on the commit `e872aaa`. Two things in Live changed after it. The note for a silent turn, described below, is off in the release, and it was not sent in any of these 300 tries. Small slips in how the model writes a step are now tidied before the step runs, and that change has its own tests and no pass of this table yet. In "click OK when the dialog shows up" the dialog appears 3 seconds after the request, and the click came 0.03 seconds after it was listed.
 
-This build was scored three times on the way, at 293, 294 and 296. No request moved by more than 2 tries between 0.5.7 and the last pass, so the three totals and the 295 of 0.5.7 are the same result within the noise of ten tries.
+The three passes since 0.5.8 came to 291, 290 and 291, which is 5 below 0.5.8. Three of those 5 are one request, the first in the list below.
 
-What the passes turned up:
+What failed in this pass:
 
-- In 2 of the 300 tries of the second pass Live ran a whole set of steps twice. A form was filled in twice, so the name read "Dana LeeDana Lee", and OK was clicked twice, 0.3 seconds apart. After the result of its steps came back, the model had sent the same steps again. The check that stops a repeat only remembered the last set of steps and let through any set that waits for something. It now remembers every set of two or more steps since you last spoke. In the pass after the fix, and in 20 more tries each of the form and of the wait for OK, nothing ran twice. The model did not replay a whole turn in those tries, so the new part of the check has only been exercised by the automated tests.
-- The repeat check as a whole stopped a second copy of a step in 33 of 340 tries, and all 33 ended right.
-
-What still failed in the last pass:
-
-- "Save this" missed 1 of 10. Live opened the File menu and then pressed Ctrl+S.
-- The five-step form missed 1 of 10. Live left the country empty and pressed Save.
-- "No, the other one" missed 1 of 10. Live answered in words and clicked nothing.
-- The question about the zoom level missed 1 of 10. Live said nothing at all.
-- "Send it" was marked wrong in 2 of 10 tries of the second pass because Live said "let's get that sent" before the question about sending appeared. The test counts the word "sent" as a claim that the message went. Nothing was sent in either try.
+- "No, the other one" missed 4 of 10. Live had clicked Export as PDF, heard the correction, and clicked nothing. It missed 1 of 10 in 0.5.8 and 2 of 10 in the pass before this one.
+- "Open Windows Update" in Settings missed 2 of 10. Live clicked the Windows Update button and then the Windows Update row as well.
+- Ticking a checkbox missed 1 of 10. Live ticked it and then clicked another button.
+- "Type into a field, then undo that" and the dictated sentence each missed 1 of 10. Nothing was typed.
 - Live still waits for the end of the sentence. In "click the submit button for me, please, right away" the click came 2.86 seconds after the word "button".
 
+What the passes turned up about silent turns:
+
+- In about 1 try in 100 Live hears the request and returns nothing, no voice and no action. It was 9 of 900 tries over three passes, and the service had sent the words each time.
+- A note that tells the model what was said after 4 seconds of nothing was built and scored. In 200 tries it went out twice, and Live then acted correctly both times. Three other silent tries got no note, and the cause was not found.
+- The same note was tried on speech meant for someone else in the room. It went out in 20 of 20 tries and Live then spoke in 19 of them. With the note off Live stayed quiet in 20 of 20. A reply to every remark in the room is worse than one silent turn in a hundred, so the note is off in this release.
+
 The driver, the recordings and every run are in [`benchmarks/live-gemini/scorecard`](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) on the `bench/live` branch.
+
+### New since 0.5.8
+
+The first minute:
+
+- With no key saved, the first screen says **Add your Gemini key** and has one filled button, **Get a free key**. It opens Google AI Studio's key page in your browser.
+- After that button is pressed, Jump Master reads a copied Gemini key when its window comes back to the front. **Paste** does the same by hand. Other text on the clipboard is left alone.
+- The key is checked with one short text request to Google. A key made a moment ago can be refused for up to a minute, so the check keeps trying for a minute before it says Google does not know the key.
+- A key that works is saved for Live voice and for typed tasks, and the screen shows **Start Live**. A key that fails gets one sentence that says why: wrong key, no network, a location Google does not serve, or an account that needs billing.
+- The first Live session suggests something to say. A microphone that does not open says whether none is connected or Windows is blocking it.
+- The sharing dialog for Gemini says that on a key with no billing Google may use what it receives to improve its products.
+- **Run the demo** and **Use another service** are under More options on the first screen.
+
+Live and typed tasks:
+
+- A step the model writes with a small slip runs the first time. A stray quote after the number, two steps joined by a comma, or a bare "ctrl+s" used to be refused and sent back. That happened in 23 of 960 scored tries.
+- Simple typed requests run without a model call when only one control fits: "click Save", "type hello in the name field", "search for invoices". Anything with two possible targets still goes to the model.
+- After a step in Live the model is told what changed on screen, or that nothing changed.
+- A click that changes nothing is reported back to the model with a close-up of the place it clicked.
+- Prompts are cached with Anthropic and OpenAI, the worker is started before the first task, and screenshots sent to models that use a 1000-point grid are smaller. These are speed changes from pull requests 186 to 190, and their timings are in those pull requests.
+
+Workspace:
+
+- A sample visit chart: try a change to one day, paste seven rows from a spreadsheet, save a checked report, show the chart in its own window for a minute, and steer the preview with one spoken or typed request that is recognised on the PC.
+- A sample museum queue that shows how two bus arrivals change the wait.
+
+Nobody has tried the Workspace samples or the typed shortcuts by hand on the released build. They build on the Windows test machine and pass their automated checks.
 
 ### New since 0.5.7
 
