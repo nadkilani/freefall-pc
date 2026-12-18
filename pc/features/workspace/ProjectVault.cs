@@ -35,6 +35,12 @@ sealed class ProjectVault {
            !Types.Contains(Path.GetExtension(name),StringComparer.OrdinalIgnoreCase))throw new InvalidDataException();
     }
     public static Version ReadFolder(string root,CancellationToken stop){
+        return Scan(root,stop,null);
+    }
+    public static IEnumerable<string> CompareFolder(Version before,CancellationToken stop){
+        return Compare(before,Scan(before.Root,stop,before));
+    }
+    static Version Scan(string root,CancellationToken stop,Version before){
         Regular(root);
         var path=Path.GetFullPath(root).TrimEnd('\\')+"\\";
         if(path==Path.GetPathRoot(path))throw new IOException("Choose a project folder, not a drive.");
@@ -51,8 +57,13 @@ sealed class ProjectVault {
                 if((attr&FileAttributes.Directory)!=0){dirs.Push(f);continue;}
                 if(!Types.Contains(Path.GetExtension(f),StringComparer.OrdinalIgnoreCase) || Path.GetFileName(f).StartsWith("~$"))continue;
                 var key=f.Substring(path.Length);CheckName(key);
+                // Only equal-length snapshot entries need a byte comparison.
+                byte[] saved;
+                if(before!=null && (!before.Files.TryGetValue(key,out saved) || new FileInfo(f).Length!=saved.Length)){
+                    v.Files.Add(key,null);continue;
+                }
                 using(var stream=new FileStream(f,FileMode.Open,FileAccess.Read,FileShare.Read)){
-                    if(stream.Length>Limit-total || v.Files.Count>=150)throw new IOException("Choose up to 150 supported files totaling 32 MB.");
+                    if(stream.Length>Limit-total || (before==null && v.Files.Count>=150))throw new IOException("Choose up to 150 supported files totaling 32 MB.");
                     var bytes=new BinaryReader(stream).ReadBytes((int)stream.Length);
                     if(bytes.Length!=stream.Length)throw new IOException("A file changed. Retry when editing is finished.");
                     total+=bytes.Length;v.Files.Add(key,bytes);
@@ -103,10 +114,14 @@ sealed class ProjectVault {
         }
     }
     public static IEnumerable<string> Compare(Version before,Version after){
+        var names=after.Files.Keys.ToDictionary(name=>name,StringComparer.OrdinalIgnoreCase);
         foreach(var f in before.Files.Keys.Union(after.Files.Keys,StringComparer.OrdinalIgnoreCase).OrderBy(x=>x)){
             if(!before.Files.ContainsKey(f))yield return "+   Added     "+f;
             else if(!after.Files.ContainsKey(f))yield return "−   Missing     "+f;
-            else if(!before.Files[f].SequenceEqual(after.Files[f]))yield return "~   Changed     "+f;
+            else{
+                if(names[f]!=f)yield return "~   Renamed     "+f+" → "+names[f];
+                if(after.Files[f]==null || !before.Files[f].SequenceEqual(after.Files[f]))yield return "~   Changed     "+names[f];
+            }
         }
     }
     public static string Restore(Version v,string destination,CancellationToken stop){

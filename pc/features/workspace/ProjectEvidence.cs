@@ -30,17 +30,20 @@ sealed class ProjectEvidence {
     readonly CancellationToken stop;
     long budget=24000000;
     int remaining=50000;
+    int characters=24000000;
     ProjectEvidence(CancellationToken token){stop=token;}
     public static ProjectEvidence Read(ProjectVault.Version v,CancellationToken token){
         var result=new ProjectEvidence(token);
-        foreach(var file in v.Files.OrderBy(f=>f.Key)){
+        foreach(var file in v.Files.OrderByDescending(f=>f.Key.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)).ThenBy(f=>f.Key)){
             token.ThrowIfCancellationRequested();
             int n=result.Lines.Count, count=result.Sheets.Count;
+            int saved=result.remaining, chars=result.characters;
             try{result.Import(file.Key,file.Value);}
             catch(OperationCanceledException){throw;}
             catch(Exception){
                 result.Lines.RemoveRange(n,result.Lines.Count-n);
                 result.Sheets.RemoveRange(count,result.Sheets.Count-count);
+                result.remaining=saved;result.characters=chars;
                 result.Skipped.Add(file.Key);
             }
         }
@@ -53,8 +56,19 @@ sealed class ProjectEvidence {
     void Add(string file,string place,string body){
         stop.ThrowIfCancellationRequested();
         if(String.IsNullOrWhiteSpace(body))return;
-        if(--remaining<0)throw new InvalidDataException();
-        Lines.Add(new Passage{File=file,Place=place,Text=Clip(Regex.Replace(body.Trim(),@"\s+"," "),850)});
+        if((characters-=body.Length)<0)throw new InvalidDataException();
+        string text=Regex.Replace(body.Trim(),@"\s+"," ");
+        for(int start=0;start<text.Length;){
+            if(--remaining<0)throw new InvalidDataException();
+            int end=Math.Min(start+850,text.Length);
+            if(end<text.Length){
+                int space=text.LastIndexOf(' ',end-1,250);
+                if(space>=0)end=space+1;
+                else if(Char.IsHighSurrogate(text[end-1]))end--;
+            }
+            Lines.Add(new Passage{File=file,Place=place,Text=text.Substring(start,end-start).Trim()});
+            start=end;
+        }
     }
     static Uri Part(string name){return new Uri("/"+name,UriKind.Relative);}
     XmlDocument Xml(Package pkg,Uri part){
@@ -87,6 +101,17 @@ sealed class ProjectEvidence {
         if(rel.TargetMode!=TargetMode.Internal)throw new InvalidDataException();
         return PackUriHelper.ResolvePartUri(root,rel.TargetUri);
     }
+    internal static string ColumnName(int index){
+        if(index<1 || index>16384)throw new InvalidDataException();
+        string name="";
+        while(index>0){index--;name=(char)('A'+index%26)+name;index/=26;}
+        return name;
+    }
+    internal static int ColumnIndex(string name){
+        int value=0;
+        foreach(char c in name)value=value*26+(c-'A'+1);
+        return value;
+    }
     void Import(string file,byte[] content){
         string ext=Path.GetExtension(file).ToLowerInvariant();
         int i=0;
@@ -103,7 +128,8 @@ sealed class ProjectEvidence {
                     Add(file,"Paragraph "+(++i),Words(p));
             }else if(ext==".pptx"){
                 var root=Part("ppt/presentation.xml");
-                foreach(var slide in Nodes(Xml(pkg,root),"sldId")){
+                var presentation=Xml(pkg,root);
+                foreach(XmlElement slide in presentation.SelectNodes("/*/*[local-name()='sldIdLst']/*[local-name()='sldId']")){
                     var page=Xml(pkg,Related(pkg,root,slide));
                     int n=++i;
                     foreach(var p in Nodes(page,"p"))Add(file,"Slide "+n,Words(p));
@@ -117,13 +143,26 @@ sealed class ProjectEvidence {
                     if(tab.GetAttribute("state").EndsWith("hidden",StringComparison.OrdinalIgnoreCase))continue;
                     var sheet=new Sheet{File=file,Name=tab.GetAttribute("name")};
                     var page=Xml(pkg,Related(pkg,root,tab));
+                    int number=0;
+                    var addresses=new HashSet<string>();
+                    var masters=new Dictionary<string,Cell>();
                     foreach(var row in Nodes(page,"row")){
-                        int number=Int32.Parse(row.GetAttribute("r"));
+                        int column=0;
+                        number=row.HasAttribute("r")?Int32.Parse(row.GetAttribute("r")):number+1;
+                        if(number<1 || number>1048576)throw new InvalidDataException();
                         bool hidden=row.GetAttribute("hidden")=="1" || row.GetAttribute("hidden")=="true";
                         var words=new StringBuilder();
                         foreach(var c in Nodes(row,"c")){
                             if(sheet.Cells.Count>=50000)throw new InvalidDataException();
                             string kind=c.GetAttribute("t"),address=c.GetAttribute("r");
+                            if(address=="")address=ColumnName(++column)+number;
+                            else{
+                                var a=Regex.Match(address,@"^([A-Z]{1,3})([1-9][0-9]{0,6})$");
+                                if(!a.Success || Int32.Parse(a.Groups[2].Value)!=number)throw new InvalidDataException();
+                                column=ColumnIndex(a.Groups[1].Value);
+                                if(column>16384)throw new InvalidDataException();
+                            }
+                            if(!addresses.Add(address))throw new InvalidDataException();
                             var value=Nodes(c,"v").FirstOrDefault();
                             var formula=Nodes(c,"f").FirstOrDefault();
                             string raw=value==null?"":value.InnerText;
@@ -132,8 +171,18 @@ sealed class ProjectEvidence {
                             if(raw=="" && formula==null)continue;
                             var cell=new Cell{Row=number,Hidden=hidden,Address=address,Kind=kind,
                                 Value=Clip(raw,300),Formula=formula==null?null:Clip(formula.InnerText,500)};
+                            if(formula!=null && formula.GetAttribute("t")=="shared" && formula.HasAttribute("si")){
+                                string group=formula.GetAttribute("si");
+                                Cell master;
+                                if(cell.Formula!="")masters[group]=cell;
+                                else if(masters.TryGetValue(group,out master))
+                                    cell.Formula=WorkbookAudit.Translate(master,column,number);
+                            }
                             sheet.Cells.Add(cell);
-                            if(words.Length<850)words.Append(address+" "+(raw==""?"[uncalculated]":cell.Value)+"   ");
+                            if(!hidden){
+                                if(raw.Length+words.Length>characters)throw new InvalidDataException();
+                                words.Append(address+" "+(raw==""?"[uncalculated]":raw)+"   ");
+                            }
                         }
                         if(!hidden)Add(file,sheet.Name+" · row "+number,words.ToString());
                     }

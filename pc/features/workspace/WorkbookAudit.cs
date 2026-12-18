@@ -22,6 +22,22 @@ static class WorkbookAudit {
             m.Groups[1].Value+"["+(Int32.Parse(m.Groups[3].Value)-cell.Row)+"]");
     }
     static string Column(Cell c){return c.Address.TrimEnd("0123456789".ToCharArray());}
+    // Only expand unambiguous, same-sheet A1 formulas. Leave complex followers unknown.
+    internal static string Translate(Cell master,int column,int row){
+        string formula=master.Formula;
+        if(formula.IndexOfAny(new[]{'!', '"', '[', '…'})>=0)return "";
+        int shift=column-ProjectEvidence.ColumnIndex(Column(master));
+        return Reference.Replace(formula,m=>{
+            string col=m.Groups[1].Value, absolute=m.Groups[2].Value;
+            int r=Int32.Parse(m.Groups[3].Value)+(absolute==""?row-master.Row:0);
+            if(!col.StartsWith("$")){
+                int c=ProjectEvidence.ColumnIndex(col)+shift;
+                if(c<1 || c>16384)return "#REF!";
+                col=ProjectEvidence.ColumnName(c);
+            }
+            return r<1 || r>1048576?"#REF!":col+absolute+r;
+        });
+    }
     static bool Numeric(Cell c){return c!=null && (c.Kind=="" || c.Kind=="n") && (c.Formula!=null || c.Value!="");}
     public static List<Finding> Review(ProjectEvidence evidence,CancellationToken stop){
         var issues=new List<Finding>();
@@ -90,6 +106,8 @@ static class WorkbookAudit {
 
 partial class Desktop {
     Task Check_WorkbookAudit(){
+        var master=new Cell{Row=2,Address="D2",Formula="B2*$C2+A$1+$A$1"};
+        if(WorkbookAudit.Translate(master,5,4)!="C4*$C4+B$1+$A$1")throw new Exception("Shared formula offset");
         var data=ProjectEvidence.Read(new ProjectVault.Version(),CancellationToken.None);
         var tab=new ProjectEvidence.Sheet{File="sample.xlsx",Name="Regions"};
         data.Sheets.Add(tab);
