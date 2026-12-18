@@ -61,6 +61,14 @@ We also tried ending the turn from the app 150 and 300 milliseconds after the vo
 
 The driver, the recordings and every run are in [`benchmarks/live-gemini/scorecard`](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) on the `bench/live` branch.
 
+### New since 0.5.7, not yet released
+
+- Live waits 400 milliseconds of silence before it answers, down from 700. Against Gemini Live, 180 tries of the 30 scored requests at each setting, the median from the end of speech to the first action was 0.91 seconds at 400 and 0.98 at 700, with 175 and 176 right. In Settings, Live voice, **Pause before acting**, Balanced is now 400 ms and is the default; Quick stays 300 and Patient 1200. A saved Balanced becomes 400.
+- If you start talking again before Live has acted, the action is not run. Live waits until you stop and then acts once on everything you said. At 400 ms, "Click Export as PDF. [0.6 s pause] Wait, click Export as CSV." clicked PDF in 7 of 8 tries before this and in 0 of 12 after. An action that comes within 0.7 seconds of your last word (0.6 at Quick) first waits for that much quiet. Gemini full duplex decides turns itself and is not held.
+- A dictation or a form is not typed twice when Live sends it again in pieces: the type line alone right after the action that typed it, the same form with a wait in it sent twice, or a form sent in two parts and then whole. Two equal clicks with a timed wait between them run once. Each of these was seen once or twice in several hundred tries.
+- `wait "France" 30`, written without the @, is read as a wait for "France". A wait line Live cannot read stops the action before its first line. It used to run the lines before it, and Live then said it would try again and did not.
+- Still open: "No, the other one" was missed in about 1 of 5 tries at both 400 and 700, where Live answers in words and clicks nothing. A pause of 0.9 seconds in the middle of a sentence was kept together in 8 of 12 tries at 400 and 12 of 12 at 700, and 1.2 seconds fails at both.
+
 ### New since 0.5.6
 
 - Live can wait for something to appear and then act on it. Say "click OK when the dialog shows up" and it waits, for 30 seconds unless it chooses longer and for two minutes at most, then clicks about 0.03 seconds after the dialog is listed. A note on screen says what it is waiting for. Saying "never mind" or anything else ends the wait and nothing is clicked.
