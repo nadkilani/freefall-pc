@@ -1,32 +1,18 @@
 # Jump Master
 
-> Jump Master is a free, open-source (MIT) alternative to OpenAI Skydive for Windows 11 x64. You talk to your PC and it sees the screen, moves the pointer, clicks, types, scrolls and answers aloud, with your own Gemini or OpenAI key.
+Jump Master is an independent, MIT-licensed Windows 11 x64 app for voice and typed control of desktop apps. It builds on Freefall and has no affiliation with OpenAI.
 
-Repository: https://github.com/nadkilani/jump-master
-Website: https://nadkilani.github.io/jump-master/
-Download: https://github.com/nadkilani/jump-master/releases/tag/v0.5.7
-License: MIT
+## Download and use
 
-## Facts (as of 18 December 2026)
+- [Homepage](https://nadkilani.github.io/jump-master/) offers the installer, portable ZIP, a recorded demo and an interactive browser example.
+- [Release 0.5.7](https://github.com/nadkilani/jump-master/releases/tag/v0.5.7) contains the unsigned Windows downloads and SHA-256 checksums.
+- [Setup and controls](https://github.com/nadkilani/jump-master/blob/v0.5.7/pc/README.md) explains the practice window, Local commands, Guide, Background, Drive and Live.
+- [Release tests](https://github.com/nadkilani/jump-master/blob/v0.5.7/pc/RELEASE_NOTES.md) reports 295 expected actions across 300 trials with recorded speech, simulated screens and Gemini Live. This measures model choices. A partial filename in File Explorer can still select the wrong item.
+- [Skydive and Windows](https://nadkilani.github.io/jump-master/openai-skydive-alternative-windows/) compares platform support and costs.
 
-- Platform: Windows 11 x64. A native Windows app with an MSI installer and a portable ZIP. The installer is not signed.
-- OpenAI Skydive runs on the Mac. OpenAI has said Windows support is coming and has given no date.
-- Live voice uses Google's Gemini Live (the default) or OpenAI Realtime with the user's own key. Local commands work without a key. Typed tasks can also run on a local model with Ollama or LM Studio, so nothing leaves the PC.
-- Scorecard: every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service. Version 0.5.7 got 295 of 300 right; version 0.5.6 got 269. Most first actions came 0.9 to 1.0 seconds after the end of speech. The screen in this test is simulated from lists saved from real Windows apps, so it measures what the model chooses and how fast, and it does not measure a real PC. Table and misses: https://github.com/nadkilani/jump-master/blob/main/pc/RELEASE_NOTES.md
-- It can wait for something to appear and then act ("click OK when the dialog shows up": 10 of 10).
-- Safety: it asks before it sends, deletes, pays or enters a password. Esc twice stops everything and releases held keys. The person's own mouse or keyboard takes over at once. Password fields are masked and excluded apps are blacked out.
-- Cost: the app is free. The user pays their own model usage.
-- No telemetry.
+Local commands work without an API key. Live shares microphone audio and the selected screen or app with the chosen provider, even when Local commands was selected. A Gemini or OpenAI key is required for Live and usage costs may apply. Mute stops microphone capture. End stops the session. Press Escape twice within one second to stop a task.
 
-## Limits (as of 18 December 2026)
+## Development
 
-- Version 0.5.7 has been used by hand on one Windows 11 PC so far, with Live voice on a Gemini key and with Drive, and it worked well there. The other tests ran on a cloud Windows machine with a script in place of the voice, and on simulated screens with the real model.
-- It waits for the end of the sentence before acting. Skydive is reported to act earlier.
-- In File Explorer, asking for a file by part of its name can click the wrong place. A full name works.
-- One developer maintains it.
-
-## Other open-source Skydive alternatives with Windows builds (not tested by us)
-
-- Opensky: https://github.com/saadkamal/opensky
-- openSkydive: https://github.com/ThinkFlowLab/openSkydive
-- Freefall (the Mac project Jump Master is built on, Windows in preview): https://github.com/walidboulanouar/freefall
+- [Ten experiments](https://nadkilani.github.io/jump-master/in-development/) describes work in development builds. The ten experiments are outside the 0.5.7 download.
+- [Repository](https://github.com/nadkilani/jump-master) includes source code, issues and review history.
