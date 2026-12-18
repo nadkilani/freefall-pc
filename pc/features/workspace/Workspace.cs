@@ -108,6 +108,7 @@ partial class Desktop {
             InitNoteSearch(browser);
             var commands=new DockPanel{LastChildFill=false};
             DockTop(commands,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
+            DockTop(commands,daily=Ui.Secondary("Today","Review tasks from saved notes",Daily));
             DockTop(commands,Link(Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief)));
             DockTop(commands,Ui.Secondary("Files","Import, update or restore a file",OpenFiles));
             DockTop(commands,Ui.Secondary("Project history","Open project history and tools",ProjectHistory));
@@ -242,6 +243,7 @@ partial class Desktop {
             return !Dirty();
         }
         void RefreshNotes(){
+            if(daily!=null)UpdateToday();
             results.Children.Clear();
             foreach(var note in book.Find(search.Text)){
                 var item=Ui.Plain(note.Title,note.Title,delegate{OpenSearchResult(note);});
