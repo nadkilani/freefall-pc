@@ -53,7 +53,7 @@ partial class Desktop {
         public DeskBrowser Browser; public DeskLink Link; public Process Worker;
         public bool Stopping, Halted, Taken, Finished, CanAddTime, Unchecked;
         // What its answer's own source page says of it (DeskProof), and whether that is still being read.
-        public string Proof; public bool Proving;
+        public string Proof; public bool Proving; public long ProofMs;
         public bool Plan;   // this desk plans the others: its answer fills the boxes and is no row of the table
         public DeskModelUse Use;   // set when the desk was run again: the model as Settings had it then
         public readonly List<string> Done=new List<string>();
@@ -693,6 +693,7 @@ partial class Desktop {
             if(!prove)return;
             int run=d.Run;
             string proof=null;
+            var took=Stopwatch.StartNew();
             try{
                 var reading=DeskProve(d.Outcome,columns,link);
                 if(await Task.WhenAny(reading,Task.Delay(DeskProof.WaitMs+4000))==reading)proof=await reading;
@@ -703,7 +704,7 @@ partial class Desktop {
                 link.Close();browser.Close();deskProving.Remove(browser);
             }
             if(d.Run!=run || d.State!=DeskFinished)return;
-            d.Proving=false;d.Proof=proof;
+            d.Proving=false;d.Proof=proof;d.ProofMs=took.ElapsedMilliseconds;
             DeskShow(d);DesksShow();
         }
     }
@@ -1250,12 +1251,11 @@ partial class Desktop {
                 DeskExpect(first.Frame!=null && DeskImage(first.Frame)!=null,"the desk left no picture");
                 DeskExpect(first.Browser==null && first.Link==null && first.Worker==null,"a finished desk kept its browser");
                 DeskExpect(usage.Requests>0,"the desk's model requests were not counted");
-                long finished=clock.ElapsedMilliseconds;
                 // Its source page is read by its own browser, with no model: what it reported is on the page it named.
                 DeskExpect(await DeskUntil(()=>!first.Proving,20000),"reading a finished desk's source did not end");
                 DeskExpect(first.Proof==DeskProof.FoundWords(1) && DeskTable()[1][4]==DeskFinished+". "+DeskProof.FoundWords(1),"an answer that is on its source page is not said to be: "+first.Proof+" / "+DeskTable()[1][4]);
                 DeskExpect(deskProving.Count==0,"the browser kept to read a source did not close");
-                CheckLog("desks: the answer's source page was read "+(clock.ElapsedMilliseconds-finished)+" ms after the desk finished: "+first.Proof);
+                CheckLog("desks: reading the answer's source page took "+first.ProofMs+" ms: "+first.Proof);
 
                 server.Plan("open \"PAGE\"","wait 2000");
                 DesksBegin("Wait there",new string[0],1,300);
