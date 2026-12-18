@@ -445,6 +445,7 @@ partial class Desktop {
     bool LiveTyped(string text){
         text=(text??"").Trim();
         if(!liveOn || text.Length==0)return false;
+        if(HoldPrivateReply(text))return true;
         // Never turn a qualified instruction into a shorter, different command.
         bool tooLong=LiveRequestTooLong(text);
         if(tooLong || text.IndexOf('\0')>=0){
