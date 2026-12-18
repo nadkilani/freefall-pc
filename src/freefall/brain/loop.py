@@ -1894,6 +1894,80 @@ class Brain:
             if chain:
                 self.feedback.append(f"AX at inspect {box} center: " + " < ".join(e.label() for e in chain[:3]))
 
+    @staticmethod
+    def _rescale_command(cmd: Command, sx: float, sy: float, max_w: int, max_h: int) -> Command:
+        """Map pixel coordinates on a downscaled model frame back to full frame pixels."""
+        if cmd.verb.startswith("el_") or "element" in cmd.args:
+            return cmd
+        args = dict(cmd.args)
+        changed = False
+        for k in ("x", "x1", "x2"):
+            if k in args and isinstance(args[k], (int, float)):
+                args[k] = min(max_w - 1, max(0, round(args[k] * sx)))
+                changed = True
+        for k in ("y", "y1", "y2"):
+            if k in args and isinstance(args[k], (int, float)):
+                args[k] = min(max_h - 1, max(0, round(args[k] * sy)))
+                changed = True
+        if "w" in args and isinstance(args["w"], (int, float)):
+            args["w"] = max(1, round(args["w"] * sx))
+            changed = True
+        if "h" in args and isinstance(args["h"], (int, float)):
+            args["h"] = max(1, round(args["h"] * sy))
+            changed = True
+        if "r" in args and isinstance(args["r"], (int, float)):
+            args["r"] = max(1, round(args["r"] * ((sx + sy) / 2.0)))
+            changed = True
+        if "dx" in args and isinstance(args["dx"], (int, float)):
+            args["dx"] = round(args["dx"] * sx)
+            changed = True
+        if "dy" in args and isinstance(args["dy"], (int, float)):
+            args["dy"] = round(args["dy"] * sy)
+            changed = True
+        if not changed:
+            return cmd
+        return Command(verb=cmd.verb, args=args, raw=cmd.raw, index=cmd.index, source=cmd.source)
+
+    def _fit_pixels_frame(self, frame: Frame, has_table: bool) -> Frame:
+        """Downscale oversized frames for pixels-space models (e.g. Claude, OpenAI)
+        to cut vision prefill tokens while rescaling emitted coordinates back to full frame pixels."""
+        if self.space != "pixels" or getattr(self.provider, "native_grid", False):
+            return frame
+        target_edge = 1024 if has_table else 1280
+        if max(frame.width, frame.height) <= target_edge or not frame.jpeg:
+            return frame
+        try:
+            from io import BytesIO
+
+            from PIL import Image
+
+            from ..capture.gate import fit_size
+
+            img = Image.open(BytesIO(frame.jpeg))
+            if max(img.width, img.height) <= target_edge:
+                return frame
+            nw, nh = fit_size(img.width, img.height, target_edge)
+            small = img.resize((nw, nh), Image.Resampling.BILINEAR)
+            buf = BytesIO()
+            small.convert("RGB").save(buf, "JPEG", quality=72, optimize=False)
+            jpeg = buf.getvalue()
+            if len(jpeg) >= len(frame.jpeg):
+                return frame
+            return Frame(
+                jpeg=jpeg,
+                width=nw,
+                height=nh,
+                t=frame.t,
+                seq=frame.seq,
+                display=frame.display,
+                changed=frame.changed,
+                diff=frame.diff,
+                label=frame.label,
+                meta=frame.meta,
+            )
+        except Exception:
+            return frame
+
     # -------------------------------------------------------------- app watch
     async def _watch_app_response(self, timing: ActionTiming) -> None:
         if timing.dispatched_t is None:
@@ -1980,12 +2054,18 @@ class Brain:
                 f"Use image {len(frames)} for screen coordinates. "
                 f"Zooms from the previous turn use pixel bounds (left, top, right, bottom). {zooms}."
             )
+        model_frames = [self._fit_pixels_frame(f, bool(table)) for f in frames]
+        model_frame = model_frames[-1]
+        scaled = model_frame.width != frame.width or model_frame.height != frame.height
+        sx = frame.width / model_frame.width if scaled else 1.0
+        sy = frame.height / model_frame.height if scaled else 1.0
         cursor_px = self._cursor_px(frame)
+        model_cursor = (round(cursor_px[0] / sx), round(cursor_px[1] / sy)) if (scaled and cursor_px) else cursor_px
         a = self.tasks.get(self.note_task_id) if self.note_task_id is not None else self.tasks.active()
         hints = self.turn_hints()
         parts = dict(
             task=self.task,
-            frame=frame,
+            frame=model_frame,
             turn=turn,
             max_turns=self.cfg.max_turns,
             held=self.executor.held.describe(),
@@ -1994,11 +2074,17 @@ class Brain:
             tasks_summary=self.tasks.summary(),
             notes=self.tasks.notes(a.id) if a and a.status != "done" else [],  # notes(None) includes every task
             transcript=self.transcript,
-            cursor_px=cursor_px,
+            cursor_px=model_cursor,
             hints=hints,
             dry_run=self.cfg.dry_run,
             space=self.space,
-            elements=table.lines(self.space, tag_untrusted=True) if table else None,
+            elements=table.lines(
+                self.space,
+                tag_untrusted=True,
+                display_size=(model_frame.width, model_frame.height) if scaled else None,
+            )
+            if table
+            else None,
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
@@ -2010,7 +2096,7 @@ class Brain:
             **{**parts, "hints": [h for h in hints if h not in self.private_hints], "app_notes": None}
         )
         self.feedback = []
-        images = list(frames) + self.extra_images
+        images = model_frames + self.extra_images
         self.extra_images = []
         prompt = system_prompt(
             self.space,
@@ -2028,7 +2114,7 @@ class Brain:
         messages = [Message("system", prompt), Message("user", context)]
         self.print(
             f"turn {turn}: frame #{frame.seq} age {1000 * (request_t - obs_t):.0f} ms, "
-            f"{frame.width}x{frame.height}, {len(frame.jpeg) // 1024} KB -> {self.provider.name}"
+            f"{model_frame.width}x{model_frame.height}, {len(model_frame.jpeg) // 1024} KB -> {self.provider.name}"
         )
         self._log(
             "turn",
@@ -2040,7 +2126,9 @@ class Brain:
             elements=len(table) if table else 0,
         )
 
-        parser = LineParser(width=frame.width, height=frame.height, space=self.space, elements=table if table else None)
+        parser = LineParser(
+            width=model_frame.width, height=model_frame.height, space=self.space, elements=table if table else None
+        )
         queue: asyncio.Queue = asyncio.Queue()
         n_cmds = 0
         watchers: list[asyncio.Task] = []
@@ -2110,6 +2198,8 @@ class Brain:
                     self._log("rejected", raw=p.raw, reason=p.reason)
                     self._void_rest("a rejected line")
                     continue
+                if scaled:
+                    p = self._rescale_command(p, sx, sy, frame.width, frame.height)
                 n_cmds += 1
                 self._turn_commands = n_cmds  # a line went to the dispatcher: this turn is never planned again
                 t = ActionTiming(

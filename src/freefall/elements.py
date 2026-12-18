@@ -123,7 +123,14 @@ class ElementTable:
     def fits(self, width: int, height: int) -> bool:
         return (self.width, self.height) == (width, height)
 
-    def lines(self, space: str = "pixels", limit: int = MAX_ELEMENTS, *, tag_untrusted: bool = False) -> list[str]:
+    def lines(
+        self,
+        space: str = "pixels",
+        limit: int = MAX_ELEMENTS,
+        *,
+        tag_untrusted: bool = False,
+        display_size: tuple[int, int] | None = None,
+    ) -> list[str]:
         """Compact prompt lines: `#2 button "Search" @734,144`.
 
         The point is the element's centre in the coordinate space the model
@@ -136,6 +143,9 @@ class ElementTable:
             cx, cy = el["x"] + el["w"] // 2, el["y"] + el["h"] // 2
             if space == "norm1000":
                 cx, cy = round(cx * 1000 / max(1, self.width)), round(cy * 1000 / max(1, self.height))
+            elif display_size is not None:
+                dw, dh = display_size
+                cx, cy = round(cx * dw / max(1, self.width)), round(cy * dh / max(1, self.height))
             raw_name = element_name(el)
             name = sanitize_screen_text(raw_name)
             line = f"#{n} {element_role(el)}"
