@@ -24,7 +24,7 @@ partial class Desktop {
     volatile int audioLevel;
     Button chevron, openReply;
     static bool SendKey(Key key,ModifierKeys modifiers){
-        return key==Key.Enter && modifiers==ModifierKeys.None;
+        return key==Key.Enter && (modifiers==ModifierKeys.None || modifiers==ModifierKeys.Control);
     }
     void UpdateSubmit(){
         submit.IsEnabled=draft.IsEnabled && !String.IsNullOrWhiteSpace(draft.Text);
@@ -142,7 +142,12 @@ partial class Desktop {
             if(SendKey(e.Key,Keyboard.Modifiers) && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}
             if(e.Key==Key.Escape){
                 e.Handled=true;ClearMark();Silence();
-                if(workTyping){workTyping=false;QuietBar(barAside);UpdateFloat();return;}
+                if(workTyping){
+                    workTyping=false;
+                    if(recording)EndVoice();
+                    if(live)Disconnect("");
+                    QuietBar(barAside);UpdateFloat();return;
+                }
                 if(live)Disconnect("");else if(recording)EndVoice();else if(expanded)Expand(false);else if(!Busy)HideCompanion();
             }
         };
