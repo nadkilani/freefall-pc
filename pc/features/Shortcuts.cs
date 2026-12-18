@@ -238,6 +238,13 @@ partial class Desktop {
     readonly DispatcherTimer escHint=new DispatcherTimer{Interval=EscTwice};
     void OnEscape(object sender,KeyEventArgs e){
         if(e.Key!=Key.Escape || e.Handled || (sender!=win && (bubble==null || sender!=bubble)))return;
+        // An active Settings search handles Escape before the draft guard.
+        // Leave Esc on an open picker to the window's normal dropdown handling.
+        if(sender==win && Prefs.IsVisible && SettingsQuery.Text.Length>0 && !Busy){
+            shortcutEsc=DateTime.MinValue;
+            if(e.IsRepeat)e.Handled=true;
+            return;
+        }
         var window=(Window)sender;
         var now=DateTime.UtcNow;
         bool twice=!e.IsRepeat && sender==lastEscWindow && now-shortcutEsc<EscTwice;

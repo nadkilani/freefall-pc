@@ -39,7 +39,7 @@ partial class Desktop {
         }
     }
     static bool MatchesSetting(SettingsSection section,string[] terms){
-        string words=section.Title+" "+SearchTerms(section);
+        string words=section.Title+" "+section.SearchLabels+" "+SearchTerms(section);
         return terms.All(term=>words.IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0);
     }
     void InitSettingsSearch(){
@@ -71,10 +71,10 @@ partial class Desktop {
         bool restore=filteringSettings && !active;
         filteringSettings=active;
         int count=0;
-        bool model=sections.Any(s=>s.Title=="Model" && MatchesSetting(s,terms));
+        bool model=sections.Any(s=>(s.Title=="Model" || (s.Title==null && s.Order<200)) && MatchesSetting(s,terms));
         foreach(var s in sections){
             bool continuation=s.Title==null && s.Order<200;
-            bool visible=!active || (continuation?model:MatchesSetting(s,terms));
+            bool visible=!active || (continuation || s.Title=="Model"?model:MatchesSetting(s,terms));
             s.View.Visibility=Show(visible);
             if(visible && !continuation)count++;
         }
@@ -98,13 +98,19 @@ partial class Desktop {
             SettingsQuery.Text="unique private test string";await Settle();
             if(sections.Any(s=>s.View.IsVisible) || !SettingsMatches.IsVisible || !Save.IsVisible)
                 throw new Exception("Search exposed a field value or hid the footer");
+            SettingsQuery.Text="pointer server";await Settle();
+            if(!pointerServer.IsVisible)throw new Exception("Missing field caption");
+            SettingsQuery.Text="model name";await Settle();
+            if(!Vendor.IsVisible)throw new Exception("Missing model caption");
             SettingsQuery.Text="key service";await Settle();
             if(!Vendor.IsVisible)throw new Exception("Service search words");
             SettingsQuery.Text="MIC voice";await Settle();
             if(!sections.Any(s=>s.Title=="Live voice" && s.View.IsVisible) || Model.IsVisible)
                 throw new Exception("Search by related words");
             SettingsQuery.Text="pointer marks";await Settle();
-            if(!Marks.IsVisible || !ClearSettingsSearch())throw new Exception("Unnamed settings");
+            if(!Marks.IsVisible)throw new Exception("Unnamed settings");
+            SettingsQuery.Focus();PressEsc(win);
+            if(SettingsQuery.Text!="" || !Prefs.IsVisible)throw new Exception("Escape in search");
             await Settle();
             if(Math.Abs(Prefs.VerticalOffset-start)>2 || Instructions.Text!="unique private test string")
                 throw new Exception("Search lost position or edits");
