@@ -484,7 +484,10 @@ partial class Desktop {
             case "completed": if(d.Done.Count<DeskDoneMost)d.Done.Add(text);break;
             case "summary": d.Result=text;break;
             case "reply": d.Said=text;break;
-            case "error": d.Problem=text.Contains("stale_target")?"The page changed under a step. Run this desk again.":text;break;
+            case "error":
+                // The client's last word on a task the brain stopped names no reason; the reason came just before it.
+                if(text=="task stopped" && d.Problem!="")break;
+                d.Problem=text.Contains("stale_target")?"The page changed under a step. Run this desk again.":text;break;
             case "done": d.Finished=true;break;
             case "task_report":
                 // The model said it was done and nothing checked that: the row and the table say so.
@@ -932,7 +935,8 @@ partial class Desktop {
                 server.Plan("open \"PAGE\"","wait 2000");
                 DesksBegin("Wait there",new string[0],1,300);
                 var second=desks[1];
-                DeskExpect(await DeskUntil(()=>second.State==DeskWorking && second.Steps>=2,120000),"the second desk did not get to work: "+second.State+" "+second.Problem);
+                // Waiting is not a step, so the sign that the page is open is the model being asked again.
+                DeskExpect(await DeskUntil(()=>second.State==DeskWorking && second.Done.Count>=1 && server.Asked>=2,120000),"the second desk did not get to work: "+second.State+" "+second.Problem);
                 DeskTakeOver(second);
                 DeskExpect(await DeskUntil(()=>second.State==DeskYours,20000),"taking over did not stop the desk's task: "+second.State);
                 DeskExpect(second.Takeover!=null && second.Browser!=null && second.Browser.Running && second.Worker==null,"a desk that was taken over lost its browser");
@@ -1088,6 +1092,10 @@ partial class Desktop {
             DeskExpect(done.Text.Text.StartsWith("The cheapest") && failed.Text.Text=="The desk's browser closed.","an ended desk does not show its result or its problem");
             var rows=DeskTable();
             DeskExpect(rows.Count==3 && rows[1][1]=="Initech" && rows[1][2]==DeskFinished && rows[2][3]=="The desk's browser closed.","the results table is not the ended desks");
+            // A task the brain stopped keeps the brain's reason, not the client's last word.
+            DeskEvent(failed,new Dictionary<string,object>{{"kind","error"},{"text","Stopped after 15 turns without finishing"}});
+            DeskEvent(failed,new Dictionary<string,object>{{"kind","error"},{"text","task stopped"}});
+            DeskExpect(failed.Problem=="Stopped after 15 turns without finishing" && failed.Text.Text==failed.Problem,"a stopped desk lost the reason it stopped");
             // Stop all: waiting desks never start, and nothing is left working.
             working.State=DeskStopped;yours.State=DeskStopped;working.ReviewId=null;
             DesksStopAll(null);
