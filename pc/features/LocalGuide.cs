@@ -23,7 +23,7 @@ partial class Desktop {
            plan.Vendor==0 || plan.Vendor==7 || String.IsNullOrEmpty(plan.App) ||
            !Regex.IsMatch(plan.Identity??"",@"\A[0-9]+-[0-9]+\z"))return false;
         string query=(plan.Task??"").Trim().TrimEnd('.','!','?');
-        if(Regex.IsMatch(query,@"\Ashow me (?:how|why|what|where|when|the steps|steps to)\b",
+        if(Regex.IsMatch(query,@"\Ashow me (?:how (?:to|I|we|you)|(?:the )?steps to|(?:what|where|why|when) (?:I|we|you)) ",
             RegexOptions.IgnoreCase|RegexOptions.CultureInvariant))return false;
         return Regex.IsMatch(query,@"\A(?:list controls|(?:find controls|show me|point to|where is) [^\r\n]+)\z",
             RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
@@ -32,6 +32,8 @@ partial class Desktop {
     Task Check_LocalGuide(){
         var plan=new RunPlan{Task="Show me Add star",Mode=1,Vendor=3,App="sample",Identity="13-99"};
         if(!LocalGuideLookup(plan,false) || LocalGuideLookup(plan,true))throw new Exception("Guide lookup routing");
+        plan.Task="Show me what's new";
+        if(!LocalGuideLookup(plan,false))throw new Exception("A named control went to a model");
         foreach(var query in new[]{"Click Add star","Type hello","Explain this","Show me one\nclick two",
             "Show me how to save a copy","Show me the steps to print"}){
             plan.Task=query;
