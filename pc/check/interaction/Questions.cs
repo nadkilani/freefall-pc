@@ -35,6 +35,14 @@ static partial class Program {
         Expect(week.Resolve("compare with Sunday",-1,out row,out percent,out intent,out baseline)==CountTable.Pick);
         foreach(string bad in new[]{"compare Saturday with Saturday","compare Saturday with Thu","compare Saturday with Thursday and save"})
             Expect(week.Resolve(bad,5,out row,out percent,out intent,out baseline)!=null);
+        foreach(string end in new[]{".","?","!"}){
+            Expect(week.Resolve("compare Saturday with Thursday"+end,-1,out row,out percent,out intent,out baseline)==null && row==5 && baseline==3);
+            Expect(week.Resolve("what about Saturday"+end,3,out row,out percent,out intent)==null && row==5);
+        }
+        var places=new CountTable("Key\tAll\tPart\nA\t2\t1\nB\t5\t2\nB.\t8\t1");
+        Expect(places.Resolve("compare A with B.",-1,out row,out percent,out intent,out baseline)==null && baseline==2);
+        Expect(places.Resolve("compare A with B.?",-1,out row,out percent,out intent,out baseline)==null && baseline==2);
+        Expect(places.Resolve("what about B.",0,out row,out percent,out intent)==null && row==2);
         var ambiguous=new CountTable("Key\tAll\tPart\na\t5\t1\na with b\t9\t5\nb with c\t7\t3\nc\t2\t0");
         Expect(ambiguous.Resolve("compare a with b with c",0,out row,out percent,out intent,out baseline)!=null);
         Expect(ambiguous.Resolve("compare with b with c",0,out row,out percent,out intent,out baseline)==null && baseline==2);

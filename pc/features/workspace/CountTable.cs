@@ -92,6 +92,15 @@ sealed class CountTable {
         int? baseline;
         return Resolve(words,current,out target,out percent,out intent,out baseline);
     }
+    int FollowRow(string label){
+        int row=Array.FindIndex(keys,key=>Match.Equals(key,label));
+        // Exact labels win, including a final period in a name like D.C.
+        if(row<0 && label.Length>0 && "?.!".IndexOf(label[label.Length-1])>=0){
+            string bare=label.Substring(0,label.Length-1);
+            row=Array.FindIndex(keys,key=>Match.Equals(key,bare));
+        }
+        return row;
+    }
     // Match whole questions against this small table. Splitting at "with"
     // can silently pick the wrong pair when those words occur inside labels.
     string Comparison(string q,int current,out int target,out int? baseline){
@@ -99,13 +108,11 @@ sealed class CountTable {
         for(int i=-1;i<Count;i++){
             string prefix=i<0?"compare with ":"compare "+Name(i)+" with ";
             if(!q.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))continue;
-            string label=q.Substring(prefix.Length);
-            for(int j=0;j<Count;j++){
-                if(!Match.Equals(label,Name(j)) && !Match.Equals(label,Name(j)+"?"))continue;
-                if(baseline.HasValue)return "More than one pair matches. Select a row and type only the comparison starting with “compare with”.";
-                target=i<0?current:i;
-                baseline=j;
-            }
+            int row=FollowRow(q.Substring(prefix.Length));
+            if(row<0)continue;
+            if(baseline.HasValue)return "More than one pair matches. Select a row and type only the comparison starting with “compare with”.";
+            target=i<0?current:i;
+            baseline=row;
         }
         if(!baseline.HasValue)return "Use the exact row names on either side of “with”.";
         if(target<0 || target>=Count)return Pick;
@@ -121,10 +128,7 @@ sealed class CountTable {
         const string follow="what about ";
         if(q.StartsWith(follow,StringComparison.OrdinalIgnoreCase)){
             intent=ChartCommand.Intent.Move;
-            string label=q.Substring(follow.Length);
-            int row=Array.FindIndex(keys,key=>Match.Equals(key,label));
-            if(row<0 && label.EndsWith("?",StringComparison.Ordinal))
-                row=Array.FindIndex(keys,key=>Match.Equals(key,label.Substring(0,label.Length-1)));
+            int row=FollowRow(q.Substring(follow.Length));
             if(row<0)return Pick;
             target=row;
             return null;
