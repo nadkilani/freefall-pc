@@ -54,10 +54,10 @@ partial class Desktop {
     static string SaveScreenshot(string pictures,byte[] jpeg){
         if(String.IsNullOrEmpty(pictures) || jpeg.Length<4 || jpeg[0]!=255 || jpeg[1]!=216 ||
            jpeg[jpeg.Length-2]!=255 || jpeg[jpeg.Length-1]!=217)
-            throw new IOException("Missing Pictures folder or invalid JPEG.");
+            throw new IOException("Missing image folder or invalid image.");
         string folder=Path.Combine(pictures,"Jump Master");
         Directory.CreateDirectory(folder);
-        string name="Screenshot "+DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss-fff")+"-"+Guid.NewGuid().ToString("N").Substring(0,6)+".jpg";
+        string name="Screenshot "+DateTime.Now.ToString("yyyy-MM-dd"+" HH-mm-ss-fff")+"-"+Guid.NewGuid().ToString("N").Substring(0,6)+".jpg";
         string path=Path.Combine(folder,name);
         using(var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None))
             stream.Write(jpeg,0,jpeg.Length);
@@ -85,6 +85,6 @@ partial class Desktop {
             string result="Saved to Pictures\\Jump Master\\"+name;
             if(captureLive){Add("Jump Master",result);ScreenshotNotice("Saved to Pictures");}
             else captureResult=result;
-        }catch(Exception){CaptureIssue("Couldn't save the screenshot. Check write access and free space in Pictures.");}
+        }catch(Exception){CaptureIssue("Couldn't save the screenshot. Check write access and free space in your pictures folder.");}
     }
 }

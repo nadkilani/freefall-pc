@@ -17,6 +17,7 @@ PC = Path(__file__).resolve().parents[1]
 PROPER = {
     # Microsoft Office apps the workspace tools name
     "Excel", "Word", "PowerPoint",
+    "Pictures",  # Windows folder used for screenshots
     # A day and two cities in the sample text the workspace self-checks search
     "Friday", "Austin", "Portland",
     # The product, Jump Master, and the platform
