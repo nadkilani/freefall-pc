@@ -504,6 +504,7 @@ partial class Desktop {
     }
     // Stop: ends hands-free listening, discards a paused task, or stops the running one.
     void Stop(){
+        CloseWatch();
         if(live){Disconnect("");return;}
         if(liveOn)CloseLive();   // Live: the microphone closes and what it kept goes at once (features/Live.cs)
         paused=false;
