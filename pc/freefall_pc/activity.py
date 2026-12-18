@@ -153,6 +153,15 @@ class Activity:
         event = json.loads(msg)
         out, changed = await run_hooks(hooks.registry().brain_messages, self.ctx, event)
         for item in out:
+            if (self.ctx.request.get("avoid_toolbar") and item.get("type") == "computer.commands"):
+                from .features.toolbar import clear
+                points = [at for cmd in (item.get("data") or {}).get("cmds", ())
+                          if isinstance(cmd, dict) and (at := self.screen_point(cmd)) is not None]
+                if points and not await clear(self.ctx, points):
+                    if not self.ctx.stopping:
+                        self.ctx.emit("error", "The toolbar could not move clear. Move it and try again.")
+                        self.ctx.stop()
+                    return
             self.cursor(item)
             await self.ws.send(json.dumps(item) if changed else msg)
             self.project(item)
