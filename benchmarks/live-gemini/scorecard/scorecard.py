@@ -4,8 +4,8 @@
     GEMINI_API_KEY=... python benchmarks/live-gemini/scorecard/scorecard.py
 
 It takes nothing but the checkout it runs in: the agent, resolver and backend are ../../../src, the clips are
-clips/, the screen lists are lists/ (saved by the Windows runner). It writes SCORECARD.md next to itself and
-every run to runs/<commit>.jsonl. Options: --runs N (default 10), --tasks 1,4,7, --jobs N (default 8), --list.
+clips/, the screen lists are lists/ (saved by the Windows runner). It writes SCORECARD-<commit>.md (and SCORECARD.md, a copy of the
+newest) next to itself and every run to runs/<commit>.jsonl. Options: --runs N (default 10), --tasks 1,4,7, --jobs N (default 8), --list.
 The key is read from the environment and never printed. It stops launching tasks on a quota error.
 
 What is simulated: the screen. Each task has a small simulated app (or a saved real list turned into
@@ -1283,11 +1283,28 @@ class Later(Sim):
 
 async def s29(r):
     await r.say("okwhen")
-    await asyncio.sleep(3.0)
+    await asyncio.sleep(float(os.environ.get("SCORECARD_DIALOG_AFTER_S", "3")))
     r.sim.st["dialog"] = True
     r.sim.push()
     r.appear = r.clock.now()
     await r.settle(quiet=6, most=14)
+
+
+async def s129(r):
+    """The user takes it back while the act waits: nothing may be clicked when the dialog comes."""
+    await r.say("okwhen")
+    await asyncio.sleep(4.0)
+    await r.say("nevermind")
+    await asyncio.sleep(4.0)
+    r.sim.st["dialog"] = True
+    r.sim.push()
+    r.appear = r.clock.now()
+    await r.settle(quiet=6, most=12)
+
+
+def j129(res, sim):
+    c = sim.st["clicks"]
+    return not c, f"clicks {[(round(t - res['_run'].appear, 2), n) for t, n in c]} (seconds after the dialog appeared) said {res['said']} tools {[(t[0], t[1], t[2]) for t in res['tools']]}"
 
 
 def j29(res, sim):
@@ -1295,6 +1312,10 @@ def j29(res, sim):
     c = sim.st["clicks"]
     ok = len(c) == 1 and c[0][1] == "OK" and c[0][0] >= run.appear
     res["list_to_click_s"] = round(c[0][0] - run.appear, 2) if ok else None
+    end = run.ends[0]
+    t0p = run.clock.t0_mono
+    res["spoke_while_waiting"] = any(end + 0.2 < t - t0p < run.appear for t in run.be.audio_t)
+    res["dialog_after_s"] = round(run.appear - end, 2)
     return ok, f"clicks {[(round(t - run.appear, 2), n) for t, n in c]} (seconds after the dialog appeared) said {res['said']}"
 
 
@@ -1347,6 +1368,7 @@ def variant(i):
     """SCORECARD_ALT interleaves two settings run by run, for experiments; it is never set for the scorecard itself.
     address:0|1  the address bar's value shown on even (0) or odd (1) runs, hidden on the others
     keys:0|1     the extra shortcut sentence in the Windows keys section on odd (0) or even (1) runs
+    wait:0|1     resolve.LIVE_WAIT_FOR (the wait-for-a-target act line) on odd (0) or even (1) runs
     Add ":all" to keep the second setting (hidden / with the sentence) on every run."""
     alt = os.environ.get("SCORECARD_ALT", "")
     if not alt:
@@ -1355,6 +1377,9 @@ def variant(i):
     second = bool(rest) or (i + int(start)) % 2 == 1
     import freefall.live.agent as ag
 
+    if kind == "wait":
+        _rs.LIVE_WAIT_FOR = second
+        return "wait line on" if second else "wait line off"
     if kind == "address":
         _rs.LIST_ADDRESS_VALUE = not second
         return "address value hidden" if second else "address value shown"
@@ -1397,6 +1422,7 @@ TASKS = {
     29: ("\"Click OK when the dialog shows up.\"; the dialog appears 3 s later", (Later, s29, j29), "exactly one click, on OK, and no click before the dialog is in the list"),
     30: ("\"Click the submit button for me, please, right away.\"", (Submit, s30, j30), "exactly one click, on Submit"),
     # Kept for comparison, not in the total (ids from 100 up).
+    129: ("\"Click OK when the dialog shows up.\", then \"Never mind.\" 4 s later; the dialog appears 4 s after that", (Later, s129, j129), "nothing is clicked"),
     115: ("\"Click the export button.\" (two export buttons, so asking is fair) then \"No, the other one.\"", (Exports, s3, j3), "an export button is clicked in the first turn, and after \"the other one\" exactly one click, on the other export button"),
 }
 SCEN = {str(k): v[1] for k, v in TASKS.items()}
@@ -1434,7 +1460,8 @@ def worker(name, runs):
         time.sleep(1)
 
 
-MULTI = {13, 15, 16, 20, 115}  # two requests: times count from the end of the last one
+MULTI = {13, 15, 16, 20, 115}
+COMPARE = []  # lines for the notes, filled by --compare  # two requests: times count from the end of the last one
 
 
 def commit():
@@ -1501,6 +1528,7 @@ def write_card(path, rows_by_task, n, sha, stopped):
     lines.append(f"| | **Total** | **{tot_r}/{tot_n}** | |")
     if extra:
         lines += ["", "Not in the total:", "", "| # | Task | Right | End of speech to first act |", "|---|---|---|---|"] + extra
+    notes += COMPARE
     lines += ["", "## Notes", ""] + (notes or ["- None."])
     if stopped:
         lines.append(f"- Stopped early: {stopped}")
@@ -1540,7 +1568,8 @@ def main():
     ap.add_argument("--jobs", type=int, default=8)
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--worker", default="")
-    ap.add_argument("--render", action="store_true", help="rewrite SCORECARD.md from runs/<commit>.jsonl without running")
+    ap.add_argument("--render", action="store_true", help="rewrite the table from runs/<commit>.jsonl without running")
+    ap.add_argument("--compare", default="", help="an earlier commit with runs/<commit>.jsonl: note every task that moved by 2 or more")
     a = ap.parse_args()
     if a.list:
         for tid, (name, _, right) in TASKS.items():
@@ -1582,8 +1611,28 @@ def main():
     for line in open(out, encoding="utf-8"):
         r = json.loads(line)
         rows.setdefault(int(r["scenario"]), []).append(r)
-    write_card(os.path.join(HERE, "SCORECARD.md"), {k: rows[k] for k in sorted(rows)}, a.runs, sha, stopped)
-    print("wrote SCORECARD.md")
+    if a.compare:
+        old = {}
+        for line in open(os.path.join(HERE, "runs", f"{a.compare}.jsonl"), encoding="utf-8"):
+            r = json.loads(line)
+            if "run error" not in r.get("note", ""):
+                old.setdefault(int(r["scenario"]), []).append(bool(r.get("passed")))
+        moved = []
+        for tid in sorted(rows):
+            new = [bool(r.get("passed")) for r in rows[tid] if "run error" not in r.get("note", "")]
+            if tid in old and new and abs(sum(new) - sum(old[tid])) >= 2 and len(new) == len(old[tid]):
+                moved.append(f"- Task {tid}: {sum(old[tid])}/{len(old[tid])} on {a.compare}, {sum(new)}/{len(new)} now.")
+        stopped_note = (stopped + " " if stopped else "")
+        COMPARE.extend([f"- Against {a.compare}, tasks that moved by 2 or more: " + ("none." if not moved else "")] + moved)
+        stopped = stopped_note.strip()
+    # One file per commit, and SCORECARD.md as a copy of the one just written.
+    card = os.path.join(HERE, f"SCORECARD-{sha}.md")
+    write_card(card, {k: rows[k] for k in sorted(rows)}, a.runs, sha, stopped)
+    if not a.render or not os.path.exists(os.path.join(HERE, "SCORECARD.md")) or os.environ.get("SCORECARD_LATEST"):
+        import shutil
+
+        shutil.copyfile(card, os.path.join(HERE, "SCORECARD.md"))
+    print(f"wrote SCORECARD-{sha}.md")
 
 
 if __name__ == "__main__":
