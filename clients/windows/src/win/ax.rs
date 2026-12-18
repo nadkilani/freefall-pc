@@ -157,6 +157,11 @@ pub struct WinAx {
     /// The element of the last read whose reveal already asked
     /// ScrollItemPattern: the next steps use the list's scroll pattern.
     scroll_item_tried: Option<usize>,
+    /// The process whose windows are being read (`read_windows`), and
+    /// which other processes drew inside them as helpers
+    /// (`uia::drawing_helper`), asked once each.
+    reading: Option<u32>,
+    helpers: std::collections::HashMap<u32, bool>,
     /// Live elements of the last read, indexed by `UiaElement::handle`.
     store: Vec<IUIAutomationElement>,
     /// The top-level elements of the last read's bound target, or of the
@@ -215,6 +220,8 @@ impl WinAx {
                 noting: false,
                 hidden: Vec::new(),
                 scroll_item_tried: None,
+                reading: None,
+                helpers: std::collections::HashMap::new(),
                 store: Vec::new(),
                 roots: Vec::new(),
                 item: None,
@@ -260,6 +267,7 @@ impl WinAx {
         let mut out = Vec::new();
         let mut missed = None;
         let mut found = note.then(|| uia::OutOfViewFound::new(MAX_OUT_OF_VIEW));
+        self.reading = Some(pid);
         for (hwnd, root) in windows {
             if probe::pid_of(probe::hwnd(*root)) != pid {
                 continue; // changed owner between the list and the read
@@ -267,6 +275,7 @@ impl WinAx {
             // Windows already calls it "not responding": do not wait on it.
             // SAFETY: a plain query on a window handle.
             if unsafe { IsHungAppWindow(probe::hwnd(*root)) }.as_bool() {
+                self.reading = None;
                 return Err(format!("uia: {}", desktop::NOT_RESPONDING));
             }
             let cache = if note { &self.cache_noting } else { &self.cache };
@@ -316,6 +325,7 @@ impl WinAx {
             map_rects(&mut u, region, frame);
             self.hidden.push((u, side));
         }
+        self.reading = None;
         Ok((out, missed))
     }
 
@@ -323,6 +333,14 @@ impl WinAx {
     fn read(&mut self, e: &CachedElement, under_password: bool) -> UiaElement {
         let (is_password, rect) = (uia::Cached::is_password(e), uia::Cached::rect(e));
         let e = &e.0;
+        // SAFETY: a cached read on an element from this thread's UIA client.
+        let own_pid = unsafe { e.CachedProcessId() }.unwrap_or(0) as u32;
+        let (helpers, excluded) = (&mut self.helpers, &self.excluded);
+        let process_id = uia::counted_as(own_pid, self.reading, &mut |pid| {
+            *helpers.entry(pid).or_insert_with(|| {
+                probe::image_path(pid).is_some_and(|p| uia::drawing_helper(&p) && !mask::is_excluded(&p, excluded))
+            })
+        });
         // SAFETY: cached reads on an element from this thread's UIA client.
         unsafe {
             let control_type = e.CachedControlType().map(|c| c.0).unwrap_or(0); // unknown: "group", never listed as a control
@@ -353,7 +371,7 @@ impl WinAx {
                     .ok()
                     .and_then(|v| bool::try_from(&v).ok())
                     .unwrap_or(false),
-                process_id: e.CachedProcessId().unwrap_or(0) as u32,
+                process_id,
                 // Screen rect for now; mapped to frame pixels by `tree`.
                 rect,
                 ..Default::default()
@@ -964,6 +982,7 @@ impl WinAx {
         self.item = None;
         self.walk = None;
         self.scroll_item_tried = None;
+        self.helpers.clear();
     }
 
     /// The lists in `pid`'s windows of the last read that make their items
