@@ -411,3 +411,49 @@ Open **Recipes**, choose a recipe, inspect the complete captured rules and choos
 ### Build the offline Jump Master preview
 
 After building the Windows package, run `pwsh -File pc/preview.ps1`. This creates a new folder and ZIP under dist. Use `-SourceName` to specify the packaged runtime folder under dist and `-BuildName` to select a fresh output folder. The script runs the desktop walkthrough in a temporary profile before packaging. See [WORKSPACE.md](WORKSPACE.md) for the preview guide and separate storage location.
+
+### Preview a change to a chart
+
+Open **Workspace → Visit chart**. Select a day on the line or use the day list.
+Choose **Try fewer school visits** and use the slider or arrow keys. Keeping 50%
+on Saturday shows 2,080 visits. The source still contains 2,460. Choose
+**Explain original** to drop the scenario, then **Add caption** or **Discard preview**.
+Esc dismisses a proposal first. **Undo caption** removes the caption. The sample
+runs locally without a model or microphone. Closing the window clears the exercise.
+
+**Paste visits** opens a separate chart for selected spreadsheet values. Copy
+seven rows in Monday to Sunday order. Use three tab-separated columns for
+weekday, total visits and school visits. Use whole numbers without separators,
+no headings. A pasted week is a snapshot. Reopen it from fresh rows after
+editing Excel. Add a caption and choose **Save report** to create a new,
+unencrypted HTML file with the original totals and the caption, which includes
+school counts. The app checks the bytes it wrote and refuses to overwrite a
+file. Undo only affects the open chart.
+
+After adding a caption, **Present chart** opens a separate local window.
+Choose **Show for one minute** to show seven totals and the caption, including
+any counts in that sentence. The window starts no screen sharing. To present
+in a meeting, share only that window, never your desktop. Esc or **Hide now**
+clears the view. Leaving the window, a session, display or power change, or
+the timer also clears it. Stop sharing before closing the blank window.
+The timer runs on the app thread. A stalled app may delay clearing. The app
+cannot detect a new guest or remove a screenshot someone already took.
+
+### Rehearse arrivals
+
+Open **Workspace → Rehearse arrivals**. Both buses unload 32 people at
+10 am. The entrance holds 40 and admits four people per minute. **Clear
+walkway** moves the second arrival six minutes later in the model. Try another
+group size, change the entry rate or open a second entrance. The figures
+describe the instant the second bus unloads. This is an offline exercise
+with fictional assumptions. It cannot predict safe capacity or control doors.
+
+### Redirect a chart preview
+
+In **Visit chart**, type a phrase and press Enter, or choose **Speak once**
+for one English request with Windows speech recognition. Try “keep half”,
+“remove school visits”, “wait, keep them, just explain the spike” or
+“discard preview”. These are local commands with a fixed vocabulary. They
+change only the preview. Adding a caption, exporting and presenting still
+take a separate button press. **Stop** or Esc ends listening. Switching
+windows or changing the selected day also ends listening. No key is used.

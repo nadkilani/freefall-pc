@@ -117,6 +117,7 @@ partial class Desktop {
             daily=Ui.Plain("Today","Review tasks from saved notes",Daily);
             commands.Children.Add(Navigation("\uE787",daily));
             commands.Children.Add(Navigation("\uECA5",Ui.Plain("Boards","Create a view of saved notes",Boards)));
+            commands.Children.Add(Navigation("\uE9D2",Ui.Plain("Visit chart","Explore a sample week of visits",OpenVisitChart)));
             commands.Children.Add(Navigation("\uE8E5",Ui.Plain("Files","Import, update or restore a file",OpenFiles)));
             commands.Children.Add(Navigation("\uE81C",Ui.Plain("Project history","Open project history and tools",ProjectHistory)));
             commands.Children.Add(Navigation("\uE721",Ui.Plain("Project recall","Search selected files",Recall)));
@@ -124,6 +125,7 @@ partial class Desktop {
             var saved=new StackPanel();saved.Children.Add(noteCount);saved.Children.Add(results);
             saved.Margin=Theme.Below;rows.Children.Add(saved);
             rows.Children.Add(Link(Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief)));
+            rows.Children.Add(Link(Ui.Plain("Rehearse arrivals","Try a fictional museum queue",RehearseArrivals)));
             rows.Children.Add(Link(Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);})));
             browser.Children.Add(rows);
             noteBrowser=ScrollArea(browser);

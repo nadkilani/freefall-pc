@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>5</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../features/workspace/VisitReport.cs" />
+    <Compile Include="../../features/workspace/ArrivalModel.cs" />
+    <Compile Include="../../features/workspace/ChartCommand.cs" />
+    <Compile Include="../../features/workspace/VisitWeek.cs" />
+  </ItemGroup>
+</Project>
