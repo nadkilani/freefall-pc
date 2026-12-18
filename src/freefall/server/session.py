@@ -1107,6 +1107,15 @@ class Session:
             intent = instant.match(
                 text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app
             )
+            if (
+                intent is None
+                and (mode or self.mode) != "guide"
+                and self.private_capture
+                and "elements" in self.capabilities
+                and self.elements is not None
+                and self.elements.latest is not None
+            ):
+                intent = instant.match_search_element(text, self.elements.latest.elements)
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
         self.require_key(provider or self.cfg.provider)
@@ -1350,9 +1359,26 @@ class Session:
                 frame = self.ring.newest() or await self.ring.wait_first()
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
-                lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
+                pinned_table = None
+                if intent.kind == "search_element":
+                    table = (
+                        await self.elements.wait_for(frame.seq, frame.width, frame.height)
+                        if self.elements is not None
+                        else None
+                    )
+                    if table is None and self.elements is not None:
+                        table = self.elements.latest
+                    n = instant.resolve_search_field(table.elements if table else None)
+                    if n is None:
+                        raise instant.InstantError("Could not find a single visible search field.")
+                    from ..commands import quote as _quote
+
+                    lines = [f"type #{n} {_quote(intent.text)}", "press return"]
+                    pinned_table = table
+                else:
+                    lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 await self.publish_tasks()
-                await b.raw(lines)
+                await b.raw(lines, table=pinned_table)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
             if failed or len(b.timings) < len(lines):

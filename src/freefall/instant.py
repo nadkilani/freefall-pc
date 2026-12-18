@@ -395,6 +395,69 @@ def match(
     return None
 
 
+_SEARCH_TEXT_ROLES = frozenset({"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"})
+_SEARCH_QUERY = re.compile(r"^(?:search(?:\s+for)?|look\s+up)\s+(.+)$", re.I)
+_SEARCH_DISQUALIFY = re.compile(r"\b(?:and|then|on\s+google|in\s+chrome|in\s+safari|in\s+edge|in\s+firefox)\b", re.I)
+
+
+def resolve_search_field(elements: dict[int, dict] | None) -> int | None:
+    """Return the unique enabled search field `#N` in `elements`, else None."""
+    if not elements:
+        return None
+    from .commands import element_name
+
+    explicit: list[int] = []
+    named: list[int] = []
+    for n, el in elements.items():
+        if not isinstance(el, dict) or el.get("enabled") is False:
+            continue
+        role = el.get("role")
+        if role not in _SEARCH_TEXT_ROLES:
+            continue
+        if role == "AXSearchField":
+            explicit.append(n)
+        blob = " ".join(
+            str(v).lower()
+            for v in (element_name(el), el.get("title"), el.get("label"), el.get("placeholder"), el.get("id"))
+            if isinstance(v, str) and v.strip()
+        )
+        if "search" in blob:
+            named.append(n)
+    if len(explicit) == 1:
+        return explicit[0]
+    if not explicit and len(named) == 1:
+        return named[0]
+    return None
+
+
+def match_search_element(text: str, elements: dict[int, dict] | None) -> Intent | None:
+    """Match a simple in-app search ("search for quarterly report") only when
+    `elements` contains a single unambiguous enabled search field."""
+    if not elements or not isinstance(text, str):
+        return None
+    if "\n" in text or "\r" in text or "\0" in text:
+        return None
+    s = " ".join(text.strip().split())
+    if not s:
+        return None
+    s = _POLITE.sub("", s).strip()
+    s = _PLEASE_SUFFIX.sub("", s).strip()
+    s = s.rstrip(".!?").strip()
+    m = _SEARCH_QUERY.match(s)
+    if not m:
+        return None
+    raw_q = m.group(1).strip()
+    unquoted = _quoted(raw_q)
+    query = (unquoted if unquoted is not None else raw_q).strip()
+    if not query or len(query) > 200:
+        return None
+    if unquoted is None and _SEARCH_DISQUALIFY.search(query):
+        return None
+    if resolve_search_field(elements) is None:
+        return None
+    return Intent("search_element", text=query)
+
+
 def _scaled(v: int, k: float) -> int:
     """`v` times `k`, at least one 40 px line, same direction."""
     if not v:
