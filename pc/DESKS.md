@@ -93,7 +93,8 @@ they could to anything else of yours.
 
 ## What was measured
 
-On a GitHub Windows runner (4 cores, 16 GB, Edge 159), `pc/desk_probe.py`:
+On a GitHub Windows runner (4 cores, 16 GB, Edge 159), with a probe script that is not
+part of the app:
 
 - 5 desks at once: about 10 pictures a second each; 150 to 165 MB of memory each when idle,
   155 to 270 MB on real pages; 1.1 to 1.3 GB for the five.

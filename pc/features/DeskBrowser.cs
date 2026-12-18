@@ -47,7 +47,7 @@ static class DeskRules {
     }
 
     // The browser's command line. Headless: a real window takes the foreground and stops
-    // painting when it is minimised or off screen (pc/desk_probe.py on the Windows runner).
+    // painting when it is minimised or off screen (measured on a Windows runner, pc/DESKS.md).
     // Port 0 lets the browser pick a free one; it listens on 127.0.0.1 only.
     public static string[] BrowserArgs(string profile){
         return new[]{"--headless=new","\"--user-data-dir="+profile+"\"","--remote-debugging-port=0","--no-first-run",
