@@ -592,6 +592,15 @@ keep just the two labels and signed differences. **Show details** restores
 the original figures. If you move to another row, the differences update.
 The format you approve carries through to the saved copy.
 
+**Present chart** opens a blank window after **Add caption**. By default a
+selection chart shows its heading, the caption and only the named labels
+and totals. Check **Include all** to also show every other label and total
+once. The seven-day Visit chart continues to show all seven days. Position
+the blank window before **Show for one minute**. If someone joins, press Esc
+or **Hide now**. Moving the window clears a live chart or budget. This is
+a manual privacy control. The app cannot see who is present and starts no
+screen sharing.
+
 You can use your own headings. Select 2 to 31 uniquely labelled rows under
 three distinct headings. The second column is the total and the third counts
 a subset of it. Use whole numbers. Try **what if west had no returns?** for

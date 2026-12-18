@@ -143,6 +143,7 @@ sealed partial class VisitPreview : StackPanel {
             baseline=reference;
             brief=false;
         }
+        if(showAll!=null)showAll.IsChecked=false;
         stage=next;
         if(stage==Stage.Compare && !following)share.Value=0;
         Refresh();

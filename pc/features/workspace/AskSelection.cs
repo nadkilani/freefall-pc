@@ -8,6 +8,7 @@ partial class Desktop {
         var view=new VisitPreview(data,source,selected);
         view.AddRequests(page);
         if(conversation)view.AddConversation(page,Converse);
+        view.AddPresentation(()=>PreviewPage(page,"Chart presentation",true));
         page.Content=new ScrollViewer{Content=view,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         page.KeyDown+=(s,e)=>{
             if(e.Key!=Key.Escape)return;

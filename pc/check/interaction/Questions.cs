@@ -27,6 +27,13 @@ static partial class Program {
         Expect(week.Caption(0,null,true)==week.Summary(0));
         Expect(week.Caption(0,5,true)=="Monday vs Saturday · Visits -1,310 · School visits -660");
         Expect(week.Caption(4,3,true).Contains("School visits -160"));
+        var privateTable=new CountTable("ID\tOrders\tReturns\nEast\t110\t13\nSecret\t720\t59\nWest\t170\t20");
+        var pair=new ChartAudience(privateTable,2,0,true,false);
+        Expect(pair.Names.SequenceEqual(new[]{"East","West"}) && pair.Totals.SequenceEqual(new[]{110,170}));
+        Expect(pair.Caption==privateTable.Caption(2,0,true) && !pair.Caption.Contains("Secret") && !pair.Caption.Contains("720"));
+        Expect(new ChartAudience(privateTable,0,null,false,false).Names.Length==1);
+        Expect(new ChartAudience(privateTable,2,null,false,false).Names[0]=="Secret");
+        Expect(new ChartAudience(privateTable,2,0,true,true).Names.Length==3);
         string caption=week.Caption(row,baseline);
         Expect(caption.StartsWith("Saturday compared with Thursday.") && caption.Contains("+970") &&
             caption.Contains("+600") && caption.EndsWith("+370."));
