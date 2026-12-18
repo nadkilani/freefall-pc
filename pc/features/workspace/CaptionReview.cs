@@ -8,6 +8,13 @@ using Microsoft.Win32;
 sealed partial class VisitPreview {
     int revision;
     public void AddCopy(Window page,Func<CancellationTokenSource,Task<bool>> current){
+        CopyControls(page,current,delegate{
+            var picker=new SaveFileDialog{Title="Choose a new workbook",Filter="Excel workbook (*.xlsx)|*.xlsx",
+                DefaultExt=".xlsx",AddExtension=true,FileName="Comparison.xlsx",OverwritePrompt=false};
+            return picker.ShowDialog(page)==true?picker.FileName:null;
+        });
+    }
+    Tuple<Button,Button> CopyControls(Window page,Func<CancellationTokenSource,Task<bool>> current,Func<string> destination){
         CaptionCopy saved=null;
         var panel=new StackPanel();
         var status=Ui.Note("");
@@ -25,13 +32,12 @@ sealed partial class VisitPreview {
             int expected=revision,index=Selected;
             int? reference=baseline;
             bool shortCaption=brief;
-            var picker=new SaveFileDialog{Title="Choose a new workbook",Filter="Excel workbook (*.xlsx)|*.xlsx",
-                DefaultExt=".xlsx",AddExtension=true,FileName="Comparison.xlsx",OverwritePrompt=false};
-            if(picker.ShowDialog(page)!=true || !page.IsVisible || expected!=revision)return;
+            string path=destination();
+            if(path==null || !page.IsVisible || expected!=revision)return;
             save.IsEnabled=false;status.Text="Checking the original rows again";
             bool writing=false;
             try{
-                var candidate=new CaptionCopy(picker.FileName,data,index,reference,shortCaption);
+                var candidate=new CaptionCopy(path,data,index,reference,shortCaption);
                 bool same=await current(lifetime);
                 if(!page.IsVisible || lifetime.IsCancellationRequested)return;
                 if(expected!=revision || stage!=Stage.Added || index!=Selected || baseline!=reference || brief!=shortCaption){
@@ -41,7 +47,7 @@ sealed partial class VisitPreview {
                 writing=true;
                 candidate.Save(lifetime.Token);
                 saved=candidate;
-                status.Text="Verified the caption and original rows in "+picker.FileName+". Undo here before closing. Changes to the preview leave this file alone.";
+                status.Text="Verified the caption and original rows in "+path+". Undo here before closing. Changes to the preview leave this file alone.";
                 undoFile.Visibility=Visibility.Visible;
             }catch(Exception){
                 status.Text=writing?"Could not verify a new workbook. Check the destination for a partial file before trying again.":
@@ -68,6 +74,7 @@ sealed partial class VisitPreview {
                 }
             }
         };
+        return Tuple.Create(save,undoFile);
     }
 }
 partial class Desktop {

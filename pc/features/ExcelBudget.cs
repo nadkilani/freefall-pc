@@ -199,6 +199,7 @@ partial class Desktop {
         });
         if(request!=null)preview.Ask(request);
         BesideSource(page,source.Window);
+        preview.AddConversation(page,Converse);
         preview.AddPresentation(delegate{return PreviewPage(page,"Budget totals",true);});
         page.Content=new ScrollViewer{Content=preview,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         page.ShowDialog();

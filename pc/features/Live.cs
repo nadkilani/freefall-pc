@@ -91,6 +91,7 @@ partial class Desktop {
     }
     bool liveRunActive;                       // the running worker is a Live session (for the stuck-key guard)
     readonly EarlyAudio liveEarly=new EarlyAudio();
+    readonly List<string> liveEarlyText=new List<string>();
     long liveSeq;
     readonly Stopwatch liveClock=Stopwatch.StartNew();
     // The start's stages in ms after the press (LiveRules.StartSummary).
@@ -104,6 +105,9 @@ partial class Desktop {
     Func<ILiveMicrophone> newLiveMicrophone=delegate{return new WaveInMicrophone();};
     Func<ILiveSpeaker> newLiveSpeaker=delegate{return new WaveOutSpeaker();};
     Func<Dictionary<string,object>,bool> sendLiveAudio;
+    Func<Dictionary<string,object>,bool> sendLiveText;
+    Func<bool> sendLiveUndo;
+    int liveUndoCount;                        // undoable Live steps reported by the worker
 
     ComboBox liveProviderBox, liveSilenceBox;
     PasswordBox liveKeyBox;
@@ -175,6 +179,8 @@ partial class Desktop {
         // A mode that cannot use the scope says so before anything starts, without a dialog.
         AddRunCheck(delegate(RunPlan plan){return LiveRules.ScopeProblem(plan.Mode,!String.IsNullOrEmpty(plan.App),plan.Vendor);});
         sendLiveAudio=fields=>Send("audio",fields);
+        sendLiveText=fields=>Send("live_text",fields);
+        sendLiveUndo=delegate{return Send("live_undo");};
         TaskStarting+=delegate(RunPlan plan){
             if(plan.Live){livePending=false;liveRunActive=true;OpenLive();}
             if(plan.Live || plan.Mode==3)SetBarAside(true);
@@ -198,6 +204,7 @@ partial class Desktop {
         On("live_state",e=>LiveShow());
         On("live_text",e=>LiveText(e.Data));
         On("live_timing",e=>LiveTiming(e.Data));
+        On("live_undo",e=>LiveUndoEvent(e.Data,e.Text));
         // A step the gate, the person or the app did not let run, at the moment it happens.
         On("declined",e=>{if(e.Text.Trim()!="")Add("Not done",e.Text.Trim());});
         On("cursor",e=>{liveStepAt=DateTime.UtcNow;CursorMark(e.Data);});
@@ -295,7 +302,7 @@ partial class Desktop {
     // Open the session's devices: on the press, or when the run starts. Opening twice keeps the first.
     void OpenLive(){
         if(!liveOn){
-            liveOn=true;liveMuted=false;liveSeq=0;liveWorkerReady=liveClientUp=liveBargeNext=false;liveEarly.Clear();
+            liveOn=true;liveMuted=false;liveSeq=0;liveUndoCount=0;liveWorkerReady=liveClientUp=liveBargeNext=false;liveEarly.Clear();liveEarlyText.Clear();
             liveBarge=new BargeIn();
             ILiveSpeaker speaker;
             try{speaker=newLiveSpeaker();}
@@ -334,13 +341,28 @@ partial class Desktop {
     // microphone and the speaker close and what was kept goes.
     void CloseLive(){
         liveOn=liveMuted=liveWorkerReady=liveClientUp=liveConnected=false;
+        liveUndoCount=0;
         liveSharedView="";
         liveEsc.Stop();liveMeter.Stop();livePeak=0;
-        liveEarly.Clear();
+        liveEarly.Clear();liveEarlyText.Clear();
         CloseLiveMic();
         var v=liveVoice;liveVoice=null;
         if(v!=null)try{v.Dispose();}catch(Exception){}
         ClearState("live");
+    }
+    void UndoLiveStep(){
+        if(!liveOn || liveUndoCount<=0 || (!Busy && !testing))return;
+        sendLiveUndo();
+    }
+    void LiveUndoEvent(Dictionary<string,object> data,string text){
+        object rem;
+        if(data!=null && data.TryGetValue("remaining",out rem)){
+            try{liveUndoCount=Math.Max(0,Convert.ToInt32(rem));}catch(Exception){}
+        }
+        if(data!=null && data.ContainsKey("ok") && !String.IsNullOrWhiteSpace(text)){
+            Add(Flag(data,"ok")?"Undo":"Not done",text.Trim());
+        }
+        UpdateFloat();
     }
     void ToggleLiveMute(){
         if(liveOn)SetLiveMuted(!liveMuted);
@@ -409,6 +431,10 @@ partial class Desktop {
         LiveShow();
         LiveStage((string)stage);
         if(!start)return;
+        if(liveEarlyText.Count>0){
+            var queued=liveEarlyText.ToArray();liveEarlyText.Clear();
+            foreach(var t in queued)sendLiveText(new Dictionary<string,object>{{"text",t}});
+        }
         if(liveMuted){liveEarly.Clear();SyncLiveMute();return;}
         foreach(var line in liveEarly.Drain(LivePcm.MaxChunkBytes))LiveAudioLine(line);
     }
@@ -458,7 +484,8 @@ partial class Desktop {
         return false;
     }
     // Text typed in the companion while Live is on: a typed request to the Live
-    // model (worker op `live_text`). True: it was taken (or why not was said).
+    // model (worker op `live_text`). Queued until worker_ready if Live is still
+    // starting, just like EarlyAudio queues voice. True: it was taken (or why not).
     bool LiveTyped(string text){
         text=(text??"").Trim();
         if(!liveOn || text.Length==0)return false;
@@ -470,7 +497,9 @@ partial class Desktop {
             Add("Issue",tooLong?"Nothing sent. Shorten your request to 2,000 characters or fewer.":"Nothing sent. Remove the null character from your request.");
             return true;
         }
-        if(!Busy || !Send("live_text",new Dictionary<string,object>{{"text",text}})){
+        if(!liveWorkerReady){
+            if(liveEarlyText.Count<20)liveEarlyText.Add(text);
+        }else if(!Busy || !sendLiveText(new Dictionary<string,object>{{"text",text}})){
             workTyping=true;
             Add("Issue","Live is still starting. Send it again in a moment.");return true;
         }
@@ -858,23 +887,60 @@ partial class Desktop {
             expect(Feed.Children.Count==rows+1,"a step not done shows at once");
             Dispatch(new Dictionary<string,object>{{"kind","paused"}});
             expect(!paused,"the person's own input never pauses Live");
+            // Live Undo: hidden until an undoable step runs, sends live_undo without stealing focus.
+            int undoSent=0;
+            var savedUndo=sendLiveUndo;
+            sendLiveUndo=delegate{undoSent++;return true;};
+            try{
+                expect(liveUndoCount==0,"Live starts with zero undoable steps");
+                UndoLiveStep();
+                expect(undoSent==0,"Undo does nothing when no undoable step has run");
+                Dispatch(new Dictionary<string,object>{{"kind","live_undo"},{"text",""},{"remaining",1}});
+                expect(liveUndoCount==1,"live_undo count updates liveUndoCount");
+                if(workUndo!=null){
+                    bool savedAside1=barAside;
+                    try{
+                        barAside=true;ShowWorkBar();
+                        expect(workUndo.Visibility==Visibility.Visible,"Undo button shows once Live has acted");
+                        UndoLiveStep();
+                        expect(undoSent==1,"Undo sends live_undo to the worker");
+                        int rowsBeforeUndo=Feed.Children.Count;
+                        Dispatch(new Dictionary<string,object>{{"kind","live_undo"},{"text","Pressed ctrl+z in the app."},{"ok",true},{"remaining",0}});
+                        expect(liveUndoCount==0 && workUndo.Visibility==Visibility.Collapsed && Feed.Children.Count==rowsBeforeUndo+1,
+                            "Undo result updates activity and hides the button when remaining reaches zero");
+                    }finally{barAside=savedAside1;ShowWorkBar();}
+                }
+            }finally{sendLiveUndo=savedUndo;}
             await Task.Delay(100);
             CloseLive();
             expect(!liveOn && liveMic==null && liveVoice==null && !states.ContainsKey("live"),"Live closed its devices");
 
             // Mute can arrive before the worker is listening. Never replay those bytes.
             sent.Clear();
+            var sentTexts=new List<string>();
+            var savedSendText=sendLiveText;
             sendLiveAudio=fields=>{sent.Add(fields);return true;};
+            sendLiveText=fields=>{sentTexts.Add((string)fields["text"]);return true;};
             newLiveMicrophone=delegate{return new WavMicrophone(new byte[0],false);};
-            OpenLive();
-            LiveAudioOut(new byte[LivePcm.ChunkBytes]);
-            expect(liveEarly.Bytes>0,"audio queued before mute");
-            ToggleLiveMute();
-            Dispatch(new Dictionary<string,object>{{"kind","live_timing"},{"stage","worker_ready"}});
-            expect(sent.Count==0 && liveEarly.Bytes==0 && liveMuted,"mute discards queued startup audio");
-            ToggleLiveMute();
-            expect(LiveAudioOut(new byte[LivePcm.ChunkBytes]) && sent.Count==1,"only fresh audio after unmute");
-            CloseLive();
+            try{
+                OpenLive();
+                LiveAudioOut(new byte[LivePcm.ChunkBytes]);
+                expect(liveEarly.Bytes>0,"audio queued before mute");
+                expect(LiveTyped("open the inbox") && liveEarlyText.Count==1 && liveHeard=="open the inbox","typed request queued while Live starts");
+                ToggleLiveMute();
+                Dispatch(new Dictionary<string,object>{{"kind","live_timing"},{"stage","worker_ready"}});
+                expect(sent.Count==0 && liveEarly.Bytes==0 && liveMuted,"mute discards queued startup audio");
+                expect(sentTexts.Count==1 && sentTexts[0]=="open the inbox" && liveEarlyText.Count==0,"queued typed request flushes on worker_ready even when muted");
+                ToggleLiveMute();
+                expect(LiveAudioOut(new byte[LivePcm.ChunkBytes]) && sent.Count==1,"only fresh audio after unmute");
+                CloseLive();
+                // Closing before worker_ready drops queued typed requests.
+                sentTexts.Clear();
+                OpenLive();
+                expect(LiveTyped("never send this") && liveEarlyText.Count==1,"typed request queued before close");
+                CloseLive();
+                expect(liveEarlyText.Count==0 && sentTexts.Count==0,"CloseLive clears queued typed requests");
+            }finally{sendLiveText=savedSendText;}
 
             // Talking over the reply on speakers: it stops at once, what was said goes out, marked once.
             sent.Clear();

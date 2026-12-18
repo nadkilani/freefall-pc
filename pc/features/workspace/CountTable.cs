@@ -15,6 +15,11 @@ sealed class CountTable {
     public string Name(int i){return keys[i];}
     public int Total(int i){return totals[i];}
     public int PartOf(int i){return parts[i];}
+    public static CountTable SampleCounts(){
+        var week=VisitWeek.Sample();
+        return new CountTable("Day\tvisits\tschool visits\n"+String.Join("\n",Enumerable.Range(0,VisitWeek.Days)
+            .Select(i=>((DayOfWeek)((i+1)%7)).ToString()+"\t"+week.Total(i)+"\t"+week.School(i))));
+    }
     public CountTable(VisitWeek visits){
         week=visits;
         Key="Day";Whole="Visits";Part="School visits";
@@ -49,6 +54,10 @@ sealed class CountTable {
                parts[i]>totals[i])throw new FormatException("Check row "+(i+2)+". Use whole counts with the included count at most the total.");
         }
         if(keys.Distinct(Match).Count()!=Count)throw new FormatException("Give each row a unique label. Include dates for repeated days.");
+    }
+    public string Rows(){
+        return Key+"\t"+Whole+"\t"+Part+"\n"+String.Join("\n",Enumerable.Range(0,Count)
+            .Select(i=>Name(i)+"\t"+Total(i)+"\t"+PartOf(i)));
     }
     public string Summary(int i){
         return week!=null?week.Summary(i):String.Format("{0} · {1} {2:N0} · {3} {4:N0}",Name(i),Whole,Total(i),Part,PartOf(i));
@@ -100,6 +109,14 @@ sealed class CountTable {
     int FindRow(string label){
         return Array.FindIndex(keys,key=>Match.Equals(key,label));
     }
+    public string[] Spoken(){
+        // Use only plain English words in the constrained speech grammar.
+        var names=keys.Where(key=>Regex.IsMatch(key,@"\A[A-Za-z]+(?: [A-Za-z]+)*\z"));
+        var comparisons=from name in names
+            from start in new[]{"compare with ","compare it with ","compare that with ","what about "}
+            select start+name;
+        return ChartCommand.Words.Concat(comparisons).Distinct(Match).ToArray();
+    }
     // Match whole questions against this small table. Splitting at "with"
     // can silently pick the wrong pair when those words occur inside labels.
     string Comparison(string q,int current,out int target,out int? baseline){
@@ -115,6 +132,16 @@ sealed class CountTable {
                 baseline=row;
             }
             if(baseline.HasValue)break;
+        }
+        // A literal pair, including a row named "It", always wins.
+        if(!baseline.HasValue){
+            foreach(string prefix in new[]{"compare it with ","compare that with "}){
+                if(!q.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))continue;
+                foreach(string name in Readings(q.Substring(prefix.Length))){
+                    int row=FindRow(name);
+                    if(row>=0){baseline=row;break;}
+                }
+            }
         }
         if(!baseline.HasValue)return "Use the exact row names on either side of “with”.";
         if(target<0 || target>=Count)return Pick;
@@ -178,7 +205,7 @@ sealed class CountTable {
             }
         }
         if(intent==ChartCommand.Intent.Unknown)return "Use the exact row and column names in this table.";
-        if(intent==ChartCommand.Intent.Discard)return null;
+        if(intent==ChartCommand.Intent.Discard || intent==ChartCommand.Intent.Guide)return null;
         if(target<0 || target>=Count)return Pick;
         // A slider carried to an empty subset still controls the next row.
         if(adjusting && intent==ChartCommand.Intent.Share)return null;

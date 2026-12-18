@@ -508,6 +508,63 @@ display clears the figures. A cleared window cannot restart. If using a call,
 share only that window and stop sharing before closing it. Jump Master does
 not start a call, share a screen or detect who is watching.
 
+### Fit a selection on one page
+
+In **Ask on this PC**, choose **Fit this on one page** with a selection or
+up to 8,000 pasted characters. With neither, try the sample. Move the line
+spacing control. The preview keeps the text at 12 points and uses US Letter
+paper. If it overflows, check the start of page two and adjust the spacing
+or shorten the source. Saving stays disabled until the whole text fits.
+
+**Save one page** writes a new unencrypted image PDF using the exact image
+you reviewed. The copy preserves the layout, loses selectable text and
+omits the original formatting. No printer or document editor is used.
+
+### Dictate a question or interrupt a reply
+
+Choose **Dictate** in Ask or **Ask in your words**. Windows English speech
+recognition listens for one question for up to 12 seconds. A recognized
+phrase replaces the draft. Check it before pressing **Try** or **Ask model**.
+Dictation alone cannot send a request or approve a change. Typing, switching
+apps, **Stop** or Esc cancels the microphone. Dictating while waiting for a
+model stops that request first. A late reply cannot replace the new draft.
+
+### Ask in your words
+
+**Try** still runs the built-in previews without a model. For other questions,
+set up Ollama or LM Studio on this PC and select a local model in Settings.
+Choose **Ask in your words** from Ask, a chart or a budget. Check the service
+and expand the material before choosing **Ask model**. Each request sends
+the displayed snapshot, your question and up to four previous turns from
+this dialog to that loopback service. Check its retention and forwarding
+settings first. No desktop capture, model key or background task goes along.
+
+You can ask a follow-up or clarify a reference. For example, ask how Saturday
+would look without school visits, open the proposed preview, then ask how
+Friday compares. The current chart row, slider or draft goes with the chart.
+A budget includes both columns of amounts. A model reply is unverified text.
+Only a recognized suggestion offers **Preview**. The app calculates the
+result locally. The model cannot accept a caption, write a file or send input.
+**Stop** cancels the local worker and ignores any late reply. Closing the
+dialog drops its conversation. The local service may continue processing.
+
+### Point to text in another app
+
+Open **Ask on this PC**. Choose **Point to a selection**, switch to the
+other app, select text and point inside the selection. Press **Ctrl + Alt + J**
+within 30 seconds to read it once. Check the app and the imported text before
+asking. **Clear source** releases it. The shortcut exists only while armed.
+
+This works with a visible text selection exposed through Windows UI Automation,
+including plain paragraphs and tab-separated rows. It reads up to 8,000
+characters. Hidden apps, password controls and selections without a matching
+visible rectangle are refused. Paste the rows yourself if the app cannot
+provide them. Use the Excel tool below for a native chart.
+
+The preview uses a snapshot. Keep that selection in place. Before writing a
+new copy, Ask checks the window, control, location and text again. A change
+or a failed check blocks the save. Ask never types into the source app.
+
 ### Ask about selected work
 
 In Workspace, select complete tab-separated rows or leave the draft unselected
@@ -534,6 +591,15 @@ Before **Add caption**, choose **Shorten** or say **make it shorter** to
 keep just the two labels and signed differences. **Show details** restores
 the original figures. If you move to another row, the differences update.
 The format you approve carries through to the saved copy.
+
+**Present chart** opens a blank window after **Add caption**. By default a
+selection chart shows its heading, the caption and only the named labels
+and totals. Check **Include all** to also show every other label and total
+once. The seven-day Visit chart continues to show all seven days. Position
+the blank window before **Show for one minute**. If someone joins, press Esc
+or **Hide now**. Moving the window clears a live chart or budget. This is
+a manual privacy control. The app cannot see who is present and starts no
+screen sharing.
 
 You can use your own headings. Select 2 to 31 uniquely labelled rows under
 three distinct headings. The second column is the total and the third counts

@@ -65,6 +65,10 @@ sealed partial class VisitPreview {
             finally{following=false;}
         }
         switch(intent){
+            case ChartCommand.Intent.Guide:
+                guide.IsChecked=true;
+                cue.BringIntoView();
+                break;
             case ChartCommand.Intent.Shorten:
             case ChartCommand.Intent.Expand:
                 if(!CanShorten){
@@ -100,7 +104,7 @@ sealed partial class VisitPreview {
             if(info==null){speechStatus.Text="Install Windows English speech recognition or type a request.";return;}
             var engine=listening=new SpeechRecognitionEngine(info);
             var grammar=new GrammarBuilder{Culture=info.Culture};
-            grammar.Append(new Choices(ChartCommand.Words));
+            grammar.Append(new Choices(data.Spoken()));
             engine.LoadGrammar(new Grammar(grammar));
             engine.InitialSilenceTimeout=timeout.Interval;
             engine.BabbleTimeout=timeout.Interval;

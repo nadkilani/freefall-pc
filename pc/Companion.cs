@@ -38,7 +38,7 @@ partial class Desktop {
     DockPanel workBar;
     StackPanel workMeter, barBody;
     TextBlock workState, workSep, workLine;
-    Button workType, workHold, workEnd;
+    Button workUndo, workType, workHold, workEnd;
     bool workTyping;   // the person opened the field to type to Live or change the task
     const int WorkLineChars=26;
 
@@ -164,12 +164,16 @@ partial class Desktop {
         workType=Ui.AsGlyph(Ui.Secondary("\uE765","Type instead",delegate{
             workTyping=true;UpdateFloat();QuietBar(false);bubble.Activate();draft.Focus();
         }),"Type instead");
+        workUndo=Ui.AsGlyph(Ui.Secondary("\uE7A7","Undo last Live step",delegate{UndoLiveStep();}),"Undo last Live step");
         // Keep the adjacent keyboard target fixed across Mute/Unmute and Pause/Resume.
         workHold.MinWidth=Theme.WorkToggleWidth;
-        workType.FontSize=Theme.SizeWorkGlyph;workType.Padding=Theme.NoBorder;
-        workType.Width=workType.Height=Theme.ControlHeight;workType.MinWidth=0;
-        workType.Resources["RadiusControl"]=Theme.RadiusSurface;
-        foreach(var b in new[]{workEnd,workHold,workType}){
+        foreach(var b in new[]{workType,workUndo}){
+            b.FontSize=Theme.SizeWorkGlyph;b.Padding=Theme.NoBorder;
+            b.Width=b.Height=Theme.ControlHeight;b.MinWidth=0;
+            b.Resources["RadiusControl"]=Theme.RadiusSurface;
+        }
+        workUndo.Visibility=Visibility.Collapsed;
+        foreach(var b in new[]{workEnd,workHold,workType,workUndo}){
             DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;b.VerticalAlignment=VerticalAlignment.Center;workBar.Children.Add(b);
         }
         foreach(var b in new[]{workEnd,workHold}){b.FontWeight=FontWeights.Medium;b.Resources["RadiusControl"]=Theme.RadiusSurface;}
@@ -221,6 +225,7 @@ partial class Desktop {
         System.Windows.Automation.AutomationProperties.SetName(workEnd,voice?"End live voice":"Stop task");
         workEnd.ToolTip=voice?"End live voice":"Stop task";
         workType.Visibility=Show(voice?liveOn:!paused && !cancelled);
+        workUndo.Visibility=Show(voice && liveOn && liveUndoCount>0);
         workType.ToolTip=voice?"Type instead":"Change the task";
         System.Windows.Automation.AutomationProperties.SetName(workType,voice?"Type instead":"Change the task");
     }

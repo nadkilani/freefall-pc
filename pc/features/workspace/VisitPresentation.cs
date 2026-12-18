@@ -1,46 +1,63 @@
 using System;
-using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
 sealed partial class VisitPreview {
-    Button present;
+    FrameworkElement present;
+    CheckBox showAll;
 
     // The presentation has its own visual tree and only receives the approved
     // text and totals. Never reparent the editor or mirror the desktop.
     public void AddPresentation(Func<Window> create){
-        present=Ui.Secondary("Present chart","Open a local presentation window",delegate{
+        var button=Ui.Secondary("Present chart","Open a local presentation window",delegate{
             if(stage!=Stage.Added)return;
+            bool all=week!=null || showAll.IsChecked==true;
+            var material=new ChartAudience(data,Selected,baseline,brief,all);
+            if(showAll!=null)showAll.IsChecked=false;
             var window=create();
-            new Presentation(window,Enumerable.Range(0,VisitWeek.Days).Select(week.Total).ToArray(),caption.Text);
+            new Presentation(window,material);
             window.ShowDialog();
         });
+        present=button;
+        if(week==null){
+            showAll=Ui.Toggle("Include all "+data.Count+" row labels and totals");
+            present=new StackPanel{Children={
+                Ui.Note("Present the heading, caption and original totals for the rows it names."),
+                showAll,button}};
+        }
         present.Visibility=Visibility.Collapsed;
         Children.Add(present);
     }
 
     sealed class Presentation : TimedPresentation {
-        readonly int[] totals;
-        readonly string caption;
-        public Presentation(Window target,int[] values,string text):base(target,
-            "This window will show the seven daily totals and the caption, including the school counts it mentions. No screen sharing starts here.",
+        readonly ChartAudience material;
+        public Presentation(Window target,ChartAudience approved):base(target,
+            "Show the heading, "+approved.Names.Length+" row labels and totals, and the caption including any counts it mentions. Move this blank window into place first. No sharing starts here.",
             "Show the chart and caption for one minute"){
-            totals=values;caption=text;
+            material=approved;
         }
         protected override void Render(StackPanel body){
-            body.Children.Add(Ui.Text("Gallery visits",Theme.SayLarge,Token.Ink));
+            body.Children.Add(Ui.Text(material.Heading,Theme.SayLarge,Token.Ink));
             var plot=new Canvas{Height=Theme.FeedMinHeight,Margin=Theme.Below};
-            plot.SizeChanged+=delegate{DrawPlot(plot,totals,-1,null);};
+            plot.SizeChanged+=delegate{DrawPlot(plot,material.Totals,-1,null,i=>material.Names[i]);};
             body.Children.Add(plot);
-            body.Children.Add(Ui.Note(caption));
-            for(int i=0;i<totals.Length;i++)body.Children.Add(Ui.Row(VisitWeek.Day(i),totals[i].ToString("N0")));
+            body.Children.Add(Ui.Note(material.Caption));
+            for(int i=0;i<material.Names.Length;i++)
+                body.Children.Add(Ui.Row(material.Names[i],material.Totals[i].ToString("N0")));
         }
     }
     public static void CheckPresentation(){
         var window=new Window();
         try{
-            var view=new Presentation(window,new int[VisitWeek.Days],"sample");
+            var chart=new VisitPreview(new CountTable(VisitWeek.Sample()),"Sample",5);
+            chart.AddPresentation(()=>window);
+            chart.Interpret("explain this");
+            chart.Change(Stage.Added);
+            chart.showAll.IsChecked=true;
+            chart.Change(Stage.Source);
+            if(chart.showAll.IsChecked!=false)throw new Exception("Retained expanded sharing");
+            var view=new Presentation(window,new ChartAudience(new CountTable(VisitWeek.Sample()),5,null,false,true));
             if(view.Showing)throw new Exception("Premature presentation");
             view.Begin();
             view.Tick(TimeSpan.FromSeconds(59));

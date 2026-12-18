@@ -496,3 +496,83 @@ def test_in_live_a_decline_is_a_not_done_row_and_never_an_error(emitted, monkeyp
     assert not [e for e in emitted if e["kind"] == "error"]
     (row,) = [e["text"] for e in emitted if e["kind"] == "declined"]
     assert row.endswith("(declined, or the review ran out of time)") and not ctx.stopping
+
+
+@pytest.mark.parametrize("route", ["send", "deliver"])
+@pytest.mark.parametrize("mode", ["drive", "background", "guide", "dry-run"])
+def test_queued_stop_wins_before_command_delivery(emitted, route, mode):
+    async def run():
+        ws = Socket()
+        ctx = make_ctx(DESKTOP | {"mode": mode})
+        activity = Activity(ws, ctx)
+        asyncio.get_running_loop().call_soon(ctx.stop)
+        step = {"type": "computer.commands", "data": {"cmds": [{"cmd_id": "late", "line": "click 4 5"}]}}
+        await getattr(activity, route)(json.dumps(step))
+        assert ws.sent == []
+        assert not any(e["kind"] in ("step", "cursor") for e in emitted)
+        # A stopped task must still be able to release the client.
+        release = json.dumps({"type": "computer.label.updated", "data": {"label": "Listening"}})
+        await activity.deliver(release)
+        assert ws.sent == [release]
+
+    asyncio.run(run())
+
+
+def test_command_retired_while_waiting_for_toolbar_never_leaves_worker(emitted, monkeypatch):
+    async def run():
+        ws = Socket()
+        ctx = make_ctx(DESKTOP | {"mode": "drive", "avoid_toolbar": True})
+        activity = Activity(ws, ctx)
+
+        async def retire(event):
+            ctx.state["correction"] = {"frozen": False, "superseded_ids": {"old"}}
+            return True
+
+        monkeypatch.setattr(activity, "toolbar_ready", retire)
+        await activity.deliver(json.dumps({"type": "computer.commands", "data": {
+            "cmds": [{"cmd_id": "old", "line": "click 4 5"}]}}))
+        assert ws.sent == []
+
+    asyncio.run(run())
+
+
+def test_stop_in_pipe_precedes_delivery_even_if_reader_has_not_run(emitted):
+    import os
+
+    from freefall_pc.control import ControlChannel, LineReader
+
+    async def run():
+        read_fd, write_fd = os.pipe()
+        closed = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        channel = ControlChannel(LineReader(read_fd), lambda: loop.call_soon_threadsafe(closed.set))
+        ctx = make_ctx()
+        channel.attach(ctx, loop)
+        ws = Socket()
+        try:
+            os.write(write_fd, b'{"op":"stop"}\n')
+            step = {"type": "computer.commands", "data": {"cmds": [{"cmd_id": "late", "line": "click 4 5"}]}}
+            pending = asyncio.create_task(Activity(ws, ctx).send(json.dumps(step)))
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            channel.start()
+            await pending
+            assert ctx.stopping and not ws.sent
+        finally:
+            os.close(write_fd)
+            await asyncio.wait_for(closed.wait(), 3)
+            os.close(read_fd)
+
+    asyncio.run(run())
+
+
+def test_stop_does_not_put_an_unsent_step_in_the_correction_history(emitted):
+    async def run():
+        ctx = make_ctx()
+        activity = Activity(Socket(), ctx)
+        asyncio.get_running_loop().call_soon(ctx.stop)
+        await activity.send(json.dumps({"type": "computer.commands", "data": {
+            "cmds": [{"cmd_id": "never-sent", "line": "click 4 5"}]}}))
+        assert not ctx.state.get("correction", {}).get("sent")
+
+    asyncio.run(run())

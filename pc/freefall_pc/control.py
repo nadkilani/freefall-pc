@@ -34,6 +34,19 @@ class LineReader:
         self.buffer = b""
         self.eof = False
 
+    def ready(self):
+        if self.buffer or self.eof:
+            return True
+        if os.name == "nt":
+            import _winapi
+            import msvcrt
+
+            available, _ = _winapi.PeekNamedPipe(msvcrt.get_osfhandle(self.fd), 0)
+            return available > 0
+        import select
+
+        return bool(select.select([self.fd], [], [], 0)[0])
+
     def readline(self, limit=-1):
         while b"\n" not in self.buffer and not self.eof and (limit < 0 or len(self.buffer) < limit):
             chunk = os.read(self.fd, 65536)
@@ -57,6 +70,8 @@ class ControlChannel:
         self.waiting = []
         self._accept_requests = False
         self._requests = queue.Queue()
+        self._wake = threading.Event()
+        self._checks = []
 
     def start(self):
         threading.Thread(target=self._read, name="freefall-control", daemon=True).start()
@@ -68,6 +83,7 @@ class ControlChannel:
         with self.lock:
             self._accept_requests = False
             self.ctx, self.loop = ctx, loop
+            ctx.control_channel = self
             waiting, self.waiting = self.waiting, []
         for line in waiting:
             self.dispatch(line)
@@ -86,9 +102,43 @@ class ControlChannel:
         """Block until the next task request line arrives, or return None on EOF."""
         return self._requests.get()
 
+    async def before_commands(self, ctx):
+        # A model reply can reach the event loop before the reader thread
+        # has had a turn. Ask that same reader to drain prior lines first.
+        ready = asyncio.Event()
+        with self.lock:
+            if ctx is not self.ctx:
+                return False
+            self._checks.append((self.loop, ready))
+            self._wake.set()
+        try:
+            await asyncio.wait_for(ready.wait(), 1)
+        except asyncio.TimeoutError:
+            events.log("control reader did not confirm command delivery in time")
+            ctx.stop()
+            return False
+        return ctx is self.ctx and not ctx.stopping
+
+    def _wait_for_input(self):
+        while True:
+            # Only this thread consumes bytes. Order the empty-pipe check
+            # after registration and the signal after earlier dispatches.
+            with self.lock:
+                if self._accept_requests or self.stream.ready():
+                    return
+                checks, self._checks = self._checks, []
+                self._wake.clear()
+            for loop, check in checks:
+                try:
+                    loop.call_soon_threadsafe(check.set)
+                except RuntimeError:  # task loop already closed
+                    pass
+            self._wake.wait(0.008)
+
     def _read(self):
         while True:
             try:
+                self._wait_for_input()
                 line = self.stream.readline(LIMIT + 1)
             except (OSError, ValueError):
                 line = b""
