@@ -70,6 +70,7 @@ partial class Desktop {
             var brief=ProjectBrief.Build(v,"Austin","Sample",stop);
             if(brief.Items.Count!=3)throw new Exception("Missing source, action or risk");
             brief.Items.RemoveAt(1);
+            brief.Items[0].Text+="\r\n\u001bExtra details";
             var output=OfficeReport.Export(brief,path,stop);
             var data=ProjectEvidence.Read(ProjectVault.ReadFolder(output,stop),stop);
             if(data.Skipped.Count!=0 || data.Search("Portland").Select(p=>p.File).Distinct().Count()!=2 ||

@@ -93,7 +93,8 @@ sealed class ProjectEvidence {
         return n.SelectNodes(".//*[local-name()='"+tag+"']").Cast<XmlElement>();
     }
     static string Words(XmlNode n){
-        return String.Concat(Nodes(n,"t").Select(t=>t.InnerText));
+        return String.Concat(n.SelectNodes(".//*[local-name()='t' or local-name()='br' or local-name()='tab']")
+            .Cast<XmlNode>().Select(t=>t.LocalName=="t"?t.InnerText:" "));
     }
     static Uri Related(Package pkg,Uri root,XmlElement element){
         var id=element.Attributes.Cast<XmlAttribute>().Single(a=>a.LocalName=="id" && a.NamespaceURI!="").Value;
