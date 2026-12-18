@@ -60,10 +60,14 @@ MAX_WRONG = 5
 MODES = {"dry-run": "Dry run", "guide": "Guide", "background": "Background"}
 OUTCOMES = ("done", "stopped", "failed", "declined", "refused")
 APP_NAME = re.compile(r'[^\\/:*?"<>|\x00-\x1f]{1,200}')
+MAX_ROUTINES = 50
+MAX_ROUTINE_NAME = 80
 TOOLS = {
     "freefall_status": set(),
     "freefall_run_task": {"text"},
     "freefall_stop": set(),
+    "freefall_list_routines": set(),
+    "freefall_run_routine": {"name"},
 }
 NOT_CONNECTED = "Jump Master is not accepting MCP tasks. Connect your MCP client from the Jump Master companion."
 
@@ -77,6 +81,24 @@ def clean(text, limit):
     if not isinstance(text, str):
         return ""
     return redact(text)[:limit]
+
+
+def _clean_routines(items):
+    """Sanitized, bounded routine descriptors for the shared app only."""
+    if not isinstance(items, list):
+        return []
+    out, seen = [], set()
+    for item in items:
+        if len(out) >= MAX_ROUTINES or not isinstance(item, dict):
+            continue
+        name = clean(item.get("name"), MAX_ROUTINE_NAME).strip()
+        if not name or name.casefold() in seen:
+            continue
+        raw_steps = item.get("steps")
+        steps = [clean(s, 120).strip() for s in raw_steps[:20] if isinstance(s, str) and s.strip()] if isinstance(raw_steps, list) else []
+        seen.add(name.casefold())
+        out.append({"name": name, "steps": steps})
+    return out
 
 
 def write_endpoint(path, port, token):
@@ -99,11 +121,12 @@ def remove_endpoint(path):
 class Gateway:
     """One connection the person made: one app, one mode, one token."""
 
-    def __init__(self, app, mode, emit, token=None, on_close=None):
+    def __init__(self, app, mode, emit, token=None, on_close=None, routines=None):
         if not isinstance(app, str) or not APP_NAME.fullmatch(app) or mode not in MODES:
             raise ValueError("Choose one app and a mode first.")
         self.app, self.mode, self.emit = app, mode, emit
         self.on_close = on_close
+        self.routines = _clean_routines(routines)
         self.token = token or secrets.token_urlsafe(32)
         if len(self.token) < 32:
             raise ValueError("token too short")
@@ -187,6 +210,10 @@ class Gateway:
             return self.status()
         if tool == "freefall_stop":
             return self.stop()
+        if tool == "freefall_list_routines":
+            return self.list_routines()
+        if tool == "freefall_run_routine":
+            return await self.run_routine(args["name"], reader)
         return await self.run_task(args["text"], reader)
 
     def status(self):
@@ -196,15 +223,33 @@ class Gateway:
                 "note": "Each task needs the person's approval in Jump Master. Steps that need a separate "
                         "approval are asked there too. Jump Master works only in this app and mode."}
 
+    def list_routines(self):
+        return {"app": self.app, "mode": MODES[self.mode],
+                "routines": [{"name": r["name"], "steps": list(r["steps"])} for r in self.routines]}
+
     def stop(self):
         ids = list(self.waiting)
         for n in ids:
             self.emit("mcp_stop", "", id=n)
         return {"stopping": bool(ids)}
 
+    async def run_routine(self, name, reader=None):
+        if not isinstance(name, str) or not name.strip() or len(name) > MAX_ROUTINE_NAME or "\0" in name:
+            raise Refused("Give the exact name of a saved routine for this app.")
+        if self.mode == "guide":
+            raise Refused("Routines run only in Background or Dry run.")
+        want = " ".join(name.split()).casefold()
+        found = next((r for r in self.routines if r["name"].casefold() == want), None)
+        if found is None:
+            raise Refused("No saved routine with that name for " + self.app + ".")
+        return await self._dispatch("run " + found["name"], reader, routine=found["name"])
+
     async def run_task(self, text, reader=None):
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TASK or "\0" in text:
             raise Refused("Give a task in plain text, at most " + format(MAX_TASK, ",") + " characters.")
+        return await self._dispatch(text.strip(), reader)
+
+    async def _dispatch(self, text, reader=None, routine=None):
         if self.waiting:
             raise Refused("A task is already waiting or running. Wait for its result or call freefall_stop.")
         self.next_id += 1
@@ -213,7 +258,8 @@ class Gateway:
         self.waiting[n] = fut
         watch = asyncio.ensure_future(self._caller_gone(reader, n)) if reader is not None else None
         try:
-            self.emit("mcp_task", text.strip(), id=n)
+            extra = {"routine": routine} if routine is not None else {}
+            self.emit("mcp_task", text, id=n, **extra)
             try:
                 answer = await asyncio.wait_for(asyncio.shield(fut), RUN_TIMEOUT)
             except asyncio.TimeoutError:
@@ -259,7 +305,7 @@ async def host(stdin, emit=_emit):
     if not isinstance(setup, dict) or not isinstance(setup.get("endpoint"), str) or not setup["endpoint"]:
         raise ValueError("Connect the MCP client from Jump Master.")
     done = asyncio.Event()
-    gw = Gateway(setup.get("app"), setup.get("mode"), emit, on_close=done.set)
+    gw = Gateway(setup.get("app"), setup.get("mode"), emit, on_close=done.set, routines=setup.get("routines"))
     await gw.start()
     write_endpoint(setup["endpoint"], gw.port, gw.token)
 
@@ -359,11 +405,24 @@ def build(path=None):
         return await forward(path, "freefall_status", {}, 10)
 
     @m.tool()
+    async def freefall_list_routines() -> dict:
+        """List saved routines available for the app currently shared with this MCP client.
+        Names and step descriptions only: no keys, screenshots or other apps."""
+        return await forward(path, "freefall_list_routines", {}, 10)
+
+    @m.tool()
     async def freefall_run_task(text: str) -> dict:
         """Ask Jump Master to do one task in the app the person shares, in the mode they chose.
         The person approves it in Jump Master first; steps that need a separate approval are asked
         there too. Returns when the task ends: outcome, reply, summary and problem."""
         return await forward(path, "freefall_run_task", {"text": text}, RUN_TIMEOUT + 30)
+
+    @m.tool()
+    async def freefall_run_routine(name: str) -> dict:
+        """Ask Jump Master to run one saved routine by exact name in the shared app (Background or
+        Dry run). The person approves it in Jump Master first, and each step goes through the same
+        safety gate."""
+        return await forward(path, "freefall_run_routine", {"name": name}, RUN_TIMEOUT + 30)
 
     @m.tool()
     async def freefall_stop() -> dict:

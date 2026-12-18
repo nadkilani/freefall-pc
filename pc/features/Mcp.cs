@@ -139,7 +139,15 @@ partial class Desktop {
         try{host=Process.Start(start);}
         catch(Exception e){Add("Issue","Could not start the MCP connection. "+e.Message);return;}
         mcpHost=host;mcpApp=name;mcpIdentity=identity;mcpMode=chosen;
-        McpWrite(new Dictionary<string,object>{{"app",name},{"mode",Modes[chosen]},{"endpoint",McpEndpoint}});
+        var mcpRoutines=new List<Dictionary<string,object>>();
+        if(routineList!=null){
+            foreach(var r in routineList){
+                if(r!=null && !string.IsNullOrWhiteSpace(r.Name) && string.Equals(r.App,name,StringComparison.OrdinalIgnoreCase)){
+                    mcpRoutines.Add(new Dictionary<string,object>{{"name",r.Name},{"app",r.App},{"steps",r.Steps!=null?r.Steps.Length:0}});
+                }
+            }
+        }
+        McpWrite(new Dictionary<string,object>{{"app",name},{"mode",Modes[chosen]},{"endpoint",McpEndpoint},{"routines",mcpRoutines}});
         SetState("mcp","MCP connected · "+name,StateAttention+50);
         if(!testing){SystemEvents.SessionSwitch+=McpOnSession;SystemEvents.PowerModeChanged+=McpOnPower;}
         if(!Floating)Compact();

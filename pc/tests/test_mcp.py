@@ -299,7 +299,9 @@ def test_an_mcp_host_lists_three_tools_and_a_task_waits_for_the_app(tmp_path):
     shim = Stdio(endpoint)
     try:
         tools = shim.request("tools/list")["result"]["tools"]
-        assert sorted(t["name"] for t in tools) == ["freefall_run_task", "freefall_status", "freefall_stop"]
+        assert sorted(t["name"] for t in tools) == [
+            "freefall_list_routines", "freefall_run_routine", "freefall_run_task", "freefall_status", "freefall_stop",
+        ]
         status = shim.request("tools/call", {"name": "freefall_status", "arguments": {}})["result"]
         assert not status.get("isError") and "Dry run" in json.dumps(status)
         bad = shim.request("tools/call", {"name": "freefall_act", "arguments": {"lines": ["press #2"]}})
@@ -431,4 +433,41 @@ def test_host_exits_and_removes_endpoint_after_max_wrong_tokens(tmp_path):
             stdin.gate.set()
             if not task.done():
                 task.cancel()
+    asyncio.run(run())
+
+
+def test_mcp_lists_and_runs_saved_routines_safely():
+    """MCP clients can list routines for the shared app and request one by exact name."""
+    async def run():
+        emitted = []
+        gw = mcp.Gateway(
+            "notepad",
+            "background",
+            lambda kind, text="", **attrs: emitted.append((kind, text, attrs)),
+            routines=[
+                {"name": "Export PDF", "steps": ['Press button "Export"', 'Press button "Save"']},
+                {"name": "Export PDF", "steps": ["duplicate ignored"]},
+            ],
+        )
+        listed = await gw.call({"token": gw.token, "tool": "freefall_list_routines", "args": {}})
+        assert listed == {
+            "app": "notepad",
+            "mode": "Background",
+            "routines": [{"name": "Export PDF", "steps": ['Press button "Export"', 'Press button "Save"']}],
+        }
+        with pytest.raises(mcp.Refused, match="No saved routine"):
+            await gw.call({"token": gw.token, "tool": "freefall_run_routine", "args": {"name": "Unknown"}})
+
+        pending = asyncio.ensure_future(
+            gw.call({"token": gw.token, "tool": "freefall_run_routine", "args": {"name": "  export pdf "}})
+        )
+        await asyncio.sleep(0)
+        assert emitted == [("mcp_task", "run Export PDF", {"id": 1, "routine": "Export PDF"})]
+        gw.answer({"op": "answer", "id": 1, "outcome": "done", "summary": "Exported"})
+        res = await pending
+        assert res["outcome"] == "done" and res["summary"] == "Exported"
+
+        guide_gw = mcp.Gateway("notepad", "guide", lambda *a, **k: None, routines=[{"name": "Export PDF", "steps": []}])
+        with pytest.raises(mcp.Refused, match="Background or Dry run"):
+            await guide_gw.call({"token": guide_gw.token, "tool": "freefall_run_routine", "args": {"name": "Export PDF"}})
     asyncio.run(run())
