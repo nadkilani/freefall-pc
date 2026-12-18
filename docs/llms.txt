@@ -20,7 +20,7 @@ License: MIT
 
 ## Limits (as of 18 December 2026)
 
-- Nobody has yet used Live voice by hand on a real PC. Tests ran on a cloud Windows machine with a script in place of the voice, and on simulated screens with the real model.
+- Live voice has been used by hand on one Windows 11 PC so far, with a Gemini key, and it worked well there. The other tests ran on a cloud Windows machine with a script in place of the voice, and on simulated screens with the real model.
 - It waits for the end of the sentence before acting. Skydive is reported to act earlier.
 - In File Explorer, asking for a file by part of its name can click the wrong place. A full name works.
 - One developer maintains it.
