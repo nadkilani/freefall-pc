@@ -75,6 +75,7 @@ partial class Desktop {
                 versions.SelectionChanged+=delegate{if(versions.SelectedIndex>=0)Load();};
                 view.Closing+=(s,e)=>{if(work!=null){work.Cancel();e.Cancel=true;info.Text="Stopping. Close again when finished.";return;}current=null;};
                 SetupTools();
+                Add(tools,"Run in parallel",StartReaders);
                 Refresh();
             }
             partial void SetupTools();
