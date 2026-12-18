@@ -106,6 +106,8 @@ partial class Desktop {
     Func<ILiveSpeaker> newLiveSpeaker=delegate{return new WaveOutSpeaker();};
     Func<Dictionary<string,object>,bool> sendLiveAudio;
     Func<Dictionary<string,object>,bool> sendLiveText;
+    Func<bool> sendLiveUndo;
+    int liveUndoCount;                        // undoable Live steps reported by the worker
 
     ComboBox liveProviderBox, liveSilenceBox;
     PasswordBox liveKeyBox;
@@ -179,6 +181,7 @@ partial class Desktop {
         AddRunCheck(delegate(RunPlan plan){return LiveRules.ScopeProblem(plan.Mode,!String.IsNullOrEmpty(plan.App),plan.Vendor);});
         sendLiveAudio=fields=>Send("audio",fields);
         sendLiveText=fields=>Send("live_text",fields);
+        sendLiveUndo=delegate{return Send("live_undo");};
         TaskStarting+=delegate(RunPlan plan){
             if(plan.Live){livePending=false;liveRunActive=true;OpenLive();}
             if(plan.Live || plan.Mode==3)SetBarAside(true);
@@ -202,6 +205,7 @@ partial class Desktop {
         On("live_state",e=>LiveShow());
         On("live_text",e=>LiveText(e.Data));
         On("live_timing",e=>LiveTiming(e.Data));
+        On("live_undo",e=>LiveUndoEvent(e.Data,e.Text));
         // A step the gate, the person or the app did not let run, at the moment it happens.
         On("declined",e=>{if(e.Text.Trim()!="")Add("Not done",e.Text.Trim());});
         On("cursor",e=>{liveStepAt=DateTime.UtcNow;CursorMark(e.Data);});
@@ -299,7 +303,7 @@ partial class Desktop {
     // Open the session's devices: on the press, or when the run starts. Opening twice keeps the first.
     void OpenLive(){
         if(!liveOn){
-            liveOn=true;liveMuted=false;liveSeq=0;liveWorkerReady=liveClientUp=liveBargeNext=false;liveEarly.Clear();liveEarlyText.Clear();
+            liveOn=true;liveMuted=false;liveSeq=0;liveUndoCount=0;liveWorkerReady=liveClientUp=liveBargeNext=false;liveEarly.Clear();liveEarlyText.Clear();
             liveBarge=new BargeIn();
             ILiveSpeaker speaker;
             try{speaker=newLiveSpeaker();}
@@ -338,6 +342,7 @@ partial class Desktop {
     // microphone and the speaker close and what was kept goes.
     void CloseLive(){
         liveOn=liveMuted=liveWorkerReady=liveClientUp=liveConnected=liveShowReply=false;
+        liveUndoCount=0;
         liveSharedView="";
         liveEsc.Stop();liveMeter.Stop();livePeak=0;
         liveEarly.Clear();liveEarlyText.Clear();
@@ -345,6 +350,20 @@ partial class Desktop {
         var v=liveVoice;liveVoice=null;
         if(v!=null)try{v.Dispose();}catch(Exception){}
         ClearState("live");
+    }
+    void UndoLiveStep(){
+        if(!liveOn || liveUndoCount<=0 || (!Busy && !testing))return;
+        sendLiveUndo();
+    }
+    void LiveUndoEvent(Dictionary<string,object> data,string text){
+        object rem;
+        if(data!=null && data.TryGetValue("remaining",out rem)){
+            try{liveUndoCount=Math.Max(0,Convert.ToInt32(rem));}catch(Exception){}
+        }
+        if(data!=null && data.ContainsKey("ok") && !String.IsNullOrWhiteSpace(text)){
+            Add(Flag(data,"ok")?"Undo":"Not done",text.Trim());
+        }
+        UpdateFloat();
     }
     void ToggleLiveMute(){
         if(liveOn)SetLiveMuted(!liveMuted);
@@ -880,6 +899,30 @@ partial class Desktop {
             expect(Feed.Children.Count==rows+1,"a step not done shows at once");
             Dispatch(new Dictionary<string,object>{{"kind","paused"}});
             expect(!paused,"the person's own input never pauses Live");
+            // Live Undo: hidden until an undoable step runs, sends live_undo without stealing focus.
+            int undoSent=0;
+            var savedUndo=sendLiveUndo;
+            sendLiveUndo=delegate{undoSent++;return true;};
+            try{
+                expect(liveUndoCount==0,"Live starts with zero undoable steps");
+                UndoLiveStep();
+                expect(undoSent==0,"Undo does nothing when no undoable step has run");
+                Dispatch(new Dictionary<string,object>{{"kind","live_undo"},{"text",""},{"remaining",1}});
+                expect(liveUndoCount==1,"live_undo count updates liveUndoCount");
+                if(workUndo!=null){
+                    bool savedAside1=barAside;
+                    try{
+                        barAside=true;ShowWorkBar();
+                        expect(workUndo.Visibility==Visibility.Visible,"Undo button shows once Live has acted");
+                        UndoLiveStep();
+                        expect(undoSent==1,"Undo sends live_undo to the worker");
+                        int rowsBeforeUndo=Feed.Children.Count;
+                        Dispatch(new Dictionary<string,object>{{"kind","live_undo"},{"text","Pressed ctrl+z in the app."},{"ok",true},{"remaining",0}});
+                        expect(liveUndoCount==0 && workUndo.Visibility==Visibility.Collapsed && Feed.Children.Count==rowsBeforeUndo+1,
+                            "Undo result updates activity and hides the button when remaining reaches zero");
+                    }finally{barAside=savedAside1;ShowWorkBar();}
+                }
+            }finally{sendLiveUndo=savedUndo;}
             await Task.Delay(100);
             CloseLive();
             expect(!liveOn && liveMic==null && liveVoice==null && !states.ContainsKey("live"),"Live closed its devices");
