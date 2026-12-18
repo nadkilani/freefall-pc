@@ -12,7 +12,7 @@ using System.Xml;
 // external relationships, execute a macro, or refresh a formula.
 sealed class ProjectEvidence {
     public sealed class Passage {
-        public string File,Place,Text;
+        public string File,Place,Text,FullText;
         public string Citation{get{return File+"  /  "+Place;}}
     }
     public sealed class Cell {
@@ -28,7 +28,7 @@ sealed class ProjectEvidence {
     public List<Sheet> Sheets=new List<Sheet>();
     public List<string> Skipped=new List<string>();
     readonly CancellationToken stop;
-    long budget=24000000;
+    long budget=24000000,readLimit=72000000;
     int remaining=50000;
     int characters=24000000;
     ProjectEvidence(CancellationToken token){stop=token;}
@@ -38,12 +38,14 @@ sealed class ProjectEvidence {
             token.ThrowIfCancellationRequested();
             int n=result.Lines.Count, count=result.Sheets.Count;
             int saved=result.remaining, chars=result.characters;
+            long xml=result.budget;
             try{result.Import(file.Key,file.Value);}
             catch(OperationCanceledException){throw;}
             catch(Exception){
                 result.Lines.RemoveRange(n,result.Lines.Count-n);
                 result.Sheets.RemoveRange(count,result.Sheets.Count-count);
                 result.remaining=saved;result.characters=chars;
+                result.budget=xml; // Discarded XML still counts toward the hard read limit.
                 result.Skipped.Add(file.Key);
             }
         }
@@ -58,17 +60,16 @@ sealed class ProjectEvidence {
         if(String.IsNullOrWhiteSpace(body))return;
         if((characters-=body.Length)<0)throw new InvalidDataException();
         string text=Regex.Replace(body.Trim(),@"\s+"," ");
-        for(int start=0;start<text.Length;){
-            if(--remaining<0)throw new InvalidDataException();
-            int end=Math.Min(start+850,text.Length);
-            if(end<text.Length){
-                int space=text.LastIndexOf(' ',end-1,250);
-                if(space>=0)end=space+1;
-                else if(Char.IsHighSurrogate(text[end-1]))end--;
-            }
-            Lines.Add(new Passage{File=file,Place=place,Text=text.Substring(start,end-start).Trim()});
-            start=end;
-        }
+        if(--remaining<0)throw new InvalidDataException();
+        Lines.Add(new Passage{File=file,Place=place,Text=Clip(text,850),FullText=text});
+    }
+    static Passage Excerpt(Passage p,int position){
+        if(position<0 || p.FullText.Length<=850)return p;
+        int start=Math.Max(0,Math.Min(position-180,p.FullText.Length-850));
+        if(start==0)return p;
+        if(Char.IsLowSurrogate(p.FullText[start]))start--;
+        int n=Math.Min(850,p.FullText.Length-start);
+        return new Passage{File=p.File,Place=p.Place,Text="…"+Clip(p.FullText.Substring(start,n),849)};
     }
     static Uri Part(string name){return new Uri("/"+name,UriKind.Relative);}
     XmlDocument Xml(Package pkg,Uri part){
@@ -80,7 +81,7 @@ sealed class ProjectEvidence {
             byte[] buf=new byte[16384];int read;
             while((read=input.Read(buf,0,buf.Length))>0){
                 stop.ThrowIfCancellationRequested();
-                if((budget-=read)<0 || data.Length+read>8000000)throw new InvalidDataException();
+                if((readLimit-=read)<0 || (budget-=read)<0 || data.Length+read>8000000)throw new InvalidDataException();
                 data.Write(buf,0,read);
             }
             data.Position=0;
@@ -190,17 +191,26 @@ sealed class ProjectEvidence {
     public Passage[] Search(string query){
         var terms=Terms(query).Distinct().Take(16).ToArray();
         if(terms.Length==0)return new Passage[0];
-        var candidates=new List<Tuple<Passage,int[]>>();
+        var candidates=new List<Tuple<Passage,int[],bool>>();
+        var keys=terms.Select((term,i)=>new{term,i}).ToDictionary(x=>x.term,x=>x.i);
         var counts=new int[terms.Length];
         foreach(var p in Lines){
             stop.ThrowIfCancellationRequested();
-            var words=Terms(p.Text+" "+p.File+" "+p.Place).GroupBy(x=>x).ToDictionary(g=>g.Key,g=>g.Count());
-            var hits=new int[terms.Length];int found=0;
-            for(int i=0;i<terms.Length;i++)if(words.TryGetValue(terms[i],out hits[i])){counts[i]++;found++;}
-            if(found>0)candidates.Add(Tuple.Create(p,hits));
+            var hits=new int[terms.Length];int found=0,first=-1;
+            string source=(p.FullText+" "+p.File+" "+p.Place).ToLowerInvariant();
+            for(var word=Regex.Match(source,@"[\p{L}\p{N}]+");word.Success;word=word.NextMatch()){
+                int i;
+                if(!keys.TryGetValue(word.Value,out i))continue;
+                if(first<0 && word.Index<p.FullText.Length)first=word.Index;
+                if(hits[i]++==0){counts[i]++;found++;}
+            }
+            if(found>0){
+                int phrase=p.FullText.IndexOf(query,StringComparison.OrdinalIgnoreCase);
+                candidates.Add(Tuple.Create(Excerpt(p,phrase<0?first:phrase),hits,phrase>=0));
+            }
         }
         return candidates.OrderByDescending(pair=>{
-            double score=pair.Item1.Text.IndexOf(query,StringComparison.OrdinalIgnoreCase)>=0?3:0;
+            double score=pair.Item3?3:0;
             for(int j=0;j<terms.Length;j++)if(pair.Item2[j]>0)
                 score+=(1+Math.Log((Lines.Count+1d)/(counts[j]+1d)))*pair.Item2[j]/(pair.Item2[j]+1d);
             return score;
