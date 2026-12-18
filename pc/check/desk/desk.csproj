@@ -19,7 +19,12 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(MSBuildThisFileDirectory)../../features/DeskBrowser.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)../../features/DeskSheet.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Json.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Program.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Part of .NET Framework (WindowsBase), where the app runs; a package here. -->
+    <PackageReference Include="System.IO.Packaging" Version="8.0.1" />
   </ItemGroup>
 </Project>

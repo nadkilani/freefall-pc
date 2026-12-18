@@ -210,6 +210,17 @@ def test_a_model_works_at_a_desk_through_the_whole_chain(bridge, browser):
         assert m.plans(), "the model was asked"
 
 
+def test_an_answer_in_named_parts_reaches_the_app_whole(bridge, browser):
+    """The table the desks fill is read from each answer by name (pc/features/DeskSheet.cs),
+    and a planning desk answers the same way, so the answer has to arrive as it was written."""
+    answer = "Price: 12 USD a month; Free plan: yes, for 3 users; Source: https://a.example/pricing?plan=1"
+    with MockModel(plan=['done "%s"' % answer]) as m:
+        w = bridge.start(vendor="openai-compatible", model="m", key="", base_url=m.url, key_for=m.url,
+                         mode="background", desk={"endpoint": browser}, task="Find the price", time_limit=120)
+        assert w.finish(timeout=120) == 0, (w.events, w.stderr)
+        assert [e["text"] for e in w.events if e["kind"] == "summary"] == [answer], w.events
+
+
 def test_a_desk_whose_browser_is_gone_fails_plainly(bridge):
     with MockModel(plan=['done "ok"']) as m:
         w = bridge.start(vendor="openai-compatible", model="m", key="", base_url=m.url, key_for=m.url,

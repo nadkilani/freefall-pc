@@ -6,7 +6,8 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
-// Scripted cases for a desk's rules, browser and link (pc/features/DeskBrowser.cs). C# 5, like the app.
+// Scripted cases for a desk's rules, browser and link (pc/features/DeskBrowser.cs) and for the table
+// the desks make and its two files (pc/features/DeskSheet.cs). C# 5, like the app.
 // With a browser's path as the first argument it starts that browser the way the app does and drives
 // it through the link: the live picture, the clicks and keys of a takeover, a page's own dialog, a
 // new tab, and closing. Prints one line per failure and "desk link: N checks passed" when all pass.
@@ -186,8 +187,92 @@ static class Program {
         Directory.Delete(other);
     }
 
+    // The shared table (pc/features/DeskSheet.cs): answers read by name, the plan, and the two files.
+    public static DeskSheet.Table Sample(){
+        var columns=new[]{"Cheapest paid plan","Free plan","Founded","Headquarters","Customers","Best for"};
+        var table=new DeskSheet.Table{Columns=columns};
+        var names=new[]{"Acme","Globex","Initech","Hooli","Umbrella","Stark & Wayne <Labs>","Wonka","Tyrell","Soylent"};
+        for(int i=0;i<names.Length;i++){
+            bool finished=i!=3;
+            string answer=finished?"Cheapest paid plan: "+(8+i*3)+" USD a month for each user, billed yearly; Free plan: "+(i%2==0?"yes, up to 3 users":"no")+
+                "; Founded: "+(2004+i)+"; Headquarters: "+(i%2==0?"Austin, Texas":"Rotterdam, the Netherlands")+"; Customers: about "+(i+1)*1200+
+                "; Best for: small teams that need \"simple\" invoicing & reports; Source: https://"+names[i].Split(' ')[0].ToLowerInvariant()+".example/pricing":"";
+            table.Rows.Add(DeskSheet.RowFor(names[i],answer,finished?"":"Stopped after 30 turns without finishing",finished?"Finished. The model's report, not checked":"Problem",finished,columns));
+        }
+        return table;
+    }
+    static void Sheet(){
+        Expect(DeskSheet.Columns(" Price, free plan;\nFounded:\nprice, Source ,").SequenceEqual(new[]{"Price","free plan","Founded"}),"the facts to report are read from a list");
+        Expect(DeskSheet.Problem(DeskSheet.Columns("a,b,c,d,e,f,g,h,i"))!=null && DeskSheet.Problem(DeskSheet.Columns("a,b"))==null,"too many facts");
+        Expect(DeskSheet.TaskFor("Find it","Acme",new string[0])==DeskRules.TaskFor("Find it","Acme"),"a task with no facts is the task and its line");
+        string asked=DeskSheet.TaskFor("Find it","Acme",new[]{"Price","Free plan"});
+        Expect(asked.StartsWith("Find it\n\nDo this for: Acme\n\n") && asked.Contains("Price: ...; Free plan: ...; Source: "),"a desk is told the form of its answer: "+asked);
+        string rest;
+        var cells=DeskSheet.Cells("Here it is. price : 12 USD; Free plan: yes, 3 users;\nSource: https://a.example/p?x=1:2",new[]{"Price","Plan","Free plan","Source"},out rest);
+        Expect(cells.SequenceEqual(new[]{"12 USD","","yes, 3 users","https://a.example/p?x=1:2"}) && rest=="Here it is.","an answer is read by name: "+String.Join("|",cells)+" / "+rest);
+        cells=DeskSheet.Cells("The page did not load",new[]{"Price"},out rest);
+        Expect(cells[0]=="" && rest=="The page did not load","an answer with no names is kept whole");
+        cells=DeskSheet.Cells("Surprise: none. Price: 5",new[]{"Price","Prices"},out rest);
+        Expect(cells[0]=="5" && cells[1]=="" && rest=="Surprise: none.","a name inside another word is not a name: "+String.Join("|",cells)+" / "+rest);
+        var row=DeskSheet.RowFor("Acme","Price: 5; Source: https://a.example","","Finished",true,new[]{"Price","Founded"});
+        Expect(row.Cells.SequenceEqual(new[]{"5",""}) && row.Source=="https://a.example" && row.Notes=="","a finished desk is a row");
+        row=DeskSheet.RowFor("Acme","","The desk's browser closed.","Problem",false,new[]{"Price"});
+        Expect(row.Cells[0]=="" && row.Notes=="The desk's browser closed.","a failed desk is a row with its problem");
+        var flat=new DeskSheet.Table{Columns=new[]{"Price"},Rows={row}}.Flat();
+        Expect(flat[0].SequenceEqual(new[]{"Item","Price","Source","Notes","Outcome"}) && flat[1].SequenceEqual(new[]{"Acme","","","The desk's browser closed.","Problem"}),"the table with facts");
+        flat=new DeskSheet.Table{Rows={DeskSheet.RowFor("","It is 5","","Finished",true,new string[0])}}.Flat();
+        Expect(flat[0].SequenceEqual(new[]{"Item","Result","Outcome"}) && flat[1].SequenceEqual(new[]{"","It is 5","Finished"}),"the table with no facts");
+
+        Expect(DeskSheet.PlanTask(" Compare CRMs ").Contains("The goal: Compare CRMs\n") && DeskSheet.PlanTask("x").Contains("Task: ") && DeskSheet.PlanTask("x").Contains("; Items: "),"the planning desk is told the form of a plan");
+        var plan=DeskSheet.ReadPlan("Task: Find the pricing of this CRM tool; Columns: Cheapest paid plan, Free plan, Founded; Items: HubSpot; Pipedrive; 3. Zoho CRM; Pipedrive");
+        Expect(plan!=null && plan.Task=="Find the pricing of this CRM tool" && plan.Columns.SequenceEqual(new[]{"Cheapest paid plan","Free plan","Founded"}) &&
+            plan.Lines.SequenceEqual(new[]{"HubSpot","Pipedrive","Zoho CRM"}),"a plan is read");
+        plan=DeskSheet.ReadPlan("Task: Find the price\nItems: Acme, Globex, Initech");
+        Expect(plan!=null && plan.Columns.Length==0 && plan.Lines.SequenceEqual(new[]{"Acme","Globex","Initech"}),"a plan with commas and no facts is read");
+        Expect(DeskSheet.ReadPlan("I could not plan this")==null && DeskSheet.ReadPlan("Task: x; Items: ")==null && DeskSheet.ReadPlan(null)==null,"an answer that is not a plan is not a plan");
+        Expect(DeskFiles.Clean("a\u0000b\u0007\tc\ud83d\ude00\ud800")=="ab\tc\ud83d\ude00","text that a file refuses is dropped");
+
+        // The two files: written, opened again as packages, and every part read as XML.
+        string keep=Environment.GetEnvironmentVariable("DESK_CHECK_FILES");
+        string folder=String.IsNullOrEmpty(keep)?Path.Combine(Path.GetTempPath(),"desk-files-"+Guid.NewGuid().ToString("N")):keep;
+        Directory.CreateDirectory(folder);
+        try{
+            var table=Sample();
+            var when=new DateTime(2026,12,18,9,30,0);
+            string task="Find the pricing of this invoicing tool and who it is for";
+            string book=Path.Combine(folder,"desks.xlsx"), show=Path.Combine(folder,"desks.pptx");
+            DeskFiles.SaveWorkbook(book,task,table,when);
+            DeskFiles.SavePresentation(show,task,table,when);
+            // 2 groups of facts (5 and 1) on 2 pages of rows each, a title and one slide for each row.
+            Expect(DeskFiles.Slides(task,table,when).Count==1+4+9,"the slides are a title, the tables and one for each row: "+DeskFiles.Slides(task,table,when).Count);
+            foreach(var path in new[]{book,show})
+                using(var file=System.IO.Packaging.Package.Open(path,FileMode.Open,FileAccess.Read)){
+                    int parts=0;
+                    foreach(var part in file.GetParts()){
+                        if(part.ContentType.EndsWith("relationships+xml"))continue;
+                        var doc=new System.Xml.XmlDocument{XmlResolver=null};
+                        using(var stream=part.GetStream())doc.Load(stream);
+                        parts++;
+                        Expect(doc.DocumentElement!=null && !doc.OuterXml.Contains("<f>") && !doc.OuterXml.Contains("hlinkClick"),"a part of "+Path.GetFileName(path)+" has a formula or a link: "+part.Uri);
+                    }
+                    Expect(parts==(path==book?4:4+14),"the parts of "+Path.GetFileName(path)+": "+parts);
+                }
+            using(var file=System.IO.Packaging.Package.Open(book,FileMode.Open,FileAccess.Read)){
+                var doc=new System.Xml.XmlDocument{XmlResolver=null};
+                using(var stream=file.GetPart(new Uri("/xl/worksheets/sheet1.xml",UriKind.Relative)).GetStream())doc.Load(stream);
+                var texts=doc.GetElementsByTagName("t").Cast<System.Xml.XmlNode>().Select(n=>n.InnerText).ToList();
+                Expect(texts.Count==10*10 && texts[0]=="Item" && texts[1]=="Cheapest paid plan" && texts[10]=="Acme" && texts[11].StartsWith("8 USD") &&
+                    texts.Contains("Stark & Wayne <Labs>") && texts.Contains("Stopped after 30 turns without finishing"),"the workbook's first sheet is the table: "+texts.Count);
+                Expect(doc.OuterXml.Contains("state=\"frozen\"") && doc.OuterXml.Contains("<autoFilter ref=\"A1:J10\""),"the workbook's header is frozen and filters are on");
+            }
+        }finally{
+            if(String.IsNullOrEmpty(keep))Directory.Delete(folder,true);
+        }
+    }
+
     static int Main(string[] argv){
         Rules();
+        Sheet();
         if(argv.Length>0){
             var one=new OneThread();
             SynchronizationContext.SetSynchronizationContext(one);

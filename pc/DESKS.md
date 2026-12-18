@@ -17,14 +17,30 @@ You write one task and, if you want more than one desk, a list: one desk per lin
 at once; the rest start as desks end. Each row shows a live picture, the desk's last step,
 its time and, when it ends, its result.
 
+**One table, made together.** Name what every desk should report ("price, free plan,
+founded") and each desk answers in that form, with the address of the page it came from.
+The answers are read by name into one table: a row for each line, a column for each
+name, then the source. No model is asked to combine them, so nothing in the table is a
+second model's summary of the first.
+
+**Plan it for me.** Write what you want in a sentence ("compare the five most used
+invoicing tools for freelancers") and one desk plans the work: a task for each desk, the
+list, and what to report. It may search the web for the list. The plan goes into the
+boxes for you to read and change. No desk starts from a plan by itself.
+
 - **Take over** stops that desk's task, keeps its browser and gives you the page at full
   size: your clicks and keys go to it. **Hand back** starts a new task on the same page
   that is told the page may have changed and which steps already ran.
 - A step that sends, deletes, pays or types into a password field asks first in the desk's
   row and waits 45 seconds. No answer is a no.
-- **Save results** writes every ended desk as one CSV file; **Copy results** puts the same
-  table on the clipboard for a spreadsheet. Cells that a spreadsheet would run as a
-  formula are written as text.
+- **Save spreadsheet** writes the table as a workbook (.xlsx: header frozen, filters on,
+  a second sheet that says what the task was and when) or as a CSV file. **Save
+  presentation** writes it as slides (.pptx: a title, the comparison as tables, then one
+  slide for each row with its source). Both files are written by Jump Master itself, so
+  the PC needs no Office to make them. They hold text only: no formulas, links, macros
+  or pictures. **Copy results** puts the table on the clipboard.
+- Nothing leaves the PC by itself: the files are written where you choose, when you
+  choose, after you have seen every row.
 - A result that nothing checked is marked as the model's report.
 - A desk ends at its time limit or after 3 model turns for each minute of that limit (30
   turns in 10 minutes), whichever comes first. Its row says which.
@@ -42,8 +58,8 @@ its time and, when it ends, its result.
   only its task, your custom instructions and the pages it opened to give away, which is
   why it starts signed out. If you sign in to a site during a takeover, the desk can act
   there as you until it closes.
-- **Not Office.** A desk is a browser. Spreadsheets and presentations come from the results
-  table for now.
+- **Not Office.** A desk is a browser. It does not work in Excel or PowerPoint; the
+  workbook and the slides are written from the table when you save them.
 
 ## What goes where
 
@@ -76,9 +92,16 @@ On a GitHub Windows runner (4 cores, 16 GB, Edge 159), `pc/desk_probe.py`:
 | A session bound to a real browser: read, click, type, keys, dialogs, password fields, new tabs | `clients/windows/tests/desk_browser.rs` |
 | The request rules, and a scripted model working at a desk through bridge, brain and client | `pc/tests/test_desk.py` |
 | The app's rules, browser start and link (pictures, takeover input, dialogs, tabs, closing) on any OS | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
-| In the built app on Windows: the same link against Edge, the browser ending with the app, a scripted task from start to result, take over, hand back, Stop, and the window in every state | `--check` (`Check_Desks` in `features/Desks.cs`) |
+| Answers read by name, the plan, and the two files: written, opened again as packages, every part read as XML | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
+| An answer in named parts arrives whole from the model through brain, client and worker | `pc/tests/test_desk.py` |
+| In the built app on Windows: the same link against Edge, the browser ending with the app, a planning desk filling the boxes, a scripted task from start to a row of the table, take over, hand back, Stop, both files, and the window in every state | `--check` (`Check_Desks` in `features/Desks.cs`) |
+
+The two files were also opened with openpyxl and python-pptx and drawn by LibreOffice
+while this was built. They have not been opened in Excel or PowerPoint.
 
 Not checked yet: a real model on a desk (the checks script the model, so nothing here says
-how well a model researches on the web or whether its turns are enough), a desk on a PC
+how well a model researches on the web, whether its turns are enough, or how often it
+answers in the form it is asked for; an answer that is not in that form lands whole in
+the Notes column), a desk on a PC
 other than the runner, more than one display scale, and pages inside cross-origin frames
 (their controls are not listed and their password fields are not blacked out).
