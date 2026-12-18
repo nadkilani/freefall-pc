@@ -55,6 +55,11 @@ sealed partial class VisitPreview {
                 if(elapsed.IsRunning)Clear();else window.Close();
             };
             window.Deactivated+=delegate{Clear();};
+            window.Closing+=(s,e)=>{
+                if(!elapsed.IsRunning)return;
+                e.Cancel=true;
+                Clear();
+            };
             window.Closed+=delegate{Clear();};
         }
         void Changed(object sender,EventArgs e){
