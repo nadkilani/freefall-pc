@@ -65,6 +65,10 @@ sealed partial class VisitPreview {
             finally{following=false;}
         }
         switch(intent){
+            case ChartCommand.Intent.Guide:
+                guide.IsChecked=true;
+                cue.BringIntoView();
+                break;
             case ChartCommand.Intent.Shorten:
             case ChartCommand.Intent.Expand:
                 if(!CanShorten){

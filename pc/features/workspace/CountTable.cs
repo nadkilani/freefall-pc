@@ -200,7 +200,7 @@ sealed class CountTable {
             }
         }
         if(intent==ChartCommand.Intent.Unknown)return "Use the exact row and column names in this table.";
-        if(intent==ChartCommand.Intent.Discard)return null;
+        if(intent==ChartCommand.Intent.Discard || intent==ChartCommand.Intent.Guide)return null;
         if(target<0 || target>=Count)return Pick;
         // A slider carried to an empty subset still controls the next row.
         if(adjusting && intent==ChartCommand.Intent.Share)return null;
