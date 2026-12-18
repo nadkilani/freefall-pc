@@ -48,6 +48,8 @@ pub const VIEW: [u32; 2] = [1280, 800];
 pub const APP_NAME: &str = "desk";
 
 const CALL_WAIT: Duration = Duration::from_secs(20);
+// One read of the browser's socket while nothing is being waited for.
+const READ_WAIT: Duration = Duration::from_millis(200);
 const LOAD_WAIT: Duration = Duration::from_secs(12);
 const MASK_PAD: f64 = 4.0;
 
@@ -85,10 +87,14 @@ impl Browser {
         let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(5))
             .map_err(|e| format!("cannot reach the desk's browser: {e}"))?;
         tcp.set_nodelay(true).ok();
-        tcp.set_read_timeout(Some(Duration::from_millis(200))).ok();
+        // The browser may take longer to answer the handshake than one read of
+        // an event may wait (seen with Edge on Windows): the short wait is set
+        // once the connection is up.
+        tcp.set_read_timeout(Some(CALL_WAIT)).ok();
         tcp.set_write_timeout(Some(CALL_WAIT)).ok();
         let (ws, _) = tungstenite::client::client(endpoint, tcp)
             .map_err(|e| format!("the desk's browser refused the connection: {e}"))?;
+        ws.get_ref().set_read_timeout(Some(READ_WAIT)).ok();
         let mut b = Browser {
             ws,
             next: 0,
