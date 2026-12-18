@@ -323,9 +323,9 @@ partial class Desktop {
         Caption(Captioned(paused?"Paused":recording?"Listening":Busy?currentTask:lastError!=""?"Problem":cancelled?"Stopped":finished?"Done":"Ready",
             paused?StateAttention:recording?StateListening:Busy?StateBusy:lastError!=""?StateAttention:StateIdle));
         // Live: the dot, the state and Stop take the signal colour; Stop is the one filled button.
-        halt.Visibility=Show(Busy || paused);
+        halt.Visibility=Show(Busy || paused || budgetCancel!=null);
         barPause.Visibility=PauseTask.Visibility;barPause.Content=PauseTask.Content;barPause.IsEnabled=PauseTask.IsEnabled;
-        draft.IsEnabled=submit.IsEnabled=listen.IsEnabled=!paused;
+        draft.IsEnabled=submit.IsEnabled=listen.IsEnabled=!paused && budgetCancel==null;
         Ui.Role(submit,Busy || paused?Ui.RolePlain:Ui.RolePrimary);
         Ui.Paint(liveDot,Shape.FillProperty,Busy?Token.Signal:Token.InkFaint);
         Ui.Paint(caption,TextBlock.ForegroundProperty,Busy?Token.Signal:Token.InkSoft);

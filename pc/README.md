@@ -457,3 +457,44 @@ for one English request with Windows speech recognition. Try “keep half”,
 change only the preview. Adding a caption, exporting and presenting still
 take a separate button press. **Stop** or Esc ends listening. Switching
 windows or changing the selected day also ends listening. No key is used.
+
+### What if we cut travel by 10%?
+
+In **Workspace**, choose **What if** on an empty draft to try a sample budget.
+For your own budget, paste two spreadsheet columns (label and amount, no headers)
+into a draft. Select the complete rows you want to compare, or use the entire note.
+Use 2 to 100 unique labels and nonnegative amounts with up to two decimal places.
+Use a decimal point and omit currency signs and thousands separators.
+
+Type **cut travel by 10%** or **set travel to 500** using the exact row name.
+Select a row and try **total 2800** to reach a target by changing that row alone.
+The two bars show the original and proposed amounts. Percentages always refer to
+the original amount. Undo steps back, Reset returns to the source and Esc closes
+the preview. **Review draft** shows both versions before you apply the change.
+Only the draft changes. Ctrl + Z reverses it. Saving the note is a separate step.
+
+To try the same preview directly from desktop Excel, select a single rectangle
+of label and amount cells. Use visible, unmerged rows with plain values. In
+Jump Master, choose **Local commands**, select Excel in Guide, Background or
+Drive and run **preview budget**. Check the workbook, sheet and range before
+choosing **Read selection**. Jump Master reads the selection coordinates first
+and asks before reading cell values, including rows outside the viewport.
+
+The preview is a snapshot. Later changes in Excel do not appear in it.
+**Review changes** lists just the affected rows and total. Close the preview
+to discard it. This command never writes to the source workbook.
+
+To keep a scenario, choose **Review export** from a draft preview or
+**Review changes** from an Excel preview. Check the changed rows and expand
+the unchanged rows to see everything included. **Save a copy** writes a new,
+unencrypted .xlsx file with all rows in source order, original and proposed
+amounts, differences and totals. Use a new filename. The workbook contains
+static values, without formulas, macros or links to the source. Saving a copy
+does not apply changes to a draft. Undo and Reset only affect the preview.
+
+Choose **Present totals** after making a change to open a separate, initially
+blank window. **Show for one minute** displays only the two totals and their
+difference. Esc, **Hide now**, losing focus, locking the PC or changing the
+display clears the figures. A cleared window cannot restart. If using a call,
+share only that window and stop sharing before closing it. Jump Master does
+not start a call, share a screen or detect who is watching.
