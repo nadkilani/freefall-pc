@@ -197,6 +197,20 @@ class Run:
         s.stop = stop
         self.emitted = []
         silence = int(os.environ.get("FF_SILENCE_MS", cfg.live_silence_ms))
+        # Experiment only: the client marks the start and end of speech itself (the server's
+        # detection is switched off) and ends the turn this many ms after the last word.
+        self.manual_ms = os.environ.get("SCORECARD_MANUAL_END_MS")
+        if self.manual_ms and not getattr(gl, "_manual", False):
+            orig_setup = gl.build_setup_message
+
+            def manual_setup(*x, **k):
+                m = orig_setup(*x, **k)
+                cfg_rt = m["setup"].setdefault("realtimeInputConfig", {})
+                cfg_rt["automaticActivityDetection"] = {"disabled": True}
+                return m
+
+            gl.build_setup_message = manual_setup
+            gl._manual = True
         sens = os.environ.get("FF_END_SENS")
         if sens and not getattr(gl, "_patched", False):
             orig = gl.build_setup_message
@@ -254,18 +268,27 @@ class Run:
 
     async def _mic(self):
         while True:
-            if not self.speaking:
+            if not self.speaking and not self.manual_ms:  # with manual marks, nothing is sent between utterances
                 self.agent.feed_audio(b"\0" * STEP)
             await asyncio.sleep(0.04)
 
     async def say(self, name):
         pcm = clip(name)
         self.speaking = True
+        if self.manual_ms:
+            await self.be.session._send_json({"realtimeInput": {"activityStart": {}}})
         for i in range(0, len(pcm), STEP):
             self.agent.feed_audio(pcm[i : i + STEP])
             await asyncio.sleep(0.04)
-        self.speaking = False
         self.ends.append(self.clock.now())
+        if self.manual_ms:
+            t_end = self.ends[-1] + int(self.manual_ms) / 1000
+            while self.clock.now() < t_end:
+                self.agent.feed_audio(b"\0" * STEP)
+                await asyncio.sleep(0.04)
+            await asyncio.sleep(0.05)  # let the queued audio go out before the mark
+            await self.be.session._send_json({"realtimeInput": {"activityEnd": {}}})
+        self.speaking = False
         return self.ends[-1]
 
     async def settle(self, quiet=4.0, most=16.0):
