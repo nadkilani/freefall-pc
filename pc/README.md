@@ -140,6 +140,12 @@ Choose **Stop teaching** to inspect, remove or discard steps. Give the sequence 
 
 Choose a saved sequence and check each target instance. **Rehearse** looks up the controls in Guide without pressing them. It cannot reveal controls that require an earlier click. **Run steps** uses Background and checks each label and role again. A missing, duplicate or changed match stops the sequence. **Stop playbook** prevents further steps. Previous actions are not undone. Check the result in each app.
 
+## Save a screenshot
+
+Choose a real app in Background or a display in Drive. Type **“Take a screenshot.”** Jump Master saves one JPEG of the shared view in **Pictures\Jump Master**. The image uses Jump Master's capture resolution and privacy masks. A selected app stays isolated. Your Pictures folder may sync to the cloud.
+
+The request expires after ten seconds without a usable frame. The offline demo, Guide and Dry run do not take this shortcut, and neither does Live: those send the words on as an ordinary request.
+
 ## Local commands
 
 If you select offline Parakeet speech, Jump Master starts checking and loading the installed model in the background at startup and after you save settings. This uses memory before the first request. It does not open the microphone or download files. The helper exits after about ten idle minutes. Opening the companion can start it again.
@@ -164,7 +170,7 @@ Choose Local commands, save, and pick one running app. This mode requires no mod
 
 Select one range in desktop Excel with two headers, text labels on the left, and numbers on the right. Use 2 to 1,000 rows of data. Hidden rows or columns, merged cells, formulas and formula-like labels are refused.
 
-Choose Excel in **Local commands** and switch to Background or Drive. Say or type **“Sort this spreadsheet and create a chart.”** Review the scope and choose **Create copy**. Jump Master reads the selected range locally, including rows outside the viewport. It creates a new unsaved workbook with the rows sorted largest first and a linked column chart. The source stays unchanged. Save the copy yourself if you want to keep it.
+Choose Excel in **Local commands** and switch to Background or Drive. Type **“Sort this spreadsheet and create a chart.”** Review the scope and choose **Create copy**. Jump Master reads the selected range locally, including rows outside the viewport. It creates a new unsaved workbook with the rows sorted largest first and a linked column chart. The source stays unchanged. Save the copy yourself if you want to keep it.
 
 ### Practice on a real Windows control
 

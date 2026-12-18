@@ -77,7 +77,7 @@ def check_cost(ctx, cost_usd):
 @hooks.on_start
 def start(ctx):
     s = _state(ctx)
-    if ctx.request.get("vendor") == "controls":
+    if ctx.request.get("vendor") == "controls" or ctx.request.get("screenshot"):
         return  # local commands: no model, nothing to count or limit
     calls = model_calls.install(ctx)
     budget = ctx.request.get("usage_budget") or {}
