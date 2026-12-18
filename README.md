@@ -7,7 +7,7 @@ Jump Master (formerly Freefall PC) is an open-source alternative to OpenAI Skydi
 [**Windows installer · MSI**](https://github.com/nadkilani/jump-master/releases/download/v0.5.7/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.7/JumpMaster-Portable-x64.zip) · [Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.7/SHA256SUMS.txt) · [Release notes](https://github.com/nadkilani/jump-master/releases/tag/v0.5.7)
 
 > [!WARNING]
-> **Version 0.5.7 is a pre-release and it is not signed.** Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first. Use it on work you can afford to redo.
+> **Version 0.5.7 is not signed.** Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first. Use it on work you can afford to redo.
 
 ![Jump Master during a Live session: it shows what you said, what it answered and the two steps it took, with End and Mute buttons](pc/screenshots/home-live.png)
 
@@ -18,7 +18,7 @@ Jump Master (formerly Freefall PC) is an open-source alternative to OpenAI Skydi
 You need a PC with Windows 11 (64-bit) and a microphone. Live voice needs a Gemini or OpenAI API key. Everything else can be tried with no key and no account.
 
 1. **Download it.** Open the [v0.5.7 release](https://github.com/nadkilani/jump-master/releases/tag/v0.5.7) and download `JumpMaster-Setup-x64.msi`. Open the file, then open **Jump Master** from the Start menu. If you had Freefall PC, the installer upgrades it and keeps your settings and keys. If you would rather not install anything, download `JumpMaster-Portable-x64.zip`, right-click it, choose **Extract All**, and open `JumpMaster.exe` in the new folder.
-2. **Get past the Windows warning.** The pre-release is not signed, so Windows may show a blue box that says "Windows protected your PC". Choose **More info**, then **Run anyway**. Do this only for a file you downloaded from the link above.
+2. **Get past the Windows warning.** The installer is not signed, so Windows may show a blue box that says "Windows protected your PC". Choose **More info**, then **Run anyway**. Do this only for a file you downloaded from the link above.
 3. **Run the demo.** Click **Run the demo first** on the home screen. It plays a practice task on a pretend screen. It does not look at your screen and it does not use the internet.
 4. **Add a key for Live voice.** Create a Gemini API key in [Google AI Studio](https://aistudio.google.com/apikey), or an OpenAI API key. Click the gear, open **Live voice** and paste the key. Jump Master stores it encrypted on your PC. A ChatGPT Plus or Pro subscription does not include an API key.
 5. **Click Start Live and talk.** Say "open Notepad and write a shopping list for pancakes". Jump Master tells you once what it will share and with which service, then it starts. It keeps listening until you click **End**.
@@ -128,7 +128,7 @@ OpenAI released [Skydive](https://openai.com/index/meet-skydive/) on 14 December
 | Stopping it | Stop button, or Esc twice. | Stop button, or Esc twice. |
 | If you start using the PC yourself | Moving the mouse or typing can pause it. | Your mouse or keyboard stops the step that is running and the session goes on. |
 | Reading or changing the code | No. | Yes. The code is here under the MIT license. |
-| Who makes it | OpenAI. | One developer, as a pre-release. The installer is not signed yet. |
+| Who makes it | OpenAI. | One developer. The installer is not signed yet. |
 
 The Skydive column comes from OpenAI's [announcement](https://openai.com/index/meet-skydive/) and its [help article](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac), read on 17 December 2026. OpenAI may have changed the product since then.
 
