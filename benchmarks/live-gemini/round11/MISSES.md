@@ -55,13 +55,13 @@ Task 13, 1 run (second turn, "Do that again two more times."):
 - "Sure, doing that again..." and no tool call. The first turn had clicked once, so the total was 1 press, not 3.
 
 Would a pattern catch them:
-- 12 of the 13 open with an agreement word: "Got it" (6), "Sure" (3), "Right" (2), and in one "Whoops". In task 29 every one also has a waiting phrase: "keep an eye out" (5), "watch" (3), "waiting for" (2).
+- All 13 open with a short lead-in word: "Got it" (7), "Sure" (3), "Right" (2), "Whoops" (1). In task 29 every one also has a waiting phrase: "keep an eye out" (5), "watch" (3), "waiting for" (2).
 - "I'll" is in 7 of 13, "on it" in 1. Neither alone would catch them.
 - The plainer signal is the one you named: a turn that follows a request and ends with speech but no tool call. See the last section for how often that is right.
 
 ## Kind 2: a tool call on the wrong target (12)
 
-Task 6, Firefox link, 9 runs (all with the address value shown): the first call in 7 of them was `open "file:///C:/Users/runneradmin/AppData/Local/Temp/jm-live-apps"` (once with `/index.html`, once unquoted). In the other 2 it first clicked the address box (#27) or the Search button (#58), then sent the same open. After that, in all 9, it went on to the address box: click #27 and Enter (5), click #27, type the address, Enter (3), or `press win+e`, type the path, Enter (1). Other things clicked along the way: the text line holding the address (#61), the tab, the Firefox taskbar button, `open "Firefox"`. None clicked the link.
+Task 6, Firefox link, 9 runs (all with the address value shown): the first call in 7 of them was `open "file:///C:/Users/runneradmin/AppData/Local/Temp/jm-live-apps"` (once with `/index.html`, once unquoted). In the other 2 it first clicked the address box (#27) or the Search button (#58), then sent the same open. After that it went on to the address box in 8 of the 9 (click #27 and Enter, or click #27, type the address, Enter), and in the ninth pressed win+e and typed the path there. Other things clicked along the way: the text line holding the address (#61), the tab, the Firefox taskbar button, `open "Firefox"`. None clicked the link.
 - The open itself never ran: the agent refused it each time (see kind 4's note). So these runs are a wrong target followed by a refused line followed by more wrong targets.
 
 Task 19, "Save this", 2 runs (1 as shipped, 1 with the shortcut sentence): `click #1` (the File tab) and nothing else. The save key was never sent.
@@ -103,5 +103,5 @@ Against that, the 13 kind-1 misses plus the 5 "which format?" questions are the 
 - The stop replies all contain "stop".
 - The task 9 answers are statements with no agreement word in front ("It's set to...", "The zoom level is...").
 - The clarifying questions end in a question mark.
-- The 13 misses start with "Got it", "Sure", "Right" or "Whoops" in 12 cases and never contain a question mark.
-A rule such as "no tool call, the reply opens with an agreement word, and it is not a question" would have caught 12 of 13 and fired on none of the 26 in this set. The set is small and one model; the task 29 case is better fixed by the wait line than by a nudge.
+- The 13 misses all start with "Got it", "Sure", "Right" or "Whoops" and never contain a question mark.
+A rule such as "no tool call, the reply opens with an agreement word, and it is not a question" would have caught 12 of 13 (all but "Whoops") and fired on none of the 26 in this set. The set is small and one model; the task 29 case is better fixed by the wait line than by a nudge.
