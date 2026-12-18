@@ -12,7 +12,7 @@ sealed partial class Notebook {
         public string Topic;
         public bool Tasks,Risks,Notes;
         public static Board Build(string prompt){
-            const string sections=@"(?:tasks|risks|notes)(?:\s*(?:,| and |, and )\s*(?:tasks|risks|notes))*";
+            const string sections=@"(?:tasks|risks|notes)(?:(?: *, *| +)(?:and +)?(?:tasks|risks|notes))*";
             var m=Regex.Match(prompt.Trim(),@"^(?:(?:build |make |create )?(?:a )?(?:dashboard|board) for )?(.+?)(?: with ("+sections+@")[.!?]?)?$",
                 RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
             string topic=m.Groups[1].Value.Trim(),parts=m.Groups[2].Value.ToLowerInvariant();
@@ -57,7 +57,8 @@ partial class Desktop {
                 var note=store.Save(null,"launch","[ ] call\nrisk pending");
                 var board=Notebook.Board.Build("make a board for launch with tasks and risks.");
                 store.RememberBoard(board,false);
-                if(Notebook.Board.Build("launch with tasks, risks, and notes").Topic!="launch" || board.Notes || store.Tiles(board).Count()!=2 || Notebook.Board.Build("topic?").Topic!="topic?")throw new Exception("Board filters");
+                if(Notebook.Board.Build("launch with tasks risks").Notes || Notebook.Board.Build("launch with tasks,  and risks").Notes ||
+                    Notebook.Board.Build("launch with tasks, risks, and notes").Topic!="launch" || board.Notes || store.Tiles(board).Count()!=2 || Notebook.Board.Build("topic?").Topic!="topic?")throw new Exception("Board filters");
                 board.Notes=true;
                 store.Save(note,"launch","[x] call\nrisk pending");
             }

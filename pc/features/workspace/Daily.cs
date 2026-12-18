@@ -43,8 +43,7 @@ sealed class Agenda {
             while(line-- > 0)at=body.IndexOf('\n',at)+1;
             return From(copy).FirstOrDefault(x=>x.Index==at && x.Text==Text);
         }
-        var items=From(copy).Where(x=>x.Text==Text).Take(2).ToArray();
-        return items.Length==1 && From(Note).Count(x=>x.Text==Text)==1?items[0]:null;
+        return null;
     }
     public string Caption(){
         var label=Suggested?Text.Trim():TaskLine.Match(Text).Groups[2].Value.Trim();
@@ -67,7 +66,7 @@ partial class Desktop {
         var repeated=new Notebook.Note{Body="[ ] call\n[ ] call"};
         var task=Agenda.From(repeated).Last();
         if(task.Locate("[ ] call\r\n[ ] call").Index!=10 || task.Locate("[ ] call")!=null ||
-            task.Caption()!="call")throw new Exception("Repeated tasks");
+            list[0].Locate("Different project\n[ ] ship due 2027-04-30")!=null || task.Caption()!="call")throw new Exception("Repeated tasks");
         return Task.FromResult(0);
     }
     sealed partial class Workspace {
@@ -92,7 +91,7 @@ partial class Desktop {
         void VisitTask(Window page,Agenda item,bool finish){
             page.Close();OpenNote(item.Note);
             if(active==null || active.Id!=item.Note.Id || Dirty())return;
-            var target=item.Locate(editor.Text);
+            var target=active.Number==item.Note.Number?item.Locate(editor.Text):null;
             if(target==null){Tell("The task changed. Check the current note.");return;}
             editor.Focus();
             if(finish && !target.Suggested){
