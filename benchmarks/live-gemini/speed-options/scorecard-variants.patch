@@ -1,0 +1,15 @@
+--- wt/benchmarks/live-gemini/scorecard/scorecard.py	2026-12-18 08:18:46.154699290 +0000
++++ ut/benchmarks/live-gemini/scorecard/scorecard.py	2026-12-18 08:33:16.881337108 +0000
+@@ -1411,6 +1411,12 @@
+     if kind == "address":
+         _rs.LIST_ADDRESS_VALUE = not second
+         return "address value hidden" if second else "address value shown"
++    if kind == "listonly":
++        _rs.LIVE_LIST_ONLY = second
++        return "list only" if second else "pictures as shipped"
++    if kind == "silence":
++        os.environ["FF_SILENCE_MS"] = "300" if second else "700"
++        return "silence 300" if second else "silence 700 (shipped)"
+     if not hasattr(ag, "_KEYS0"):
+         ag._KEYS0 = ag.WINDOWS_KEYS
+     ag.WINDOWS_KEYS = ag._KEYS0 + (SHORTCUT_LINE if second else "")
