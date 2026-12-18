@@ -14,6 +14,7 @@ sealed class Agenda {
     public int Index;
     public bool Suggested,Priority;
     static readonly Regex TaskLine=new Regex(@"^\s*(?:[-*] )?\[([ xX])\]\s+(.+)$");
+    public static bool IsOpen(string text){return TaskLine.Match(text).Groups[1].Value==" ";}
     static readonly Regex Promise=new Regex(@"^\s*(?:I will |we will |follow up |action:|deadline:)",RegexOptions.IgnoreCase);
     static readonly Regex Date=new Regex(@"\bdue (\d{4}-\d{2}-\d{2})\b",RegexOptions.IgnoreCase);
     public static IEnumerable<Agenda> From(Notebook.Note n){
@@ -113,6 +114,7 @@ partial class Desktop {
             var filter=Ui.TextField("Find a project or task",160);
             DockTop(pane,Ui.Field("Find a project or task",filter));
             var options=new WrapPanel();DockTop(pane,options);
+            options.Children.Add(Ui.Plain("What needs me?","Review marked lines across all saved notes",()=>Decisions(page)));
             var due=Ui.Toggle("Due or overdue");due.Margin=Theme.After;options.Children.Add(due);
             var suggestions=Ui.Toggle("Include possible follow-ups");options.Children.Add(suggestions);
             var summary=Ui.FactLine("");DockTop(pane,summary);

@@ -13,6 +13,8 @@ static partial class Program {
         Expect(QuestionWords.Preview("TRY fit this on one page",accept)=="fit this on one page");
         Expect(PaperCopy.Accepts("How would this fit on one page?") && !PaperCopy.Accepts("fit this on one page and print"));
         try{PaperCopy.Document(new byte[1]);Expect(false);}catch(System.IO.InvalidDataException){}
+        Expect(QuestionWords.Preview("TRY What needs me?",accept)!=null &&
+            QuestionWords.Preview("TRY What needs me? Open saved notes",accept)==null);
         var data=new CountTable(table);
         Expect(!QuestionWords.ChartPreview(data,"make it shorter",1,false));
         Expect(QuestionWords.ChartPreview(data,"make it shorter",1,false,true,0));
