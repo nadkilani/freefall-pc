@@ -553,6 +553,14 @@ if os.environ.get("FREEFALL_LIVE_NUDGE", "").strip() == "0":
 LIVE_SILENT_NOTE = True
 if os.environ.get("FREEFALL_LIVE_SILENT_NOTE", "").strip() == "0":
     LIVE_SILENT_NOTE = False
+# Small slips in how the Live model writes a step (a stray quote after a
+# number, two steps joined by a comma, a shortcut with no `press`) are read
+# as the step they plainly are, where the line used to be refused and sent
+# again. See tidy_line in agent.py for the forms and how often each was seen.
+# FREEFALL_LIVE_TIDY_LINES=0 turns it off (read once, here).
+LIVE_TIDY_LINES = True
+if os.environ.get("FREEFALL_LIVE_TIDY_LINES", "").strip() == "0":
+    LIVE_TIDY_LINES = False
 _ADDRESS_NAME = re.compile(r"\baddress\b", re.I)
 _ADDRESS_VALUE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|[a-z]:[/\\]|www\.|[\w-]+(?:\.[\w-]+)+(?:[/:?#]|$))", re.I)
 

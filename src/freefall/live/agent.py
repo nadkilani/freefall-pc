@@ -221,6 +221,61 @@ ACT_SCROLLED = (
     "Scrolled. screen_list is what is visible now. If what the user asked for is in it, act on it by its "
     "number now. If it is not, press pagedown again (up to three times) before you say it is not there."
 )
+# Slips in how the Live models write a line, each seen in the scorecard runs
+# (23 of 960 tries had a line refused for one of them, the model then sent
+# it again about a second later, and 2 of the 23 tries ended wrong):
+#   click #1"            a stray quote or bracket after the number
+#   click #1"Export as PDF"   the element's own name glued to its number
+#   click #1, type "hello"    two steps on one line
+#   wait @"France" 10,        a comma left at the end
+#   ctrl+s                    a shortcut with no `press`
+#   click #1<control character>thought ...   its thinking after a step
+# Each is read as the step it plainly is. Text between quotes is never touched.
+_STEP_WORDS = "|".join(sorted(set(VERBS) | set(VERB_ALIASES), key=len, reverse=True))
+_STEP_START = re.compile(rf"\s*(?:{_STEP_WORDS})\b", re.I)
+_NUMBER_THEN_JUNK = re.compile(r"""^(\s*[A-Za-z_]+\s+#\d+)\s*[\\"'}\])]+\s*$""")
+_NUMBER_THEN_NAME = re.compile(r"""^(\s*[A-Za-z_]+\s+#(\d+))\s*\\?"+([^"\\]+)\\?"+\s*$""")
+_BARE_SHORTCUT = re.compile(
+    r"^\s*(?:(?:ctrl|control|alt|shift|win|windows|cmd|command|meta)\s*\+\s*)+[A-Za-z0-9]+\s*$", re.I
+)
+
+
+def tidy_line(line: str) -> list[str]:
+    """One line as the model wrote it, as the steps it holds (see the list of
+    slips above). A line with none of them comes back unchanged."""
+    parts: list[str] = []
+    start, quoted, i = 0, False, 0
+    while i < len(line):
+        c = line[i]
+        if c == "\\" and quoted:
+            i += 2
+            continue
+        if c == '"':
+            quoted = not quoted
+        elif not quoted and (ord(c) < 32 and c != "\t"):
+            # Nothing a step holds comes after a control character.
+            line = line[:i]
+            break
+        elif not quoted and c == "," and (not line[i + 1 :].strip() or _STEP_START.match(line[i + 1 :])):
+            parts.append(line[start:i])
+            start = i + 1
+        i += 1
+    parts.append(line[start:])
+    out = []
+    for part in parts:
+        if not part.strip():
+            continue
+        if len(parts) > 1:
+            part = part.strip()
+        m = _NUMBER_THEN_JUNK.match(part)
+        if m:
+            part = m.group(1)
+        elif _BARE_SHORTCUT.match(part):
+            part = "press " + re.sub(r"\s+", "", part)
+        out.append(part)
+    return out or [line]
+
+
 _ESCAPED_ONLY = re.compile(r'''^(\s*type\s+)\\"(.*)\\"\s*$''', re.S)
 
 
@@ -1901,6 +1956,20 @@ class LiveAgent:
                 resolved = _move_points(resolved, pts, moved)
         return resolved, None
 
+    def _without_own_name(self, line: str) -> str:
+        """`click #1"Export as PDF"` where #1 is Export as PDF in the list is
+        `click #1`. Any other text after the number is left for the parser
+        to refuse: it may be text the model meant to type."""
+        m = _NUMBER_THEN_NAME.match(line)
+        if not m:
+            return line
+        said = " ".join(m.group(3).split()).casefold()
+        screen = getattr(self.resolver, "screen", None)
+        for (_role, name, _nth), n in getattr(screen, "numbers", {}).items():
+            if n == int(m.group(2)) and " ".join(str(name).split()).casefold() == said:
+                return m.group(1)
+        return line
+
     def _denials_at_queue(self) -> int:
         """The denial count when this call was queued; the current count for
         a call made directly rather than through _on_event."""
@@ -1915,6 +1984,8 @@ class LiveAgent:
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
         lines = [_scroll_words(_ESCAPED_ONLY.sub(_unescape, str(l))) for l in lines]
+        if resolve.LIVE_TIDY_LINES:
+            lines = [self._without_own_name(part) for l in lines for part in tidy_line(l)]
         if not lines:
             return {"ok": False, "error": "no lines"}
         # Refuse an oversized batch before taking the turn or sending a line.
