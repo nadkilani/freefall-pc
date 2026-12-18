@@ -43,6 +43,7 @@ sealed class WindowCommands {
             bool undo=side=="undo";
             if(undo && (target!=identity || last!=h || rect!=after))return "No matching move to undo. The window may have changed.";
             var dest=undo?before:Layout(Screen.FromHandle(h).WorkingArea,side);
+            if(!undo && rect==dest)return "The window is already in that position.";
             if(!Screen.AllScreens.Any(s=>s.WorkingArea.IntersectsWith(dest)))return "The earlier display is unavailable.";
             if(p.HasExited || Read(h,pid)!=rect ||
                 !SetWindowPos(h,IntPtr.Zero,dest.X,dest.Y,dest.Width,dest.Height,0x4000|0x14))throw new InvalidOperationException();
@@ -54,7 +55,13 @@ sealed class WindowCommands {
                     return undo?"Restored the previous window position.":"Window position verified. Say “undo window move” to restore it.";
                 }
             }
-            return "Requested the move. The app did not confirm the requested size and position.";
+            var actual=Read(h,pid);
+            if(actual!=rect){
+                if(!undo){last=h;before=rect;identity=target;}
+                after=actual;
+                return "The app adjusted the size or position. Say “undo window move” to try the earlier position.";
+            }
+            return "The window did not move.";
         }
     }
 }
@@ -62,6 +69,8 @@ partial class Desktop {
     readonly WindowCommands windowCommands=new WindowCommands();
     bool arranging;
     async Task ArrangeSelected(RunPlan plan){
+        lastError=response=answer="";
+        cancelled=failed=finished=false;
         if(arranging || !InstanceAlive(plan.Identity)){Add("Issue","Choose a running app first.");return;}
         if(plan.Mode!=2){Add("Result","Only Background can move the selected window. Nothing changed.");return;}
         arranging=true;
