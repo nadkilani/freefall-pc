@@ -839,13 +839,13 @@ partial class Desktop {
             Dispatch(new Dictionary<string,object>{{"kind","live_text"},{"role","agent"},{"text","Opening the file menu"},{"final",false}});
             expect(response=="Opening the file menu" && liveShowReply,"what the live model says shows in the companion");
             if(workBar!=null){
-                bool savedAside0=barAside;bool savedConn0=liveConnected;
+                bool savedAside0=barAside;bool savedConn0=liveConnected;bool savedSpeak0=cfg.LiveSpeak;
                 try{
-                    barAside=true;liveConnected=true;ShowWorkBar();
-                    expect(workLine.Text=="Opening the file menu","companion bar shows the reply unquoted");
+                    barAside=true;liveConnected=true;cfg.LiveSpeak=false;ShowWorkBar();
+                    expect(workLine.Text=="Opening the file menu","companion bar shows the reply unquoted when replies are muted");
                     Dispatch(new Dictionary<string,object>{{"kind","live_text"},{"role","user"},{"text","Thanks"},{"final",true}});
                     expect(!liveShowReply && workLine.Text.Contains("Thanks"),"user speech switches companion bar back to quoted request");
-                }finally{barAside=savedAside0;liveConnected=savedConn0;ShowWorkBar();}
+                }finally{barAside=savedAside0;liveConnected=savedConn0;cfg.LiveSpeak=savedSpeak0;ShowWorkBar();}
             }
             // Typed text goes to Live, never down the task-change path; a step not done is one row.
             expect(!LiveTyped("  "),"nothing typed, nothing sent");

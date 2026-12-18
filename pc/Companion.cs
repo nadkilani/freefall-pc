@@ -197,7 +197,7 @@ partial class Desktop {
         workMeter.Visibility=Show(liveOn && !liveMuted);
         LiveMeterDraw(workMeter);
         workState.Text=voice?(liveOn?liveWord:"Starting"):Busy && cancelled?(paused?"Pausing":"Stopping"):paused?"Paused":"Working";
-        bool reply=voice && (liveWord=="Speaking" || liveShowReply) && !String.IsNullOrWhiteSpace(SaidReply.Text);
+        bool reply=voice && (liveWord=="Speaking" || (!cfg.LiveSpeak && liveShowReply)) && !String.IsNullOrWhiteSpace(SaidReply.Text);
         string line=voice?(reply?SaidReply.Text:liveHeard):currentTask;
         workLine.Text=String.IsNullOrWhiteSpace(line)?(voice?"Say what you want done":""):reply?LiveRules.Tail(line,WorkLineChars):Quoted(LiveRules.Tail(line,WorkLineChars));
         if(voice && ConnectionStep!=""){
