@@ -7,7 +7,7 @@ naming exactly one enabled element on the task's screen; that click applied to t
 task's simulated app; and the task's own judge. A task where the matcher does not
 fire goes to the model as today. Latency: the end of speech found locally (an
 energy endpoint holding SILENCE_MS of quiet, the same hold Gemini is given), plus
-the measured transcription time, plus the measured ~25 ms for the click itself."""
+the measured transcription time, plus an allowance of 25 ms for the click itself."""
 import asyncio
 import json
 import os
