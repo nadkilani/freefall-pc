@@ -139,8 +139,9 @@ def _enabled(ctx):
 
 
 def _bound(ctx):
-    """Whether the client can recheck a reviewed screen: only with a shared app."""
-    return bool(ctx.request.get("app"))
+    """Whether the client can recheck a reviewed screen: only with a shared app,
+    or a desk (the session is bound to its browser the same way)."""
+    return bool(ctx.request.get("app")) or isinstance(ctx.request.get("desk"), dict)
 
 
 @hooks.on_client_message("ax.elements")

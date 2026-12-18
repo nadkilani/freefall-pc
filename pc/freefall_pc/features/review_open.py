@@ -57,7 +57,8 @@ def flags(ctx):
 
 @hooks.memory_lines
 def planner_note(ctx):
-    if not _enabled(ctx):
+    # A desk says what `open` does there itself (features/desk.py).
+    if not _enabled(ctx) or ctx.request.get("desk"):
         return None
     front = ("It comes to the front, and you can act in it."
              if ctx.request.get("mode") == "drive" else

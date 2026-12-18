@@ -76,7 +76,8 @@ def core_config(req):
         raise ValueError("The offline demo only runs a dry run on the simulated screen.")
     if not demo and req.get("approved") is not True:
         raise ValueError("Confirm the model and what is shared first.")
-    if mode == "background" and not (scope or req.get("display") or req.get("whole") is True):
+    if mode == "background" and not (scope or req.get("display") or req.get("whole") is True
+                                     or isinstance(req.get("desk"), dict)):
         raise ValueError("Choose an app, a display or the whole desktop for Background.")
     if scope and (not re.fullmatch(r"\d+-\d+", req.get("identity", "")) or
                   not re.fullmatch(r'[^\\/:*?"<>|\x00-\x1f]{1,200}', scope)):
