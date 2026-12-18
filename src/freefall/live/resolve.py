@@ -170,6 +170,10 @@ def candidate_text(c: dict) -> str:
     return " ".join(str(c.get(k) or "") for k in ("title", "label", "placeholder", "id", "value"))
 
 
+def _visible_text(c: dict) -> str:
+    return " ".join(str(c.get(k) or "") for k in ("title", "label", "placeholder", "value"))
+
+
 def describe(c: dict) -> str:
     name = next((c[k] for k in ("title", "label", "placeholder", "id") if c.get(k)), "")
     return f"{c.get('role', '')} '{name}'".strip()
@@ -198,15 +202,21 @@ for _group in _SYNONYM_GROUPS:
 def score_candidate(target_words: list[str], roles: set[str] | None, c: dict, synonyms: bool = False) -> float:
     if c.get("w", 1) <= 0 or c.get("h", 1) <= 0:
         return 0.0
-    cw = _word_set(candidate_text(c))
+    vis = _word_set(_visible_text(c))
+    idw = _word_set(str(c.get("id") or "")) if c.get("id") else frozenset()
     if not target_words:
         s = 0.6 if roles else 0.0
     else:
         hit = 0.0
         for w in target_words:
-            if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if len(x) > 2):
+            if w in vis or any(x.startswith(w) or w.startswith(x) for x in vis if len(x) > 2):
                 hit += 1.0
-            elif synonyms and _SYNONYMS.get(w, set()) & cw:
+            elif idw and (w in idw or any(x.startswith(w) or w.startswith(x) for x in idw if len(x) > 2)):
+                # Internal AutomationId (e.g. System.FileName on Explorer's Name
+                # header) ranks below visible text so a 1-of-2 id match cannot
+                # beat or mask a visible row.
+                hit += 0.85
+            elif synonyms and _SYNONYMS.get(w, set()) & (vis | idw):
                 hit += 0.85
         s = hit / len(target_words)
     role = c.get("role", "")
@@ -299,17 +309,14 @@ def weak_row(target: str, c: dict) -> bool:
     name = element_name(c)
     if c.get("role") in ITEM_ROLES:
         return score_candidate(content, None, {"role": "row", "title": name}) < 1.0
-    # A row's cell listed as a field: File Explorer's details view gives
-    # `field "Name" = "jm-file-140.txt"` for each row. "file 075" matched
-    # the first of those on its one shared word, and the click landed on
-    # the column header above it. Weak when the words were found in the
-    # value, not the name, and not all of them.
-    value = c.get("value")
-    if not isinstance(value, str) or not value or value == name:
-        return False
+    # A control matched only in part through its value, help text (label) or
+    # automation id rather than its visible name: File Explorer's details view
+    # gives `field "Name" = "jm-file-140.txt"` for each row and `button "Name"`
+    # with a file-name id/label on the header. Weak when the words came from
+    # those extra fields, not the name, and not all of them matched.
     by_name = score_candidate(content, None, {"role": "row", "title": name})
-    by_value = score_candidate(content, None, {"role": "row", "title": value})
-    return by_name < by_value < 1.0
+    by_all = score_candidate(content, None, {**c, "role": "row"})
+    return by_name < by_all < 1.0
 
 
 def tied_rows(target: str, best: dict, candidates: list[dict]) -> list[str]:

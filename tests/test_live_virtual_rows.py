@@ -307,6 +307,17 @@ def test_only_a_list_row_missing_some_words_is_a_weak_match():
     assert not weak_row("file 140", cell) and not weak_row("jm-file-140.txt", cell)
     assert not weak_row("Name", cell) and not weak_row("Name field", cell)
     assert not weak_row("cheap flights", el("field", "Search", 0, 0, value="cheap flights to rome"))
+    # A column header whose internal AutomationId or help text mentions "file"
+    # must not mask a virtualized row when asking for "file 075".
+    header_id = el("button", "Name", 400, 170, id="System.FileName")
+    header_label = el("button", "Name", 400, 170, label="Sort by file name")
+    assert weak_row("file 075", header_id)
+    assert weak_row("file 075", header_label)
+    from freefall.live.resolve import match_ax
+
+    assert match_ax("file 075", [header_id, el("row", "jm-file-127", 400, 210)])[0]["title"] == "jm-file-127"
+    assert match_ax("file 075", [header_id]) is None
+
 
 
 # ---------------------------------------------------------------- the wire
