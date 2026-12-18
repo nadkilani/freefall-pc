@@ -16,6 +16,7 @@ partial class Desktop {
         void ShowWeek(Window page,VisitWeek week,bool practice){
             var preview=new VisitPreview(week,practice);
             preview.AddRequests(page);
+            if(!standalone)preview.AddConversation(page,host.Converse);
             if(practice)preview.Children.Add(Ui.Secondary("Paste visits","Open a separate chart from pasted rows",()=>PasteVisits(page)));
             preview.AddPresentation(delegate{
                 var window=Sheet("Visit presentation");

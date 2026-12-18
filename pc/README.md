@@ -508,6 +508,25 @@ display clears the figures. A cleared window cannot restart. If using a call,
 share only that window and stop sharing before closing it. Jump Master does
 not start a call, share a screen or detect who is watching.
 
+### Ask in your words
+
+**Try** still runs the built-in previews without a model. For other questions,
+set up Ollama or LM Studio on this PC and select a local model in Settings.
+Choose **Ask in your words** from Ask, a chart or a budget. Check the service
+and expand the material before choosing **Ask model**. Each request sends
+the displayed snapshot, your question and up to four previous turns from
+this dialog to that loopback service. Check its retention and forwarding
+settings first. No desktop capture, model key or background task goes along.
+
+You can ask a follow-up or clarify a reference. For example, ask how Saturday
+would look without school visits, open the proposed preview, then ask how
+Friday compares. The current chart row, slider or draft goes with the chart.
+A budget includes both columns of amounts. A model reply is unverified text.
+Only a recognized suggestion offers **Preview**. The app calculates the
+result locally. The model cannot accept a caption, write a file or send input.
+**Stop** cancels the local worker and ignores any late reply. Closing the
+dialog drops its conversation. The local service may continue processing.
+
 ### Point to text in another app
 
 Open **Ask on this PC**. Choose **Point to a selection**, switch to the

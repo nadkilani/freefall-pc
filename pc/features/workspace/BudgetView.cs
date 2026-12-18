@@ -70,6 +70,20 @@ sealed class BudgetView : StackPanel {
         };
         Refresh();
     }
+    public void AddConversation(Window page,AskInWords ask){
+        controls.Children.Add(Ui.Plain("Ask in your words","Review a question for a local model",delegate{
+            string rows=plan.Render();
+            int index=plan.Selected;
+            string snapshot="Selected row: "+plan.Label(index)+"\nProposal\n"+rows+"\nOriginal amounts\n"+
+                String.Join("\n",Enumerable.Range(0,plan.Count).Select(i=>plan.Label(i)+"\t"+BudgetPlan.Number(plan.Before(i))));
+            string next=ask(page,command.Text,QuestionWords.Budget+" | total N (adjust selected row)",snapshot,q=>{
+                var check=new BudgetPlan(rows);
+                check.Select(index);
+                return BudgetPlan.Accepts(q) && check.TryRequest(q)==null;
+            });
+            if(next!=null && page.IsVisible && index==plan.Selected && rows==plan.Render())Ask(next);
+        }));
+    }
     public void AddPresentation(Func<Window> create){
         var present=Ui.Secondary("Present totals","Open a separate window to present just the totals",delegate{
             if(!commit.IsEnabled)return;
@@ -219,6 +233,7 @@ partial class Desktop {
                 page.DialogResult=true;
                 Tell(exact?"Draft updated. Use Ctrl + Z to undo before saving.":"Could not verify the draft. Check the note before saving.");
             },delegate{host.ReviewBudgetFile(page,plan,"Workspace draft");});
+            if(!standalone)preview.AddConversation(page,host.Converse);
             preview.AddPresentation(delegate{return host.PreviewPage(page,"Budget totals",true);});
             if(request!=null)preview.Ask(request);
             page.Content=ScrollArea(preview);

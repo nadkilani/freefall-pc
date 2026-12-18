@@ -50,6 +50,10 @@ sealed class CountTable {
         }
         if(keys.Distinct(Match).Count()!=Count)throw new FormatException("Give each row a unique label. Include dates for repeated days.");
     }
+    public string Rows(){
+        return Key+"\t"+Whole+"\t"+Part+"\n"+String.Join("\n",Enumerable.Range(0,Count)
+            .Select(i=>Name(i)+"\t"+Total(i)+"\t"+PartOf(i)));
+    }
     public string Summary(int i){
         return week!=null?week.Summary(i):String.Format("{0} · {1} {2:N0} · {3} {4:N0}",Name(i),Whole,Total(i),Part,PartOf(i));
     }

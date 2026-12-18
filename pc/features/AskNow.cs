@@ -75,6 +75,15 @@ partial class Desktop {
         go.Margin=Theme.Before;DockPanel.SetDock(go,Dock.Right);
         line.Children.Add(go);line.Children.Add(field);
         panel.Children.Add(Ui.Field("What would you like to try?",line));
+        panel.Children.Add(Ui.Secondary("Ask in your words","Review a question for a local model",delegate{
+            if(picker.Busy || sessionLocked)return;
+            string text=source.Text;
+            var selected=picker.Selection;
+            string material=text.Length==0?"Samples\n"+SampleCounts().Rows()+"\n"+BudgetPlan.Sample:text;
+            var request=Converse(page,field.Text,QuestionWords.Start,material,q=>QuestionWords.StartingPreview(q,text));
+            if(request==null || selected!=picker.Selection || text!=source.Text)return;
+            field.Text=request;ask();
+        }));
         picker=new PointPicker(this,page,panel,source,status);
         panel.Children.Add(status);
         var paste=new Expander{Header="Use your own text or rows",Margin=Theme.Above,Content=new StackPanel{Children={
@@ -138,6 +147,7 @@ partial class Desktop {
             var model=new BudgetPlan(sample?BudgetPlan.Sample:source);
             var budget=new BudgetView(model,origin+". Percentages use the original amounts.","Review changes",
                 delegate{ReviewBudgetFile(page,model,origin,check);});
+            budget.AddConversation(page,Converse);
             budget.AddPresentation(delegate{return PreviewPage(page,"Budget totals",true);});
             budget.Ask(request);answer=budget;
         }else throw new FormatException("Try one of the questions below. These previews understand a limited set of phrases.");

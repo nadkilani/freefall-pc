@@ -4,9 +4,10 @@ using System.Windows.Controls;
 using System.Windows.Input;
 
 partial class Desktop {
-    static VisitPreview QuestionChart(Window page,CountTable data,string source,string request,int selected){
+    VisitPreview QuestionChart(Window page,CountTable data,string source,string request,int selected,bool conversation=true){
         var view=new VisitPreview(data,source,selected);
         view.AddRequests(page);
+        if(conversation)view.AddConversation(page,Converse);
         page.Content=new ScrollViewer{Content=view,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         page.KeyDown+=(s,e)=>{
             if(e.Key!=Key.Escape)return;
@@ -40,8 +41,8 @@ partial class Desktop {
                         throw new FormatException("Select complete rows with headings.");
                     var data=new CountTable(rows);
                     var chart=Sheet("Ask selection");chart.Owner=page;
-                    var preview=QuestionChart(chart,data,"Selected rows · "+data.Count+". Closing clears this preview. Your note stays unchanged.",
-                        request,data.InitialRow(request,-1));
+                    var preview=host.QuestionChart(chart,data,"Selected rows · "+data.Count+". Closing clears this preview. Your note stays unchanged.",
+                        request,data.InitialRow(request,-1),!standalone);
                     preview.AddCopy(chart,delegate{
                         bool same=start+rows.Length<=editor.Text.Length && editor.Text.Substring(start,rows.Length)==rows;
                         return System.Threading.Tasks.Task.FromResult(same);
