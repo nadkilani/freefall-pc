@@ -531,3 +531,15 @@ does not evaluate formulas. Use plain visible cells in an unprotected,
 macro-free workbook without external workbook or OLE links. For unsupported
 charts, select a qualifying table instead. No model receives the question or
 values on this route.
+
+**Keep a caption.** [Try the sample Excel workbook](../research/interaction/question.xlsx).
+After asking a chart question and checking the original numbers, choose
+**Add caption**, then **Save chart copy**. Select a new .xlsx path. Jump Master
+checks the original data again and saves a new table, two-series line chart
+and caption. The file includes all three selected columns. Other workbook
+contents, formatting and macros are left out. It is unencrypted.
+
+**Undo saved caption** removes the caption from that file only while this
+preview remains open and the entire file still matches. Close Excel first
+without saving. **Undo caption** affects just the preview. Closing the
+preview discards its temporary controls and leaves any saved file intact.

@@ -12,10 +12,10 @@ partial class Desktop {
     void Init_ExcelBudget(){
         AppClosing+=delegate{if(budgetCancel!=null)budgetCancel.Cancel();};
     }
-    bool BudgetTarget(RunPlan plan){
+    bool BudgetTarget(RunPlan plan,bool starting=true){
         int i=Scope.SelectedIndex;
         return !closing && !live && !Demo && cfg.Vendor==7 && mode==plan.Mode && i>=0 &&
-            Prompt.Text.Trim()==plan.Task && i<identities.Count && identities[i]==plan.Identity && !IsHidden("EXCEL") && ExcelTarget(plan.Identity);
+            (!starting || Prompt.Text.Trim()==plan.Task) && i<identities.Count && identities[i]==plan.Identity && !IsHidden("EXCEL") && ExcelTarget(plan.Identity);
     }
     async Task ExcelBudget(RunPlan plan){
         if(plan.Mode<1 || !BudgetTarget(plan)){
@@ -161,7 +161,16 @@ partial class Desktop {
     void ShowCountQuestion(BudgetSelection source,RunPlan plan){
         var page=budgetWindow=BudgetPage(Floating?bubble:win,"Ask selection",true);
         int selected=source.Counts.InitialRow(plan.Task,source.ActiveRow);
-        QuestionChart(page,source.Counts,source.Description+"\nSnapshot only. Excel stays unchanged.",plan.Task,selected);
+        var preview=QuestionChart(page,source.Counts,source.Description+"\nSnapshot only. Excel stays unchanged.",plan.Task,selected);
+        var session=budgetCancel;
+        preview.AddCopy(page,async stop=>{
+            if(budgetCancel!=session || !BudgetTarget(plan,false))return false;
+            using(var linked=CancellationTokenSource.CreateLinkedTokenSource(stop.Token,session.Token)){
+                var latest=await ReadBudget(plan.Identity,source,linked,true);
+                return budgetCancel==session && !linked.IsCancellationRequested &&
+                    BudgetTarget(plan,false) && source.Counts.SameAs(latest.Counts);
+            }
+        });
         BesideExcel(page,source.Window);
         page.ShowDialog();
     }

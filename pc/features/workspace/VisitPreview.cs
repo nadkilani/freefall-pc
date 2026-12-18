@@ -119,6 +119,7 @@ sealed partial class VisitPreview : StackPanel {
     }
 
     void Change(Stage next){
+        revision++;
         EndListening();
         exportStatus.Text="";
         stage=next;

@@ -81,3 +81,22 @@ before approval and stopping during a read. Repeat with the companion
 collapsed and press Escape twice. No late approval or preview should appear.
 Finally approve the same range and retry the meeting exercise. Verify that
 Excel never receives edits.
+
+## The original chart question in Excel
+
+1. Open [the test workbook](question.xlsx) in Excel. Select the embedded
+   chart. Choose Excel with Local commands in Guide. Type **what if Saturday
+   had no school visits?** in the companion. Confirm the chart and range
+   A1:C8. The source is 2,460. The alternative is 1,700.
+2. Try **keep half** for 2,080, then **wait, keep the numbers, just explain
+   the spike**. Inspect the original rows. Confirm +840 and +760, then
+   choose **Add caption**. No workbook has changed.
+3. Change one source value in Excel, reselect the chart and try **Save
+   chart copy**. Expect no file. Repeat after restoring the sample. Check
+   the saved sheet against all 21 source values, the caption in E18 and the
+   two chart series. The original workbook should have no caption.
+4. Close the copy without saving. Try **Undo saved caption**. The copy
+   should retain the complete table and chart. Repeat with a fresh export
+   and save an edit to it from Excel. Undo should now refuse to touch it.
+5. Repeat with the range selected instead of the chart. Try selecting a
+   different sheet during approval. No late answer should appear.

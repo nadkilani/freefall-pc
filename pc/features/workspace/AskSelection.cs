@@ -38,8 +38,12 @@ partial class Desktop {
                         throw new FormatException("Select complete rows with headings.");
                     var data=new CountTable(rows);
                     var chart=Sheet("Ask selection");chart.Owner=page;
-                    QuestionChart(chart,data,"Selected rows · "+data.Count+". Closing clears this preview. Your note stays unchanged.",
-                        request,request.IndexOf("spike",StringComparison.OrdinalIgnoreCase)>=0?data.Peak():-1);
+                    var preview=QuestionChart(chart,data,"Selected rows · "+data.Count+". Closing clears this preview. Your note stays unchanged.",
+                        request,data.InitialRow(request,-1));
+                    preview.AddCopy(chart,delegate{
+                        bool same=start+rows.Length<=editor.Text.Length && editor.Text.Substring(start,rows.Length)==rows;
+                        return System.Threading.Tasks.Task.FromResult(same);
+                    });
                     chart.ShowDialog();
                 }catch(FormatException issue){status.Text=issue.Message;field.Focus();}
             };
