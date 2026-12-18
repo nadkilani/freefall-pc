@@ -29,12 +29,15 @@ evidence, and back it out.
 - **Risk decides before size does.** These get a pull request of their own, however small:
   - the protocol schema
   - the safety gate, the executor, the kill switch, anything that injects input
-  - workflows, CI scripts, packaging, installers, updates
+  - workflows, CI scripts, packaging, installers, updates (a step that only runs the
+    change's own tests may travel with the change)
   - anything that reads a key or a secret
   - anything that can spend money, such as a real model call in CI
 - **Keep refactoring apart from behaviour.** A reviewer cannot check both in one diff.
 - **Do not add what nothing uses yet.** A new field, flag or function arrives with its first
   caller.
+- **Tools you built to find something out are not part of the change.** A probe, a benchmark
+  or a scratch script goes in a pull request of its own, or stays out.
 
 ## Evidence
 
