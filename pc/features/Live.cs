@@ -196,6 +196,7 @@ partial class Desktop {
         // Start Live on the home screen is Go (App.cs ShowHome); Mute beside it during Live.
         liveHome=Go;
         Go.ToolTip="Start or end live voice";
+        MuteLive.MinWidth=Theme.VoiceToggleWidth;
         MuteLive.Click+=delegate{ToggleLiveMute();};
         LiveMeterBars(LiveMeter,liveLevels.Length,Theme.MeterHeight);
         liveMeter.Tick+=delegate{LiveMeterTick();};
@@ -490,8 +491,11 @@ partial class Desktop {
         liveSharedView=!ScreenAt(index)?app:index<=0?"screen":ShareWords(index,3);
         return LiveShareLabel();
     }
+    string LiveViewLabel(){
+        return liveSharedView=="screen"?"Screen still shared":"Still sharing "+liveSharedView;
+    }
     string LiveShareLabel(){
-        return liveMuted?"Mic off. Still sharing "+liveSharedView:"Sharing your voice and "+liveSharedView;
+        return liveMuted?"Mic off. "+LiveViewLabel():"Sharing your voice and "+liveSharedView;
     }
 
     // ---- the level meter and the state word
