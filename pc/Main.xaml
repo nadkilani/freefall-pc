@@ -206,10 +206,10 @@
    <Grid Grid.Row="1" Name="Said" Margin="{DynamicResource SaidGap}" Visibility="Collapsed">
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <TextBlock Text="You" Width="{DynamicResource SaidLabel}" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Center"/>
-    <TextBlock Grid.Column="1" Name="SaidYou" FontSize="{DynamicResource SizeLarge}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-    <TextBlock Grid.Row="1" Text="Jump Master" Width="{DynamicResource SaidLabel}" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Center"/>
-    <TextBlock Grid.Row="1" Grid.Column="1" Name="SaidReply" FontSize="{DynamicResource SizeLarge}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+    <TextBlock Text="You" Margin="{DynamicResource TranscriptLabel}" FontWeight="SemiBold" Width="{DynamicResource SaidLabel}" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Top"/>
+    <TextBlock Grid.Column="1" Name="SaidYou" FontSize="{DynamicResource SizeLarge}" TextTrimming="CharacterEllipsis" VerticalAlignment="Top" TextWrapping="Wrap" MaxHeight="{DynamicResource TranscriptMax}" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}" Margin="{DynamicResource TranscriptGap}"/>
+    <TextBlock Grid.Row="1" Text="Jump Master" Margin="{DynamicResource TranscriptLabel}" FontWeight="SemiBold" Width="{DynamicResource SaidLabel}" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Top"/>
+    <TextBlock Grid.Row="1" Grid.Column="1" Name="SaidReply" FontSize="{DynamicResource SizeLarge}" TextTrimming="CharacterEllipsis" VerticalAlignment="Top" TextWrapping="Wrap" MaxHeight="{DynamicResource TranscriptMax}" ToolTip="{Binding Text,RelativeSource={RelativeSource Self}}"/>
    </Grid>
    <!-- The one filled button: Start Live, or End (Live) and Stop (a task) in the signal colour. -->
    <DockPanel Grid.Row="2" Name="StartRow" Margin="{DynamicResource StartGap}" LastChildFill="False">

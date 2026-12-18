@@ -113,7 +113,11 @@ partial class Desktop {
         var visual=new DrawingVisual();
         using(var pen=visual.RenderOpen()){
             pen.DrawRectangle(Theme.Current.Ground,null,new Rect(0,0,image.PixelWidth,image.PixelHeight));
-            pen.DrawRectangle(new VisualBrush(surface){Stretch=Stretch.Fill},null,new Rect(pad.Left,pad.Top,surface.ActualWidth,surface.ActualHeight));
+            // Exclude offscreen scroll content and shadows from the scaling calculation.
+            var offset=VisualTreeHelper.GetOffset(surface);
+            var bounds=new Rect(offset.X,offset.Y,surface.ActualWidth,surface.ActualHeight);
+            var brush=new VisualBrush(surface){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=bounds,Stretch=Stretch.None,AutoLayoutContent=false};
+            pen.DrawRectangle(brush,null,new Rect(pad.Left,pad.Top,bounds.Width,bounds.Height));
         }
         image.Render(visual);
         var png=new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(image));

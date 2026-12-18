@@ -309,6 +309,11 @@ opens the activity by keyboard or click.
 the status and show the action the next press will take. The last request returns
 when the microphone reopens.
 
+**18 December 2026. Activity and transcripts.** Align both text columns on the same grid.
+Give longer labels room to wrap, separate speaker turns and show up to two lines per
+turn. The tooltip keeps the full text. Review screenshots use the visible bounds
+so a shadow or a long scroll area cannot change the shape of the letters.
+
 ## 10. Windows testing
 
 The development preview passed the desktop self-check and two-window practice check
