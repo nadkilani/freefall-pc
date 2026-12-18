@@ -292,11 +292,15 @@ def parent_gone():
 
 def warm_up():
     """Load what a task and a Live session import, before there is a request:
-    the features and the brain's Live modules. Nothing is read, connected or sent."""
+    the features, the brain loop/providers/session, and the Live modules.
+    Nothing is read, connected or sent."""
     # An idle worker may be waiting for a long time. Discard inherited
     # provider credentials before loading any optional feature.
     scrub_environment()
     hooks.load_features()
+    import freefall.brain.loop  # noqa: F401
+    import freefall.providers  # noqa: F401
+    import freefall.server.session  # noqa: F401
     from .features import live
     live.preload()
 
