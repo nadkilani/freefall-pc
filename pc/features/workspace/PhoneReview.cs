@@ -11,10 +11,13 @@ using Microsoft.Win32;
 
 sealed class PhonePage {
     public string Html,Key,Summary;
+    static string Excerpt(Notebook.Tile tile){
+        string text=tile.Stable??tile.Text;
+        return text.Length>500?text.Substring(0,Char.IsHighSurrogate(text[499])?499:500)+"…":text;
+    }
     public static PhonePage Build(string topic,Notebook.Tile[] tiles){
         if(tiles.Length<1 || tiles.Length>24)throw new ArgumentException();
-        var rows=tiles.Select((t,i)=>(i+1)+". "+t.Heading+" / "+t.Note.Title+"\n"+
-            (t.Text.Length>500?t.Text.Substring(0,Char.IsHighSurrogate(t.Text[499])?499:500)+"…":t.Text)).ToArray();
+        var rows=tiles.Select((t,i)=>(i+1)+". "+t.Heading+" / "+t.Note.Title+"\n"+Excerpt(t)).ToArray();
         var summary=topic+"\n\n"+String.Join("\n\n",rows);
         string key;
         using(var sha=SHA256.Create())key=BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(summary))).Replace("-","");
@@ -47,13 +50,12 @@ document.querySelector('#status').textContent='Return feedback.txt to the PC. Op
         for(int i=0;i<tiles.Length;i++){
             var line=lines[i+2];
             if(line.Length<2 || line.Length>302 || line[1]!=' ' || line[0]<'0' || line[0]>'2' ||
-                System.Text.RegularExpressions.Regex.IsMatch(line,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]"))throw new FormatException();
+                System.Text.RegularExpressions.Regex.IsMatch(line.Replace("\u200D","").Replace("\u200C",""),@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]"))throw new FormatException();
             if(line=="0 ")continue;
             result.Append("\r\n").Append(i+1).Append(". ").Append(tiles[i].Note.Title).Append("   /   ")
                 .Append(new[]{"Skipped","Looks good","Needs work"}[line[0]-'0']).Append("\r\n");
-            string subject=tiles[i].Text;
-            result.AppendLine(subject.Length>500?subject.Substring(0,499)+"…":subject);
-            result.AppendLine(line.Substring(2));
+            result.Append("> ").AppendLine(Excerpt(tiles[i]).Replace("\r"," ").Replace("\n"," "));
+            result.Append("> ").AppendLine(line.Substring(2));
         }
         return result.ToString();
     }
@@ -64,6 +66,11 @@ partial class Desktop {
         var page=PhonePage.Build("example",rows);
         if(page.Html.Contains("</script><b>") || !page.Review("JM1\n"+page.Key+"\n2 revise",rows).Contains("revise"))
             throw new Exception("Phone review");
+        rows[0].Stable="[ ] call";
+        var original=PhonePage.Build("example",rows);rows[0].Text="Overdue";
+        var feedback=original.Review("JM1\n"+original.Key+"\n2 👩‍💻",rows);
+        if(original.Key!=PhonePage.Build("example",rows).Key ||
+            Agenda.From(new Notebook.Note{Body=feedback}).Any())throw new Exception("Review rollover");
         try{page.Review("JM1\nwrong\n1 yes",rows);}catch(FormatException){return Task.FromResult(0);}
         throw new Exception("Stale feedback accepted");
     }
