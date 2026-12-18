@@ -15,13 +15,15 @@
 
 [Get started](docs/windows/getting-started.md) · [Voice commands](docs/windows/voice-commands.md) · [Models](docs/windows/supported-models.md) · [Privacy](docs/windows/privacy.md) · [Troubleshooting](docs/windows/troubleshooting.md) · [Full guide](pc/README.md)
 
-## Watch Jump Master control a Windows app
+## Sort in Excel and format in Word by voice
 
-![Jump Master adds a star in a practice window. The user declines Send, and the receipt stays unchanged.](pc/media/windows-demo.gif)
+[![Four spoken commands open Excel’s Data tab, sort the orders and update the chart, then make a Word heading bold and centered.](pc/media/voice-office.gif)](https://raw.githubusercontent.com/nadkilani/jump-master/e3ace6b5a60b7d8ca03aede265fe0c6e6b5f3624/pc/media/voice-office.mp4)
 
-[**Download the 27-second demo with sound**](https://raw.githubusercontent.com/nadkilani/jump-master/2ef5c096c23e27312c8b8b4d4f63cc1657f67188/pc/media/windows-demo.mp4) · [MP4 in this repo](pc/media/windows-demo.mp4) · [Still image](pc/media/windows-demo.png) · [Repeat the steps](docs/windows/getting-started.md#repeat-the-video)
+[**27-second demo with sound**](https://raw.githubusercontent.com/nadkilani/jump-master/e3ace6b5a60b7d8ca03aede265fe0c6e6b5f3624/pc/media/voice-office.mp4) · [Original timing, 45 seconds](https://raw.githubusercontent.com/nadkilani/jump-master/e3ace6b5a60b7d8ca03aede265fe0c6e6b5f3624/pc/media/voice-realtime.mp4) · [Repeat the commands and see test results](docs/windows/office-demo.md)
 
-In this scripted recording of v0.5.6, Jump Master uses Local commands to click **Add star** in a separate practice app. When asked to click **Send**, it stops for approval. Choosing **Decline** leaves the practice receipt unchanged. The demo uses no API key. Both windows were recorded in the same session and shown side by side with added highlights and sound effects.
+Jump Master v0.5.6 recognized generated speech locally and operated the actual Windows apps. A test harness supplied audio directly to Parakeet and chose each app in advance. The workbook, chart and report were prepared beforehand. The short cut trims waits.
+
+**No Office installed?** [Watch the practice demo](pc/media/windows-demo.gif) or [try the same steps](docs/windows/getting-started.md#repeat-the-video). Add a star, then decline a simulated send and check that the receipt stays unchanged.
 
 ## Try it without a key
 
