@@ -32,6 +32,7 @@ partial class Desktop {
             if(!BudgetTarget(plan) || cancel.IsCancellationRequested)return;
             if(!ApproveTask(counts?"Read the chart data?":"Read this budget?", "Excel · Local commands",
                 scope.Description+"\n\n"+(counts?"Read three columns with their headings. The last column must count part of the total in the middle column.":"Read labels and amounts without headers.")+
+                (scope.ChartName==null?"":" Recheck the selection while showing a temporary mark on the chart for up to ten seconds after each adjustment.")+
                 " Includes rows outside the window. The preview stays on this PC. Excel stays unchanged.",
                 "Read selection"))return;
             if(!BudgetTarget(plan) || cancel.IsCancellationRequested)return;
@@ -55,7 +56,7 @@ partial class Desktop {
     }
     // The first pass fetches only coordinates and names. Keep COM on an STA and
     // read values from the range we checked, never a fresh unverified selection.
-    static async Task<BudgetSelection> ReadBudget(string identity,BudgetSelection approved,CancellationTokenSource cancel,bool counts){
+    static async Task<BudgetSelection> ReadBudget(string identity,BudgetSelection approved,CancellationTokenSource cancel,bool counts,int row=-1,Action<ChartAnchor> place=null){
         var result=new TaskCompletionSource<BudgetSelection>();
         var token=cancel.Token;
         var thread=new Thread(delegate(){
@@ -78,6 +79,10 @@ partial class Desktop {
                        (string)range.Address!=(string)((dynamic)latest).Address)throw new InvalidOperationException();
                     if(counts)scope.ReadCounts(values,formatted);
                     else scope.Read(values,formatted);
+                    if(place!=null && scope.Counts.SameAs(approved.Counts)){
+                        token.ThrowIfCancellationRequested();
+                        place(ChartAnchor.Read((object)excel,scope,row));
+                    }
                 }
                 result.TrySetResult(scope);
             }catch(FormatException){result.TrySetResult(null);}
@@ -172,6 +177,18 @@ partial class Desktop {
             }
         });
         BesideSource(page,source.Window);
+        if(source.ChartName!=null){
+            preview.Children.Insert(2,preview.MarkStatus);
+            new ChartMark(page,source,preview,async (row,stop)=>{
+                if(previewCancel!=session || !BudgetTarget(plan,false) || sessionLocked)return null;
+                using(var linked=CancellationTokenSource.CreateLinkedTokenSource(stop,session.Token)){
+                    ChartAnchor position=null;
+                    await ReadBudget(plan.Identity,source,linked,true,row,value=>position=value);
+                    if(previewCancel!=session || linked.IsCancellationRequested || !BudgetTarget(plan,false) || sessionLocked)return null;
+                    return position;
+                }
+            });
+        }
         page.ShowDialog();
     }
     void ShowBudget(BudgetSelection source,string request){

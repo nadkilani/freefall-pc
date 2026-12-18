@@ -4,6 +4,7 @@ static partial class Program {
     static void CheckChartSource(){
         const string a="=SERIES('West side'!$AB$5,'West side'!$AA$6:$AA$9,'West side'!$AB$6:$AB$9,1)";
         string b=a.Replace("$AB","$AC").Replace(",1)",",2)");
+        Expect(ChartSource.TotalSeries("West side",a)==1 && ChartSource.TotalSeries("West side",b.Replace(",2)",",1)"))==2);
         Expect(ChartSource.Address("West side",a,b)=="$AA$5:$AC$9");
         Expect(ChartSource.Address("Data",a.Replace("'West side'","Data"),b.Replace("'West side'","Data"))=="$AA$5:$AC$9");
         Expect(ChartSource.Address("West side",b.Replace(",2)",",1)"),a.Replace(",1)",",2)"))=="$AA$5:$AC$9");

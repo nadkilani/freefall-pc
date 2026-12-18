@@ -589,3 +589,15 @@ The microphone starts only when you choose **Speak once** inside a chart.
 Closing the question window discards the scratch text. Save a separate file
 to keep an answer. For reliable caption undo choose a local, writable folder.
 Cloud placeholders, links, read-only files and changed copies are excluded.
+
+**Mark the chart in Excel.** A comparison on a supported embedded line chart
+also tries to draw a temporary click-through ring and dashed alternative
+over the source. Excel must identify the original series and point at the
+calculated coordinates. The app rechecks the approved range while showing
+the mark for up to ten seconds after an adjustment. Leaving the preview,
+changing the target or asking for a caption clears the mark.
+
+Try it on the primary display at 100% Excel zoom with the sheet scrolled to
+the top left, one pane, equally spaced categories and a linear value axis
+starting at zero. Leave space alongside the chart. If position or data cannot
+be confirmed, use the separate preview. No Excel graphic is edited.

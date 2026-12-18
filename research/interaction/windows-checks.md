@@ -118,3 +118,17 @@ Repeat with the keyboard alone.
 - Compare New York and Berlin. Check the first highlighted start, then
   move earlier. Verify both offsets, both dates and the exact UTC time in
   a saved .ics draft. There should be no attendees or send operation.
+
+### Optional source mark
+
+Maximize Excel on the primary display with the chart fully visible. Set
+100% zoom, A1 at the top left and no frozen panes. Select the sample line
+chart. Ask the Saturday question. Inspect the ring and the dashed alternative
+against the real data point. Move the slider to 50%. Ask for the caption.
+The dashed line should disappear, leaving Excel unchanged.
+
+Test covering the chart, switching windows, resizing Excel, scrolling,
+changing zoom, a reversed axis, tied values, swapped series, an offscreen
+point and a delayed data read. A missing or uncertain position must leave
+the comparison in the preview alone. Check that clicks reach the underlying
+window and the mark clears on deactivation and after ten seconds of inactivity.

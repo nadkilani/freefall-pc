@@ -135,6 +135,11 @@ sealed partial class VisitPreview : StackPanel {
         Change(Stage.Source);
         return true;
     }
+    public Action<int,int?> MarkChanged;
+    public readonly TextBlock MarkStatus=Ui.Note("");
+    public void UpdateMark(){
+        if(MarkChanged!=null)MarkChanged(Selected,stage==Stage.Compare?(int?)data.Scenario(Selected,(int)share.Value):null);
+    }
     void Refresh(){
         int i=Selected;
         day.IsEnabled=stage!=Stage.Added;
@@ -154,7 +159,7 @@ sealed partial class VisitPreview : StackPanel {
             String.Format("Preview at {0}%. Dashed line shows {1:N0} {3}. Original stays at {2:N0}.",share.Value,data.Scenario(i,(int)share.Value),data.Total(i),data.Whole):
             stage==Stage.Draft?"Proposed caption":stage==Stage.Added?"Caption on this chart":"The ring marks the selected row.";
         caption.Text=stage==Stage.Added || stage==Stage.Draft?data.Caption(i):"";
-        Draw();
+        Draw();UpdateMark();
     }
     void Draw(){
         DrawPlot(plot,Enumerable.Range(0,data.Count).Select(data.Total).ToArray(),Selected,

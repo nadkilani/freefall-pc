@@ -26,6 +26,10 @@ static class ChartSource {
            Number(g[5])-Number(g[2])<2 || Number(g[5])-Number(g[2])>CountTable.Limit)throw new FormatException();
         return g;
     }
+    public static int TotalSeries(string sheet,string first){
+        var series=Series(sheet,first,1);
+        return Column(series[1].Value)==Column(series[3].Value)+1?1:2;
+    }
     public static string Address(string sheet,string first,string second){
         var a=Series(sheet,first,1);var b=Series(sheet,second,2);
         // Plot order can change independently of column order.

@@ -8,6 +8,7 @@ sealed class BudgetSelection {
     public readonly int Window;
     public readonly int ActiveRow;
     readonly string chart;
+    public string ChartName {get{return chart;}}
     public CountTable Counts {get;private set;}
     readonly string path,sheet,address;
     readonly int rows;
