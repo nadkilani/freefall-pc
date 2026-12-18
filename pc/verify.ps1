@@ -55,7 +55,8 @@ if ($Fixture) {
     # when LIVE_TEST_GEMINI_KEY is set (it says so when skipped) and never fails the build.
     & $runtime -I -B -u pc/live_real_test.py
     # A real model at three desks at once on real pages (the Desks window's worker, client and
-    # browser), timed. It runs only when DESK_TEST_GEMINI_KEY is set and never fails the build.
+    # browser), timed. It runs only when DESK_TEST_GEMINI_KEY is set, which the workflow does only
+    # for a run a person starts by hand with the box ticked, and it never fails the build.
     & $runtime -I -B -u pc/desk_real_test.py
     # Live on the app's defaults (whole desktop, Drive) and on one app in Background, with a
     # scripted Live service (no key): screen list, click #N on the fixture. Never fails the build.

@@ -1,9 +1,12 @@
 """Opt-in: a real model at three desks at once, on real pages, timed.
 
-Runs only when DESK_TEST_GEMINI_KEY is set (the workflow passes the repository
-secret GEMINI_API_KEY under that name, so nothing else in the build reads it;
-without it this prints "skipped" and exits 0). It calls the Gemini API, so each
-run costs a little: three tasks of at most 9 model requests each.
+Runs only when DESK_TEST_GEMINI_KEY is set; without it this prints "skipped"
+and exits 0. The Windows workflow sets it only for a run a person starts by
+hand with "desk_real" ticked (Actions, windows, Run workflow): it passes the
+repository secret GEMINI_API_KEY under that name, so nothing else in the build
+reads it. A push or a pull request never sets it, so the regular checks stay
+offline. It calls the Gemini API and opens pages on the web, so each run costs
+a little: three tasks of at most 9 model requests each.
 
 What runs is what the Desks window runs: the packaged worker (bridge.py in the
 stage's runtime), the native client bound to a headless Microsoft Edge with a
@@ -50,12 +53,15 @@ def task_for(task, line, columns):
 
 
 def cells(answer, names):
-    """An answer read by name, as DeskSheet.Cells reads it."""
+    """An answer read by name, as DeskSheet.Cells reads it: a name where the asked form puts
+    it (at the start, or after a separator), and anywhere else only when it is nowhere like that."""
     marks = []
     for name in names:
-        m = re.search(r"(?<![A-Za-z0-9])" + re.escape(name) + r" *:", answer, re.I)
+        label = re.escape(name) + r" *:"
+        m = (re.search(r"(?:^|[;|\n\r])[ \t]*(" + label + ")", answer, re.I)
+             or re.search(r"(?<![A-Za-z0-9])(" + label + ")", answer, re.I))
         if m:
-            marks.append((m.start(), m.end(), name))
+            marks.append((m.start(1), m.end(1), name))
     marks.sort()
     got = {n: "" for n in names}
     for i, (_, end, name) in enumerate(marks):

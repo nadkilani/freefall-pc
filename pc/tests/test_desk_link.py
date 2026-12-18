@@ -78,3 +78,14 @@ def test_the_real_model_check_runs_the_first_example_a_new_person_is_offered():
     assert real.cells("capital: Lisbon; Population: 10.6 million; Currency : Euro; Source: https://x.example/a:b",
                       real.COLUMNS + ["Source"]) == {"Capital": "Lisbon", "Population": "10.6 million", "Currency": "Euro",
                                                      "Source": "https://x.example/a:b"}
+    # As the table reads it: a name inside another value is not where that name's own value starts.
+    assert real.cells("Capital: Lisbon, whose currency: the euro; Currency: Euro", ["Capital", "Currency"]) == {
+        "Capital": "Lisbon, whose currency: the euro", "Currency": "Euro"}
+
+
+def test_the_real_model_check_never_runs_on_a_push():
+    """Tests stay offline: only a run a person starts by hand, with the box ticked, gets the key."""
+    workflow = (PC.parent / ".github" / "workflows" / "windows.yml").read_text(encoding="utf-8")
+    line = next(l for l in workflow.splitlines() if l.strip().startswith("DESK_TEST_GEMINI_KEY:"))
+    assert "github.event_name == 'workflow_dispatch' && inputs.desk_real && secrets.GEMINI_API_KEY || ''" in line
+    assert "desk_real:" in workflow and "default: false" in workflow

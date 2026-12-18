@@ -8,6 +8,11 @@ on:
     branches: [main, "claude/**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      desk_real:
+        description: "Also run three desks with the real model on real pages (calls the Gemini API: at most 27 requests)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -55,8 +60,10 @@ jobs:
         env:
           # Only pc/live_real_test.py reads this: a real Live voice session, timed.
           LIVE_TEST_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
-          # Only pc/desk_real_test.py reads this: three desks on real pages with the real model, at most 27 requests.
-          DESK_TEST_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
+          # Only pc/desk_real_test.py reads this: three desks on real pages with the real model, at most
+          # 27 requests. Set only when a person runs this workflow by hand and ticks the box: a push
+          # or a pull request never calls the model or opens a page on the web for it.
+          DESK_TEST_GEMINI_KEY: ${{ github.event_name == 'workflow_dispatch' && inputs.desk_real && secrets.GEMINI_API_KEY || '' }}
           # The app's self-test must find Microsoft Edge and run a scripted task on a desk (Check_Desks).
           FREEFALL_DESK_E2E: "1"
         run: |
