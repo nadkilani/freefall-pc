@@ -89,6 +89,7 @@ class LocalModel:
     kind: str  # onnx-asr's model type
     variant: str  # the file name suffix onnx-asr looks for
     languages: tuple[str, ...] = ()  # must be told the language, one of these; () detects it
+    min_s: float = 0.0  # shorter audio is padded with silence to this length first
 
 
 MODELS = {
@@ -112,6 +113,9 @@ MODELS = {
         },
         "nemo-conformer-tdt",
         "int8",
+        # Under about 2.5 s in all, this model returns nothing or the first words
+        # only: 0 of 21 short commands at 2.4 s, all 21 at 2.5 s.
+        min_s=3.0,
     ),
     # The int8 encoder invents text on CPUs without VNNI (Intel Macs), so this
     # pairs the full-precision encoder with the int8 decoder.
@@ -437,6 +441,8 @@ class Model:
             wave = np.interp(at, np.arange(len(wave)), wave).astype(np.float32)
         if len(wave) < RATE // 10:
             return ""
+        if (short := int(MODELS[self.spec].min_s * RATE) - len(wave)) > 0:
+            wave = np.concatenate([wave, np.zeros(short, np.float32)])
         # The loaded model is shared. Override its default only for this utterance.
         options = {"language": language_hint} if language_hint in MODELS[self.spec].languages else self.options
         return str(self.asr.recognize(wave, sample_rate=RATE, **options)).strip()
