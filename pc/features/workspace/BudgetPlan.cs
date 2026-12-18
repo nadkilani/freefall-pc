@@ -47,6 +47,14 @@ sealed class BudgetPlan {
         }
         current=(decimal[])original.Clone();
     }
+    public bool CanPreview(string request){
+        // Percentages use original amounts. Totals and splits use current
+        // amounts. Keep both and a separate undo history for the dry run.
+        var copy=new BudgetPlan(String.Join("\n",source));
+        current.CopyTo(copy.current,0);
+        copy.Select(Selected);
+        return Accepts(request) && copy.TryRequest(request)==null;
+    }
     static bool Money(string s,out decimal value){
         value=0;
         return Regex.IsMatch(s,@"\A[0-9]{1,11}(?:\.[0-9]{1,2})?\z") &&

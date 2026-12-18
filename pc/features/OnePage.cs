@@ -12,7 +12,7 @@ using Microsoft.Win32;
 partial class Desktop {
     sealed class PaperPreview : StackPanel {
         readonly string text;
-        readonly Slider spacing=new Slider{Minimum=100,Maximum=180,Value=140,SmallChange=5,
+        readonly Slider spacing=new Slider{Minimum=100,Maximum=180,Value=120,SmallChange=5,
             LargeChange=10,TickFrequency=5,IsSnapToTickEnabled=true};
         readonly TextBlock summary=Ui.Note(""),status=Ui.Note("");
         readonly Image image=new Image{Stretch=Stretch.Uniform,Height=Theme.PageWidth};
@@ -49,7 +49,8 @@ partial class Desktop {
             try{
                 var page=new FlowDocument{
                     PagePadding=Theme.PaperPadding,ColumnWidth=PaperCopy.Width,FontFamily=Theme.Sans,
-                    FontSize=Theme.PaperText,LineHeight=Theme.PaperText*spacing.Value/100,
+                    FontSize=Theme.PaperText,LineHeight=Theme.PaperText*Theme.Sans.LineSpacing*spacing.Value/100,
+                    LineStackingStrategy=LineStackingStrategy.BlockLineHeight,
                     Foreground=Theme.PaperInk,Background=Theme.PaperBackground};
                 var paragraph=new Paragraph{Margin=new Thickness()};
                 foreach(var line in text.Replace("\r\n","\n").Replace('\r','\n').Split('\n')){
@@ -103,6 +104,11 @@ partial class Desktop {
             var samples=new byte[stride*bitmap.PixelHeight];
             bitmap.CopyPixels(samples,stride,0);
             if(samples.All(n=>n>240))throw new Exception("Blank page");
+            var lines=new PaperPreview("First line\nSecond line\nThird line","Sample",page,()=>Task.FromResult(false));
+            lines.spacing.Value=100;
+            var compact=lines.frame;
+            lines.spacing.Value=105;
+            if(compact==null || lines.frame==null || compact.SequenceEqual(lines.frame))throw new Exception("No spacing change");
             var overflow=new PaperPreview(String.Join("\n",Enumerable.Repeat("Line",105)),"Sample",page,()=>Task.FromResult(false));
             overflow.spacing.Value=100;
             if(overflow.save.IsEnabled || overflow.image.Source==null || overflow.frame!=null)throw new Exception("Lost overflow");
@@ -117,5 +123,5 @@ partial class Desktop {
         }finally{page.Close();}
         return Task.FromResult(0);
     }
-    static string PaperSample {get{return String.Join("\n",Enumerable.Range(1,42).Select(i=>"Gallery "+i+" · Check the visitor count before opening."));}}
+    static string PaperSample {get{return String.Join("\n",Enumerable.Range(1,38).Select(i=>"Gallery "+i+" · Check the visitor count before opening."));}}
 }

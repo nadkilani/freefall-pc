@@ -35,6 +35,7 @@ partial class Desktop {
 
     Task Check_VisitPreview(){
         VisitPreview.Check();
+        VisitPreview.CheckLesson();
         // Synthetic data only. The Windows build uploads these renders.
         var page=new Window{Width=Theme.PageWidth+Theme.CardWidth,Height=Theme.PageWidth+Theme.S8,
             ShowInTaskbar=false,ShowActivated=false};
@@ -86,6 +87,7 @@ sealed partial class VisitPreview : StackPanel {
         Children.Add(Ui.Text(week==null?data.Whole:"Gallery visits",Theme.SayLarge,Token.Ink));
         Children.Add(Ui.Note(week==null?description:practice?"Practice data. Closing this chart clears the caption. Nothing is saved.":"Pasted values. Closing this chart clears the caption. Saved reports stay on disk."));
         Children.Add(plot);
+        AddLesson();
         for(int i=0;i<data.Count;i++)day.Items.Add(data.Summary(i));
         day.SelectedIndex=initial;
         Children.Add(Ui.Field(week==null?"Choose a row":"Choose a day",day));
@@ -179,6 +181,7 @@ sealed partial class VisitPreview : StackPanel {
         export.Visibility=stage==Stage.Added?Visibility.Visible:Visibility.Collapsed;
         if(present!=null)present.Visibility=export.Visibility;
         undo.Visibility=stage==Stage.Added?Visibility.Visible:Visibility.Collapsed;
+        GuideStep();
         if(i<0){report.Text=CountTable.Pick;Draw();return;}
         report.Text=stage==Stage.Compare && data.PartOf(i)==0 ?
             String.Format("Preview at {0}%. No change to {1:N0} {2}. {3} is already zero.",share.Value,data.Total(i),data.Whole,data.Part):
@@ -304,7 +307,7 @@ sealed partial class VisitPreview : StackPanel {
         render("visit-scenario");
         Interpret("Keep the groups. Just explain the spike.",false);
         if(control.Visibility==Visibility.Visible || caption.Text!=data.Caption(5))throw new Exception("Lost the pointed row");
-        Interpret("compare it with thursday",false);
+        Interpret("compare it with "+data.Name(3),false);
         if(Selected!=5 || caption.Text!=data.Caption(5,3))throw new Exception("Lost the spoken comparison");
         Interpret("what would that look like at half",false);
         if(stage!=Stage.Compare || share.Value!=50)throw new Exception("Missing follow-up");

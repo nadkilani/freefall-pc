@@ -13,6 +13,8 @@ static partial class Program {
         Expect(t.Resolve("Wait, keep the numbers. Just explain the spike.",1,out row,out percent,out intent)==null &&
             intent==ChartCommand.Intent.Explain && t.Caption(row).Contains("+840") && t.Caption(row).Contains("+760"));
         int? baseline;
+        Expect(t.Resolve("Show me how to do that.",-1,out row,out percent,out intent,out baseline)==null &&
+            intent==ChartCommand.Intent.Guide && row==-1 && ChartCommand.Words.Contains("show me how to do that"));
         Expect(t.Resolve("keep 25%",0,out row,out percent,out intent,out baseline)!=null);
         Expect(t.Resolve("keep 25%",0,out row,out percent,out intent,out baseline,true)==null &&
             row==0 && percent==25 && t.Scenario(row,percent)==1620 && t.Scenario(1,percent)==1890);

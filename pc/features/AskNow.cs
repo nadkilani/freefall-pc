@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -51,7 +50,8 @@ partial class Desktop {
         "Make this less formal",
         "Fit this on one page",
         "Find a time for "+TimeQuestion.Title("new york")+" and "+TimeQuestion.Title("berlin"),
-        "Explore numbers"
+        "Explore numbers",
+        "What needs me?"
     };
     StackPanel QuestionPanel(Window page){
         var panel=new StackPanel{Margin=Theme.WindowPad};
@@ -84,7 +84,7 @@ partial class Desktop {
             if(picker.Busy || sessionLocked || voice.Running)return;
             string text=source.Text;
             var selected=picker.Selection;
-            string material=text.Length==0?"Samples\n"+SampleCounts().Rows()+"\n"+BudgetPlan.Sample:QuantityTool.Material(text);
+            string material=text.Length==0?"Samples\n"+CountTable.SampleCounts().Rows()+"\n"+BudgetPlan.Sample:QuantityTool.Material(text);
             var request=Converse(page,field.Text,QuestionWords.Start,material,q=>QuestionWords.StartingPreview(q,text));
             if(request==null || selected!=picker.Selection || text!=source.Text)return;
             field.Text=request;ask();
@@ -112,11 +112,6 @@ partial class Desktop {
         page.Loaded+=delegate{field.Focus();};
         return panel;
     }
-    static CountTable SampleCounts(){
-        var week=VisitWeek.Sample();
-        return new CountTable("Day\tvisits\tschool visits\n"+String.Join("\n",Enumerable.Range(0,VisitWeek.Days)
-            .Select(i=>((DayOfWeek)((i+1)%7)).ToString()+"\t"+week.Total(i)+"\t"+week.School(i))));
-    }
     void ShowAnswer(Window owner,string request,string source,PointSelection selected=null){
         bool sample=source.Length==0;
         string origin=selected!=null?"Snapshot from "+selected.App:sample?"Sample data":"Pasted material";
@@ -124,7 +119,7 @@ partial class Desktop {
             selected==null?Task.FromResult(true):selected.Check(this,false,stop.Token);
         if(TimeQuestion.Accepts(request)){ShowTime(owner,request);return;}
         if(ChartSource.Question(request)){
-            var data=sample?SampleCounts():new CountTable(source);
+            var data=sample?CountTable.SampleCounts():new CountTable(source);
             var chart=PreviewPage(owner,"Ask selection",true);
             var view=QuestionChart(chart,data,origin+" · "+data.Count+" rows",request,data.InitialRow(request,-1));
             view.AddCopy(chart,check);
@@ -134,7 +129,10 @@ partial class Desktop {
         var page=PreviewPage(owner,"Ask on this PC");
         if(selected!=null)BesideSource(page,selected.Handle.ToInt32());
         FrameworkElement answer;
-        if(QuantityTool.Accepts(request)){
+        if(QuestionWords.Decisions(request)){
+            var note=new Notebook.Note{Title=origin,Body=sample?DecisionView.Sample:source};
+            answer=new DecisionView(new[]{note},origin);
+        }else if(QuantityTool.Accepts(request)){
             string passage=sample?QuantityTool.Sample:source;
             var numbers=new QuantityTool(passage);
             if(!numbers.Parse(request))throw new FormatException("Use two different numbers from the passage. Choose plain positive numbers separated by spaces, without units or commas attached.");
@@ -184,13 +182,13 @@ partial class Desktop {
         try{
             page.Content=QuestionPanel(page);
             page.Show();Snapshot("ask-on-this-pc",page);
-            var data=SampleCounts();
+            var data=CountTable.SampleCounts();
             int target,percent;ChartCommand.Intent intent;
             if(!ChartSource.Question(SampleQuestions[0]) ||
                data.Resolve(SampleQuestions[0],-1,out target,out percent,out intent)!=null ||
                data.Scenario(target,percent)!=1700 || !BudgetPlan.Accepts(SampleQuestions[1]) ||
                !PlainWriting.Accepts(SampleQuestions[2]) || !PaperCopy.Accepts(SampleQuestions[3]) || !TimeQuestion.Accepts(SampleQuestions[4]) ||
-               !new QuantityTool(QuantityTool.Sample).Parse(SampleQuestions[5]))
+               !new QuantityTool(QuantityTool.Sample).Parse(SampleQuestions[5]) || !QuestionWords.Decisions(SampleQuestions[6]))
                 throw new Exception("Missing question example");
         }finally{page.Close();}
         return Task.FromResult(0);

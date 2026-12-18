@@ -24,6 +24,7 @@ class TaskContext:
         self.state = {}
         self.task_id = None
         self.session = None
+        self.control_channel = None
         self.stopping = False
         self.outcome = None
         self.activity = None  # the Activity of the client's connection, once it connected

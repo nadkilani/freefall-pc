@@ -13,6 +13,27 @@ static partial class Program {
         Expect(QuestionWords.Preview("TRY fit this on one page",accept)=="fit this on one page");
         Expect(PaperCopy.Accepts("How would this fit on one page?") && !PaperCopy.Accepts("fit this on one page and print"));
         try{PaperCopy.Document(new byte[1]);Expect(false);}catch(System.IO.InvalidDataException){}
+        Expect(QuestionWords.Preview("TRY What needs me?",accept)!=null &&
+            QuestionWords.Preview("TRY What needs me? Open saved notes",accept)==null);
+        var data=new CountTable(table);
+        Expect(!QuestionWords.ChartPreview(data,"make it shorter",1,false));
+        Expect(QuestionWords.ChartPreview(data,"make it shorter",1,false,true,0));
+        Expect(!QuestionWords.ChartPreview(data,"what about Monday?",1,false,true,0));
+        Expect(QuestionWords.ChartPreview(data,"what about Monday?",1,false));
+        var large=new BudgetPlan("Travel\t800000000\nRent\t12");
+        large.Set(0,500000000);
+        Expect(!large.CanPreview("raise Travel by 50%") && large.Amount(0)==500000000);
+        var small=new BudgetPlan("Travel\t500000000\nRent\t12");
+        small.Set(0,800000000);small.Select(1);
+        Expect(small.CanPreview("raise Travel by 50%") && small.Selected==1 && small.Amount(0)==800000000);
+        Expect(!small.CanPreview("total 600000000") && small.CanPreview("total 800000001"));
+        small.Undo();
+        Expect(!small.CanUndo && small.Amount(0)==500000000);
+        var saved=System.Globalization.CultureInfo.CurrentCulture;
+        try{
+            System.Globalization.CultureInfo.CurrentCulture=new System.Globalization.CultureInfo("fr-FR");
+            Expect(QuestionWords.StartingPreview("explain Saturday","") && CountTable.SampleCounts().Name(5)=="Saturday");
+        }finally{System.Globalization.CultureInfo.CurrentCulture=saved;}
         var dialog=new QuestionWords("chart",table);
         for(int i=0;i<9;i++)dialog.Remember("turn "+i,"response");
         Expect(!dialog.Context.Contains("turn 4") && dialog.Context.Contains("turn 8") && dialog.Context.Contains(table));

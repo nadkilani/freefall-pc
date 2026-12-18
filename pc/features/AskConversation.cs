@@ -126,7 +126,7 @@ sealed partial class VisitPreview {
                 "\nCurrent view: "+report.Text+" "+caption.Text;
             string syntax=QuestionWords.Chart+" | keep N% | what about ROW? | compare with ROW | make it shorter | show details";
             string next=ask(page,phrase.Text,syntax,snapshot,
-                q=>QuestionWords.ChartPreview(data,q,Selected,stage==Stage.Compare));
+                q=>QuestionWords.ChartPreview(data,q,Selected,stage==Stage.Compare,CanShorten,baseline));
             if(next!=null && expected==revision && page.IsVisible){
                 phrase.Text=next;Interpret(next);
             }

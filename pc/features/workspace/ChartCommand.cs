@@ -3,9 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 
 static class ChartCommand {
-    public enum Intent { Unknown, Remove, Share, Explain, Discard, Move, Shorten, Expand }
+    public enum Intent { Unknown, Remove, Share, Explain, Discard, Move, Shorten, Expand, Guide }
     // No command can approve an edit, export, or start presenting.
     static readonly Dictionary<string,Intent> commands=new Dictionary<string,Intent>(StringComparer.OrdinalIgnoreCase){
+        {"show me how to do that",Intent.Guide},
         {"remove school visits",Intent.Remove},
         {"keep half",Intent.Share},
         {"what would that look like at half",Intent.Share},

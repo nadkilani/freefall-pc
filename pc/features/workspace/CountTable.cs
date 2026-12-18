@@ -15,6 +15,11 @@ sealed class CountTable {
     public string Name(int i){return keys[i];}
     public int Total(int i){return totals[i];}
     public int PartOf(int i){return parts[i];}
+    public static CountTable SampleCounts(){
+        var week=VisitWeek.Sample();
+        return new CountTable("Day\tvisits\tschool visits\n"+String.Join("\n",Enumerable.Range(0,VisitWeek.Days)
+            .Select(i=>((DayOfWeek)((i+1)%7)).ToString()+"\t"+week.Total(i)+"\t"+week.School(i))));
+    }
     public CountTable(VisitWeek visits){
         week=visits;
         Key="Day";Whole="Visits";Part="School visits";
@@ -200,7 +205,7 @@ sealed class CountTable {
             }
         }
         if(intent==ChartCommand.Intent.Unknown)return "Use the exact row and column names in this table.";
-        if(intent==ChartCommand.Intent.Discard)return null;
+        if(intent==ChartCommand.Intent.Discard || intent==ChartCommand.Intent.Guide)return null;
         if(target<0 || target>=Count)return Pick;
         // A slider carried to an empty subset still controls the next row.
         if(adjusting && intent==ChartCommand.Intent.Share)return null;
