@@ -131,6 +131,24 @@ def test_a_refused_request_is_reported_at_once(tmp_path):
     assert row["act"] is None and row["stderr_tail"] is not None
 
 
+def test_realtime_turns_are_opt_in_and_exclusive(monkeypatch):
+    from freefall.live.openai import create
+    from freefall_pc.request import configure
+
+    base = dict(approved=True, desktop=True, vendor="openai", model="gpt-4o", key="k",
+                mode="drive", whole=True, task="", live_key="k")
+    live = dict(provider="openai-realtime", semantic_turns=True)
+    cfg = configure(dict(base, live=live))
+    monkeypatch.setattr(type(cfg), "api_key", lambda self, vendor: "test-only")
+    turn = create("", cfg).session_update("", [])["session"]["audio"]["input"]["turn_detection"]
+    assert turn == dict(type="semantic_vad", eagerness="low", create_response=True, interrupt_response=True)
+    for invalid in (dict(live, provider="gemini-live"), dict(live, silence_ms=300), dict(live, semantic_turns=1)):
+        with pytest.raises(ValueError):
+            configure(dict(base, live=invalid))
+    default = configure(dict(base, live=dict(provider="openai-realtime")))
+    assert create("", default).session_update("", [])["session"]["audio"]["input"]["turn_detection"]["type"] == "server_vad"
+
+
 def test_live_silence_ms_is_validated_and_forwarded():
     from freefall_pc.request import configure
 

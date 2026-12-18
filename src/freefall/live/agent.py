@@ -20,7 +20,7 @@ import re
 import statistics
 import time
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from io import BytesIO
 from typing import Any
 
@@ -34,15 +34,18 @@ from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from . import resolve
 from .resolve import (
+    AX_POLL_S,
     Found,
     Resolver,
     by_role_and_name,
     centre,
     confirm,
     confirm_same,
+    match_ax,
     pick_item,
     rect_of,
     role_and_name,
+    weak_row,
 )
 from ..brain.prompt import named
 from ..platforms import resolve_platform
@@ -56,10 +59,11 @@ The app sends you a numbered list of what is on screen ("[Screen list]"); it is 
 Tools:
 - act(lines): run Freefall command lines in order, one per item:
     click #12          click @"target"     double @"target"    move @"target"    scroll @"target" 0 {scroll_px}
-    type "text"        press enter         press {mod}+a       wait 300
+    type "text"        press enter         press {mod}+a       wait 300{wait_example}
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works.
   To fill a field: click it (#12 or @"the field"), then type "text", then press enter if it should submit.
-  A step meant to happen twice goes twice in one act; the same act sent again is not run.
+  A shortcut goes to the window in front: for save, undo, copy, paste or select all, press the keys and click nothing first.
+{wait_for}  A step meant to happen twice goes twice in one act; the same act sent again is not run.
   Every request the user speaks is new, even in the same words as an earlier one: do it again, never answer that it was already done. After act returns ok the step has run: do not run it a second time for the same request unless the user asked for it more than once.
 - find(target): check whether an element exists and where; returns a ref like t1.
 {check}- say(text): show a short message on screen (for things the user must read).
@@ -110,24 +114,55 @@ CHECK_LINE = (
     "Use it to confirm an outcome instead of guessing.\n"
 )
 
+TOOL_NAMES = frozenset({"act", "find", "check", "say", "task", "draw"})
+WAITING = 'Waiting for "{target}" to appear. Say "never mind" to stop.'
+ACT_WAITED = (
+    "{target} is on screen now. The act had no line after the wait, so nothing was clicked: "
+    "if the user asked for a click, send it now."
+)
+# Only with resolve.LIVE_WAIT_FOR on: an act can wait for its target to appear.
+WAIT_FOR_EXAMPLE = '           wait @"target" 30'
+WAIT_FOR_LINE = (
+    '  To act when something shows up later ("click OK when the dialog appears"), wait for it first in the same act: '
+    'wait @"OK" 30, then click @"OK". It waits up to that many seconds and stops if the user speaks.\n'
+)
 
-def live_prompt(platform: str | None = None, checks: bool = True, out_of_view: bool | None = None) -> str:
+
+def live_prompt(
+    platform: str | None = None, checks: bool = True, out_of_view: bool | None = None, wait_for: bool | None = None
+) -> str:
     """The Live system prompt for the client's OS (platforms.py): Windows wording
     for a Windows client, the Mac prompt otherwise. `checks`: the session has a
     decider that answers a `check` question (`answers_checks`); without one the
     tool is not offered. `out_of_view`: lists hold what is scrolled out of
     view (resolve.LIST_OUT_OF_VIEW when not given); off, the prompt reads as
-    before."""
+    before. `wait_for`: the prompt tells how to wait in an act for a target to
+    appear (resolve.LIVE_WAIT_FOR when not given); off, it reads as before."""
     check = CHECK_LINE if checks else ""
     if out_of_view is None:
         out_of_view = resolve.LIST_OUT_OF_VIEW
+    if wait_for is None:
+        wait_for = resolve.LIVE_WAIT_FOR
     hidden = OUT_OF_VIEW_LINE if out_of_view else ""
     page = PAGE_MARK_LINE if resolve.LIST_PAGE_MARK else PAGE_LINE
+    waits = {
+        "wait_example": WAIT_FOR_EXAMPLE if wait_for else "",
+        "wait_for": WAIT_FOR_LINE if wait_for else "",
+    }
     if resolve_platform(platform) == "windows":
         return _PROMPT.format(
-            computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check, scroll_px=600, out_of_view=hidden, page=page
+            computer="Windows PC",
+            mod="ctrl",
+            keys=WINDOWS_KEYS,
+            check=check,
+            scroll_px=600,
+            out_of_view=hidden,
+            page=page,
+            **waits,
         )
-    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check, scroll_px=5, out_of_view=hidden, page=page)
+    return _PROMPT.format(
+        computer="Mac", mod="cmd", keys="", check=check, scroll_px=5, out_of_view=hidden, page=page, **waits
+    )
 
 
 def answers_checks(decider) -> bool:
@@ -195,14 +230,63 @@ def _unescape(m: re.Match) -> str:
     return m.group(1) + quote(m.group(2).replace('\\"', '"'))
 
 
-_SCROLL_WORDS = re.compile(r"^\s*(?:press\s+)?(?:scroll\s+|page\s*)(down|up)\s*$", re.I)
+_SCROLL_WORDS = re.compile(r"^\s*(?:press\s+)?(?:scroll\s+|page\s*)(down|up)(?:\s+-?\d+){0,2}\s*$", re.I)
 
 
 def _scroll_words(line: str) -> str:
     """`scroll down`, `scroll up`, and a bare `pagedown` or `pageup` (all seen
-    from the Live models) are the page keys."""
+    from the Live models) are the page keys. So is `scroll down 0 500`."""
     m = _SCROLL_WORDS.match(line)
     return f"press page{m.group(1).lower()}" if m else line
+
+
+# A reply that agrees to do something: its first words. With no tool call in
+# the turn, no question mark and no mention of stopping, nothing was done.
+_AGREES = re.compile(
+    r"^\W*(got it|sure|right|ok(ay)?|on it|all ?right|will do|certainly|of course|absolutely|no problem|whoops|oops)\b",
+    re.I,
+)
+_STOPPING = re.compile(r"\bstop(ped|ping|s)?\b", re.I)
+NUDGE_QUIET_S = 8.0  # no note this soon after any tool call
+NUDGE = (
+    "[Freefall note] You answered but sent no tool call, so nothing happened on screen. "
+    "If the user asked for an action, call act now. If there is nothing to do, say nothing more."
+)
+
+
+def agrees_without_acting(reply: str) -> bool:
+    """A spoken reply that agrees to act ("Sure, on it...", "Got it, I'll
+    watch for that"): it opens with a word of agreement, asks nothing and
+    is not about stopping. Said in a turn with no tool call, the model did
+    nothing."""
+    text = reply.strip()
+    return bool(text) and "?" not in text and _AGREES.match(text) is not None and not _STOPPING.search(text)
+
+
+_CLICK_LINE = re.compile(r"^(click|double)\s+-?\d+\s+-?\d+\s*$")
+_SCROLL_BY = re.compile(r"\s*(-?\d+)\s+(-?\d+)\s*`*\s*$")
+
+
+def scroll_as_keys(line: str, start: int) -> str | None:
+    """The page key that does what `scroll @"described target" 0 600` asks,
+    for when its target cannot be found: `press pagedown`, or `press pageup`
+    for a negative amount. None for a scroll by number or ref, a sideways
+    scroll, or a line that is not read. Asked to "scroll down",
+    gemini-live-1 aimed at a caption it saw in the picture in 5 of 10 tries;
+    the line failed and the retry came 2 s later, as page keys."""
+    at = len(line) - len(line[start:].lstrip())
+    if line[at : at + 1] in ('"', "'"):  # scroll "Home screen" 0 600: a target with no @
+        line = line[:at] + "@" + line[at:]
+    t = TARGET.match(line, at)
+    if t is None:
+        return None
+    desc, single, _qn, _n, _px, _py, _at, _ref, hash_name = t.groups()
+    if desc is None and single is None and hash_name is None:
+        return None
+    by = _SCROLL_BY.match(line, t.end())
+    if by is None or int(by.group(2)) == 0:
+        return None
+    return "press pagedown" if int(by.group(2)) > 0 else "press pageup"
 
 
 _NAV_LINE = re.compile(
@@ -308,6 +392,60 @@ REVEAL_VERBS = {"click", "double"}
 # of the screen after the scroll (its coordinates are placed on it).
 REVEAL_FRAME_WAIT_S = 1.0
 RAW_TOLERANCE_PX = 16
+
+# `wait @"OK" 30` (or `wait #12 30`): the act waits until the target is on
+# screen, then runs its next line. A `wait` whose first argument is a bare
+# number is the old line (`wait 300`, milliseconds) and goes to the client as
+# before; this one never does.
+WAIT_FOR_DEFAULT_S = 30.0
+WAIT_FOR_MAX_S = 120.0
+WAIT_FOR_POLL_S = AX_POLL_S  # the elements are read again at least this often
+_WAIT_WORD = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?wait\s+(?=[@#])", re.I)
+_WAIT_SECONDS = re.compile(r"(\d{1,6}(?:\.\d+)?)\s*(?:s|secs?|seconds?)?", re.I)
+WAIT_FOR_USAGE = 'wait for a target as wait @"OK" 30 or wait #12 30 (the seconds are optional)'
+
+
+@dataclass
+class WaitFor:
+    """A parsed `wait @"target" [seconds]` line."""
+
+    desc: str | None  # @"description"
+    number: int | None  # #12
+    seconds: float
+
+    @property
+    def label(self) -> str:
+        return f"#{self.number}" if self.number is not None else (self.desc or "")
+
+
+def wait_for_line(line: str) -> WaitFor | str | None:
+    """A `wait` line that waits for a target: its WaitFor, or why it cannot
+    be read. None for every other line, `wait 300` included."""
+    m = _WAIT_WORD.match(str(line))
+    if m is None:
+        return None
+    text = str(line).rstrip().rstrip("`").rstrip()
+    t = TARGET.match(text, m.end())
+    if t is None:
+        return f"bad line {line!r}: {WAIT_FOR_USAGE}"
+    desc, single, quoted_n, n, px, _py, at_n, ref, hash_name = t.groups()
+    if hash_name is not None:  # #"OK": a name written after #, read as a description
+        desc = hash_name
+    if px is not None or ref is not None:
+        return f"bad line {line!r}: {WAIT_FOR_USAGE}"
+    tail = text[t.end() :].strip()
+    seconds = WAIT_FOR_DEFAULT_S
+    if tail:
+        s = _WAIT_SECONDS.fullmatch(tail)
+        if s is None:
+            return f"bad line {line!r}: {WAIT_FOR_USAGE}"
+        seconds = min(float(s.group(1)), WAIT_FOR_MAX_S)
+    if desc is not None or single is not None:
+        text = re.sub(r"\\(.)", r"\1", desc) if desc is not None else single
+        if not text.strip():
+            return f"bad line {line!r}: {WAIT_FOR_USAGE}"
+        return WaitFor(text.strip(), None, seconds)
+    return WaitFor(None, int(quoted_n or n or at_n), seconds)
 
 
 @dataclass
@@ -676,6 +814,8 @@ class LiveAgent:
         self.frames_out = 0
         self.user_inputs = 0
         self._last_act: tuple[tuple[str, ...], int, int, float] | None = None
+        # The lines of the last act that ran, as the client got them.
+        self._last_resolved: tuple[str, ...] = ()
         self._lists_at_act = 0
         self.repeats_skipped = 0
         self.stale_retries = 0
@@ -1038,7 +1178,13 @@ class LiveAgent:
 
     async def _on_event(self, ev: LiveEvent) -> None:
         s = self.s
+        if ev.kind == "tool_call" and ":" in ev.name and ev.name.rsplit(":", 1)[1] in TOOL_NAMES:
+            # gemini-live-1 once named its call `ambiguous_agent_api:act`
+            # (1 of about 40 calls) and got "unknown tool". The tool is `act`.
+            ev = replace(ev, name=ev.name.rsplit(":", 1)[1])
         if ev.kind == "tool_call":
+            self._turn_calls = getattr(self, "_turn_calls", 0) + 1
+            self._called_inputs, self._called_t = getattr(self, "user_inputs", 0), s.clock.now()
             if ev.call_id and (ev.call_id in self._tool_tasks or ev.call_id in self._answered):
                 # The same call again (a reconnect that resends it): never a
                 # second click. A running call answers when it finishes.
@@ -1136,15 +1282,39 @@ class LiveAgent:
         elif ev.kind == "interrupted":
             # Discard the partial reply before either turn_complete or the next reply arrives.
             self.agent_text = ""
+            self._turn_calls = 0
             self.playing_until = NOT_PLAYING
             self.metrics.interrupts += 1
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
         elif ev.kind == "turn_complete":
             self._utterance_open = False
+            said = self.agent_text
             if self.agent_text.strip():
                 self.trace.append({"t": round(s.clock.now(), 3), "agent": self.agent_text[-200:]})
                 await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=True)
             self.agent_text = ""
+            calls, self._turn_calls = getattr(self, "_turn_calls", 0), 0
+            if (
+                resolve.LIVE_NUDGE
+                and calls == 0
+                # The service ends a turn after the tool call and the model
+                # then speaks "Sure, clicking that now." as a turn of its
+                # own: 100 of 102 notes went out after the act had run, and
+                # the model then pressed Send on a dictated message. A call
+                # for this request, or any call a moment ago, means it acted.
+                and getattr(self, "_called_inputs", -1) != self.user_inputs
+                and s.clock.now() - getattr(self, "_called_t", -NUDGE_QUIET_S) >= NUDGE_QUIET_S
+                and not self.heard_stop
+                and not self._tool_tasks
+                and getattr(self, "_nudged_at", -1) != self.user_inputs
+                and agrees_without_acting(said)
+            ):
+                # Once for each thing the user said: a second empty reply
+                # is the model's answer.
+                self._nudged_at = self.user_inputs
+                self.nudges = getattr(self, "nudges", 0) + 1
+                self.trace.append({"t": round(s.clock.now(), 3), "nudged": said[-120:]})
+                await self.backend.send_text(NUDGE)
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)
         elif ev.kind == "error":
@@ -1254,7 +1424,9 @@ class LiveAgent:
             del self.metrics.requests[:-MAX_REQUESTS]
         if ev.name in ("act", "draw") and not row.acted:
             lines = ev.args.get("lines") if isinstance(ev.args, dict) else None
-            first = (lines.splitlines() or [""])[0] if isinstance(lines, str) else (lines or [""])[0]
+            items = (lines.splitlines() or [""]) if isinstance(lines, str) else list(lines or [""])
+            # `wait @"OK"` only waits: the request is named by what it then does.
+            first = next((x for x in items if wait_for_line(str(x)) is None), items[0] if items else "")
             m = _VERB.match(str(first))
             verb = VERB_ALIASES.get(m.group(1).lower(), m.group(1).lower()) if m else ""
             # Only a command word goes in the report, never other text.
@@ -1344,6 +1516,15 @@ class LiveAgent:
             return await self._numbered_out_of_view(n, entry, reveal, t0)
         known = await r.current()
         c = confirm(entry, known or [])
+        if c is None and r.ax_query is not None:
+            # The table the client pushed can lag the list the number came
+            # from (Firefox on the Windows runner: the list, read by asking,
+            # held the page's button and the pushed table did not, so the
+            # click failed in 5 ms). Ask once before calling it gone.
+            asked = await r.refresh()
+            if asked is not None:
+                known = asked
+                c = confirm(entry, known)
         if c is None:
             sent = known is not None and await self.send_list(known)
             fresh = "a new screen list was sent" if sent else "the newest screen list shows what is there"
@@ -1459,11 +1640,14 @@ class LiveAgent:
         self.items_found += 1
         return f
 
-    async def _described(self, desc: str, reveal: bool = False) -> tuple[Found | None, str | None]:
+    async def _described(
+        self, desc: str, reveal: bool = False, wait_s: float | None = None
+    ) -> tuple[Found | None, str | None]:
         """@"description": a list number written in quotes, an exact role and
         name (@"button 'Send'") among the known elements, else the resolver.
         With LIST_OUT_OF_VIEW on, the best match may be out of view: a click
-        (`reveal`) scrolls it into view first."""
+        (`reveal`) scrolls it into view first. `wait_s`: how long the
+        resolver waits for it to appear (its own default when None)."""
         n = self._list_number(desc)
         if n is not None:
             return await self._numbered(n, reveal)
@@ -1489,7 +1673,8 @@ class LiveAgent:
         # A click on a row that is not on screen nor listed out of view is
         # also looked for in the part of the app's lists scrolled away.
         virtual = self._in_lists if reveal and r.finds_items and self._scrolls() else None
-        f = await r.find(desc, virtual=virtual)
+        waits = {} if wait_s is None else {"wait_s": wait_s}
+        f = await r.find(desc, virtual=virtual, **waits)
         if f is None:
             return None, f"could not find {desc!r} on screen"
         if f.error is not None:
@@ -1505,7 +1690,7 @@ class LiveAgent:
         return await self._reveal(c, label, t0)
 
     async def _target(
-        self, m: re.Match, found: list | None = None, reveal: bool = False
+        self, m: re.Match, found: list | None = None, reveal: bool = False, wait_s: float | None = None
     ) -> tuple[str | None, str | None]:
         """One TARGET match as "x y", or an error. `found` collects the
         element it named (a Found, or None for a raw point). `reveal`: the
@@ -1528,7 +1713,7 @@ class LiveAgent:
             return f"{f.x} {f.y}", None
         if desc is not None or single is not None:
             text = re.sub(r"\\(.)", r"\1", desc) if desc is not None else single
-            f, err = await self._described(text, reveal)
+            f, err = await self._described(text, reveal, wait_s)
         else:
             f, err = await self._numbered(int(quoted_n or n or at_n), reveal)
         if f is None:
@@ -1547,6 +1732,7 @@ class LiveAgent:
         bare: bool = False,
         found: list | None = None,
         reveal: bool = False,
+        wait_s: float | None = None,
     ) -> tuple[str | None, str | None]:
         """Replace each target in `line` (from `start`) with its centre.
         `only_at`: only the target at that index (Guide's point). `bare`: a
@@ -1563,7 +1749,7 @@ class LiveAgent:
                 continue  # inside quoted text
             if only_at is not None and m.start() != only_at:
                 continue
-            xy, err = await self._target(m, found, reveal)
+            xy, err = await self._target(m, found, reveal, wait_s)
             if err:
                 return None, err
             parts.append(line[pos : m.start()] + xy)
@@ -1606,6 +1792,7 @@ class LiveAgent:
         resolved = line
         if verb in REF_VERBS:
             target_at = len(line) - len(line[m_verb.end() :].lstrip())
+            keys = scroll_as_keys(line, m_verb.end()) if verb == "scroll" else None
             resolved, err = await self._targets(
                 line,
                 start=m_verb.end(),
@@ -1613,9 +1800,17 @@ class LiveAgent:
                 # point "instruction" is text for the pointer lane, never a target
                 bare=verb in POINTER,
                 reveal=reveal and verb in REVEAL_VERBS,
+                # What a scroll is aimed at is there already: no wait for
+                # it to appear (1.5 s before the page key otherwise).
+                wait_s=0.0 if keys is not None else None,
             )
             if err:
-                return None, err
+                # A scroll whose described target is not found still scrolls:
+                # the page key goes to the window in front.
+                if keys is None:
+                    return None, err
+                self.trace.append({"t": round(self.s.clock.now(), 3), "scroll_as_keys": keys, "why": err[:120]})
+                resolved = keys
         frame = self.s.ring.newest()
         p = parse_line(resolved, width=frame.width if frame else None, height=frame.height if frame else None)
         if isinstance(p, Rejected):
@@ -1671,13 +1866,23 @@ class LiveAgent:
         batch = tuple(lines)  # the checked batch, unchanged across awaits
         key = act_key(batch)
         done: list[str] = []
+        # The lines that wait for a target, read before anything runs: one
+        # that cannot be read stops the act before its first line.
+        waits = [wait_for_line(line) for line in batch]
+        bad = next((w for w in waits if isinstance(w, str)), None)
+        if bad is not None:
+            return {"ok": False, "done": done, "error": bad}
         async with self.act_lock:
             if self.denials != denials:
                 return {"ok": False, "done": done, "error": QUEUED_AFTER_DENY}
             last = self._last_act
             nav = all(_NAV_LINE.match(line) for line in key)
             if (
-                last is not None
+                # An act that waits for its target is a new request each time:
+                # what it acts on is whatever appears next, so it is never
+                # taken for a repeat of an earlier one.
+                not any(waits)
+                and last is not None
                 # The same act, or the same lines a different number of times:
                 # one model pressed a button 12 times by sending "click #12"
                 # once and twice in turn, each form passing as a new act.
@@ -1710,12 +1915,38 @@ class LiveAgent:
                 # first; only asked for with LIST_OUT_OF_VIEW on.
                 r = getattr(self, "resolver", None)
                 reveal = {"reveal": True} if r is not None and r.lists_out_of_view else {}
-                for line in batch:
+                ran: list[str] = []
+                for i, line in enumerate(batch):
+                    if waits[i] is not None:
+                        # Never sent to the client: the act waits here until
+                        # the target is on screen, then goes on.
+                        waited = time.perf_counter()
+                        err = await self._wait_for(waits[i], batch[i + 1 :])
+                        if err:
+                            return {"ok": False, "done": done, "error": err}
+                        waited = time.perf_counter() - waited
+                        done.append(f"{line.strip()} (ok: on screen after {waited:.1f} s)")
+                        continue
                     for attempt in range(STALE_RETRIES + 1):
                         before = self.s.ring.newest()
                         resolved, err = await self._resolve_line(line.strip(), **reveal)
                         if err:
                             return {"ok": False, "done": done, "error": err}
+                        if (
+                            # One click sent again under another spelling:
+                            # `double #"beta-notes"` and then `double #36`
+                            # opened the same file twice in 2 of 10 tries.
+                            # The texts differ, the place and the verb do not.
+                            len(batch) == 1
+                            and attempt == 0
+                            and last is not None
+                            and _CLICK_LINE.match(resolved)
+                            and getattr(self, "_last_resolved", ()) == (resolved,)
+                            and last[2] == self.user_inputs
+                            and self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S
+                        ):
+                            self._last_act = (last[0], last[1], last[2], self.s.clock.now())
+                            return await self._repeated(batch)
                         out = await self.s.live_act([resolved])
                         status = out[-1] if out else "no result"
                         if not status.rstrip().endswith("(error: stale_target)") or attempt == STALE_RETRIES:
@@ -1729,6 +1960,7 @@ class LiveAgent:
                         seq = before.seq if before is not None else -1
                         await self.s.ring.wait_for(lambda f, seq=seq: f.seq > seq, STALE_WAIT_S)
                     done.append(status)
+                    ran.append(resolved)
                     self.last_act_t = self.s.clock.now()
                     if act_failed(status):
                         if act_denied(status):
@@ -1750,11 +1982,16 @@ class LiveAgent:
                 self._nav_moved = self.resolver is not None and self.resolver.screen.last_text != shown
             self._lists_at_act = self._lists_sent()
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
+            self._last_resolved = tuple(ran)
         planned = getattr(self.s, "mode", None) == "dry-run"
         if scrolled and not planned and self.resolver is not None and self.resolver.screen.last_text:
             # The list itself, in the result: the model reads a tool result
             # within the turn, but not a list sent as context beside it.
             return {"ok": True, "done": done, "screen_list": self.resolver.screen.last_text, "note": ACT_SCROLLED}
+        if waits and waits[-1] is not None:
+            # A wait with nothing after it (1 of 20 tries): the model then
+            # told the user the dialog never appeared. Say what happened.
+            return {"ok": True, "done": done, "note": ACT_WAITED.format(target=waits[-1].label)}
         return {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
 
     async def _repeated(self, batch) -> dict:
@@ -1772,6 +2009,74 @@ class LiveAgent:
             except Exception as exc:
                 self.metrics.errors.append(f"refresh frame: {exc}"[:200])
         return {"ok": True, "done": [], "repeated": True, "note": ACT_REPEATED}
+
+    async def _wait_for(self, w: WaitFor, after: tuple[str, ...] = ()) -> str | None:
+        """Wait up to w.seconds for w's target to be on screen: None once it
+        is, else why the act stops here. Only the accessibility elements are
+        read (the pushed table, else an ax.query), at least every
+        WAIT_FOR_POLL_S and as soon as a new table or a changed frame
+        arrives; never a vision model. A match counts as match_ax judges it,
+        on screen, and not a row that lacks some of the target's words
+        (weak_row). The user talking or a stop cancels the task, which ends
+        the wait at once."""
+        r = self.resolver
+        if r is None:
+            return f"{w.label} cannot be looked for: the screen's elements are not read here; nothing after the wait ran"
+        entry = None
+        number = w.number if w.number is not None else self._list_number(w.desc or "")
+        if number is not None:
+            entry = r.screen.entry(number)
+            if entry is None:
+                return f'#{number} is not in the screen list; wait for @"description" instead'
+        label = f"#{number} ({entry.describe()})" if entry is not None else w.label
+        # What the wakes look for in a pushed table (they only wake the poll).
+        wanted = entry.name if entry is not None else (w.desc or "")
+        rn = role_and_name(w.desc) if entry is None and w.desc else None
+        t0 = time.perf_counter()
+        deadline = t0 + w.seconds
+        told = False
+        store = r.elements
+        while True:
+            previous = store.latest if store is not None else None
+            seq = r.ring.seq if r.ring is not None else 0
+            elements = r.known(fresh_s=0) if previous is not None else None
+            if elements is None:
+                elements = await r.refresh()
+            shown = [c for c in elements or () if isinstance(c, dict) and not c.get("side")]
+            if entry is not None:
+                hit = any(confirm_same(entry, c) for c in shown)
+            elif rn is not None and by_role_and_name(*rn, shown) is not None:
+                hit = True
+            else:
+                m = match_ax(wanted, shown)
+                hit = m is not None and not weak_row(wanted, m[0])
+            if hit:
+                self.trace.append(
+                    {"t": round(self.s.clock.now(), 3), "waited_for": label, "s": round(time.perf_counter() - t0, 2)}
+                )
+                return None
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0:
+                break
+            if not told:
+                # The person sees that something is being waited for and how
+                # to end it; without this the wait is invisible.
+                told = True
+                await self.s.emit("say", text=WAITING.format(target=wanted[:60]))
+            await r._wait_for_retry(wanted, previous, min(WAIT_FOR_POLL_S, remaining), seq)
+        self.trace.append({"t": round(self.s.clock.now(), 3), "wait_timed_out": label, "s": w.seconds})
+        verbs = set()
+        for line in after:
+            m_verb = _VERB.match(line)
+            if m_verb:
+                verbs.add(VERB_ALIASES.get(m_verb.group(1).lower(), m_verb.group(1).lower()))
+        if verbs & {"click", "double"}:
+            rest = ": nothing was clicked"
+        elif after:
+            rest = ": nothing after the wait ran"
+        else:
+            rest = ""
+        return f"{label} did not appear in {w.seconds:g} s{rest}"
 
     async def tool_draw(self, lines: list[str] | str = ()) -> dict:
         """Draw lines only (draw.py), through the same path as act: the brain's

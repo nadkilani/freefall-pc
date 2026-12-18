@@ -1,6 +1,8 @@
 # Windows benchmarks
 
-**269/300 correct** across 30 recorded requests on Gemini Live with simulated screens. [Download the interactive scorecard](scorecard.html) and open it locally to filter by task, misses and latency. This snapshot measures time to first action. Blank times mean unavailable. [Release](https://github.com/nadkilani/jump-master/releases/tag/v0.5.6) · [Trial data](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) · [Comparison protocol](comparisons.md)
+The [v0.5.7 release](https://github.com/nadkilani/jump-master/releases/tag/v0.5.7) scored **295/300** on the recorded request suite.
+
+The earlier **v0.5.6** recorded **269/300 correct** across 30 recorded requests on Gemini Live with simulated screens. [Download the interactive scorecard](scorecard.html) and open it locally to filter by task, misses and latency. This snapshot measures time to first action. Blank times mean unavailable. [Release](https://github.com/nadkilani/jump-master/releases/tag/v0.5.6) · [Trial data](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) · [Comparison protocol](comparisons.md)
 
 ## v0.5.6 results
 
