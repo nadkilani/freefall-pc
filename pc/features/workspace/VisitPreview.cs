@@ -131,7 +131,7 @@ sealed partial class VisitPreview : StackPanel {
     void Refresh(){
         int i=Selected;
         day.IsEnabled=stage!=Stage.Added;
-        requests.Visibility=stage==Stage.Added || stage==Stage.Draft?Visibility.Collapsed:Visibility.Visible;
+        requests.Visibility=stage==Stage.Added?Visibility.Collapsed:Visibility.Visible;
         compare.Visibility=stage==Stage.Source?Visibility.Visible:Visibility.Collapsed;
         compare.IsEnabled=week.School(i)>0;
         explain.Visibility=stage==Stage.Source || stage==Stage.Compare?Visibility.Visible:Visibility.Collapsed;
@@ -190,7 +190,11 @@ sealed partial class VisitPreview : StackPanel {
         if(stage!=Stage.Draft || listening!=null)throw new Exception("Correction changed microphone state");
         render("visit-correction");
         Interpret("save report");
-        if(stage!=Stage.Draft)throw new Exception("Unexpected chart command");
+        if(stage!=Stage.Draft || requests.Visibility!=Visibility.Visible)
+            throw new Exception("Missing correction controls");
+        phrase.Text="discard preview";
+        applyRequest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(stage!=Stage.Source || caption.Text!="")throw new Exception("Draft remained after discard");
     }
 
     public static void Check(){

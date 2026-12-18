@@ -15,11 +15,12 @@ sealed partial class VisitPreview {
     readonly StackPanel requests=new StackPanel();
     readonly DispatcherTimer timeout=new DispatcherTimer{Interval=TimeSpan.FromSeconds(8)};
     SpeechRecognitionEngine listening;
+    Button applyRequest;
 
     public void AddRequests(Window page){
         var line=new DockPanel();
-        var apply=Ui.Secondary("Try","Try the typed request on this chart",delegate{Interpret(phrase.Text);});
-        foreach(var b in new[]{microphone,apply}){
+        applyRequest=Ui.Secondary("Try","Try the typed request on this chart",delegate{Interpret(phrase.Text);});
+        foreach(var b in new[]{microphone,applyRequest}){
             DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;line.Children.Add(b);
         }
         line.Children.Add(phrase);
@@ -78,11 +79,14 @@ sealed partial class VisitPreview {
             var grammar=new GrammarBuilder{Culture=info.Culture};
             grammar.Append(new Choices(ChartCommand.Words));
             engine.LoadGrammar(new Grammar(grammar));
+            engine.InitialSilenceTimeout=timeout.Interval;
+            engine.BabbleTimeout=timeout.Interval;
+            var duration=System.Diagnostics.Stopwatch.StartNew();
             engine.RecognizeCompleted+=(sender,e)=>Dispatcher.BeginInvoke(new Action(delegate{
                 // A new press gets a new engine. Neither a late callback nor a
                 // result for a different target may change this preview.
                 if(listening!=engine)return;
-                var result=e.Cancelled || e.Error!=null?null:e.Result;
+                var result=e.Cancelled || e.Error!=null || duration.Elapsed>=timeout.Interval?null:e.Result;
                 string command=result!=null && result.Confidence>=0.70f?result.Text:null;
                 EndListening();
                 if(!page.IsActive)return;
@@ -90,6 +94,7 @@ sealed partial class VisitPreview {
                 Interpret(command,false);
             }));
             SystemEvents.SessionSwitch+=StopSpeechOnSwitch;
+            accept.IsEnabled=false;Ui.Role(accept,Ui.RoleSecondary);
             Ui.Role(microphone,Ui.RoleLive);microphone.Content="Stop";
             AutomationProperties.SetName(microphone,"Stop listening");
             speechStatus.Text="Listening on this PC. Press Esc to stop.";
@@ -111,6 +116,7 @@ sealed partial class VisitPreview {
         SystemEvents.SessionSwitch-=StopSpeechOnSwitch;
         try{old.RecognizeAsyncCancel();}catch(InvalidOperationException){}
         finally{old.Dispose();}
+        accept.IsEnabled=true;Ui.Role(accept,Ui.RolePrimary);
         Ui.Role(microphone,Ui.RoleSecondary);microphone.Content="Speak once";
         AutomationProperties.SetName(microphone,"Listen for one local chart request");
         speechStatus.Text="Microphone off.";

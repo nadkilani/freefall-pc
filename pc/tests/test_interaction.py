@@ -1,4 +1,5 @@
 """Run the offline Workspace calculations without WPF or desktop access."""
+
 import os
 from pathlib import Path
 import shutil
@@ -17,9 +18,14 @@ def test_interaction_rules(tmp_path):
     project = Path(__file__).resolve().parents[1] / "check/interaction/interaction.csproj"
     subprocess.run(
         [dotnet, "build", str(project), "--artifacts-path", str(tmp_path), "-v", "q"],
-        env=env, check=True, timeout=180,
+        env=env,
+        check=True,
+        timeout=180,
     )
     subprocess.run(
         [dotnet, str(tmp_path / "bin/interaction/debug/interaction.dll")],
-        env=env, check=True, cwd=tmp_path, timeout=30,
+        env=env,
+        check=True,
+        cwd=tmp_path,
+        timeout=30,
     )
