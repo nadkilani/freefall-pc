@@ -57,7 +57,19 @@ sealed class CountTable {
         if(percent<0 || percent>100)throw new ArgumentOutOfRangeException();
         return Total(i)-PartOf(i)+(int)((PartOf(i)*(long)percent+50)/100);
     }
-    public string Caption(int i){
+    public string Caption(int i,int? baseline=null,bool brief=false){
+        if(baseline==i)throw new ArgumentException("Choose two different rows.");
+        if(brief && (baseline.HasValue || i>0)){
+            int reference=baseline??(i-1);
+            return String.Format("{0} vs {1} · {2} {3:+#,0;-#,0;0} · {4} {5:+#,0;-#,0;0}",
+                Name(i),Name(reference),Whole,Total(i)-Total(reference),Part,PartOf(i)-PartOf(reference));
+        }
+        if(baseline.HasValue){
+            int b=baseline.Value;
+            int difference=Total(i)-Total(b),included=PartOf(i)-PartOf(b);
+            return String.Format("{0} compared with {1}. {2} {3:N0} vs {4:N0} ({5:+#,0;-#,0;0}). {6} {7:N0} vs {8:N0} ({9:+#,0;-#,0;0}). Change outside {6} {10:+#,0;-#,0;0}.",
+                Name(i),Name(b),Whole,Total(i),Total(b),difference,Part,PartOf(i),PartOf(b),included,difference-included);
+        }
         if(week!=null)return week.Caption(i);
         if(i==0)return Summary(i);
         return String.Format("{0} to {1}. {2} went from {3:N0} to {4:N0} ({5:+#,0;-#,0;0}). {6} went from {7:N0} to {8:N0} ({9:+#,0;-#,0;0}).",
@@ -77,13 +89,63 @@ sealed class CountTable {
     }
     public const string Pick="Choose a row on the chart or name it in your question.";
     public string Resolve(string words,int current,out int target,out int percent,out ChartCommand.Intent intent){
-        target=current;percent=0;
+        int? baseline;
+        return Resolve(words,current,out target,out percent,out intent,out baseline);
+    }
+    int FollowRow(string label){
+        int row=Array.FindIndex(keys,key=>Match.Equals(key,label));
+        // Exact labels win, including a final period in a name like D.C.
+        if(row<0 && label.Length>0 && "?.!".IndexOf(label[label.Length-1])>=0){
+            string bare=label.Substring(0,label.Length-1);
+            row=Array.FindIndex(keys,key=>Match.Equals(key,bare));
+        }
+        return row;
+    }
+    // Match whole questions against this small table. Splitting at "with"
+    // can silently pick the wrong pair when those words occur inside labels.
+    string Comparison(string q,int current,out int target,out int? baseline){
+        target=current;baseline=null;
+        for(int i=-1;i<Count;i++){
+            string prefix=i<0?"compare with ":"compare "+Name(i)+" with ";
+            if(!q.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))continue;
+            int row=FollowRow(q.Substring(prefix.Length));
+            if(row<0)continue;
+            if(baseline.HasValue)return "More than one pair matches. Select a row and type only the comparison starting with “compare with”.";
+            target=i<0?current:i;
+            baseline=row;
+        }
+        if(!baseline.HasValue)return "Use the exact row names on either side of “with”.";
+        if(target<0 || target>=Count)return Pick;
+        return target==baseline?"Choose two different rows.":null;
+    }
+    public string Resolve(string words,int current,out int target,out int percent,out ChartCommand.Intent intent,out int? baseline,bool adjusting=false){
+        baseline=null;target=current;percent=0;
         string q=words.Trim();
+        if(q.StartsWith("compare ",StringComparison.OrdinalIgnoreCase)){
+            intent=ChartCommand.Intent.Explain;
+            return Comparison(q,current,out target,out baseline);
+        }
+        const string follow="what about ";
+        if(q.StartsWith(follow,StringComparison.OrdinalIgnoreCase)){
+            intent=ChartCommand.Intent.Move;
+            int row=FollowRow(q.Substring(follow.Length));
+            if(row<0)return Pick;
+            target=row;
+            return null;
+        }
         // Preserve a terminal period that belongs to an exact label.
         if(q.Length>0 && "?.!".IndexOf(q[q.Length-1])>=0 &&
            !keys.Concat(new[]{Part}).Any(label=>q.EndsWith(" "+label,StringComparison.OrdinalIgnoreCase)))
             q=q.Substring(0,q.Length-1);
         intent=ChartCommand.Parse(q);
+        if(intent==ChartCommand.Intent.Move){
+            if(current<0 || current>=Count)return Pick;
+            bool forward=Match.Equals(ChartCommand.Normalize(q),"next row");
+            int row=current+(forward?1:-1);
+            if(row<0 || row>=Count)return forward?"Already at the last row.":"Already at the first row.";
+            target=row;
+            return null;
+        }
         if(intent==ChartCommand.Intent.Remove && !Match.Equals(q,"remove the included count"))intent=ChartCommand.Intent.Unknown;
         if(intent==ChartCommand.Intent.Share)percent=50;
         if(intent==ChartCommand.Intent.Unknown){
@@ -112,6 +174,9 @@ sealed class CountTable {
         if(intent==ChartCommand.Intent.Unknown)return "Use the exact row and column names in this table.";
         if(intent==ChartCommand.Intent.Discard)return null;
         if(target<0 || target>=Count)return Pick;
-        return intent!=ChartCommand.Intent.Explain && PartOf(target)==0?"This row already has none of that group.":null;
+        // A slider carried to an empty subset still controls the next row.
+        if(adjusting && intent==ChartCommand.Intent.Share)return null;
+        bool scenario=intent==ChartCommand.Intent.Remove || intent==ChartCommand.Intent.Share;
+        return scenario && PartOf(target)==0?"This row already has none of that group.":null;
     }
 }
