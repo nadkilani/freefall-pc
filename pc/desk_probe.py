@@ -15,7 +15,8 @@ desks feature depends on, on a real machine, before any of it is built:
 
 Run it:  python pc/desk_probe.py --agents 5 --out probe-out [--real-pages] [--headed]
          [--beside-user-browser]
-Needs `websockets` and `psutil`. Prints one JSON report and exits 1 if 1, 2, 3 or 5 failed.
+Needs `websockets` and `psutil`. Stopping it with Ctrl+C ends every browser it started and
+removes their profiles. Prints one JSON report and exits 1 if 1, 2, 3 or 5 failed.
 """
 import argparse
 import asyncio
@@ -175,6 +176,55 @@ def foreground():
     return {"hwnd": int(hwnd or 0), "title": text.value, "pid": pid.value}
 
 
+# Every browser this probe started and every folder it made, so that an end by Ctrl+C or by an
+# error leaves none behind: the report is not the only way out of a run.
+OWNED, FOLDERS = [], []
+
+
+def own(proc):
+    OWNED.append(proc)
+    return proc
+
+
+def clean_up():
+    """End every browser the probe started that still runs, with its child processes, then
+    remove the profiles. Safe to call twice, and after a run that closed everything itself."""
+    left = 0
+    for proc in OWNED:
+        if proc.poll() is not None:
+            continue
+        left += 1
+        try:
+            for child in psutil.Process(proc.pid).children(recursive=True):
+                try:
+                    child.kill()
+                except psutil.Error:
+                    pass
+        except psutil.Error:
+            pass
+        try:
+            proc.kill()
+            proc.wait(timeout=10)
+        except Exception:
+            pass
+    OWNED.clear()
+    for folder in FOLDERS:
+        shutil.rmtree(folder, ignore_errors=True)
+    FOLDERS.clear()
+    return left
+
+
+def positive(text):
+    """An argparse type: a whole number above zero. No desks is no probe, and no seconds is no rate."""
+    try:
+        n = int(text)
+    except ValueError:
+        n = 0
+    if n < 1:
+        raise argparse.ArgumentTypeError("give a whole number above zero, not %r" % text)
+    return n
+
+
 class Desk:
     def __init__(self, index, browser, work, url, headless=True, extra=()):
         self.index, self.browser, self.url = index, browser, url
@@ -204,7 +254,7 @@ class Desk:
             os.remove(port_file)   # a profile used before still names its last port
         except OSError:
             pass
-        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.proc = own(subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         lines = []
         while time.monotonic() - t0 < 60:
             try:
@@ -318,6 +368,7 @@ class Desk:
 async def run(opts):
     browser = find_browser()
     work = tempfile.mkdtemp(prefix="desk-probe-")
+    FOLDERS.append(work)
     os.makedirs(opts.out, exist_ok=True)
     server = serve_page()
     url = "http://127.0.0.1:%d/" % server.server_address[1]
@@ -330,7 +381,8 @@ async def run(opts):
     if opts.beside_user_browser:
         # An Edge the person has open already, on their usual profile, with a window.
         extra = ["--no-sandbox"] if sys.platform != "win32" and os.geteuid() == 0 else []
-        user_browser = subprocess.Popen([browser, "--no-first-run"] + extra + [url], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        user_browser = own(subprocess.Popen([browser, "--no-first-run"] + extra + [url],
+                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
         await asyncio.sleep(4)
         report["user_browser_running"] = user_browser.poll() is None or sys.platform == "win32"
 
@@ -500,14 +552,20 @@ async def run(opts):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--agents", type=int, default=5)
-    parser.add_argument("--seconds", type=int, default=5)
+    parser.add_argument("--agents", type=positive, default=5)
+    parser.add_argument("--seconds", type=positive, default=5)
     parser.add_argument("--out", default="probe-out")
     parser.add_argument("--real-pages", action="store_true")
     parser.add_argument("--headed", action="store_true")
     parser.add_argument("--beside-user-browser", action="store_true")
     opts = parser.parse_args()
-    report = asyncio.run(run(opts))
+    try:
+        report = asyncio.run(run(opts))
+    except KeyboardInterrupt:
+        print("stopped: %d browsers were still running and were ended" % clean_up(), file=sys.stderr)
+        sys.exit(130)
+    finally:
+        clean_up()
     text = json.dumps(report, indent=1)
     with open(os.path.join(opts.out, "report.json"), "w") as f:
         f.write(text)
