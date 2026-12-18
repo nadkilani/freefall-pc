@@ -29,7 +29,7 @@ partial class Desktop {
     readonly List<GuideTarget> guideTargets=new List<GuideTarget>();
     GuideTarget guideActRun;
     string guideActWant, guideRunIdentity="", guideRunApp="";
-    bool guideActStarted;
+    bool guideActStarted,guideRunLocal;
     TextBlock guideActFacts;
     Button reviewGuideStep;
     FrameworkElement guideActCard;
@@ -73,6 +73,7 @@ partial class Desktop {
             // A new task: a Guide task points afresh; any other task ends the suggestion.
             ForgetGuideTargets();
             guideRunIdentity=plan.Identity??"";guideRunApp=plan.App??"";
+            guideRunLocal=plan.Vendor==7;
         };
         TaskEnded+=r=>{
             if(guideActRun==null){

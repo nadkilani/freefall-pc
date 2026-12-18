@@ -136,6 +136,8 @@ Guide pointers, marks and pinned answers appear on whichever display shows the s
 
 If you select offline Parakeet speech, Jump Master starts checking and loading the installed model in the background at startup and after you save settings. This uses memory before the first request. It does not open the microphone or download files. The helper exits after about ten idle minutes. Opening the companion can start it again.
 
+In Settings, **Look up controls locally in Guide** lets you keep a model selected while routing named control lookups to Local commands. Choose one app and try “show me Add star”, “point to Save” or “list controls”. A miss stays local. Other requests, other modes and other scopes still use your selected service. Local lookups are excluded from the model's recent conversation.
+
 While Local commands is selected, Jump Master keeps one worker ready for the next request. It uses memory while waiting. It starts no screen capture, client or microphone until a request arrives. Each worker handles one task and exits. The normal sharing and review prompts still apply.
 
 Choose one app and press **Ctrl + L** in the empty task box to switch to Guide and list controls. You can also type **list controls** or **find controls save** to search for names containing “save”. The desktop and expanded companion show five results at a time. **Next** and **Previous** browse up to 50 results locally, without another screen read. Guide points to the first five. Changing pages clears those marks and the number shortcuts follow the visible page. Searching never clicks, even in Background or Drive.
