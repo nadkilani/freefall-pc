@@ -68,8 +68,8 @@ sealed class ProjectEvidence {
         int start=Math.Max(0,Math.Min(position-180,p.FullText.Length-850));
         if(start==0)return p;
         if(Char.IsLowSurrogate(p.FullText[start]))start--;
-        int n=Math.Min(850,p.FullText.Length-start);
-        return new Passage{File=p.File,Place=p.Place,Text="…"+Clip(p.FullText.Substring(start,n),849)};
+        int n=Math.Min(851,p.FullText.Length-start);
+        return new Passage{File=p.File,Place=p.Place,Text="…"+Clip(p.FullText.Substring(start,n),850)};
     }
     static Uri Part(string name){return new Uri("/"+name,UriKind.Relative);}
     XmlDocument Xml(Package pkg,Uri part){
