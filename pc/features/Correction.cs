@@ -64,6 +64,7 @@ partial class Desktop {
         text=(text??"").Trim();
         if(!Busy || cancelled || reviewing || text.Length==0 || !CorrectionOffered())return false;
         if(questionId!=null)return AnswerQuestion(text);
+        if(HoldPrivateReply(text))return true;
         string chosen=Scope.SelectedIndex>=0 && Scope.SelectedIndex<identities.Count?identities[Scope.SelectedIndex]:null;
         if(!TaskChange.SameTask(correctionPlan.Identity,correctionPlan.Mode,chosen,mode))return false;
         if(!TargetStillThere()){Add("Issue","The app closed, so the task stopped.");Stop();return true;}

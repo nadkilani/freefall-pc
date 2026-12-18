@@ -87,6 +87,7 @@ partial class Desktop {
             TextWrapping=TextWrapping.Wrap,MaxHeight=Theme.DraftMax,AcceptsReturn=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         System.Windows.Automation.AutomationProperties.SetName(draft,"Ask Jump Master");
         draft.PreviewKeyDown+=PointByNumber;
+        draft.PreviewKeyDown+=ReviewPrivateDraft;
         watermark=Ui.Text("Ask Jump Master",Theme.Body,Token.InkFaint);watermark.Margin=Theme.CaretNudge;watermark.IsHitTestVisible=false;
         input.Children.Add(draft);input.Children.Add(watermark);
         // Validation belongs to this draft. The task that is already
@@ -274,6 +275,7 @@ partial class Desktop {
         // Live and in-place corrections have their own limits. Validate a
         // replacement before stopping the task it would replace.
         string submitted=draft.Text;
+        if(Busy && HoldPrivateReply(submitted))return;
         if(submitted.Trim().Length>3000){
             workTyping=Busy;
             draftWarning.Text=Busy?"No replacement sent. Shorten your task to 3,000 characters or fewer.":
