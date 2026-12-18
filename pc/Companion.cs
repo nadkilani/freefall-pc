@@ -24,7 +24,7 @@ partial class Desktop {
     volatile int audioLevel;
     Button chevron, openReply;
     static bool SendKey(Key key,ModifierKeys modifiers){
-        return key==Key.Enter && modifiers==ModifierKeys.None;
+        return key==Key.Enter && (modifiers==ModifierKeys.None || modifiers==ModifierKeys.Control);
     }
     void UpdateSubmit(){
         submit.IsEnabled=draft.IsEnabled && !String.IsNullOrWhiteSpace(draft.Text);
@@ -142,7 +142,12 @@ partial class Desktop {
             if(SendKey(e.Key,Keyboard.Modifiers) && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}
             if(e.Key==Key.Escape){
                 e.Handled=true;ClearMark();Silence();
-                if(workTyping){workTyping=false;QuietBar(barAside);UpdateFloat();return;}
+                if(workTyping){
+                    workTyping=false;
+                    if(recording)EndVoice();
+                    if(live)Disconnect("");
+                    QuietBar(barAside);UpdateFloat();return;
+                }
                 if(live)Disconnect("");else if(recording)EndVoice();else if(expanded)Expand(false);else if(!Busy)HideCompanion();
             }
         };
@@ -159,6 +164,8 @@ partial class Desktop {
         workType=Ui.AsGlyph(Ui.Secondary("\uE765","Type instead",delegate{
             workTyping=true;UpdateFloat();QuietBar(false);bubble.Activate();draft.Focus();
         }),"Type instead");
+        // Keep the adjacent keyboard target fixed across Mute/Unmute and Pause/Resume.
+        workHold.MinWidth=Theme.WorkToggleWidth;
         workType.FontSize=Theme.SizeWorkGlyph;workType.Padding=Theme.NoBorder;
         workType.Width=workType.Height=Theme.ControlHeight;workType.MinWidth=0;
         workType.Resources["RadiusControl"]=Theme.RadiusSurface;
@@ -189,14 +196,14 @@ partial class Desktop {
         bool voice=liveOn || livePending;
         workMeter.Visibility=Show(liveOn && !liveMuted);
         LiveMeterDraw(workMeter);
-        workState.Text=voice?(liveOn?liveWord:"Starting"):paused?"Paused":"Working";
+        workState.Text=voice?(liveOn?liveWord:"Starting"):Busy && cancelled?(paused?"Pausing":"Stopping"):paused?"Paused":"Working";
         string line=voice?liveHeard:currentTask;
         workLine.Text=String.IsNullOrWhiteSpace(line)?(voice?"Say what you want done":""):Quoted(LiveRules.Tail(line,WorkLineChars));
         if(voice && ConnectionStep!=""){
             line=ConnectionStep;
             workLine.Text=line;
         }else if(voice && liveMuted){
-            line=liveSharedView.Length>0?"Still sharing "+liveSharedView:"Microphone off";
+            line=liveSharedView.Length>0?LiveViewLabel():"Microphone off";
             workLine.Text=line;
         }
         workLine.ToolTip=String.IsNullOrWhiteSpace(line)?null:line;
@@ -213,7 +220,7 @@ partial class Desktop {
         workEnd.Content=voice?"End":"Stop";
         System.Windows.Automation.AutomationProperties.SetName(workEnd,voice?"End live voice":"Stop task");
         workEnd.ToolTip=voice?"End live voice":"Stop task";
-        workType.Visibility=Show(!voice || liveOn);
+        workType.Visibility=Show(voice?liveOn:!paused && !cancelled);
         workType.ToolTip=voice?"Type instead":"Change the task";
         System.Windows.Automation.AutomationProperties.SetName(workType,voice?"Type instead":"Change the task");
     }
@@ -354,7 +361,7 @@ partial class Desktop {
         // Live: the dot, the state and Stop take the signal colour; Stop is the one filled button.
         halt.Visibility=Show(Busy || paused || previewCancel!=null);
         barPause.Visibility=PauseTask.Visibility;barPause.Content=PauseTask.Content;barPause.IsEnabled=PauseTask.IsEnabled;
-        draft.IsEnabled=listen.IsEnabled=!paused && previewCancel==null;
+        draft.IsEnabled=listen.IsEnabled=!paused && !(Busy && cancelled) && previewCancel==null;
         UpdateSubmit();
         Ui.Role(submit,Busy || paused?Ui.RolePlain:Ui.RolePrimary);
         Ui.Paint(liveDot,Shape.FillProperty,Busy?Token.Signal:Token.InkFaint);

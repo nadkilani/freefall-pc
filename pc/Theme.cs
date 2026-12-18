@@ -259,6 +259,7 @@ static class Theme {
         StepBadge=20, MarkEdge=1, MarkOutset=4, MarkPad=32, CardWidth=320, CardMaxHeight=280, PracticeWidth=560, PracticeHeight=320,
         // The home screen and the Live meter (the 17 December mock-up).
         HeadingLine=39, LargeHeight=54, FieldHeight=46, SendSize=30, SaidLabel=RowLabelWidth-S3, TranscriptMax=48, ActivityLine=20, ReplyLine=23, FootHeight=28,
+        WorkToggleWidth=88, VoiceToggleWidth=108,
         MeterHeight=34, BarMeterHeight=26, MeterBar=5, MeterMin=6, CompanionBarHeight=58, WorkWhatMin=150,
         ShadowBlur=10, ShadowDepth=2, ShadowOpacity=.18;
 

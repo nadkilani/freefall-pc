@@ -60,7 +60,7 @@ partial class Desktop {
         await Settle();
         Look("companion",bubble,CompanionWords,true);
         if(full){
-            if(!SendKey(Key.Enter,ModifierKeys.None) || SendKey(Key.Enter,ModifierKeys.Shift))
+            if(!SendKey(Key.Enter,ModifierKeys.None) || !SendKey(Key.Enter,ModifierKeys.Control) || SendKey(Key.Enter,ModifierKeys.Shift))
                 throw new Exception("Shift + Enter must edit the companion draft");
             draft.Text="  ";
             await SubmitBar();
@@ -182,8 +182,11 @@ partial class Desktop {
             await Settle();
             if(!workBar.IsVisible || barBody.IsVisible || workState.Text!="Listening")throw new Exception("Live: the companion does not show its working bar");
             Look("companion-live",bubble,CompanionWords,false,new FrameworkElement[]{workEnd,workMeter});
+            double keyboardX=workType.TranslatePoint(new Point(),bubble).X;
             ToggleLiveMute();await Settle();
-            if(workState.Text!="Muted" || workMeter.IsVisible || workLine.Text!="Still sharing screen" ||
+            if(Math.Abs(keyboardX-workType.TranslatePoint(new Point(),bubble).X)>1)
+                throw new Exception("Mute shifted the keyboard target");
+            if(workState.Text!="Muted" || workMeter.IsVisible || workLine.Text!="Screen still shared" ||
                !Status.Text.Contains("Mic off") || Headline.Text!="Muted" || (string)workHold.Content!="Unmute")
                 throw new Exception("Muting must update both windows before the next meter tick");
             Snapshot(Theme.Look+"-"+Theme.Current.Name+"-companion-muted",bubble);
