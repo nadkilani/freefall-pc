@@ -1029,7 +1029,9 @@ class LiveAgent:
         """Cancel the running tool calls and return them, so a caller can wait
         until they have let go of the session. The calling task is left
         alone: `task stop` is itself a tool and has to finish Session.stop
-        and send its reply."""
+        and send its reply. A reply held for the user's pause is dropped too
+        (see _release_voice): it would start after the stop."""
+        self._drop_voice()
         caller = asyncio.current_task()
         cancelled = [t for t in list(self.tasks) if t is not caller and not t.done()]
         for t in cancelled:
@@ -2379,10 +2381,17 @@ class LiveAgent:
             await asyncio.sleep(0.02)
         self.voice_held += 1
         self.trace.append({"t": round(clock.now(), 3), "voice_held_ms": round((clock.now() - start) * 1000)})
-        while self._held_voice and self.speak and not self.heard_stop:
-            await self._play(self._held_voice.pop(0))
-        self._held_voice = []
-        self._voice_gate = None
+        try:
+            while self._held_voice and self.speak and not self.heard_stop:
+                await self._play(self._held_voice.pop(0))
+        except Exception as exc:
+            # The app did not take the voice: the rest would play late, before
+            # the next reply.
+            self.metrics.errors.append(f"held voice: {type(exc).__name__}: {exc}"[:200])
+        finally:
+            if self._voice_gate is asyncio.current_task():
+                self._held_voice = []
+                self._voice_gate = None
 
     def _talking_again(self, now: float) -> bool | None:
         """True when the user is talking again after a pause (see SPOKE_AGAIN),
