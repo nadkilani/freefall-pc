@@ -57,7 +57,7 @@ partial class Desktop {
             var page=Sheet("Today");
             var pane=new DockPanel{Margin=Theme.WindowPad};page.Content=pane;
             DockTop(pane,Ui.Text(day.ToString("D"),Theme.SayLarge,Token.Ink));
-            DockTop(pane,Ui.Note("Saved notes only. Mark a line [ ] and add due "+day.ToString("yyyy-MM-dd")+" to track it. Change [ ] to [x] to finish. Suggestions need your review."));
+            DockTop(pane,Ui.Note("Saved notes only. Mark a line [ ] and add due "+day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)+" to track it. Change [ ] to [x] to finish. Suggestions need your review."));
             var filter=Ui.TextField("Filter commitments",160);
             DockTop(pane,Ui.Field("Find a project or task",filter));
             var suggestions=Ui.Toggle("Include possible follow-ups");DockTop(pane,suggestions);
@@ -71,9 +71,12 @@ partial class Desktop {
                     var row=new DockPanel{Margin=Theme.Below};
                     var open=Ui.Secondary("Open note","Open task in "+item.Note.Title,delegate{
                         page.Close();OpenNote(item.Note);
-                        if(active!=null && active.Id==item.Note.Id && editor.Text==item.Note.Body){
-                            editor.Focus();editor.Select(item.Index,item.Text.Length);
-                            editor.ScrollToLine(editor.GetLineIndexFromCharacterIndex(item.Index));
+                        if(active!=null && active.Id==item.Note.Id && !Dirty()){
+                            var matches=Agenda.From(new Notebook.Note{Body=editor.Text}).Where(x=>x.Text==item.Text).ToArray();
+                            var target=matches.Length==1?matches[0]:matches.FirstOrDefault(x=>x.Index==item.Index);
+                            if(target==null){Tell("The task changed. Check the current note.");return;}
+                            editor.Focus();editor.Select(target.Index,target.Text.Length);
+                            editor.ScrollToLine(editor.GetLineIndexFromCharacterIndex(target.Index));
                         }
                     });
                     DockPanel.SetDock(open,Dock.Right);row.Children.Add(open);
