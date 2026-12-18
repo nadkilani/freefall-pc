@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Text;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Threading;
@@ -26,6 +27,7 @@ partial class Desktop {
         public AutomationElement Element;
         public SelectedPassage Passage;
         public bool Released;
+        TextPatternRange original;
         static int reading;
 
         public bool SameWindow(){
@@ -48,6 +50,9 @@ partial class Desktop {
         }
         static bool AtSelection(Rect[] rectangles,Point at){
             return rectangles!=null && rectangles.Any(r=>!r.IsEmpty && r.Width>0 && r.Height>0 && r.Contains(at));
+        }
+        static bool SameRange(Func<TextPatternRangeEndpoint,int> compare){
+            return compare(TextPatternRangeEndpoint.Start)==0 && compare(TextPatternRangeEndpoint.End)==0;
         }
         SelectedPassage Read(bool first,CancellationToken token){
             if(token.IsCancellationRequested || !SameWindow())return null;
@@ -75,12 +80,18 @@ partial class Desktop {
             if(ranges.Length!=1 || !AtSelection(ranges[0].GetBoundingRectangles(),at))return null;
             if(first && (Overlay.GetForegroundWindow()!=Handle || Overlay.RootAt(At.X,At.Y)!=Handle))return null;
             if(token.IsCancellationRequested || owner.Current.IsPassword || root.Current.Name!=title)return null;
+            // Duplicate passages can overlap at the same point. Compare both
+            // endpoints without asking for text outside the selected range.
+            var pinned=first?ranges[0].Clone():original;
+            if(pinned==null || !SameRange(end=>pinned.CompareEndpoints(end,ranges[0],end)))return null;
             string value=ranges[0].GetText(PlainWriting.Limit+1);
             if(String.IsNullOrWhiteSpace(value) || value.Length>PlainWriting.Limit || token.IsCancellationRequested ||
                !SameWindow() || root.Current.Name!=title || owner.Current.IsPassword)return null;
             var id=owner.GetRuntimeId();
             if(id==null || id.Length==0)return null;
-            if(first){Element=owner;Title=title;}
+            var latest=text.GetSelection();
+            if(latest.Length!=1 || !SameRange(end=>pinned.CompareEndpoints(end,latest[0],end)))return null;
+            if(first){Element=owner;Title=title;original=pinned;}
             return new SelectedPassage{Document=id,Text=value};
         }
         public async Task<bool> Check(Desktop app,bool first,CancellationToken token){
@@ -102,6 +113,10 @@ partial class Desktop {
             }
         }
         public static void CheckPoint(){
+            // Two identical overlapping passages, plus one changed endpoint.
+            if(SameRange(end=>-1) || SameRange(end=>end==TextPatternRangeEndpoint.Start?0:1) ||
+               SameRange(end=>end==TextPatternRangeEndpoint.End?0:-1) || !SameRange(end=>0))
+                throw new Exception("Accepted a different range");
             var boxes=new[]{new Rect(-380,30,90,20),new Rect(-380,80,30,20)};
             if(!AtSelection(boxes,new Point(-350,35)) || AtSelection(boxes,new Point(-350,70)) ||
                AtSelection(new Rect[0],new Point(-350,35)))throw new Exception("Missed selection bounds");
@@ -139,12 +154,19 @@ partial class Desktop {
             page.Closed+=delegate{SystemEvents.SessionSwitch-=OnSwitch;};
             page.Loaded+=delegate{SystemEvents.SessionSwitch+=OnSwitch;};
         }
+        public void Clear(){
+            if(Selection==null){source.Clear();return;}
+            // Keep both import and release outside the editable undo stack.
+            source.IsUndoEnabled=false;
+            try{source.Text="";}
+            finally{source.IsUndoEnabled=true;}
+        }
         void Drop(){
             if(Selection!=null)Selection.Released=true;
             Selection=null;
         }
         void OnSwitch(object sender,SessionSwitchEventArgs e){
-            page.Dispatcher.BeginInvoke(new Action(delegate{Cancel();if(Selection!=null)source.Clear();}),DispatcherPriority.Send);
+            page.Dispatcher.BeginInvoke(new Action(delegate{Cancel();if(Selection!=null)Clear();}),DispatcherPriority.Send);
         }
         void Arm(){
             if(Busy){Cancel();return;}
@@ -190,15 +212,31 @@ partial class Desktop {
             if(target!=null && (app.sessionLocked || Overlay.GetForegroundWindow()!=target.Handle))target=null;
             if(!app.sessionLocked)page.Activate();
             if(target==null){status.Text="Could not confirm the selection. Point inside selected text in a visible app or paste it here.";return;}
+            Bind(target);
+        }
+        void Bind(PointSelection target){
             Selection=target;
             source.IsUndoEnabled=false;
             source.IsReadOnly=true;source.Text=target.Passage.Text;
             source.IsUndoEnabled=true;
             status.Text="Selected in "+target.App+". Clear the selection to use a different source.";
         }
+        public static void CheckRelease(Desktop app){
+            var page=new Window();
+            try{
+                var box=Ui.TextArea("Selection",12001);
+                var picker=new PointPicker(app,page,new StackPanel(),box,Ui.Note(""));
+                var target=new PointSelection{App="example",Passage=new SelectedPassage{Text="sample"}};
+                picker.Bind(target);
+                if(!box.IsReadOnly || box.CanUndo)throw new Exception("Unbound import");
+                picker.Clear();
+                if(box.CanUndo || box.Text!="" || !target.Released || picker.Selection!=null || box.IsReadOnly || !box.IsUndoEnabled)
+                    throw new Exception("Restored a released selection");
+            }finally{page.Close();}
+        }
     }
     Task Check_PointSelection(){
-        PointSelection.CheckPoint();
+        PointSelection.CheckPoint();PointPicker.CheckRelease(this);
         return Task.FromResult(0);
     }
 }

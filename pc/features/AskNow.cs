@@ -89,7 +89,7 @@ partial class Desktop {
         panel.Children.Add(status);
         var paste=new Expander{Header="Use your own text or rows",Margin=Theme.Above,Content=new StackPanel{Children={
             Ui.Note("Paste a paragraph, two cost columns without headings, or three columns with headings for labels, totals and included counts."),
-            source,Ui.Plain("Clear source","Return to samples",delegate{source.Clear();field.Focus();})
+            source,Ui.Plain("Clear source","Return to samples",delegate{picker.Clear();field.Focus();})
         }}};
         panel.Children.Add(paste);
         var examples=Ui.Note("Try a sample");examples.Margin=Theme.Above;panel.Children.Add(examples);
