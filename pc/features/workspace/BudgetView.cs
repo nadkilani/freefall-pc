@@ -84,6 +84,7 @@ sealed class BudgetView : StackPanel {
         commit.IsEnabled=plan.Changed && String.IsNullOrWhiteSpace(command.Text);
         if(export!=null)export.IsEnabled=commit.IsEnabled;
     }
+    public void Ask(string text){command.Text=text;Request();}
     void Request(){
         string issue=plan.TryRequest(command.Text);
         if(issue!=null){hint.Text=issue;command.Focus();return;}
@@ -175,7 +176,8 @@ partial class Desktop {
         return Task.FromResult(0);
     }
     sealed partial class Workspace {
-        void ExploreBudget(){
+        void ExploreBudget(){OpenBudget(null);}
+        void OpenBudget(string request){
             string before=editor.Text,heading=title.Text;
             bool selection=editor.SelectionLength>0;
             int start=selection?editor.SelectionStart:0;
@@ -208,6 +210,7 @@ partial class Desktop {
                 Tell(exact?"Draft updated. Use Ctrl + Z to undo before saving.":"Could not verify the draft. Check the note before saving.");
             },delegate{host.ReviewBudgetFile(page,plan,"Workspace draft");});
             preview.AddPresentation(delegate{return host.BudgetPage(page,"Budget totals",true);});
+            if(request!=null)preview.Ask(request);
             page.Content=ScrollArea(preview);
             page.KeyDown+=(s,e)=>{if(e.Key==Key.Escape)page.Close();};
             page.ShowDialog();

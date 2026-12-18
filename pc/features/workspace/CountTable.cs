@@ -1,0 +1,107 @@
+using System;
+using System.Globalization;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+// A row is a named whole and one subset. Neither headers nor values are
+// instructions. Requests can only propose a view of one of these rows.
+sealed class CountTable {
+    public const int Limit=31;
+    readonly string[] keys;
+    readonly int[] totals,parts;
+    readonly VisitWeek week;
+    public readonly string Key,Whole,Part;
+    public int Count {get{return keys.Length;}}
+    public string Name(int i){return keys[i];}
+    public int Total(int i){return totals[i];}
+    public int PartOf(int i){return parts[i];}
+    public CountTable(VisitWeek visits){
+        week=visits;
+        Key="Day";Whole="Visits";Part="School visits";
+        var rows=Enumerable.Range(0,VisitWeek.Days);
+        keys=rows.Select(VisitWeek.Day).ToArray();
+        totals=rows.Select(visits.Total).ToArray();parts=rows.Select(visits.School).ToArray();
+    }
+    static readonly StringComparer Match=StringComparer.OrdinalIgnoreCase;
+    static string Label(string value){
+        string s=value.Trim();
+        if(s.Length==0 || s.Length>48 || "=+-@".Contains(s[0]) ||
+           s.Any(c=>Char.IsControl(c) || Char.IsSurrogate(c) || Char.GetUnicodeCategory(c)==UnicodeCategory.Format ||
+                    c=='\u2028' || c=='\u2029' || !System.Xml.XmlConvert.IsXmlChar(c)))
+            throw new FormatException("Use short, plain text headings and row labels.");
+        return s;
+    }
+    public CountTable(string text){
+        const string shape="Use three columns with headings and 2 to 31 rows. Put labels first, totals second and the included counts last.";
+        if(text.Length>12000)throw new FormatException(shape);
+        string[] lines=text.Replace("\r\n","\n").TrimEnd('\n').Split('\n');
+        if(lines.Length<3 || lines.Length>Limit+1)throw new FormatException(shape);
+        var header=lines[0].Split('\t').Select(Label).ToArray();
+        if(header.Length!=3 || header.Distinct(Match).Count()!=3)throw new FormatException(shape);
+        Key=header[0];Whole=header[1];Part=header[2];
+        keys=new string[lines.Length-1];parts=new int[Count];totals=new int[Count];
+        for(int i=0;i<Count;i++){
+            var cells=lines[i+1].Split('\t');
+            if(cells.Length!=3)throw new FormatException(shape);
+            keys[i]=Label(cells[0]);
+            if(!Int32.TryParse(cells[1],NumberStyles.None,CultureInfo.InvariantCulture,out totals[i]) ||
+               !Int32.TryParse(cells[2],NumberStyles.None,CultureInfo.InvariantCulture,out parts[i]) ||
+               parts[i]>totals[i])throw new FormatException("Check row "+(i+2)+". Use whole counts with the included count at most the total.");
+        }
+        if(keys.Distinct(Match).Count()!=Count)throw new FormatException("Give each row a unique label. Include dates for repeated days.");
+    }
+    public string Summary(int i){
+        return week!=null?week.Summary(i):String.Format("{0} · {1} {2:N0} · {3} {4:N0}",Name(i),Whole,Total(i),Part,PartOf(i));
+    }
+    public int Scenario(int i,int percent){
+        if(percent<0 || percent>100)throw new ArgumentOutOfRangeException();
+        return Total(i)-PartOf(i)+(int)((PartOf(i)*(long)percent+50)/100);
+    }
+    public string Caption(int i){
+        if(week!=null)return week.Caption(i);
+        if(i==0)return Summary(i);
+        return String.Format("{0} to {1}. {2} went from {3:N0} to {4:N0} ({5:+#,0;-#,0;0}). {6} went from {7:N0} to {8:N0} ({9:+#,0;-#,0;0}).",
+            Name(i-1),Name(i),Whole,Total(i-1),Total(i),Total(i)-Total(i-1),Part,PartOf(i-1),PartOf(i),PartOf(i)-PartOf(i-1));
+    }
+    public bool SameAs(CountTable other){
+        return other!=null && Key==other.Key && Whole==other.Whole && Part==other.Part &&
+            keys.SequenceEqual(other.keys) && totals.SequenceEqual(other.totals) && parts.SequenceEqual(other.parts);
+    }
+    public int Peak(){
+        int max=totals.Max();
+        return totals.Count(n=>n==max)==1?Array.IndexOf(totals,max):-1;
+    }
+    public const string Pick="Choose a row on the chart or name it in your question.";
+    public string Resolve(string words,int current,out int target,out int percent,out ChartCommand.Intent intent){
+        target=current;percent=0;
+        string q=words.Trim().TrimEnd('?','.', '!');
+        intent=ChartCommand.Parse(q);
+        if(intent==ChartCommand.Intent.Remove && Match.Equals(q,"remove school visits") && !Match.Equals(Part,"school visits"))intent=ChartCommand.Intent.Unknown;
+        if(intent==ChartCommand.Intent.Share)percent=50;
+        if(intent==ChartCommand.Intent.Unknown){
+            var keep=Regex.Match(q,@"\Akeep ([0-9]{1,3})%\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+            if(keep.Success && Int32.Parse(keep.Groups[1].Value,CultureInfo.InvariantCulture)<=100){
+                percent=Int32.Parse(keep.Groups[1].Value,CultureInfo.InvariantCulture);
+                intent=ChartCommand.Intent.Share;
+            }else if(Match.Equals(q,"remove "+Part) || Match.Equals(q,"remove the included count"))
+                intent=ChartCommand.Intent.Remove;
+            else{
+                for(int i=0;i<Count;i++){
+                    string key=Name(i);
+                    if(Match.Equals(q,"explain "+key) || Match.Equals(q,"why did "+key+" jump")){
+                        intent=ChartCommand.Intent.Explain;target=i;break;
+                    }
+                    if(Match.Equals(q,"what if "+key+" had no "+Part) ||
+                       Match.Equals(q,"what would "+key+" look like without "+Part) ||
+                       Match.Equals(q,"remove "+Part+" from "+key)){
+                        intent=ChartCommand.Intent.Remove;target=i;break;
+                    }
+                }
+            }
+        }
+        if(intent==ChartCommand.Intent.Unknown)return "Use the exact row and column names in this table.";
+        if(intent==ChartCommand.Intent.Discard)return null;
+        if(target<0 || target>=Count)return Pick;
+        return intent!=ChartCommand.Intent.Explain && PartOf(target)==0?"This row already has none of that group.":null;
+    }
+}

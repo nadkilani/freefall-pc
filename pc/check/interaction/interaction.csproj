@@ -13,5 +13,6 @@
     <Compile Include="../../features/workspace/BudgetPlan.cs" />
     <Compile Include="../../features/workspace/BudgetSelection.cs" />
     <Compile Include="../../features/workspace/VisitWeek.cs" />
+    <Compile Include="../../features/workspace/CountTable.cs" />
   </ItemGroup>
 </Project>

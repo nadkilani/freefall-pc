@@ -10,7 +10,7 @@ using Microsoft.Win32;
 
 sealed partial class VisitPreview {
     readonly TextBlock speechStatus=Ui.Note("");
-    readonly TextBox phrase=Ui.TextField("Chart request",120);
+    readonly TextBox phrase=Ui.TextField("Chart request",180);
     readonly Button microphone=Ui.Secondary("Speak once","Listen for one local chart request",null);
     readonly StackPanel requests=new StackPanel();
     readonly DispatcherTimer timeout=new DispatcherTimer{Interval=TimeSpan.FromSeconds(8)};
@@ -25,7 +25,7 @@ sealed partial class VisitPreview {
         }
         line.Children.Add(phrase);
         requests.Children.Add(Ui.Field("Type or speak one request",line));
-        requests.Children.Add(Ui.Note("Try “keep half”, “remove school visits”, “keep them and explain” or “discard preview”. Speech uses Windows English recognition on this PC for up to 8 seconds."));
+        requests.Children.Add(Ui.Note(week==null?"Try “keep half”, “keep 25%”, “explain "+data.Name(0)+"” or “discard preview”. Speech uses Windows English recognition for up to 8 seconds.":"Try “keep half”, “remove school visits”, “keep them and explain” or “discard preview”. Speech uses Windows English recognition on this PC for up to 8 seconds."));
         requests.Children.Add(speechStatus);
         Children.Insert(Children.IndexOf(control),requests);
         phrase.KeyDown+=(s,e)=>{
@@ -36,7 +36,10 @@ sealed partial class VisitPreview {
             Listen(page);
         };
         timeout.Tick+=delegate{EndListening();};
-        phrase.TextChanged+=delegate{EndListening();};
+        phrase.TextChanged+=delegate{
+            EndListening();
+            accept.IsEnabled=String.IsNullOrWhiteSpace(phrase.Text);
+        };
         day.DropDownOpened+=delegate{EndListening();};
         share.ValueChanged+=delegate{EndListening();};
         page.Deactivated+=delegate{EndListening();};
@@ -46,16 +49,19 @@ sealed partial class VisitPreview {
         };
     }
 
-    void Interpret(string text,bool typed=true){
+    public void Interpret(string text,bool typed=true){
         EndListening();
         if(stage==Stage.Added)return;
-        var intent=ChartCommand.Parse(text);
+        int target,percent;
+        ChartCommand.Intent intent;
+        string issue=data.Resolve(text,Selected,out target,out percent,out intent);
+        if(issue!=null){speechStatus.Text=issue;phrase.Focus();return;}
+        if(target!=Selected)day.SelectedIndex=target;
         switch(intent){
             case ChartCommand.Intent.Remove:
-            case ChartCommand.Intent.Half:
-                if(week.School(Selected)==0){speechStatus.Text="This day has no school visits.";return;}
+            case ChartCommand.Intent.Share:
                 Change(Stage.Compare);
-                if(intent==ChartCommand.Intent.Half)share.Value=50;
+                share.Value=percent;
                 break;
             case ChartCommand.Intent.Explain:
                 Change(Stage.Draft);
@@ -67,7 +73,7 @@ sealed partial class VisitPreview {
                 speechStatus.Text="Choose a phrase from the examples.";
                 return;
         }
-        if(typed)phrase.Clear();
+        phrase.Clear();
         speechStatus.Text="";
     }
     void Listen(Window page){
@@ -116,7 +122,7 @@ sealed partial class VisitPreview {
         SystemEvents.SessionSwitch-=StopSpeechOnSwitch;
         try{old.RecognizeAsyncCancel();}catch(InvalidOperationException){}
         finally{old.Dispose();}
-        accept.IsEnabled=true;Ui.Role(accept,Ui.RolePrimary);
+        accept.IsEnabled=String.IsNullOrWhiteSpace(phrase.Text);Ui.Role(accept,Ui.RolePrimary);
         Ui.Role(microphone,Ui.RoleSecondary);microphone.Content="Speak once";
         AutomationProperties.SetName(microphone,"Listen for one local chart request");
         speechStatus.Text="Microphone off.";

@@ -498,3 +498,20 @@ difference. Esc, **Hide now**, losing focus, locking the PC or changing the
 display clears the figures. A cleared window cannot restart. If using a call,
 share only that window and stop sharing before closing it. Jump Master does
 not start a call, share a screen or detect who is watching.
+
+### Ask about selected work
+
+In Workspace, select complete tab-separated rows or leave the draft unselected
+to use the whole note. Choose **Ask selection**. The question determines which
+controls appear. **Cut travel by 10%** opens the budget comparison. For counts,
+paste [this example](../research/interaction/question.tsv) including its headings.
+Try **What if Saturday had no school visits?** The ring identifies the source.
+Try **keep half** or **keep 25%**, then **Wait, keep the numbers. Just explain
+the spike.** The slider disappears. The proposed caption uses the original
+values and compares the previous row. Cancel the proposal with Esc.
+
+You can use your own headings. Select 2 to 31 uniquely labelled rows under
+three distinct headings. The second column is the total and the third counts
+a subset of it. Use whole numbers. Try **what if west had no returns?** for
+a table of region, orders and returns. Click another point or use the row
+list to redirect the question. When peaks tie, choose one explicitly.
