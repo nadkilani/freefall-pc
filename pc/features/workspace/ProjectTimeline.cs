@@ -54,6 +54,7 @@ partial class Desktop {
     }
     sealed partial class Workspace {
         sealed partial class ProjectDesk {
+            string keepPassages;
             void Timeline(){
                 if(work!=null)return;
                 var words=query.Text.Trim();
@@ -70,14 +71,17 @@ partial class Desktop {
                         pane.Children.Add(new ScrollViewer{Content=cards,VerticalScrollBarVisibility=ScrollBarVisibility.Auto});
                         foreach(var entry in hits){
                             var item=new StackPanel{Margin=Theme.Below};
-                            item.Children.Add(Ui.FactLine(Path.GetFileNameWithoutExtension(entry.Path)));
+                            item.Children.Add(Ui.FactLine(VersionLabel(entry.Path)));
                             item.Children.Add(Ui.Note(entry.Root+"\n"+entry.Details));
                             if(entry.Available)item.Children.Add(Ui.Secondary("Use this version","Select saved project",delegate{
                                 page.Close();
                                 int index=Array.IndexOf(paths,entry.Path);
                                 if(index<0)return;
-                                if(versions.SelectedIndex!=index)versions.SelectedIndex=index;
-                                else Report(entry.Details,entry.Root);
+                                if(versions.SelectedIndex!=index){
+                                    keepPassages=entry.Details;
+                                    versions.SelectedIndex=index;
+                                }else if(current!=null)Report(entry.Details,entry.Root);
+                                else Load();
                             }));
                             cards.Children.Add(item);
                         }

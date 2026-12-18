@@ -34,16 +34,39 @@ sealed class Agenda {
     public static IEnumerable<Agenda> Ordered(IEnumerable<Notebook.Note> notes){
         return notes.SelectMany(From).OrderBy(x=>x.Suggested).ThenBy(x=>x.Due).ThenByDescending(x=>x.Priority);
     }
+    // The editor can normalize LF to CRLF. Match by ordinal only while all lines agree.
+    public Agenda Locate(string body){
+        var copy=new Notebook.Note{Body=body};
+        if(Note.Body.Replace("\r\n","\n")==body.Replace("\r\n","\n")){
+            int line=Note.Body.Take(Index).Count(c=>c=='\n');
+            int at=0;
+            while(line-- > 0)at=body.IndexOf('\n',at)+1;
+            return From(copy).FirstOrDefault(x=>x.Index==at && x.Text==Text);
+        }
+        return null;
+    }
+    public string Caption(){
+        var label=Suggested?Text.Trim():TaskLine.Match(Text).Groups[2].Value.Trim();
+        if(!Suggested && Due!=DateTime.MaxValue){
+            var shorter=Date.Replace(label,"",1).Trim();
+            if(shorter!="")return shorter;
+        }
+        return label;
+    }
     public string When(DateTime day){
-        return Suggested?"Possible follow-up":Due==DateTime.MaxValue?"No date":Due<day?"Overdue":Due==day?"Today":Due.ToString("d");
+        return Suggested?"Possible follow-up":Due==DateTime.MaxValue?"No date":Due<day?"Overdue since "+Due.ToString("d"):Due==day?"Today":Due.ToString("d");
     }
 }
 partial class Desktop {
     Task Check_Agenda(){
         var note=new Notebook.Note{Body="I will call\r\n- [ ] Review due 2027-05-01\n[x] sent\n[ ] ship due 2027-04-30"};
         var list=Agenda.Ordered(new[]{note}).ToArray();
-        if(list.Length!=3 || list[0].When(new DateTime(2027,5,1))!="Overdue" || !list[2].Suggested ||
+        if(list.Length!=3 || !list[0].When(new DateTime(2027,5,1)).StartsWith("Overdue") || !list[2].Suggested ||
             !note.Body.Substring(list[1].Index).StartsWith("- [ ] Review"))throw new Exception("Agenda order");
+        var repeated=new Notebook.Note{Body="[ ] call\n[ ] call"};
+        var task=Agenda.From(repeated).Last();
+        if(task.Locate("[ ] call\r\n[ ] call").Index!=10 || task.Locate("[ ] call")!=null ||
+            list[0].Locate("Different project\n[ ] ship due 2027-04-30")!=null || task.Caption()!="call")throw new Exception("Repeated tasks");
         return Task.FromResult(0);
     }
     sealed partial class Workspace {
@@ -52,45 +75,72 @@ partial class Desktop {
             int due=book.Find("").SelectMany(Agenda.From).Count(a=>!a.Suggested && a.Due<=DateTime.Today);
             daily.Content=due==0?"Today":"Today   ·   "+due+" due";
         }
+        static void ResultRow(StackPanel list,string label,string body,params Button[] buttons){
+            var row=new DockPanel();
+            var actions=new WrapPanel{VerticalAlignment=VerticalAlignment.Center};
+            DockPanel.SetDock(actions,Dock.Right);row.Children.Add(actions);
+            foreach(var b in buttons){b.Margin=Theme.Before;actions.Children.Add(b);}
+            var detail=new StackPanel{Margin=Theme.After};
+            detail.Children.Add(Ui.FactLine(label));
+            var text=Ui.Text(body,Theme.BodyStrong,Token.Ink);
+            text.TextWrapping=TextWrapping.Wrap;text.Margin=Theme.NoteGap;
+            detail.Children.Add(text);row.Children.Add(detail);
+            var rule=new Border{Child=row,Padding=Theme.SurfacePad,BorderThickness=Theme.Rule};
+            Ui.Paint(rule,Border.BorderBrushProperty,Token.Line);list.Children.Add(rule);
+        }
+        void VisitTask(Window page,Agenda item,bool finish){
+            page.Close();OpenNote(item.Note);
+            if(active==null || active.Id!=item.Note.Id || Dirty())return;
+            var target=active.Number==item.Note.Number?item.Locate(editor.Text):null;
+            if(target==null){Tell("The task changed. Check the current note.");return;}
+            editor.Focus();
+            if(finish && !target.Suggested){
+                editor.Select(target.Index+target.Text.IndexOf("[ ]",StringComparison.Ordinal)+1,1);
+                editor.SelectedText="x";
+                Tell("Marked done in your draft. Save the note to keep it or press Ctrl + Z to undo.");
+            }
+            editor.Select(target.Index,target.Text.Length);
+            editor.ScrollToLine(editor.GetLineIndexFromCharacterIndex(target.Index));
+        }
         void Daily(){
             var day=DateTime.Today;
             var page=Sheet("Today");
             var pane=new DockPanel{Margin=Theme.WindowPad};page.Content=pane;
             DockTop(pane,Ui.Text(day.ToString("D"),Theme.SayLarge,Token.Ink));
-            DockTop(pane,Ui.Note("Saved notes only. Mark a line [ ] and add due "+day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture)+" to track it. Change [ ] to [x] to finish. Suggestions need your review."));
-            var filter=Ui.TextField("Filter commitments",160);
+            var filter=Ui.TextField("Find a project or task",160);
             DockTop(pane,Ui.Field("Find a project or task",filter));
-            var suggestions=Ui.Toggle("Include possible follow-ups");DockTop(pane,suggestions);
-            var list=new StackPanel();pane.Children.Add(ScrollArea(list));
+            var options=new WrapPanel();DockTop(pane,options);
+            var due=Ui.Toggle("Due or overdue");due.Margin=Theme.After;options.Children.Add(due);
+            var suggestions=Ui.Toggle("Include possible follow-ups");options.Children.Add(suggestions);
+            var summary=Ui.FactLine("");DockTop(pane,summary);
+            var list=new StackPanel();var scroll=ScrollArea(list);pane.Children.Add(scroll);
             var entries=Agenda.Ordered(book.Find("")).ToArray();
-            Action render=delegate{
+            int limit=30;
+            Action render=null;
+            render=delegate{
                 list.Children.Clear();
+                var term=filter.Text.Trim();
                 var picks=entries.Where(a=>(!a.Suggested || suggestions.IsChecked==true) &&
-                    (a.Note.Title+" "+a.Text).IndexOf(filter.Text.Trim(),StringComparison.OrdinalIgnoreCase)>=0).Take(101).ToArray();
-                foreach(var item in picks.Take(100)){
-                    var row=new DockPanel{Margin=Theme.Below};
-                    var open=Ui.Secondary("Open note","Open task in "+item.Note.Title,delegate{
-                        page.Close();OpenNote(item.Note);
-                        if(active!=null && active.Id==item.Note.Id && !Dirty()){
-                            var matches=Agenda.From(new Notebook.Note{Body=editor.Text}).Where(x=>x.Text==item.Text).ToArray();
-                            bool unique=Agenda.From(item.Note).Count(x=>x.Text==item.Text)==1;
-                            var target=editor.Text==item.Note.Body?matches.FirstOrDefault(x=>x.Index==item.Index):
-                                unique && matches.Length==1?matches[0]:null;
-                            if(target==null){Tell("The task changed. Check the current note.");return;}
-                            editor.Focus();editor.Select(target.Index,target.Text.Length);
-                            editor.ScrollToLine(editor.GetLineIndexFromCharacterIndex(target.Index));
-                        }
-                    });
-                    DockPanel.SetDock(open,Dock.Right);row.Children.Add(open);
-                    var detail=new StackPanel{Margin=Theme.After};
-                    detail.Children.Add(Ui.FactLine(item.When(day)+"   /   "+item.Note.Title));
-                    detail.Children.Add(Ui.Text(item.Text,Theme.Body,Token.Ink));row.Children.Add(detail);list.Children.Add(row);
+                    (due.IsChecked!=true || a.Due<=day) &&
+                    (a.Note.Title+" "+a.Text).IndexOf(term,StringComparison.OrdinalIgnoreCase)>=0).ToArray();
+                int late=picks.Count(a=>!a.Suggested && a.Due<day),today=picks.Count(a=>!a.Suggested && a.Due==day);
+                summary.Text=Ui.Facts(late+" overdue",today+" due today",picks.Length+" total");
+                foreach(var item in picks.Take(limit)){
+                    var open=Ui.Secondary("Open","Open "+item.Note.Title,()=>VisitTask(page,item,false));
+                    var done=Ui.Plain("Mark done","Mark done in a draft of "+item.Note.Title,()=>VisitTask(page,item,true));
+                    ResultRow(list,Ui.Facts(item.When(day),item.Note.Title),item.Caption(),item.Suggested?new[]{open}:new[]{done,open});
                 }
-                if(picks.Length==0)list.Children.Add(Ui.Note("No matching tasks in saved notes."));
-                if(picks.Length>100)list.Children.Add(Ui.Note("Showing the first 100. Narrow the search for more."));
+                if(picks.Length>limit)list.Children.Add(Ui.Secondary("Show more","Show more tasks",delegate{limit+=30;render();}));
+                if(picks.Length==0){
+                    list.Children.Add(Ui.Text(term!=""?"No matches. Try a shorter search.":due.IsChecked==true?
+                        "Nothing due today or overdue.":"No open tasks in saved notes.",Theme.Say,Token.Ink));
+                    list.Children.Add(Ui.Note("To add a task, save a note with a line like this."));
+                    list.Children.Add(Ui.Text("[ ] Review the plan due "+day.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),Theme.BodyStrong,Token.Ink));
+                }
             };
-            filter.TextChanged+=delegate{render();};suggestions.Click+=delegate{render();};
-            render();page.ShowDialog();
+            Action reset=delegate{limit=30;scroll.ScrollToTop();render();};
+            filter.TextChanged+=delegate{reset();};suggestions.Click+=delegate{reset();};due.Click+=delegate{reset();};
+            page.Loaded+=delegate{filter.Focus();};render();page.ShowDialog();
         }
     }
 }
