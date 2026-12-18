@@ -477,13 +477,16 @@ if os.environ.get("FREEFALL_LIST_ADDRESS_VALUE", "").strip() == "1":
 # Tell the Live model it can wait in an act for something to appear: `wait
 # @"OK" 30`, then `click @"OK"`. Asked to "click OK when the dialog shows up",
 # gemini-live-1 answered that it would keep an eye out and never acted in 10
-# of 10 tries, because it only gets a turn when the user speaks. The line works
-# whatever this says (a model that writes it gets the wait); this only puts
-# it in the prompt. Off until it is measured. FREEFALL_LIVE_WAIT_FOR=1 turns
-# it on (read once, here).
-LIVE_WAIT_FOR = False
-if os.environ.get("FREEFALL_LIVE_WAIT_FOR", "").strip() == "1":
-    LIVE_WAIT_FOR = True
+# of 10 tries, because it only gets a turn when the user speaks. On: with the
+# line in the prompt it was right in 8 of 10 with the dialog 3 s later and 5
+# of 5 at 10 s and at 25 s, the click landing 0.03 s after the dialog was
+# listed; the service kept a tool call open for 24 s without complaint; and
+# across the scorecard (148 of 150) the model waited in that task only. The
+# line works whatever this says; this only puts it in the prompt.
+# FREEFALL_LIVE_WAIT_FOR=0 leaves it out (read once, here).
+LIVE_WAIT_FOR = True
+if os.environ.get("FREEFALL_LIVE_WAIT_FOR", "").strip() == "0":
+    LIVE_WAIT_FOR = False
 # When the Live model answers a request with words of agreement and sends no
 # tool call ("Sure, on it..." and nothing happens), tell it once so it acts.
 # In 410 saved runs that was 13 of 44 misses; a rule of "no tool call, the

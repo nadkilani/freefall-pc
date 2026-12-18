@@ -130,7 +130,7 @@ def test_the_target_appears_after_some_polls_and_the_click_runs_at_its_centre():
     assert out["ok"] is True, out
     assert len(calls) >= 4
     assert sent(act) == ["click 640 412"]  # the wait line never goes to the client
-    assert out["done"][0] == 'wait @"OK" 5 (ok)'
+    assert out["done"][0].startswith('wait @"OK" 5 (ok: on screen after ')
     assert any("waited_for" in t for t in a.trace)
 
 
@@ -313,8 +313,9 @@ def test_the_request_is_named_by_what_it_does_after_the_wait():
 # --------------------------------------------------------------- the prompt
 
 
-def test_off_the_prompt_is_as_before():
-    assert resolve.LIVE_WAIT_FOR is False
+def test_off_the_prompt_is_as_before(monkeypatch):
+    assert resolve.LIVE_WAIT_FOR is True  # on by default since it was measured
+    monkeypatch.setattr(resolve, "LIVE_WAIT_FOR", False)
     for platform in ("windows", "macos"):
         for checks in (True, False):
             p = live_prompt(platform, checks)
@@ -347,7 +348,7 @@ def test_the_switch_is_read_from_the_environment_once():
         code = "from freefall.live import resolve; print(resolve.LIVE_WAIT_FOR)"
         return subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout.strip()
 
-    assert started(None) == "False"
+    assert started(None) == "True"
     assert started("0") == "False"
     assert started("1") == "True"
 
@@ -394,3 +395,32 @@ def test_a_scroll_at_something_on_screen_still_scrolls_there():
     a, _, act = agent([NAME])
     out = asyncio.run(a.tool_act(['scroll @"Name" 0 600']))
     assert out["ok"] is True and sent(act) == ["scroll 80 72 0 600"]
+
+
+def test_a_wait_with_no_line_after_it_says_nothing_was_clicked():
+    a, _, act = agent([NAME, OK])
+    out = asyncio.run(a.tool_act(['wait @"OK" 30']))
+    assert out["ok"] is True and act.await_count == 0
+    assert "OK is on screen now" in out["note"] and "nothing was clicked" in out["note"]
+
+
+def test_a_click_sent_again_after_a_wait_and_click_is_not_run_twice():
+    a, _, act = agent([NAME, OK])
+
+    async def run():
+        return await a.tool_act(['wait @"OK" 30', 'click @"OK"']), await a.tool_act(['click @"OK"'])
+
+    first, again = asyncio.run(run())
+    assert first["ok"] and again.get("repeated") is True and act.await_count == 1
+
+
+def test_a_tool_named_with_a_prefix_is_that_tool():
+    a, _, act = agent([NAME, OK])
+    a.backend.send_tool_result = AsyncMock()
+
+    async def run():
+        await a._on_event(LiveEvent("tool_call", call_id="c9", name="ambiguous_agent_api:act", args={"lines": ['click @"OK"']}))
+        await asyncio.gather(*a._tool_tasks.values())
+
+    asyncio.run(run())
+    assert sent(act) == ["click 640 412"]

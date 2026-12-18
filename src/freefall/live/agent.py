@@ -20,7 +20,7 @@ import re
 import statistics
 import time
 from contextvars import ContextVar
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from io import BytesIO
 from typing import Any
 
@@ -114,6 +114,11 @@ CHECK_LINE = (
     "Use it to confirm an outcome instead of guessing.\n"
 )
 
+TOOL_NAMES = frozenset({"act", "find", "check", "say", "task", "draw"})
+ACT_WAITED = (
+    "{target} is on screen now. The act had no line after the wait, so nothing was clicked: "
+    "if the user asked for a click, send it now."
+)
 # Only with resolve.LIVE_WAIT_FOR on: an act can wait for its target to appear.
 WAIT_FOR_EXAMPLE = '           wait @"target" 30'
 WAIT_FOR_LINE = (
@@ -1171,6 +1176,10 @@ class LiveAgent:
 
     async def _on_event(self, ev: LiveEvent) -> None:
         s = self.s
+        if ev.kind == "tool_call" and ":" in ev.name and ev.name.rsplit(":", 1)[1] in TOOL_NAMES:
+            # gemini-live-1 once named its call `ambiguous_agent_api:act`
+            # (1 of about 40 calls) and got "unknown tool". The tool is `act`.
+            ev = replace(ev, name=ev.name.rsplit(":", 1)[1])
         if ev.kind == "tool_call":
             self._turn_calls = getattr(self, "_turn_calls", 0) + 1
             if ev.call_id and (ev.call_id in self._tool_tasks or ev.call_id in self._answered):
@@ -1901,10 +1910,12 @@ class LiveAgent:
                     if waits[i] is not None:
                         # Never sent to the client: the act waits here until
                         # the target is on screen, then goes on.
+                        waited = time.perf_counter()
                         err = await self._wait_for(waits[i], batch[i + 1 :])
                         if err:
                             return {"ok": False, "done": done, "error": err}
-                        done.append(f"{line.strip()} (ok)")
+                        waited = time.perf_counter() - waited
+                        done.append(f"{line.strip()} (ok: on screen after {waited:.1f} s)")
                         continue
                     for attempt in range(STALE_RETRIES + 1):
                         before = self.s.ring.newest()
@@ -1967,6 +1978,10 @@ class LiveAgent:
             # The list itself, in the result: the model reads a tool result
             # within the turn, but not a list sent as context beside it.
             return {"ok": True, "done": done, "screen_list": self.resolver.screen.last_text, "note": ACT_SCROLLED}
+        if waits and waits[-1] is not None:
+            # A wait with nothing after it (1 of 20 tries): the model then
+            # told the user the dialog never appeared. Say what happened.
+            return {"ok": True, "done": done, "note": ACT_WAITED.format(target=waits[-1].label)}
         return {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
 
     async def _repeated(self, batch) -> dict:
