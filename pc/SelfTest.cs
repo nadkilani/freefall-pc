@@ -60,7 +60,7 @@ partial class Desktop {
         await Settle();
         Look("companion",bubble,CompanionWords,true);
         if(full){
-            if(!SendKey(Key.Enter,ModifierKeys.None) || SendKey(Key.Enter,ModifierKeys.Shift))
+            if(!SendKey(Key.Enter,ModifierKeys.None) || !SendKey(Key.Enter,ModifierKeys.Control) || SendKey(Key.Enter,ModifierKeys.Shift))
                 throw new Exception("Shift + Enter must edit the companion draft");
             draft.Text="  ";
             await SubmitBar();
