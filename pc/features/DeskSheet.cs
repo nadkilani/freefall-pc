@@ -78,7 +78,8 @@ static class DeskSheet {
             "\nWrite \"not found\" for anything the pages did not say. Do not guess.";
     }
     // Where a name starts in an answer, as "Name:" at the start of a word. -1 when it is not there.
-    static int Find(string text,string name,List<int[]> taken,out int after){
+    // asked: only where the form that was asked for puts a name, at the start or after a separator.
+    static int Find(string text,string name,List<int[]> taken,bool asked,out int after){
         after=0;
         for(int from=0;from<text.Length;){
             int at=text.IndexOf(name,from,StringComparison.OrdinalIgnoreCase);
@@ -86,6 +87,11 @@ static class DeskSheet {
             int end=at+name.Length;
             while(end<text.Length && text[end]==' ')end++;
             bool starts=at==0 || !Char.IsLetterOrDigit(text[at-1]);
+            if(starts && asked){
+                int before=at-1;
+                while(before>=0 && (text[before]==' ' || text[before]=='\t'))before--;
+                starts=before<0 || text[before]==';' || text[before]=='\n' || text[before]=='\r' || text[before]=='|';
+            }
             if(starts && end<text.Length && text[end]==':' && !taken.Any(t=>at>=t[0] && at<t[1])){after=end+1;return at;}
             from=at+1;
         }
@@ -101,11 +107,17 @@ static class DeskSheet {
         answer=answer??"";
         var cells=names.Select(n=>"").ToArray();
         var marks=new List<int[]>();   // start, end of the name and its colon, which name
-        // Longer names first, so "Plan" is never found inside "Free plan:".
-        foreach(int i in Enumerable.Range(0,names.Length).OrderByDescending(n=>names[n].Length)){
-            int after, at=Find(answer,names[i],marks,out after);
-            if(at>=0)marks.Add(new[]{at,after,i});
-        }
+        // Longer names first, so "Plan" is never found inside "Free plan:". A name is taken where the
+        // form that was asked for puts it, at the start or after a separator. Only a name the answer
+        // has nowhere like that is looked for anywhere else, so the words "free plan:" inside one
+        // value never stand for the Free plan that follows it.
+        var order=Enumerable.Range(0,names.Length).OrderByDescending(n=>names[n].Length).ToArray();
+        foreach(bool asked in new[]{true,false})
+            foreach(int i in order){
+                if(marks.Any(m=>m[2]==i))continue;
+                int after, at=Find(answer,names[i],marks,asked,out after);
+                if(at>=0)marks.Add(new[]{at,after,i});
+            }
         marks.Sort((a,b)=>a[0].CompareTo(b[0]));
         rest=Tidy(marks.Count==0?answer:answer.Substring(0,marks[0][0]));
         for(int k=0;k<marks.Count;k++){
@@ -381,9 +393,19 @@ static class DeskFiles {
             if(body.Length==0)body.Append(Para("Nothing was reported.",16,false,Soft));
             slides.Add(Slide(Box(2,"Title",Edge,480000,wide,640000,Para(Short(r.Item==""?"Result":r.Item,90),28,true,Ink))+
                 Box(3,"Facts",Edge,1300000,wide,4500000,body.ToString())+
-                Box(4,"Source",Edge,6000000,wide,500000,Para(Short((r.Source!=""?DeskSheet.SourceName+": "+r.Source+". ":"")+r.Outcome,230),11,false,Soft))));
+                Box(4,"Source",Edge,SourceTop(r.Source),wide,SlideHigh-SourceTop(r.Source)-Edge/4,SourceParas(r))));
         }
         return slides;
+    }
+    // Where an answer came from, whole: an address cut short opens another page, or none.
+    // A long one is set smaller on lines of its own, and its box starts higher to hold them.
+    const int SourceLine=150;   // characters of an address on one line of the box, at the small size
+    static int SourceLines(string source){return source.Length<=SourceLine?1:(source.Length+SourceLine-1)/SourceLine;}
+    static long SourceTop(string source){return 6000000-Math.Min(8,SourceLines(source??"")-1)*140000L;}
+    static string SourceParas(DeskSheet.Row r){
+        if(r.Source=="")return Para(Short(r.Outcome,230),11,false,Soft);
+        if(SourceLines(r.Source)==1 && r.Source.Length+r.Outcome.Length<=200)return Para(DeskSheet.SourceName+": "+r.Source+". "+r.Outcome,11,false,Soft);
+        return Para(Short(r.Outcome,230),11,false,Soft)+Para(DeskSheet.SourceName+": "+r.Source,8,false,Soft,2);
     }
     public static void SavePresentation(string path,string task,DeskSheet.Table table,DateTime when){
         var slides=Slides(task,table,when);

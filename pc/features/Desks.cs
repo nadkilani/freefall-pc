@@ -74,11 +74,16 @@ partial class Desktop {
     StackPanel deskTry;    // the ready-made examples, while the list is empty
     TextBlock deskFacts, deskEmpty, deskClosing, deskHomeFacts, deskDoing;
     StackPanel deskForm;
+    ScrollViewer deskFormScroll; RowDefinition deskFormRow;   // the boxes scroll when the window is short
     Grid deskGrid; string deskGridShape;   // the table the desks fill, as the window shows it
     FrameworkElement deskProblem, deskHome;
     Panel deskRows;   // one tile for each desk, side by side
     StackPanel deskProblemHost;
     string deskFolder, deskExe, deskModel, deskKey;
+    // What the desks send about the model, taken with the key when they are started. A desk that
+    // waits its turn sends these too: an address saved since never meets the key saved before it.
+    Dictionary<string,object> deskModelFields=new Dictionary<string,object>();
+    static readonly string[] DeskModelNames={"base_url","key_for","decider","decider_key","model_speed"};
     int deskNumber, deskLimit=1, deskSeconds=600, deskVendor;
 
     void Init_Desks(){
@@ -133,11 +138,26 @@ partial class Desktop {
         e.Margin=gap;DockPanel.SetDock(e,Dock.Top);pane.Children.Add(e);
     }
     static FrameworkElement DeskGap(FrameworkElement e,Thickness gap){e.Margin=gap;return e;}
+    // The next row of the Desks window, as tall as what it holds unless a share of the room is given.
+    static RowDefinition DeskPlace(Grid pane,FrameworkElement e,Thickness gap){return DeskPlace(pane,e,gap,GridLength.Auto);}
+    static RowDefinition DeskPlace(Grid pane,FrameworkElement e,Thickness gap,GridLength height){
+        var row=new RowDefinition{Height=height};
+        pane.RowDefinitions.Add(row);
+        e.Margin=gap;Grid.SetRow(e,pane.RowDefinitions.Count-1);pane.Children.Add(e);
+        return row;
+    }
+    // The boxes take the room they need and no more. With less than that they scroll, and
+    // the buttons under them stay in view: the room is theirs before it is the boxes'.
+    void DeskFormFit(){
+        if(deskFormRow==null)return;
+        bool shown=deskForm.Visibility==Visibility.Visible;
+        deskFormRow.MaxHeight=!shown?0:deskForm.ActualHeight>0?deskForm.ActualHeight:Double.PositiveInfinity;
+    }
     FrameworkElement DeskView(){
-        var pane=new DockPanel{Margin=Theme.WindowPad};
-        DeskDock(pane,Ui.Text("Desks",Theme.SayLarge,Token.Ink),Theme.NoBorder);
+        var pane=new Grid{Margin=Theme.WindowPad};
+        DeskPlace(pane,Ui.Text("Desks",Theme.SayLarge,Token.Ink),Theme.NoBorder);
         deskFacts=Ui.FactLine("");
-        DeskDock(pane,deskFacts,Theme.NoteGap);
+        DeskPlace(pane,deskFacts,Theme.NoteGap);
 
         // A first task nobody has to write: one press fills the boxes, and Start desks is next.
         // Above the boxes, on one line: on a laptop screen what is under them is out of view.
@@ -151,7 +171,7 @@ partial class Desktop {
             b.Padding=Theme.LinkPad;b.Margin=Theme.After;
             deskTry.Children.Add(b);
         }
-        DeskDock(pane,deskTry,Theme.Above);
+        DeskPlace(pane,deskTry,Theme.Above);
 
         // The boxes, while nothing works. While desks work the window is theirs: one line says the task.
         deskForm=new StackPanel();
@@ -172,9 +192,11 @@ partial class Desktop {
         var second=Ui.Field("Time for each desk",deskMinutes);second.Margin=Theme.Before;
         Grid.SetColumn(second,1);choices.Children.Add(first);choices.Children.Add(second);
         deskForm.Children.Add(DeskGap(choices,Theme.Above));
-        DeskDock(pane,deskForm,Theme.NoBorder);
+        deskFormScroll=new ScrollViewer{Content=deskForm,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Focusable=false};
+        deskFormRow=DeskPlace(pane,deskFormScroll,Theme.NoBorder,new GridLength(100000,GridUnitType.Star));
+        deskForm.SizeChanged+=delegate{DeskFormFit();};
         deskDoing=Ui.Text("",Theme.Body,Token.Ink);deskDoing.TextWrapping=TextWrapping.Wrap;deskDoing.TextTrimming=TextTrimming.None;
-        DeskDock(pane,deskDoing,Theme.Above);
+        DeskPlace(pane,deskDoing,Theme.Above);
 
         deskStart=Ui.Primary("Start desks","Start desks",DesksStart);deskStart.Margin=Theme.After;
         deskStopAll=Ui.Role(Ui.Secondary("Stop all desks","Stop all desks",delegate{DesksStopAll(null);}),Ui.RoleLive);deskStopAll.Margin=Theme.After;
@@ -186,11 +208,11 @@ partial class Desktop {
         deskClear=Ui.Plain("Clear list","Remove the desks that ended",DesksClear);
         var actions=new StackPanel{Orientation=Orientation.Horizontal};
         foreach(var b in new[]{deskStart,deskPlan,deskStopAll,deskSave,deskDeck,deskCopy,deskNew,deskClear})actions.Children.Add(b);
-        DeskDock(pane,actions,Theme.Above);
+        DeskPlace(pane,actions,Theme.Above);
         deskClosing=Ui.Note("Closing this window stops every desk. Minimise it to keep them working.");
-        DeskDock(pane,deskClosing,Theme.NoteGap);
+        DeskPlace(pane,deskClosing,Theme.NoteGap);
         deskProblemHost=new StackPanel();
-        DeskDock(pane,deskProblemHost,Theme.NoteGap);
+        DeskPlace(pane,deskProblemHost,Theme.NoteGap);
 
         deskRows=new WrapPanel{ItemWidth=Theme.DeskTileWidth};
         // The empty list says what desks are for.
@@ -199,7 +221,7 @@ partial class Desktop {
         var list=new StackPanel();
         deskGrid=new Grid{Margin=Theme.Below};deskGridShape=null;
         list.Children.Add(deskEmpty);list.Children.Add(deskGrid);list.Children.Add(deskRows);
-        pane.Children.Add(new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=Theme.Above});
+        DeskPlace(pane,new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto},Theme.Above,new GridLength(1,GridUnitType.Star));
         return pane;
     }
     // A problem with the start, said in words on a ruled row. null clears it.
@@ -247,6 +269,7 @@ partial class Desktop {
         bool results=desks.Any(d=>d.Ended && !d.Plan);
         bool done=!busy && results && !deskEditing;
         deskStart.Visibility=deskPlan.Visibility=deskForm.Visibility=Show(!busy && !done);
+        DeskFormFit();
         deskDoing.Visibility=Show(busy || done);
         deskDoing.Text=done?DeskDoneWords():DeskShort(deskTask.Text,300);
         deskStopAll.Visibility=Show(busy);
@@ -482,6 +505,7 @@ partial class Desktop {
     void DesksReadyToRun(int atOnce,int seconds){
         deskEditing=false;
         deskVendor=cfg.Vendor;deskModel=RunModel(deskVendor);deskKey=RunKey(deskVendor);
+        deskModelFields=DeskFeatureFields(new RunPlan{Task="",Scope="Desk",App="",Identity="",Mode=2,Vendor=deskVendor});
         deskExe=DeskBrowser.Find();deskLimit=Math.Max(1,Math.Min(DeskRules.MostAtOnce,atOnce));deskSeconds=seconds;
     }
     void DesksBegin(string task,string[] lines,string[] columns,int atOnce,int seconds){
@@ -562,12 +586,17 @@ partial class Desktop {
             {"desk",new Dictionary<string,object>{{"endpoint",d.Browser.Endpoint}}}};
         // Of what the features add to a task's request, a desk takes the model's address,
         // the step check and the usage limit. The rest is about an app or the screen.
-        var plan=new RunPlan{Task=d.Task,Scope="Desk "+d.Number,App="",Identity="",Mode=2,Vendor=deskVendor};
+        // The model's fields are the ones taken with the key; only what is left to use is read now.
+        foreach(var name in DeskModelNames)
+            if(deskModelFields.ContainsKey(name))fields[name]=deskModelFields[name];
+        var now=DeskFeatureFields(new RunPlan{Task=d.Task,Scope="Desk "+d.Number,App="",Identity="",Mode=2,Vendor=deskVendor});
+        if(now.ContainsKey("usage_budget"))fields["usage_budget"]=now["usage_budget"];
+        return fields;
+    }
+    Dictionary<string,object> DeskFeatureFields(RunPlan plan){
         var extra=new Dictionary<string,object>();
         foreach(var fill in requestHooks)fill(plan,extra);
-        foreach(var name in new[]{"base_url","key_for","decider","decider_key","model_speed","usage_budget"})
-            if(extra.ContainsKey(name))fields[name]=extra[name];
-        return fields;
+        return extra;
     }
     static bool DeskSend(Desk d,string op,Dictionary<string,object> fields){
         var w=d.Worker;
@@ -678,18 +707,31 @@ partial class Desktop {
         deskWindow.Activated+=seen;
     }
     // A desk's model requests count toward the session's usage and its limit, as every task's do.
+    // The request that uses the last of the allowance was allowed: it goes through, and so does its
+    // answer. No desk that still waits starts after it, and a desk that starts a request past the
+    // limit stops there. (Each worker also refuses, before sending, what its own share does not cover.)
+    const string DeskLimitWords="Stopped at your usage limit. Allow more on the home screen, then run it again.";
     void DeskUsage(Desk d,Dictionary<string,object> data){
         string call=DeskWord(data,"call"), phase=DeskWord(data,"phase");
         if(call==null)return;
         call="desk "+d.Number+"."+d.Run+" "+call;
+        bool past=phase=="start" && usage.RequestLimit>0 && usage.RequestsLeft==0;
         if(phase=="start")usage.Start(call,(int)Math.Min(1000,UsageInt(data,"images")??0));
         else if(phase=="end")usage.End(call,UsageInt(data,"input_tokens"),UsageInt(data,"output_tokens"),UsageMeter.Lite(deskVendor,deskModel));
         if(data.ContainsKey("checks_uncounted"))usage.ChecksUncounted=true;
         UsageMeasure();
-        if(usage.Check()!=null){
-            DesksStopAll("Stopped at your usage limit. Allow more on the home screen, then run it again.");
-            UsagePause(true);
-        }else UsageShow();
+        string reached=usage.Check();
+        if(reached==null){UsageShow();return;}
+        if(reached!="requests")DesksStopAll(DeskLimitWords);
+        else{
+            foreach(var w in desks.Where(x=>x.State==DeskWaiting).ToArray()){w.State=DeskStopped;w.Problem=DeskLimitWords;DeskShow(w);}
+            if(past && d.Active){
+                if(d.Problem=="")d.Problem=DeskLimitWords;
+                DeskStop(d);
+            }
+            DesksShow();
+        }
+        UsagePause(true);
     }
     void DeskDecide(Desk d,bool allow){
         string id=d.ReviewId;
@@ -1203,6 +1245,52 @@ partial class Desktop {
             DeskExpect(!fields.ContainsKey(never),"a desk's request carries "+never);
         deskVendor=savedVendor;
 
+        // A desk that waits its turn sends the key and the address its batch started with,
+        // whatever is saved in Settings meanwhile: a new address never gets the key of the old one.
+        string savedAddress=cfg.Addresses[VendorCustom], savedKey=cfg.Keys[VendorCustom], savedKeyAddress=cfg.KeyAddresses[VendorCustom], savedExe=deskExe;
+        int savedLimit=deskLimit, savedSeconds=deskSeconds;
+        bool savedEditing=deskEditing;
+        cfg.Vendor=VendorCustom;
+        cfg.Addresses[VendorCustom]=cfg.KeyAddresses[VendorCustom]="https://one.example/v1";cfg.Keys[VendorCustom]="key-one";
+        DesksReadyToRun(1,600);
+        cfg.Addresses[VendorCustom]=cfg.KeyAddresses[VendorCustom]="https://two.example/v1";cfg.Keys[VendorCustom]="key-two";
+        var queued=DeskRequest(probe,"");
+        DeskExpect((string)queued["key"]=="key-one" && (string)queued["base_url"]=="https://one.example/v1" && (string)queued["key_for"]=="https://one.example/v1",
+            "a desk that waited sends the old key to a server address saved since: "+queued["key"]+" to "+(queued.ContainsKey("base_url")?queued["base_url"]:"no address"));
+        DesksReadyToRun(1,600);
+        var fresh=DeskRequest(probe,"");
+        DeskExpect((string)fresh["key"]=="key-two" && (string)fresh["base_url"]=="https://two.example/v1","desks started after a change in Settings do not use it");
+        cfg.Vendor=savedVendor;cfg.Addresses[VendorCustom]=savedAddress;cfg.Keys[VendorCustom]=savedKey;cfg.KeyAddresses[VendorCustom]=savedKeyAddress;
+        deskVendor=savedVendor;deskExe=savedExe;deskLimit=savedLimit;deskSeconds=savedSeconds;deskEditing=savedEditing;
+        deskModelFields=new Dictionary<string,object>();
+
+        // The usage limit, shared by the desks: the request that uses the last of it goes through with
+        // its answer, a desk still waiting never starts, and a request past the limit stops its desk.
+        int savedRequests=cfg.UsageRequests, savedMinutes=cfg.UsageMinutes; decimal savedUsd=cfg.UsageUsd;
+        var held=desks.ToArray();
+        string statusWas=Status.Text;
+        try{
+            cfg.UsageRequests=2;cfg.UsageMinutes=0;cfg.UsageUsd=0m;UsageReset();
+            desks.Clear();
+            Desk one=new Desk{Number=1,State=DeskWorking}, two=new Desk{Number=2,State=DeskWorking}, third=new Desk{Number=3};
+            desks.Add(one);desks.Add(two);desks.Add(third);
+            Func<string,string,Dictionary<string,object>> said=(id,phase)=>new Dictionary<string,object>{{"call",id},{"phase",phase}};
+            DeskUsage(one,said("a","start"));
+            DeskExpect(usage.Paused==null && !one.Stopping && third.State==DeskWaiting,"a desk stopped with a request still left");
+            DeskUsage(two,said("b","start"));
+            DeskExpect(!one.Stopping && !two.Stopping,"the last allowed request was cut off as it started");
+            DeskExpect(third.State==DeskStopped && third.Problem==DeskLimitWords,"a desk still waiting would start past the usage limit");
+            DeskUsage(two,said("b","end"));DeskUsage(one,said("a","end"));
+            DeskExpect(!one.Stopping && !two.Stopping,"a desk was stopped before the answer it was allowed could be used");
+            DeskUsage(one,said("c","start"));
+            DeskExpect(one.Stopping && one.Problem==DeskLimitWords && !two.Stopping,"a request past the usage limit did not stop its desk, or stopped another");
+            DeskExpect(usage.Paused=="requests","the session is not paused at its usage limit");
+        }finally{
+            desks.Clear();desks.AddRange(held);
+            cfg.UsageRequests=savedRequests;cfg.UsageMinutes=savedMinutes;cfg.UsageUsd=savedUsd;UsageReset();DesksShow();
+            Status.Text=statusWas;
+        }
+
         // A real browser, when this PC has one. The Windows runner must (FREEFALL_DESK_E2E).
         byte[] picture=null;
         string exe=DeskBrowser.Find();
@@ -1291,6 +1379,20 @@ partial class Desktop {
             double floor=((FrameworkElement)deskWindow.Content).ActualHeight;
             DeskExpect(offered.Concat(new[]{deskStart}).All(b=>b.TransformToAncestor((Visual)deskWindow.Content).Transform(new Point(0,b.ActualHeight)).Y<=floor),
                 "an example or the start button is out of view until the window is scrolled or made taller");
+            // In the shortest window there is, the boxes scroll and the buttons under them are still in view.
+            double tall=deskWindow.Height;
+            deskWindow.Height=deskWindow.MinHeight;
+            deskWindow.UpdateLayout();deskWindow.UpdateLayout();
+            floor=((FrameworkElement)deskWindow.Content).ActualHeight;
+            DeskExpect(offered.Concat(new[]{deskStart,deskPlan}).All(b=>b.TransformToAncestor((Visual)deskWindow.Content).Transform(new Point(0,b.ActualHeight)).Y<=floor),
+                "in a short window the start button is cut off under the boxes");
+            DeskExpect(deskFormScroll.ScrollableHeight>0 && deskFormScroll.ViewportHeight>=Theme.TaskMax,
+                "in a short window the boxes do not scroll, or too little of them shows: "+deskFormScroll.ViewportHeight+" of "+deskFormScroll.ExtentHeight);
+            string shortLog=deskFormScroll.ViewportHeight+" of "+deskFormScroll.ExtentHeight;
+            Look("desks-short",deskWindow,0,true);
+            deskWindow.Height=tall;
+            deskWindow.UpdateLayout();deskWindow.UpdateLayout();
+            CheckLog("desks: in a window "+deskWindow.MinHeight+" high the boxes show "+shortLog+" and scroll; at "+Math.Round(tall)+" high "+(deskFormScroll.ScrollableHeight>0?"they scroll by "+Math.Round(deskFormScroll.ScrollableHeight):"they show whole"));
             offered[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             DeskExpect(deskTask.Text==DeskSheet.Examples[0].Task && DeskRules.Lines(deskLines.Text).SequenceEqual(DeskSheet.Examples[0].Lines) &&
                 DeskSheet.Columns(deskColumns.Text).Length==3 && deskCount.SelectedIndex==2 && DeskRules.Minutes[deskMinutes.SelectedIndex]==DeskSheet.ExampleMinutes &&
