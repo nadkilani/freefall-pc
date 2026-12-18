@@ -639,8 +639,10 @@ partial class Desktop {
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
             if(!String.IsNullOrEmpty(problem)){Add("Issue",problem);return;}
         }
-        if(vendor==7 && !liveRun && !reviewPointer && String.Equals(plan.Task,"preview budget",StringComparison.OrdinalIgnoreCase)){
-            if(mcpTaskId>0 || resume || inSession || routedLocal || Demo){Add("Issue","Start the budget preview directly with Local commands.");return;}
+        if(vendor==7 && !liveRun && !reviewPointer &&
+               (String.Equals(plan.Task,"preview budget",StringComparison.OrdinalIgnoreCase) ||
+                (ExcelTarget(plan.Identity) && (BudgetPlan.Accepts(plan.Task??"") || ChartSource.Question(plan.Task??""))))){
+            if(mcpTaskId>0 || resume || inSession || routedLocal || Demo){Add("Issue","Start the preview directly with Local commands.");return;}
             await ExcelBudget(plan);return;
         }
         if(vendor==7 && !liveRun && !reviewPointer && ExcelChartWords(plan.Task??"")){

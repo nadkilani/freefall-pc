@@ -89,6 +89,8 @@ sealed class CountTable {
                 intent=ChartCommand.Intent.Share;
             }else if(Match.Equals(q,"remove "+Part) || Match.Equals(q,"remove the included count"))
                 intent=ChartCommand.Intent.Remove;
+            else if(Match.Equals(q,"explain this") && !keys.Contains("this",Match))intent=ChartCommand.Intent.Explain;
+            else if(Match.Equals(q,"what if this had no "+Part) && !keys.Contains("this",Match))intent=ChartCommand.Intent.Remove;
             else{
                 for(int i=0;i<Count;i++){
                     string key=Name(i);

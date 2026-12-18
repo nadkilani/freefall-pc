@@ -515,3 +515,19 @@ three distinct headings. The second column is the total and the third counts
 a subset of it. Use whole numbers. Try **what if west had no returns?** for
 a table of region, orders and returns. Click another point or use the row
 list to redirect the question. When peaks tie, choose one explicitly.
+
+**From Excel.** In **Local commands** choose Excel and Guide. Select the three
+columns with headers, or select an embedded Excel line or clustered column
+chart of the same table. Ask **what if Saturday had no school visits?** directly
+in the companion. Check the sheet and source range before approving the read.
+The temporary chart opens on the Excel monitor. For a range with the active
+cell in a data row, **explain this** uses that row. For two columns of costs
+without headers, **cut travel by 10%** opens the budget comparison directly.
+
+Chart support is deliberately narrow. Jump Master inspects the chart's two
+series references to identify the source. Both must use the same label range
+and consecutive columns under their headers in the current worksheet. It
+does not evaluate formulas. Use plain visible cells in an unprotected,
+macro-free workbook without external workbook or OLE links. For unsupported
+charts, select a qualifying table instead. No model receives the question or
+values on this route.

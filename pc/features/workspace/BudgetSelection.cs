@@ -5,22 +5,28 @@ using System.Text;
 
 // Only values and source coordinates cross the Excel thread boundary.
 sealed class BudgetSelection {
-    readonly int window;
+    public readonly int Window;
+    public readonly int ActiveRow;
+    readonly string chart;
+    public CountTable Counts {get;private set;}
     readonly string path,sheet,address;
     readonly int rows;
     public readonly string Description;
     public BudgetPlan Plan;
-    public BudgetSelection(int hwnd,string fullName,string bookName,string tab,string cells,int count){
+    public BudgetSelection(int hwnd,string fullName,string bookName,string tab,string cells,int count,string chartName=null,int activeRow=-1){
         if(hwnd==0 || String.IsNullOrEmpty(fullName) || count<2 || count>BudgetPlan.Limit ||
-           new[]{bookName,tab,cells}.Any(s=>String.IsNullOrWhiteSpace(s) || s.Length>255 ||
+           new[]{bookName,tab,cells,chartName??"range"}.Any(s=>String.IsNullOrWhiteSpace(s) || s.Length>255 ||
                s.Any(c=>Char.IsControl(c) || Char.GetUnicodeCategory(c)==UnicodeCategory.Format ||
                  c=='\u2028' || c=='\u2029')))throw new FormatException();
-        window=hwnd;path=fullName;sheet=tab;address=cells;rows=count;
-        Description=bookName+"\n"+tab+" · "+cells+" · "+count+" rows";
+        Window=hwnd;chart=chartName;ActiveRow=activeRow;path=fullName;sheet=tab;address=cells;rows=count;
+        Description=(chart==null?"":chart+" · ")+bookName+"\n"+tab+" · "+cells+" · "+count+" rows";
     }
     public bool Matches(BudgetSelection other){
-        return other!=null && window==other.window && path==other.path && sheet==other.sheet &&
+        return other!=null && Window==other.Window && chart==other.chart && ActiveRow==other.ActiveRow && path==other.path && sheet==other.sheet &&
             address==other.address && rows==other.rows && Description==other.Description;
+    }
+    public void ReadCounts(object[,] values,object[,] typed){
+        Counts=ChartSource.Counts(values,typed,rows);
     }
     public void Read(object[,] values,object[,] formatted){
         if(!Shape(values) || !Shape(formatted))throw new FormatException();
