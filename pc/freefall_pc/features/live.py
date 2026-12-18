@@ -530,6 +530,13 @@ def activity(ctx, event):
     return None
 
 
+@hooks.on_brain_message("live.undo")
+def undo_count(ctx, event):
+    data = event.get("data") or {}
+    ctx.emit("live_undo", "", remaining=max(0, int(data.get("remaining") or 0)))
+    return None
+
+
 def _agent(ctx):
     for session in (ctx.hub.sessions if ctx.hub is not None else ()):
         agent = getattr(session, "live", None)

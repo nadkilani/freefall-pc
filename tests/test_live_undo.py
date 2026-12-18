@@ -185,3 +185,23 @@ def test_worker_op_reports_what_happened():
     assert refused == ("live_undo", "press ctrl+z (denied: risk)", {"ok": False, "remaining": 1})
     failed = asyncio.run(go(None, raises=True))
     assert failed == ("live_undo", "Undo did not run.", {"ok": False, "remaining": 0})
+
+
+def test_tool_act_emits_live_undo_count_and_worker_relays_it():
+    from types import SimpleNamespace
+
+    from freefall_pc.features import live
+
+    async def go():
+        a, sess = _agent()
+        await a.tool_act(['type "hello"'])
+        assert ("live.undo", {"remaining": 1}) in sess.emitted
+
+    asyncio.run(go())
+
+    emitted = []
+    ctx = SimpleNamespace(emit=lambda kind, text, **kw: emitted.append((kind, text, kw)))
+    live.undo_count(ctx, {"data": {"remaining": 3}})
+    assert emitted == [("live_undo", "", {"remaining": 3})]
+
+

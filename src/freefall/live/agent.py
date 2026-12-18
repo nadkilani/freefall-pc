@@ -2136,7 +2136,8 @@ class LiveAgent:
                     if act_failed(status):
                         if act_denied(status):
                             self.denials += 1
-                        self._count_undoable(ran[:-1])  # the lines before it did run
+                        if self._count_undoable(ran[:-1]):  # the lines before it did run
+                            await self.s.emit("live.undo", remaining=self.acted_count)
                         return {"ok": False, "done": done, "error": status}
             scrolled = all(_SCROLL_LINE.match(line) for line in key)
             planned = getattr(self.s, "mode", None) == "dry-run"
@@ -2195,7 +2196,8 @@ class LiveAgent:
                     self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
                 self._turn_acts[key] = self.s.clock.now()
             self._last_resolved = tuple(ran)
-            self._count_undoable(ran)
+            if self._count_undoable(ran):
+                await self.s.emit("live.undo", remaining=self.acted_count)
         if scrolled and not planned and self.resolver is not None and self.resolver.screen.last_text:
             # The list itself, in the result: the model reads a tool result
             # within the turn, but not a list sent as context beside it.
@@ -2211,16 +2213,18 @@ class LiveAgent:
             result["screen_changed"] = False
         return result
 
-    def _count_undoable(self, ran) -> None:
+    def _count_undoable(self, ran) -> bool:
         """Bookkeeping for undo(): one more act batch whose lines ran and
         changed something an undo key can take back. Scrolling and arrow or
         page keys alone change nothing to undo (an undo after them would take
         back an earlier edit, or something the person did), and dry-run and
-        Guide mode change nothing in the app."""
+        Guide mode change nothing in the app. True when the count grew."""
         if not ran or getattr(self.s, "mode", None) in ("dry-run", "guide"):
-            return
+            return False
         if any(not _NAV_LINE.match(k) for k in act_key(ran)):
             self.acted_count = getattr(self, "acted_count", 0) + 1
+            return True
+        return False
 
     async def undo(self) -> dict[str, Any]:
         """Press the app's undo key (ctrl+z, cmd+z on macOS) once, for the
