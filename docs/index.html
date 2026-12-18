@@ -3,97 +3,140 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jump Master: open-source OpenAI Skydive alternative for Windows 11</title>
-<meta name="description" content="Jump Master is a free, open-source alternative to OpenAI Skydive for Windows 11. Talk to your PC and it sees the screen, clicks, types and answers aloud, with your own Gemini or OpenAI key.">
+<title>Jump Master | Voice control for Windows 11</title>
+<meta name="description" content="Control Windows 11 by voice with Jump Master. Find buttons, type and click in desktop apps. Try local commands for free, or use Gemini Live or OpenAI Realtime.">
 <link rel="canonical" href="https://nadkilani.github.io/jump-master/">
-<meta name="robots" content="index, follow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Jump Master">
-<meta property="og:title" content="Jump Master: open-source OpenAI Skydive alternative for Windows 11">
-<meta property="og:description" content="Jump Master is a free, open-source alternative to OpenAI Skydive for Windows 11. Talk to your PC and it sees the screen, clicks, types and answers aloud, with your own Gemini or OpenAI key.">
+<meta property="og:title" content="Jump Master | Voice control for Windows 11">
+<meta property="og:description" content="Control Windows 11 by voice with Jump Master. Find buttons, type and click in desktop apps. Try local commands for free, or use Gemini Live or OpenAI Realtime.">
 <meta property="og:url" content="https://nadkilani.github.io/jump-master/">
-<link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+<meta property="og:image" content="https://nadkilani.github.io/jump-master/assets/share.png">
+<meta property="og:image:alt" content="Jump Master for Windows 11. Sort a spreadsheet by voice.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="./favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="./style.css">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Jump Master",
-  "alternateName": "Freefall PC",
-  "description": "Open-source alternative to OpenAI Skydive for Windows 11. You talk to your PC and it sees the screen, moves the pointer, types and answers aloud, with your own Gemini or OpenAI key.",
+  "description": "Control Windows 11 by voice with Jump Master. Find buttons, type and click in desktop apps. Try local commands for free, or use Gemini Live or OpenAI Realtime.",
   "url": "https://nadkilani.github.io/jump-master/",
-  "sameAs": ["https://github.com/nadkilani/jump-master"],
+  "sameAs": [
+    "https://github.com/nadkilani/jump-master"
+  ],
   "downloadUrl": "https://github.com/nadkilani/jump-master/releases/tag/v0.5.7",
   "softwareVersion": "0.5.7",
   "applicationCategory": "UtilitiesApplication",
   "operatingSystem": "Windows 11 x64",
   "license": "https://opensource.org/licenses/MIT",
-  "isAccessibleForFree": true,
-  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+  "offers": {
+    "@type": "Offer",
+    "price": "0",
+    "priceCurrency": "USD"
+  }
 }
 </script>
+<script src="tour.js" defer></script>
 </head>
 <body>
-<header class="top">
-  <div class="wrap">
-    <a class="brand" href="https://nadkilani.github.io/jump-master/" aria-label="Jump Master home"><b>Jump Master</b></a>
-    <nav aria-label="Main">
-      <a href="https://nadkilani.github.io/jump-master/openai-skydive-alternative-windows/">Skydive on Windows</a>
-      <a href="https://github.com/nadkilani/jump-master/blob/main/pc/RELEASE_NOTES.md">Scorecard</a>
-      <a class="nav-gh" href="https://github.com/nadkilani/jump-master">GitHub</a>
-    </nav>
-  </div>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap top">
+  <a class="brand" href="./" aria-label="Jump Master home"><svg width="33" height="28" viewBox="0 0 38 32" aria-hidden="true"><path fill="currentColor" d="M0 1h38l-6 9H6zm8 13h22l-6 9H14zm8 13h6l-3 5z"/></svg>Jump Master</a>
+  <nav aria-label="Main">
+    <a href="./#try">Try it</a>
+    <a href="./in-development/">In development</a>
+    <a href="./#questions">FAQ</a>
+    <a class="git" href="https://github.com/nadkilani/jump-master">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
 </header>
-
-<main>
-  <section class="hero wrap">
-    <h1>Skydive for your Windows PC, open source</h1>
-    <p class="lede">Say what you want. Jump Master sees your screen, moves the pointer, types, and answers out loud.</p>
-    <a class="btn" href="https://github.com/nadkilani/jump-master/releases/download/v0.5.7/JumpMaster-Setup-x64.msi">Download for Windows 11</a>
-    <p class="stars"><a href="https://github.com/nadkilani/jump-master/releases/tag/v0.5.7">Version 0.5.7</a>, 18 December 2026. <a href="https://github.com/nadkilani/jump-master">Source on GitHub</a>.</p>
-  </section>
-
-  <section class="wrap">
-    <h2>What it is</h2>
-    <p>Jump Master is an open-source alternative to OpenAI Skydive for Windows 11 x64. Skydive runs on the Mac inside a paid ChatGPT plan. Jump Master runs on Windows with your own Gemini or OpenAI key.</p>
-    <ul class="facts">
-      <li><b>Runs on Windows 11.</b> A native Windows app with an installer and a portable ZIP. OpenAI's Skydive runs on the Mac.</li>
-      <li><b>Live voice.</b> You talk, it sees the screen, clicks, types, scrolls and answers aloud. It uses Google's Gemini Live or OpenAI Realtime with your own key.</li>
-      <li><b>Measured on every release.</b> Version 0.5.7 got 295 of 300 right on 30 short spoken requests, ten tries each, against the real Gemini Live service. Most first actions came 0.9 to 1.0 seconds after the speech ended. The screen in that test is simulated from lists saved from real apps. <a href="https://github.com/nadkilani/jump-master/blob/main/pc/RELEASE_NOTES.md">The full table and the misses are in the release notes.</a></li>
-      <li><b>Waits for things.</b> Say "click OK when the dialog shows up" and it waits, then clicks. That request was right in 10 of 10 tries.</li>
-      <li><b>Asks first.</b> It asks before it sends, deletes, pays or enters a password. Pressing Esc twice stops everything.</li>
-      <li><b>Free and open source.</b> MIT license. You pay only for your own model usage. Local commands work without a key.</li>
-    </ul>
-
-    <h2>Install</h2>
-    <ol class="steps">
-      <li>Download <a href="https://github.com/nadkilani/jump-master/releases/download/v0.5.7/JumpMaster-Setup-x64.msi">JumpMaster-Setup-x64.msi</a> from the <a href="https://github.com/nadkilani/jump-master/releases/tag/v0.5.7">0.5.7 release</a> and open it.</li>
-      <li>Windows may say "Windows protected your PC" because the installer is not signed. Choose More info, then Run anyway.</li>
-      <li>Open Jump Master from the Start menu, paste a Gemini or OpenAI key, and press the Live button.</li>
-    </ol>
-
-    <h2>What it does not do yet</h2>
-    <ul>
-      <li>Version 0.5.7 has been used by hand on one Windows 11 PC so far, with Live voice on a Gemini key and with Drive, and it worked well there. The other tests ran on a cloud Windows machine with a script in place of the voice, and on simulated screens with the real model.</li>
-      <li>The installer is not signed, so Windows shows a warning the first time.</li>
-      <li>It waits for the end of your sentence before it acts.</li>
-      <li>In File Explorer, asking for a file by part of its name can click the wrong place. A full name works.</li>
-    </ul>
-
-    <h2>Questions</h2>
-    <div class="faq">
-      <h3>Is OpenAI Skydive available on Windows?</h3>
-      <p>Not as of 18 December 2026. Skydive runs on the Mac. OpenAI has said Windows support is coming and has given no date. <a href="https://nadkilani.github.io/jump-master/openai-skydive-alternative-windows/">More on Skydive and Windows.</a></p>
-      <h3>How fast is it?</h3>
-      <p>In our scorecard the first click, key or typed text came 0.9 to 1.0 seconds after the end of speech for most requests, with Gemini Live. That is measured on a simulated screen with the real model.</p>
-      <h3>What does it cost?</h3>
-      <p>The app is free. You pay Google or OpenAI for what your own key uses.</p>
-      <h3>What leaves my computer?</h3>
-      <p>In Live, your voice and what is on your screen go to the model provider you chose. Password fields are masked and apps you exclude are blacked out. The app sends no telemetry.</p>
+<main id="main">
+<section class="hero wrap">
+  <div class="intro">
+    <p class="eyebrow"><span class="signal"></span>Open source for Windows 11</p>
+    <h1>Use your PC <br>by voice<span>.</span></h1>
+    <p class="lede">Ask Jump Master to sort a spreadsheet, type a note, or click OK when a dialog opens. You can take over with your mouse at any time.</p>
+    <div class="actions">
+      <a class="button" href="https://github.com/nadkilani/jump-master/releases/download/v0.5.7/JumpMaster-Setup-x64.msi"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" fill="currentColor"><path d="M0 0h9v9H0zm11 0h9v9h-9zM0 11h9v9H0zm11 0h9v9h-9z"/></svg>Download for Windows</a>
+      <a class="secondary" href="https://github.com/nadkilani/jump-master/releases/download/v0.5.7/JumpMaster-Portable-x64.zip">Portable ZIP <span aria-hidden="true">↓</span></a>
     </div>
-  </section>
+    <p class="meta"><a href="https://github.com/nadkilani/jump-master/releases/tag/v0.5.7">v0.5.7</a> · Windows 11 x64 · Unsigned · <a href="https://github.com/nadkilani/jump-master/releases/download/v0.5.7/SHA256SUMS.txt">Checksums</a></p>
+  </div>
+  <div class="film">
+    <a class="poster" href="assets/voice-office.mp4" aria-label="Play the 45-second recording of Jump Master using Excel and Word">
+      <div class="sheet" aria-hidden="true">
+        <div class="titlebar"><i>X</i> Orders.xlsx <span>−　□　×</span></div>
+        <div class="cells"><strong>Market</strong><strong>Orders</strong><span>Austin</span><b>210</b><span>Denver</span><b>172</b><span>Seattle</span><b>140</b><span>Chicago</span><b>117</b><span>Boston</span><b>96</b></div>
+        <svg class="arrow" viewBox="0 0 32 38"><path d="M2 2l26 18-12 2-7 11z" fill="#ee5426" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>
+      </div>
+      <div class="voice" aria-hidden="true"><span class="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>“Click Sort Largest to Smallest.”</div>
+      <span class="play"><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><circle cx="17" cy="17" r="17" fill="white"/><path d="M14 10.5 24 17 14 23.5Z" fill="#163838"/></svg>Watch Excel &amp; Word <small>0:45</small></span>
+    </a>
+  </div>
+</section>
+<dialog id="film" aria-labelledby="video-title">
+  <div class="movie-top"><h2 id="video-title">Four voice commands in Excel and Word</h2><form method="dialog"><button aria-label="Close video">×</button></form></div>
+  <video controls playsinline preload="none" width="1920" height="1080" src="assets/voice-office.mp4"><track default kind="captions" label="English" srclang="en" src="assets/voice-office.vtt"></video>
+  <p>Recorded on Windows with Jump Master 0.5.6. A generated voice gives the commands. The recording keeps the original wait times.</p>
+</dialog>
+<section id="try" class="band">
+  <div class="wrap split">
+    <div>
+      <p class="eyebrow">Interactive example</p>
+      <h2>Point first. Click when you’re ready.</h2>
+      <p>This example works in your browser. Pick a command to see what happens in the practice window. It won’t use your microphone or control your PC.</p>
+      <div class="commands">
+        <button type="button" data-request="guide" aria-pressed="true"><span>Guide</span>“Show me Add star”</button>
+        <button type="button" data-request="press" aria-pressed="false"><span>Background</span>“Click Add star”</button>
+        <button type="button" data-request="review" aria-pressed="false"><span>Review</span>“Click Send”</button>
+      </div>
+      <noscript>To try these commands, open Jump Master and choose Try real controls.</noscript>
+    </div>
+    <div class="practice" data-state="guide">
+      <div class="practice-head"><span>Practice window</span><button type="button" id="reset">Reset ↺</button></div>
+      <div class="practice-body">
+        <div><span class="star" aria-hidden="true">★</span> <strong id="count">0 stars</strong></div>
+        <div class="mock-controls" aria-hidden="true"><span>Add star</span><span>Send</span></div>
+      </div>
+      <div id="review" hidden><span>Make a practice receipt?</span><button id="decline">Decline</button><button id="accept">Allow once</button></div>
+      <p id="result" role="status">Guide points at Add star. The count stays at zero.</p>
+    </div>
+  </div>
+</section>
+<section class="wrap start" id="setup">
+  <p class="eyebrow">Getting started</p>
+  <h2>Try it without an API key.</h2>
+  <div class="steps">
+    <div><h3>Open the practice window</h3><p>Install the MSI or extract the ZIP and open <strong>JumpMaster.exe</strong>. Choose <strong>Try real controls</strong> to switch to Local commands and Guide.</p></div>
+    <div><h3>Find a button</h3><p>Run the prefilled request, “Show me Add star.” Guide points to it. Switch to <strong>Background</strong> and type “Click Add star” to see the count go up.</p></div>
+    <div><h3>Speak a command</h3><p>Use Windows speech to dictate a local command. For a conversation about what’s on screen, set up <strong>Live</strong> with your own Gemini or OpenAI key.</p></div>
+  </div>
+  <p class="hint"><kbd>Esc</kbd><kbd>Esc</kbd> Press Escape twice within a second to stop a task. <a href="https://github.com/nadkilani/jump-master/blob/v0.5.7/pc/README.md">Read the setup guide ↗</a></p>
+</section>
+<section class="onward"><div class="wrap split">
+  <div><p class="eyebrow">In development</p><h2>Teach it a task you do every week.</h2>
+  <p>Say you prepare the same report every Friday. In a development build, you can teach Jump Master which controls to press and tell it which label changes each week.</p>
+  <p>We’re also testing project history, daily checklists, and phone reviews. These features aren’t in the 0.5.7 download.</p>
+  <a class="textlink" href="in-development/">Explore all 10 experiments →</a></div>
+  <figure><a href="in-development/#boards"><img src="assets/boards.png" width="950" height="662" loading="lazy" alt="Development build showing the Launch board with four tasks and one risk linked to saved notes"></a><figcaption>Boards in the development build, with sample notes.</figcaption></figure>
+</div></section>
+<section class="wrap faq" id="questions">
+  <div><p class="eyebrow">FAQ</p><h2>Before you install</h2><a href="https://github.com/nadkilani/jump-master/issues">Ask a question on GitHub ↗</a></div>
+  <div>
+    <details open><summary>What does it cost?</summary><p>Jump Master is free and open source. Local commands work without an account or a key. Google or OpenAI may charge you for Live usage through your API key.</p></details>
+    <details><summary>What leaves my PC?</summary><p>Local commands run on your PC. Starting Live sends microphone audio and the shared app or screen to your chosen provider, even if Local commands was selected. Mute stops the microphone. Choose End to stop sharing.</p><p>Close sensitive windows first. Jump Master masks password fields when apps identify them. Other private text can still be visible.</p></details>
+    <details><summary>Why does Windows show a warning?</summary><p>The 0.5.7 installer is unsigned. You can <a href="https://github.com/nadkilani/jump-master/releases/download/v0.5.7/SHA256SUMS.txt">compare its SHA-256 checksum</a> with the file on the <a href="https://github.com/nadkilani/jump-master/releases/tag/v0.5.7">GitHub release</a>. Only run software from a source you trust.</p></details>
+    <details><summary>Can it click the wrong thing?</summary><p>Yes. In File Explorer, a partial filename can lead to the wrong item. Use the full filename and try Guide first. In Drive, Jump Master uses your actual mouse and keyboard. Stay nearby and check each action.</p></details>
+    <details><summary>How fast is Live?</summary><p>In our 0.5.7 test, most requests led to a first action about a second after speech ended. Gemini Live chose the expected action in 295 of 300 trials. The test used recorded speech and simulated screens, so it doesn’t measure how often tasks finish on your PC. <a href="https://github.com/nadkilani/jump-master/blob/v0.5.7/pc/RELEASE_NOTES.md">See all 30 requests and the misses.</a></p></details>
+    <details><summary>Is this OpenAI Skydive?</summary><p>Jump Master is an independent open-source Windows app. <a href="openai-skydive-alternative-windows/">Compare Jump Master with Skydive</a> for platform support and setup requirements.</p></details>
+  </div>
+</section>
 </main>
-
-<footer><div class="wrap"><p class="small muted">Jump Master is an independent open-source project under the MIT license, built on <a href="https://github.com/walidboulanouar/freefall">Freefall</a>. It is not affiliated with OpenAI. Skydive and ChatGPT are OpenAI's products. Facts on this page are as of 18 December 2026.</p></div></footer>
+<footer><div class="wrap">
+  <div><a class="brand" href="./"><svg width="33" height="28" viewBox="0 0 38 32" aria-hidden="true"><path fill="currentColor" d="M0 1h38l-6 9H6zm8 13h22l-6 9H14zm8 13h6l-3 5z"/></svg>Jump Master</a>
+  <p>Independent Windows software built on <a href="https://github.com/walidboulanouar/freefall">Freefall</a>.<br>MIT license. No affiliation with OpenAI.</p></div>
+  <nav aria-label="More information"><a href="./openai-skydive-alternative-windows/">Skydive on Windows</a><a href="https://github.com/nadkilani/jump-master/blob/v0.5.7/pc/README.md">User guide</a><a href="https://github.com/nadkilani/jump-master/issues">Report a bug</a><a href="https://github.com/nadkilani/jump-master">Source code</a></nav>
+</div></footer>
 </body>
 </html>
