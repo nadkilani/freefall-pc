@@ -508,6 +508,23 @@ display clears the figures. A cleared window cannot restart. If using a call,
 share only that window and stop sharing before closing it. Jump Master does
 not start a call, share a screen or detect who is watching.
 
+### Point to text in another app
+
+Open **Ask on this PC**. Choose **Point to a selection**, switch to the
+other app, select text and point inside the selection. Press **Ctrl + Alt + J**
+within 30 seconds to read it once. Check the app and the imported text before
+asking. **Clear source** releases it. The shortcut exists only while armed.
+
+This works with a visible text selection exposed through Windows UI Automation,
+including plain paragraphs and tab-separated rows. It reads up to 8,000
+characters. Hidden apps, password controls and selections without a matching
+visible rectangle are refused. Paste the rows yourself if the app cannot
+provide them. Use the Excel tool below for a native chart.
+
+The preview uses a snapshot. Keep that selection in place. Before writing a
+new copy, Ask checks the window, control, location and text again. A change
+or a failed check blocks the save. Ask never types into the source app.
+
 ### Ask about selected work
 
 In Workspace, select complete tab-separated rows or leave the draft unselected

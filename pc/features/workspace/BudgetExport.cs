@@ -4,7 +4,8 @@ using System.Windows.Controls;
 using Microsoft.Win32;
 
 partial class Desktop {
-    void ReviewBudgetFile(Window owner,BudgetPlan plan,string source){
+    void ReviewBudgetFile(Window owner,BudgetPlan plan,string source,
+        Func<System.Threading.CancellationTokenSource,System.Threading.Tasks.Task<bool>> check=null){
         var review=PreviewPage(owner,"Review changes");
         var panel=new StackPanel{Margin=Theme.WindowPad};
         panel.Children.Add(Ui.Text("Review changes",Theme.Heading,Token.Ink));
@@ -24,16 +25,18 @@ partial class Desktop {
             Header="Unchanged rows included in the file · "+same.Children.Count,Content=same,Margin=Theme.Above});
         panel.Children.Add(Ui.Note("Save all "+plan.Count+" rows with original amounts, proposed amounts, differences and totals. This new workbook is unencrypted. Resetting the preview leaves saved files unchanged."));
         var status=Ui.Note("");
-        var save=Ui.Primary("Save a copy","Save a new Excel workbook",delegate{
+        var save=Ui.Primary("Save a copy","Save a new Excel workbook",async delegate{
             var picker=new SaveFileDialog{Title="Save a new workbook",Filter="Excel workbook (*.xlsx)|*.xlsx",
                 DefaultExt=".xlsx",AddExtension=true,FileName="Budget comparison.xlsx",OverwritePrompt=false};
             if(picker.ShowDialog(review)!=true || !review.IsVisible || closing)return;
+            panel.IsEnabled=false;
             try{
+                if(!await CheckCopySource(review,check))return;
                 BudgetWorkbook.SaveNew(picker.FileName,plan);
                 status.Text="Saved and checked the new workbook.";
             }catch(Exception){
                 status.Text="Could not verify a new workbook. Check for a partial file and use a new .xlsx name.";
-            }
+            }finally{panel.IsEnabled=true;}
             status.BringIntoView();
         });
         var back=Ui.Secondary("Back","Back to preview",review.Close);
