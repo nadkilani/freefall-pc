@@ -39,7 +39,7 @@ sealed partial class VisitPreview {
             Title="Save a new chart and caption",OverwritePrompt=false,FileName="Visits.html"};
         if(save.ShowDialog(Window.GetWindow(this))!=true)return;
         try{
-            VisitReport.SaveNew(save.FileName,week,Selected);
+            VisitReport.SaveNew(save.FileName,week,Selected,baseline,brief);
             exportStatus.Text="Saved and checked the new file. Undo only changes this window.";
         }catch(Exception){
             exportStatus.Text="Could not verify a new report. Check for a partial file and choose a new name.";

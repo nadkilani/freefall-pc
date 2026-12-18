@@ -470,6 +470,13 @@ Use a decimal point and omit currency signs and thousands separators.
 
 Type **cut travel by 10%** or **set travel to 500** using the exact row name.
 Select a row and try **total 2800** to reach a target by changing that row alone.
+To spread the change, try **Get to 2700 without changing rent**. This keeps
+the current rent for that request and divides the rest in proportion to the
+other amounts in the preview. With the sample, travel becomes 450, supplies
+300 and software 150. Zero rows stay at zero. The largest fractional cents
+receive the spare pennies, with ties going to earlier rows. Undo reverses
+the whole split in one step.
+
 The two bars show the original and proposed amounts. Percentages always refer to
 the original amount. Undo steps back, Reset returns to the source and Esc closes
 the preview. **Review draft** shows both versions before you apply the change.
@@ -508,15 +515,31 @@ to use the whole note. Choose **Ask selection**. The question determines which
 controls appear. **Cut travel by 10%** opens the budget comparison. For counts,
 paste [this example](../research/interaction/question.tsv) including its headings.
 Try **What if Saturday had no school visits?** The ring identifies the source.
-Try **keep half** or **keep 25%**, then **Wait, keep the numbers. Just explain
-the spike.** The slider disappears. The proposed caption uses the original
-values and compares the previous row. Cancel the proposal with Esc.
+Try **keep half** or **keep 25%**. Type **What about Sunday?** to try that
+same percentage on Sunday. Type or say **previous row** to return to Saturday,
+then **Wait, keep the numbers. Just explain the spike.** The slider disappears.
+The proposed caption uses the original values and compares the previous row.
+**Next row** now proposes a caption for Sunday. Esc discards the proposal.
+Speech uses fixed phrases. Type row names exactly as they appear in the table.
+
+To compare two specific rows, type **Compare Saturday with Thursday**. In the
+sample, Saturday had 970 more visits. School visits account for 600 of the
+difference and other visits for 370. The figures describe the original
+counts. The table cannot tell us what caused the change. **What about Sunday?** keeps
+Thursday for comparison. **Compare with Monday** changes the comparison row.
+The proposed caption names both rows. **Explain this** returns to the usual
+comparison with the preceding row.
+
+Before **Add caption**, choose **Shorten** or say **make it shorter** to
+keep just the two labels and signed differences. **Show details** restores
+the original figures. If you move to another row, the differences update.
+The format you approve carries through to the saved copy.
 
 You can use your own headings. Select 2 to 31 uniquely labelled rows under
 three distinct headings. The second column is the total and the third counts
 a subset of it. Use whole numbers. Try **what if west had no returns?** for
 a table of region, orders and returns. Click another point or use the row
-list to redirect the question. When peaks tie, choose one explicitly.
+list to start a fresh question. When peaks tie, choose one explicitly.
 
 **From Excel.** In **Local commands** choose Excel and Guide. Select the three
 columns with headers, or select an embedded Excel line or clustered column

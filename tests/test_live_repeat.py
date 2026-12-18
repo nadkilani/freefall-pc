@@ -464,3 +464,92 @@ def test_a_batch_from_earlier_runs_again_after_the_window():
         return await a.tool_act(FORM)
 
     assert asyncio.run(run())["note"] == ACT_DONE
+
+
+def test_same_named_target_matches_prefix_and_exact_names():
+    from freefall.live.agent import same_named_target
+
+    assert same_named_target("Windows Update Last checked: 3 days ago", "Windows Update")
+    assert same_named_target("Windows Update", "Windows Update Last checked: 3 days ago")
+    assert same_named_target("System", "System")
+    assert not same_named_target("Save", "Save As")
+    assert not same_named_target("Export as PDF", "Export as CSV")
+    assert not same_named_target("", "System")
+
+
+def test_second_click_on_same_named_control_before_screen_changes_is_skipped():
+    # Settings lists both `button "Windows Update Last checked: 3 days ago"`
+    # and `row "Windows Update"`. Clicking both back-to-back in the same turn
+    # before the screen list updates is a repeat (Task 12 on e872aaa: 2/10).
+    from tests.test_live_screen_list import agent as list_agent, el, number
+
+    elems = [
+        el("button", "Windows Update Last checked: 3 days ago", 200, 44, 132, 24),
+        el("row", "Windows Update", 200, 114, 132, 24),
+        el("button", "Save", 200, 200, 80, 24),
+        el("button", "Save As", 300, 200, 80, 24),
+    ]
+    a, _, act = list_agent(elems)
+
+    async def run():
+        await a.refresh_list()
+        n1 = number(a, "Windows Update Last checked: 3 days ago")
+        n2 = number(a, "Windows Update")
+        first = await a.tool_act([f"click #{n1}"])
+        second = await a.tool_act([f"click #{n2}"])
+        # After the user speaks ("No, the other one"), clicking the second runs.
+        await a._on_event(LiveEvent("transcript_in", text="No, the other one.", final=True))
+        after_speech = await a.tool_act([f"click #{n2}"])
+        return first, second, after_speech
+
+    first, second, after_speech = asyncio.run(run())
+    assert first["note"] == ACT_DONE
+    assert second.get("repeated") is True
+    assert after_speech["note"] == ACT_DONE
+    assert act.await_count == 2 and a.repeats_skipped == 1
+
+
+def test_second_click_on_same_named_control_runs_after_screen_list_changes():
+    from tests.test_live_screen_list import agent as list_agent, el, number
+
+    elems = [
+        el("button", "Windows Update Last checked: 3 days ago", 200, 44, 132, 24),
+        el("row", "Windows Update", 200, 114, 132, 24),
+    ]
+    a, _, act = list_agent(elems)
+
+    async def run():
+        await a.refresh_list()
+        n1 = number(a, "Windows Update Last checked: 3 days ago")
+        n2 = number(a, "Windows Update")
+        first = await a.tool_act([f"click #{n1}"])
+        # A new screen list arrives (screen updated after the first click).
+        elems.append(el("text", "Checking for updates", 200, 180, 160, 24))
+        await a.refresh_list(force=True)
+        second = await a.tool_act([f"click #{n2}"])
+        return first, second
+
+    first, second = asyncio.run(run())
+    assert first["note"] == ACT_DONE and second["note"] == ACT_DONE
+    assert act.await_count == 2 and a.repeats_skipped == 0
+
+
+def test_single_word_prefix_like_save_and_save_as_is_not_skipped():
+    from tests.test_live_screen_list import agent as list_agent, el, number
+
+    elems = [
+        el("button", "Save", 200, 200, 80, 24),
+        el("button", "Save As", 300, 200, 80, 24),
+    ]
+    a, _, act = list_agent(elems)
+
+    async def run():
+        await a.refresh_list()
+        n1 = number(a, "Save")
+        n2 = number(a, "Save As")
+        return await a.tool_act([f"click #{n1}"]), await a.tool_act([f"click #{n2}"])
+
+    first, second = asyncio.run(run())
+    assert first["note"] == ACT_DONE and second["note"] == ACT_DONE
+    assert act.await_count == 2
+

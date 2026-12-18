@@ -53,13 +53,18 @@ def agent(silence_ms=None, duplex=False):
 
 
 async def mic(a, *parts):
-    """Feed (chunk, seconds) parts in real time through the audio pump."""
+    """Feed (chunk, seconds) parts in real time through the audio pump. Each
+    chunk has its own due time: a 40 ms sleep lasts up to 56 ms on Windows, so
+    chunks fed one sleep after another fell behind the test's clock."""
+    loop = asyncio.get_running_loop()
     pump = asyncio.create_task(a._audio())
+    due = loop.time()
     try:
         for chunk, seconds in parts:
             for _ in range(round(seconds / CHUNK_S)):
                 a.feed_audio(chunk)
-                await asyncio.sleep(CHUNK_S)
+                due += CHUNK_S
+                await asyncio.sleep(max(0.0, due - loop.time()))
     finally:
         a.audio_q.put_nowait(None)
         await pump

@@ -96,11 +96,11 @@ static partial class BudgetWorkbook {
 sealed class CaptionCopy {
     readonly byte[] withCaption,withoutCaption;
     readonly string path;
-    public CaptionCopy(string destination,CountTable data,int index){
+    public CaptionCopy(string destination,CountTable data,int index,int? baseline=null,bool brief=false){
         if(!String.Equals(Path.GetExtension(destination),".xlsx",StringComparison.OrdinalIgnoreCase) ||
            Path.GetFileName(destination).Contains(":"))throw new IOException();
         path=destination;
-        withCaption=BudgetWorkbook.CaptionBytes(data,data.Caption(index));
+        withCaption=BudgetWorkbook.CaptionBytes(data,data.Caption(index,baseline,brief));
         withoutCaption=BudgetWorkbook.CaptionBytes(data,null);
     }
     static bool Matches(FileStream file,byte[] bytes){
