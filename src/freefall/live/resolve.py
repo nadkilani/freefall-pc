@@ -458,6 +458,16 @@ PAGE_MIN_PX = 200  # a document smaller than this each way is a field, not a pag
 LIST_ADDRESS_VALUE = True
 if os.environ.get("FREEFALL_LIST_ADDRESS_VALUE", "").strip() == "0":
     LIST_ADDRESS_VALUE = False
+# Tell the Live model it can wait in an act for something to appear: `wait
+# @"OK" 30`, then `click @"OK"`. Asked to "click OK when the dialog shows up",
+# gemini-live-1 answered that it would keep an eye out and never acted in 10
+# of 10 tries, because it only gets a turn when the user speaks. The line works
+# whatever this says (a model that writes it gets the wait); this only puts
+# it in the prompt. Off until it is measured. FREEFALL_LIVE_WAIT_FOR=1 turns
+# it on (read once, here).
+LIVE_WAIT_FOR = False
+if os.environ.get("FREEFALL_LIVE_WAIT_FOR", "").strip() == "1":
+    LIVE_WAIT_FOR = True
 _ADDRESS_NAME = re.compile(r"\baddress\b", re.I)
 _ADDRESS_VALUE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|[a-z]:[/\\]|www\.|[\w-]+(?:\.[\w-]+)+(?:[/:?#]|$))", re.I)
 

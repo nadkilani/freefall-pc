@@ -34,15 +34,18 @@ from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from . import resolve
 from .resolve import (
+    AX_POLL_S,
     Found,
     Resolver,
     by_role_and_name,
     centre,
     confirm,
     confirm_same,
+    match_ax,
     pick_item,
     rect_of,
     role_and_name,
+    weak_row,
 )
 from ..brain.prompt import named
 from ..platforms import resolve_platform
@@ -56,10 +59,10 @@ The app sends you a numbered list of what is on screen ("[Screen list]"); it is 
 Tools:
 - act(lines): run Freefall command lines in order, one per item:
     click #12          click @"target"     double @"target"    move @"target"    scroll @"target" 0 {scroll_px}
-    type "text"        press enter         press {mod}+a       wait 300
+    type "text"        press enter         press {mod}+a       wait 300{wait_example}
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works.
   To fill a field: click it (#12 or @"the field"), then type "text", then press enter if it should submit.
-  A step meant to happen twice goes twice in one act; the same act sent again is not run.
+{wait_for}  A step meant to happen twice goes twice in one act; the same act sent again is not run.
   Every request the user speaks is new, even in the same words as an earlier one: do it again, never answer that it was already done. After act returns ok the step has run: do not run it a second time for the same request unless the user asked for it more than once.
 - find(target): check whether an element exists and where; returns a ref like t1.
 {check}- say(text): show a short message on screen (for things the user must read).
@@ -110,24 +113,49 @@ CHECK_LINE = (
     "Use it to confirm an outcome instead of guessing.\n"
 )
 
+# Only with resolve.LIVE_WAIT_FOR on: an act can wait for its target to appear.
+WAIT_FOR_EXAMPLE = '           wait @"target" 30'
+WAIT_FOR_LINE = (
+    '  To act when something shows up later ("click OK when the dialog appears"), wait for it first in the same act: '
+    'wait @"OK" 30, then click @"OK". It waits up to that many seconds and stops if the user speaks.\n'
+)
 
-def live_prompt(platform: str | None = None, checks: bool = True, out_of_view: bool | None = None) -> str:
+
+def live_prompt(
+    platform: str | None = None, checks: bool = True, out_of_view: bool | None = None, wait_for: bool | None = None
+) -> str:
     """The Live system prompt for the client's OS (platforms.py): Windows wording
     for a Windows client, the Mac prompt otherwise. `checks`: the session has a
     decider that answers a `check` question (`answers_checks`); without one the
     tool is not offered. `out_of_view`: lists hold what is scrolled out of
     view (resolve.LIST_OUT_OF_VIEW when not given); off, the prompt reads as
-    before."""
+    before. `wait_for`: the prompt tells how to wait in an act for a target to
+    appear (resolve.LIVE_WAIT_FOR when not given); off, it reads as before."""
     check = CHECK_LINE if checks else ""
     if out_of_view is None:
         out_of_view = resolve.LIST_OUT_OF_VIEW
+    if wait_for is None:
+        wait_for = resolve.LIVE_WAIT_FOR
     hidden = OUT_OF_VIEW_LINE if out_of_view else ""
     page = PAGE_MARK_LINE if resolve.LIST_PAGE_MARK else PAGE_LINE
+    waits = {
+        "wait_example": WAIT_FOR_EXAMPLE if wait_for else "",
+        "wait_for": WAIT_FOR_LINE if wait_for else "",
+    }
     if resolve_platform(platform) == "windows":
         return _PROMPT.format(
-            computer="Windows PC", mod="ctrl", keys=WINDOWS_KEYS, check=check, scroll_px=600, out_of_view=hidden, page=page
+            computer="Windows PC",
+            mod="ctrl",
+            keys=WINDOWS_KEYS,
+            check=check,
+            scroll_px=600,
+            out_of_view=hidden,
+            page=page,
+            **waits,
         )
-    return _PROMPT.format(computer="Mac", mod="cmd", keys="", check=check, scroll_px=5, out_of_view=hidden, page=page)
+    return _PROMPT.format(
+        computer="Mac", mod="cmd", keys="", check=check, scroll_px=5, out_of_view=hidden, page=page, **waits
+    )
 
 
 def answers_checks(decider) -> bool:
@@ -308,6 +336,58 @@ REVEAL_VERBS = {"click", "double"}
 # of the screen after the scroll (its coordinates are placed on it).
 REVEAL_FRAME_WAIT_S = 1.0
 RAW_TOLERANCE_PX = 16
+
+# `wait @"OK" 30` (or `wait #12 30`): the act waits until the target is on
+# screen, then runs its next line. A `wait` whose first argument is a bare
+# number is the old line (`wait 300`, milliseconds) and goes to the client as
+# before; this one never does.
+WAIT_FOR_DEFAULT_S = 30.0
+WAIT_FOR_MAX_S = 120.0
+WAIT_FOR_POLL_S = AX_POLL_S  # the elements are read again at least this often
+_WAIT_WORD = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?wait\s+(?=[@#])", re.I)
+_WAIT_SECONDS = re.compile(r"(\d{1,6}(?:\.\d+)?)\s*(?:s|secs?|seconds?)?", re.I)
+WAIT_FOR_USAGE = 'wait for a target as wait @"OK" 30 or wait #12 30 (the seconds are optional)'
+
+
+@dataclass
+class WaitFor:
+    """A parsed `wait @"target" [seconds]` line."""
+
+    desc: str | None  # @"description"
+    number: int | None  # #12
+    seconds: float
+
+    @property
+    def label(self) -> str:
+        return f"#{self.number}" if self.number is not None else (self.desc or "")
+
+
+def wait_for_line(line: str) -> WaitFor | str | None:
+    """A `wait` line that waits for a target: its WaitFor, or why it cannot
+    be read. None for every other line, `wait 300` included."""
+    m = _WAIT_WORD.match(str(line))
+    if m is None:
+        return None
+    text = str(line).rstrip().rstrip("`").rstrip()
+    t = TARGET.match(text, m.end())
+    if t is None:
+        return f"bad line {line!r}: {WAIT_FOR_USAGE}"
+    desc, single, quoted_n, n, px, _py, at_n, _ref = t.groups()
+    if px is not None or t.group(8) is not None:
+        return f"bad line {line!r}: {WAIT_FOR_USAGE}"
+    tail = text[t.end() :].strip()
+    seconds = WAIT_FOR_DEFAULT_S
+    if tail:
+        s = _WAIT_SECONDS.fullmatch(tail)
+        if s is None:
+            return f"bad line {line!r}: {WAIT_FOR_USAGE}"
+        seconds = min(float(s.group(1)), WAIT_FOR_MAX_S)
+    if desc is not None or single is not None:
+        text = re.sub(r"\\(.)", r"\1", desc) if desc is not None else single
+        if not text.strip():
+            return f"bad line {line!r}: {WAIT_FOR_USAGE}"
+        return WaitFor(text.strip(), None, seconds)
+    return WaitFor(None, int(quoted_n or n or at_n), seconds)
 
 
 @dataclass
@@ -1254,7 +1334,9 @@ class LiveAgent:
             del self.metrics.requests[:-MAX_REQUESTS]
         if ev.name in ("act", "draw") and not row.acted:
             lines = ev.args.get("lines") if isinstance(ev.args, dict) else None
-            first = (lines.splitlines() or [""])[0] if isinstance(lines, str) else (lines or [""])[0]
+            items = (lines.splitlines() or [""]) if isinstance(lines, str) else list(lines or [""])
+            # `wait @"OK"` only waits: the request is named by what it then does.
+            first = next((x for x in items if wait_for_line(str(x)) is None), items[0] if items else "")
             m = _VERB.match(str(first))
             verb = VERB_ALIASES.get(m.group(1).lower(), m.group(1).lower()) if m else ""
             # Only a command word goes in the report, never other text.
@@ -1671,13 +1753,23 @@ class LiveAgent:
         batch = tuple(lines)  # the checked batch, unchanged across awaits
         key = act_key(batch)
         done: list[str] = []
+        # The lines that wait for a target, read before anything runs: one
+        # that cannot be read stops the act before its first line.
+        waits = [wait_for_line(line) for line in batch]
+        bad = next((w for w in waits if isinstance(w, str)), None)
+        if bad is not None:
+            return {"ok": False, "done": done, "error": bad}
         async with self.act_lock:
             if self.denials != denials:
                 return {"ok": False, "done": done, "error": QUEUED_AFTER_DENY}
             last = self._last_act
             nav = all(_NAV_LINE.match(line) for line in key)
             if (
-                last is not None
+                # An act that waits for its target is a new request each time:
+                # what it acts on is whatever appears next, so it is never
+                # taken for a repeat of an earlier one.
+                not any(waits)
+                and last is not None
                 # The same act, or the same lines a different number of times:
                 # one model pressed a button 12 times by sending "click #12"
                 # once and twice in turn, each form passing as a new act.
@@ -1710,7 +1802,15 @@ class LiveAgent:
                 # first; only asked for with LIST_OUT_OF_VIEW on.
                 r = getattr(self, "resolver", None)
                 reveal = {"reveal": True} if r is not None and r.lists_out_of_view else {}
-                for line in batch:
+                for i, line in enumerate(batch):
+                    if waits[i] is not None:
+                        # Never sent to the client: the act waits here until
+                        # the target is on screen, then goes on.
+                        err = await self._wait_for(waits[i], batch[i + 1 :])
+                        if err:
+                            return {"ok": False, "done": done, "error": err}
+                        done.append(f"{line.strip()} (ok)")
+                        continue
                     for attempt in range(STALE_RETRIES + 1):
                         before = self.s.ring.newest()
                         resolved, err = await self._resolve_line(line.strip(), **reveal)
@@ -1772,6 +1872,68 @@ class LiveAgent:
             except Exception as exc:
                 self.metrics.errors.append(f"refresh frame: {exc}"[:200])
         return {"ok": True, "done": [], "repeated": True, "note": ACT_REPEATED}
+
+    async def _wait_for(self, w: WaitFor, after: tuple[str, ...] = ()) -> str | None:
+        """Wait up to w.seconds for w's target to be on screen: None once it
+        is, else why the act stops here. Only the accessibility elements are
+        read (the pushed table, else an ax.query), at least every
+        WAIT_FOR_POLL_S and as soon as a new table or a changed frame
+        arrives; never a vision model. A match counts as match_ax judges it,
+        on screen, and not a row that lacks some of the target's words
+        (weak_row). The user talking or a stop cancels the task, which ends
+        the wait at once."""
+        r = self.resolver
+        if r is None:
+            return f"{w.label} cannot be looked for: the screen's elements are not read here; nothing after the wait ran"
+        entry = None
+        number = w.number if w.number is not None else self._list_number(w.desc or "")
+        if number is not None:
+            entry = r.screen.entry(number)
+            if entry is None:
+                return f'#{number} is not in the screen list; wait for @"description" instead'
+        label = f"#{number} ({entry.describe()})" if entry is not None else w.label
+        # What the wakes look for in a pushed table (they only wake the poll).
+        wanted = entry.name if entry is not None else (w.desc or "")
+        rn = role_and_name(w.desc) if entry is None and w.desc else None
+        t0 = time.perf_counter()
+        deadline = t0 + w.seconds
+        store = r.elements
+        while True:
+            previous = store.latest if store is not None else None
+            seq = r.ring.seq if r.ring is not None else 0
+            elements = r.known(fresh_s=0) if previous is not None else None
+            if elements is None:
+                elements = await r.refresh()
+            shown = [c for c in elements or () if isinstance(c, dict) and not c.get("side")]
+            if entry is not None:
+                hit = any(confirm_same(entry, c) for c in shown)
+            elif rn is not None and by_role_and_name(*rn, shown) is not None:
+                hit = True
+            else:
+                m = match_ax(wanted, shown)
+                hit = m is not None and not weak_row(wanted, m[0])
+            if hit:
+                self.trace.append(
+                    {"t": round(self.s.clock.now(), 3), "waited_for": label, "s": round(time.perf_counter() - t0, 2)}
+                )
+                return None
+            remaining = deadline - time.perf_counter()
+            if remaining <= 0:
+                break
+            await r._wait_for_retry(wanted, previous, min(WAIT_FOR_POLL_S, remaining), seq)
+        self.trace.append({"t": round(self.s.clock.now(), 3), "wait_timed_out": label, "s": w.seconds})
+        verbs = set()
+        for line in after:
+            m_verb = _VERB.match(line)
+            if m_verb:
+                verbs.add(VERB_ALIASES.get(m_verb.group(1).lower(), m_verb.group(1).lower()))
+        if verbs & {"click", "double"}:
+            rest = ": nothing was clicked"
+        elif after:
+            rest = ": nothing after the wait ran"
+        else:
+            rest = ""
+        return f"{label} did not appear in {w.seconds:g} s{rest}"
 
     async def tool_draw(self, lines: list[str] | str = ()) -> dict:
         """Draw lines only (draw.py), through the same path as act: the brain's
