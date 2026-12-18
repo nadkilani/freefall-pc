@@ -627,6 +627,13 @@ partial class Desktop {
         // A Live key alone starts Live: the model service the request names (features/Live.cs).
         int vendor=liveRun?LivePlanner():cfg.Vendor;
         if(liveRun && Demo)SetMode(cfg.Mode);   // from the offline demo: the saved mode, on the whole desktop
+        // A time comparison has no app target. Handle it before the scope check.
+        if(vendor==7 && !liveRun && !reviewPointer && TimeQuestion.Accepts(task)){
+            if(mcpTaskId>0 || resume || inSession || liveOn || sessionLocked || replaying || Demo || mode==0){
+                Add("Issue","Use Guide and ask directly with Local commands.");return;
+            }
+            AskTime(task);return;
+        }
         if(index<0 || (ScreenAt(index) && vendor==7)){Add("Issue","Choose one app from the list. Open the list again if it’s missing.");return;}
         string scope=(string)Scope.SelectedItem, name=ScreenAt(index)?"":scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
         var plan=new RunPlan{Task=task,Scope=scope,App=name,Identity=identities[index],Mode=mode,Vendor=vendor,Live=liveRun,ReviewPointer=reviewPointer};
@@ -638,10 +645,6 @@ partial class Desktop {
             string problem;
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
             if(!String.IsNullOrEmpty(problem)){Add("Issue",problem);return;}
-        }
-        if(vendor==7 && !liveRun && !reviewPointer && TimeQuestion.Accepts(plan.Task)){
-            if(mcpTaskId>0 || resume || inSession || routedLocal || Demo || mode==0){Add("Issue","Use Guide and ask directly with Local commands.");return;}
-            AskTime(plan);return;
         }
         if(vendor==7 && !liveRun && !reviewPointer && (PlainWriting.Accepts(plan.Task) ||
             (ChartSource.Question(plan.Task??"") && DocumentWindow(plan.Identity)!=null))){
