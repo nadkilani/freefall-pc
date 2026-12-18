@@ -296,6 +296,10 @@ each delta directly. Escape clears search first and preserves activity on exit.
 results. An invalid value brings its field or section back into view. The correction
 appears above the action row until the section changes. Keep all other edits in place.
 
+**17 December 2026. First use.** Explain the fixed example in the demo task field.
+Local commands offers two requests for inspecting controls. Selecting a suggested
+task replaces the draft as one undoable edit. It never sends a task.
+
 ## 10. Not verified
 
 Nobody has looked at this on a physical Windows 11 PC. Snapshots come from a Windows
