@@ -121,10 +121,21 @@ partial class Desktop {
             Prompt.Text="My draft";
             await RunDemo();
             if(Prompt.Text!="My draft" || Busy)throw new Exception("Demo replaced the draft");
-            if(OfflineStart && (GoText.Text!="Run the demo first" || (string)TryFirst.Content!="Try a sample brief"))
+            if(OfflineStart && (GoText.Text!="Run demo" || (string)TryFirst.Content!="Try a sample brief"))
                 throw new Exception("Offline start choices missing");
             await PreparePractice(delegate{throw new Exception("Prompted with a draft");});
             if(!Demo || Prompt.Text!="My draft")throw new Exception("Practice replaced the draft");
+            Prompt.Clear();
+            cfg.Vendor=7;Back();
+            if(!LiveReady && GoText.Text!="Set up Live")throw new Exception("Live setup label");
+            if(ExampleTask(true)!="List controls" || ExampleTask(false)!="Find controls save")
+                throw new Exception("Local examples");
+            Prompt.Text="Draft";
+            TryRequest(ExampleTask(true));
+            if(Prompt.Text!="List controls" || Busy || !Prompt.CanUndo)throw new Exception("Example was not editable");
+            if(Prompt.CaretIndex!=Prompt.Text.Length || Prompt.SelectionLength!=0)throw new Exception("Example insertion point");
+            Prompt.Undo();
+            if(Prompt.Text!="Draft")throw new Exception("Example lost the draft");
             Prompt.Clear();
             cfg.Vendor=3;Back();
             if(practiceButton.Visibility==Visibility.Visible)throw new Exception("Practice appeared for a hosted service");

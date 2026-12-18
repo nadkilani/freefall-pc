@@ -165,11 +165,11 @@ partial class Desktop {
         };
         TryFirst.Click += delegate {
             if(OfflineStart)OpenSampleBrief();
-            else TryRequest(TryOne);
+            else TryRequest(ExampleTask(true));
         };
         TrySecond.Click += delegate {
             if(OfflineStart){if(!PracticeBusy())LiveKeyMissing();}
-            else TryRequest(TryTwo);
+            else TryRequest(ExampleTask(false));
         };
         win.PreviewKeyDown += async (s,e)=>{
             if(e.Key==System.Windows.Input.Key.Enter && System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control && !Busy && Home.IsVisible){
@@ -242,9 +242,19 @@ partial class Desktop {
     // The home screen's two example requests (Main.xaml TryBlock). A click puts one in the field.
     const string TryOne="Open Notepad and write a shopping list", TryTwo="Where do I change the margins?";
     static string Quoted(string s){return "\u201C"+s+"\u201D";}
+    string ExampleTask(bool first){
+        if(cfg.Vendor==7)return first?"List controls":"Find controls save";
+        return first?TryOne:TryTwo;
+    }
     void TryRequest(string text){
         if(Busy || paused)return;
-        Prompt.Text=text;Prompt.Focus();Prompt.CaretIndex=Prompt.Text.Length;
+        Prompt.Focus();
+        if(Prompt.Text==text){Prompt.Select(text.Length,0);return;}
+        // Treat the example as one editable replacement, including in the undo stack.
+        Prompt.BeginChange();
+        try{Prompt.SelectAll();Prompt.SelectedText=text;}
+        finally{Prompt.EndChange();}
+        Prompt.Select(Prompt.Text.Length,0);
     }
     bool OfflineStart{get{return Demo && !LiveReady && !liveOn && !livePending;}}
     async Task RunDemo(){
@@ -321,7 +331,9 @@ partial class Desktop {
         bool liveNow=liveOn, task=Busy || paused || taskLive, stop=liveNow || task;
         bool hot=taskLive || liveNow;
         LiveMeter.Visibility=Show(liveOn);
-        Headline.Text=liveNow?liveWord:paused?"Paused":task?"Working":"What do you want done?";
+        Headline.Text=liveNow?liveWord:paused?"Paused":task?(OfflineStart?"Running demo":"Working"):
+            OfflineStart?"Try Jump Master offline":"What do you want done?";
+        Hint.Text=Demo?"Typed tasks use a fixed example":cfg.Vendor==7?"Ctrl + L to list controls":"Or type it here";
         Said.Visibility=Show(liveNow && (SaidYou.Text.Length>0 || SaidReply.Text.Length>0));
         TaskField.Visibility=Show(!liveNow);
         bool fresh=!activity && !task && !liveNow;
@@ -331,7 +343,7 @@ partial class Desktop {
         // Before you start the buttons sit under the heading; during Live, under the activity.
         Grid.SetRow(StartRow,liveNow?6:2);
         StartRow.Margin=liveNow?Theme.LiveStartGap:Theme.StartGap;
-        GoText.Text=liveNow?"End":task?"Stop":OfflineStart?"Run the demo first":"Start Live";
+        GoText.Text=liveNow?"End":task?"Stop":OfflineStart?"Run demo":LiveReady?"Start Live":"Set up Live";
         Go.ToolTip=OfflineStart && !stop?"Run a sample task without sharing your screen":GoText.Text;
         GoGlyph.Visibility=Show(!stop && !OfflineStart);
         Go.Padding=stop?Theme.LargeTextPad:Theme.LargePad;
@@ -341,9 +353,10 @@ partial class Desktop {
         MuteLive.Content=liveMuted?"Unmute":"Mute";
         // One hint beside the button: the talk shortcut, why Live cannot start yet, or how to stop.
         Hotkey.Text=liveNow?"Esc twice stops everything":task?"":OfflineStart?"No key or screen sharing":LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
-        TryFirst.Content=OfflineStart?"Try a sample brief":Quoted(TryOne);
+        ShowExamplesTitle();
+        TryFirst.Content=OfflineStart?"Try a sample brief":Quoted(ExampleTask(true));
         TryFirst.ToolTip=OfflineStart?"Open an unsaved sample in the workspace":"Put this in the task field";
-        TrySecond.Content=OfflineStart?"Set up Live voice":Quoted(TryTwo);
+        TrySecond.Content=OfflineStart?"Set up Live voice":Quoted(ExampleTask(false));
         TrySecond.ToolTip=OfflineStart?"Open Settings to add a key":"Put this in the task field";
         // The footer: the Live or model service, the mode, the scope. The demo has no mode or scope to choose.
         Provider.Content=LiveReady?LiveName:Current;
@@ -357,7 +370,6 @@ partial class Desktop {
     void Back(){
         Secret.Clear(); Prefs.Visibility=Visibility.Collapsed; Home.Visibility=Visibility.Visible;
         Provider.IsEnabled=true;
-        Hint.Text=cfg.Vendor==7?"Ctrl + L to list controls":"Or type it here";
         ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo;
         Apps(); SetMode(Demo?0:cfg.Mode);
         Forget(); Feed.Children.Clear(); activity=false; Raise(HomeReset);
@@ -387,7 +399,12 @@ partial class Desktop {
         ModeMenu.Content=ModeNames[mode];
     }
     // The fact line shows the shared app: "notepad · 4312".
+    void ShowExamplesTitle(){
+        ExamplesTitle.Text=OfflineStart?"More options":cfg.Vendor!=7?"Try a task":
+            Scope.SelectedIndex>0?"Try in the selected app":"Choose an app below to try these";
+    }
     void ShowScope(){
+        ShowExamplesTitle();
         var item=Scope.SelectedItem==null?"Choose app":Scope.SelectedItem.ToString().Replace("   ·   "," · ");
         AppMenu.Content=item;
     }
@@ -590,7 +607,7 @@ partial class Desktop {
         disconnected=false;
         if(Busy || speech!=null || reviewing || replacing || guideActRun!=null)return;
         var task=liveRun?"":reviewPointer?"Press it":Prompt.Text.Trim();
-        if(Demo && task=="" && !liveRun)task="Show a simulated example";
+        if(Demo && task=="" && !liveRun)task="Simulate a click and type a greeting";
         if(task=="" && !liveRun){if(Floating)draft.Focus();else Prompt.Focus();return;}
         if(task.Equals("clear annotations",StringComparison.OrdinalIgnoreCase) ||
            task.Equals("clear drawings",StringComparison.OrdinalIgnoreCase)){ClearMark();Prompt.Clear();return;}

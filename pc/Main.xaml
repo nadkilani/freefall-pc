@@ -242,7 +242,7 @@
    <StackPanel Grid.Row="4" Name="Dashboard" Visibility="Collapsed" Margin="{DynamicResource FeedGap}"/>
    <!-- Before anything happened: two example requests. After: the activity. -->
    <StackPanel Grid.Row="5" Name="TryBlock" Margin="{DynamicResource TryGap}">
-    <TextBlock Text="More options" FontSize="{DynamicResource SizeSmall}" FontWeight="Medium" Foreground="{DynamicResource InkSoft}" Margin="{DynamicResource TryLabelGap}"/>
+    <TextBlock Name="ExamplesTitle" Text="More options" FontSize="{DynamicResource SizeSmall}" FontWeight="Medium" Foreground="{DynamicResource InkSoft}" Margin="{DynamicResource TryLabelGap}"/>
     <Button Name="TryFirst" HorizontalAlignment="Left"/>
     <Button Name="TrySecond" HorizontalAlignment="Left"/>
    </StackPanel>
