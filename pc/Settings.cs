@@ -25,6 +25,7 @@ partial class Desktop {
         string k=(raw??"").Trim();
         if(k.Length<20)return -1;
         if(k.StartsWith("AIza",StringComparison.Ordinal) && k.Length>=30)return 3;        // Google Gemini
+        if(k.StartsWith("AQ.",StringComparison.Ordinal))return 3;                         // Google Gemini, keys made since 28 May 2026
         if(k.StartsWith("sk-ant-",StringComparison.Ordinal))return 2;                     // Anthropic
         if(k.StartsWith("sk-or-v1-",StringComparison.Ordinal))return 4;                   // OpenRouter
         if(k.StartsWith("sk-proj-",StringComparison.Ordinal) || k.StartsWith("sk-svcacct-",StringComparison.Ordinal))return 1; // OpenAI
@@ -66,11 +67,8 @@ partial class Desktop {
         },delegate{
             int v=Vendor.SelectedIndex;
             if(v!=0 && String.IsNullOrWhiteSpace(Model.Text))return SettingProblem(Model,"Enter the model name.");
-            if(v!=10 && TakesKey(v)){
-                int detected=DetectKeyVendor(Secret.Password);
-                if(detected>0 && detected!=v)
-                    return SettingProblem(Secret,"That looks like a "+Names[detected]+" key. Choose "+Names[detected]+" above, or paste a key for "+Names[v]+".");
-            }
+            // A key that looks like another service's is still saved: the paste above already
+            // offered the switch, and a server that takes such a key must stay usable.
             return null;
         });
         if(!DesktopPreview)AddSettingsSection("Shortcut to talk",200,delegate{
