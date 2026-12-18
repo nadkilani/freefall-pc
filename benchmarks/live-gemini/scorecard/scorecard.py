@@ -324,6 +324,7 @@ class Run:
             draws=[(x["line"]) for x in self.sim.draws],
             skips=a.repeats_skipped, lists=a.metrics.lists_sent, errors=[scrub(x) for x in a.metrics.errors],
             emitted=[e for e in self.emitted if e[1] in ("ink.draw", "say") or e[1].startswith("draw") or e[1].startswith("ink")],
+            nudged=[(round(e["t"] - end, 2), e["nudged"]) for e in a.trace if "nudged" in e],
             trace=trace, state=self.sim.st, reveals=getattr(a, "reveals", None), reveals_failed=getattr(a, "reveals_failed", None),
             list_kinds=[(e.get("screen_list"), e.get("chars"), e.get("diff", e.get("kind"))) for e in a.trace if "screen_list" in e or "screen_changes" in e or "diff" in e][-12:],
             list_chars=a.metrics.list_chars,
@@ -1391,6 +1392,7 @@ def variant(i):
     """SCORECARD_ALT interleaves two settings run by run, for experiments; it is never set for the scorecard itself.
     address:0|1  the address bar's value shown on even (0) or odd (1) runs, hidden on the others
     keys:0|1     the extra shortcut sentence in the Windows keys section on odd (0) or even (1) runs
+    nudge:0|1    resolve.LIVE_NUDGE (a note to the model after a turn that agreed and sent no tool call)
     wait:0|1     resolve.LIVE_WAIT_FOR (the wait-for-a-target act line) on odd (0) or even (1) runs
     Add ":all" to keep the second setting (hidden / with the sentence) on every run."""
     alt = os.environ.get("SCORECARD_ALT", "")
@@ -1400,6 +1402,9 @@ def variant(i):
     second = bool(rest) or (i + int(start)) % 2 == 1
     import freefall.live.agent as ag
 
+    if kind == "nudge":
+        _rs.LIVE_NUDGE = second
+        return "nudge on" if second else "nudge off"
     if kind == "wait":
         _rs.LIVE_WAIT_FOR = second
         return "wait line on" if second else "wait line off"
