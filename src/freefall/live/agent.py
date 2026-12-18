@@ -357,6 +357,11 @@ _NAV_LINE = re.compile(
 # The lines that bring another part of a page into view. After an act made only
 # of these the result carries the new screen list.
 _SCROLL_LINE = re.compile(r"^(scroll\b.*|press (page ?up|page ?down|pgup|pgdn|home|end))$")
+# A line of an act key (act_key) that enters text.
+_TEXT_LINE = re.compile(r"^type\b")
+# A wait of a set time: it changes nothing on screen, so it is not an act the
+# repeat check compares with (`click #18`, `wait 1`, `click #18` clicked twice).
+_PLAIN_WAIT = re.compile(r"^(wait|sleep)\s+\d+(\.\d+)?$")
 # A trailing word the model adds or drops between two wordings of one target
 # (click @"Send" and click @"Send button").
 _TARGET_TAIL = re.compile(r"\s+(button|link|field|icon|tab|box|menu|item)$")
@@ -1997,6 +2002,15 @@ class LiveAgent:
         queued = _DENIALS_AT_QUEUE.get()
         return self.denials if queued is None else queued
 
+    def _within_window(self, seen: dict, same_input: bool) -> dict:
+        """The entries of `seen` (what ran -> when) since the user last spoke
+        and within the repeat window. After the window the same step is a new
+        one, as it is for a whole batch."""
+        if not same_input:
+            return {}
+        now = self.s.clock.now()
+        return {k: t for k, t in seen.items() if now - t < self.REPEAT_WINDOW_S}
+
     def _lists_sent(self) -> int:
         return getattr(getattr(self, "metrics", None), "lists_sent", 0)
 
@@ -2034,6 +2048,17 @@ class LiveAgent:
                 return {"ok": False, "done": done, "error": QUEUED_AFTER_DENY}
             last = self._last_act
             nav = all(_NAV_LINE.match(line) for line in key)
+            lines = {k for k in key if not _PLAIN_WAIT.match(k)}
+            # Every line that ran, and every place clicked, since the user last
+            # spoke and within the repeat window.
+            same_input = last is not None and last[2] == self.user_inputs
+            if getattr(self, "_turn_acts_inputs", -1) != self.user_inputs:
+                self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
+            ran_since_input = {
+                k for act in self._within_window(self._turn_acts, same_input) for k in act if not _PLAIN_WAIT.match(k)
+            }
+            clicked_recent = self._within_window(getattr(self, "_clicked", {}), same_input)
+            clicked_since_input = set(clicked_recent)
             if (
                 # An act that waits for its target is left to the rule for
                 # batches further down: a lone wait may be asked for again.
@@ -2041,8 +2066,20 @@ class LiveAgent:
                 and last is not None
                 # The same act, or the same lines a different number of times:
                 # one model pressed a button 12 times by sending "click #12"
-                # once and twice in turn, each form passing as a new act.
-                and (last[0] == key or (not nav and set(last[0]) == set(key)))
+                # once and twice in turn, each form passing as a new act. Or
+                # an act that types and holds only lines that already ran since
+                # the user last spoke: after `click #1, type "Dear team..."`
+                # the model sent the type line alone and the dictation was
+                # typed twice, and a form sent in two parts and then whole was
+                # typed twice. (A key such as Tab pressed again between other
+                # acts is a step, not a repeat.) A wait of a set time in
+                # between changes nothing.
+                and lines
+                and (
+                    last[0] == key
+                    or (not nav and lines == {k for k in last[0] if not _PLAIN_WAIT.match(k)})
+                    or (any(_TEXT_LINE.match(k) for k in lines) and lines <= set(last[0]) | ran_since_input)
+                )
                 and last[2] == self.user_inputs
                 # One rule: within the window. After it the same act runs
                 # again, also when no new frame went out (the person waits
@@ -2060,13 +2097,12 @@ class LiveAgent:
             # spoke, also when another act came in between (A, B, then A and B
             # again) and also when it waits for its target (the wait is met at
             # once the second time, and the click lands twice).
-            if getattr(self, "_turn_acts_inputs", -1) != self.user_inputs:
-                self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
             earlier = self._turn_acts.get(key)
             if len(key) >= 2 and not nav and earlier is not None and self.s.clock.now() - earlier < self.REPEAT_WINDOW_S:
                 self._turn_acts[key] = self.s.clock.now()
                 return await self._repeated(batch)
-            self._last_act = None
+            if lines:
+                self._last_act = None
             # One turn for the whole batch: a typed request, an instant
             # command or a delegated task cannot start between two lines
             # (while the next target is looked up) and act in the middle.
@@ -2105,11 +2141,15 @@ class LiveAgent:
                             # `double #"beta-notes"` and then `double #36`
                             # opened the same file twice in 2 of 10 tries.
                             # The texts differ, the place and the verb do not.
+                            # Also a place clicked earlier since the user last
+                            # spoke: `click #8`, `click #18`, `click #8` clicked
+                            # Windows Update twice, and `click #21`, `press
+                            # pagedown`, `click #21` opened a link twice.
                             len(batch) == 1
                             and attempt == 0
                             and last is not None
                             and _CLICK_LINE.match(resolved)
-                            and getattr(self, "_last_resolved", ()) == (resolved,)
+                            and (getattr(self, "_last_resolved", ()) == (resolved,) or resolved in clicked_since_input)
                             and last[2] == self.user_inputs
                             and self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S
                         ):
@@ -2189,11 +2229,13 @@ class LiveAgent:
                 elif after is not None and not after.changed and any(_CLICK_LINE.match(r_line) for r_line in ran):
                     post_changed = False
             self._lists_at_act = self._lists_sent()
-            self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
-            if len(key) >= 2 and not nav:
+            if lines:
+                ran_t = self.s.clock.now()
+                self._clicked = {**clicked_recent, **dict.fromkeys((r for r in ran if _CLICK_LINE.match(r)), ran_t)}
+                self._last_act = (key, self.frames_out, self.user_inputs, ran_t)
                 if getattr(self, "_turn_acts_inputs", -1) != self.user_inputs:
                     self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
-                self._turn_acts[key] = self.s.clock.now()
+                self._turn_acts[key] = ran_t
             self._last_resolved = tuple(ran)
             self._count_undoable(ran)
         if scrolled and not planned and self.resolver is not None and self.resolver.screen.last_text:
