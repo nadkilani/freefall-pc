@@ -123,7 +123,7 @@ partial class Desktop {
         string name=scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
         string identity=identities[index];
         int chosen=mode;
-        string message="A program on this PC that you set up as an MCP client can ask Jump Master for tasks in "+name+", in "+ModeNames[chosen]+". "+
+        string message="A program on this PC that you set up as an MCP client can ask Jump Master for tasks and list saved routines in "+name+", in "+ModeNames[chosen]+". "+
             "Each task waits for your approval here before anything is shared, and steps that need a separate approval are asked here too."+
             "\n\nIt cannot approve steps, change settings, read your keys or choose another app."+
             "\n\nStop, Esc twice, hiding the companion, changing the app or mode, or locking the PC disconnects it.";
@@ -139,7 +139,24 @@ partial class Desktop {
         try{host=Process.Start(start);}
         catch(Exception e){Add("Issue","Could not start the MCP connection. "+e.Message);return;}
         mcpHost=host;mcpApp=name;mcpIdentity=identity;mcpMode=chosen;
-        McpWrite(new Dictionary<string,object>{{"app",name},{"mode",Modes[chosen]},{"endpoint",McpEndpoint}});
+        var mcpRoutines=new List<Dictionary<string,object>>();
+        if(routineList!=null){
+            foreach(var r in routineList){
+                if(mcpRoutines.Count>=30)break;
+                if(r!=null && !string.IsNullOrWhiteSpace(r.Name) && string.Equals(r.App,name,StringComparison.OrdinalIgnoreCase)){
+                    var steps=new List<string>();
+                    if(r.Steps!=null){
+                        for(int i=0;i<r.Steps.Length && i<20;i++){
+                            var st=(r.Steps[i]??"").Trim();
+                            if(st.Length>120)st=st.Substring(0,120);
+                            if(st.Length>0)steps.Add(st);
+                        }
+                    }
+                    mcpRoutines.Add(new Dictionary<string,object>{{"name",r.Name},{"app",r.App},{"steps",steps}});
+                }
+            }
+        }
+        McpWrite(new Dictionary<string,object>{{"app",name},{"mode",Modes[chosen]},{"endpoint",McpEndpoint},{"routines",mcpRoutines}});
         SetState("mcp","MCP connected · "+name,StateAttention+50);
         if(!testing){SystemEvents.SessionSwitch+=McpOnSession;SystemEvents.PowerModeChanged+=McpOnPower;}
         if(!Floating)Compact();
@@ -156,10 +173,10 @@ partial class Desktop {
                 Dictionary<string,object> data;
                 try{data=json.Deserialize<Dictionary<string,object>>(line);}catch(Exception){continue;}
                 if(data==null)continue;
-                object kind,id,text;
-                data.TryGetValue("kind",out kind);data.TryGetValue("id",out id);data.TryGetValue("text",out text);
+                object kind,id,text,routine;
+                data.TryGetValue("kind",out kind);data.TryGetValue("id",out id);data.TryGetValue("text",out text);data.TryGetValue("routine",out routine);
                 int n=id is int?(int)id:0;
-                if((kind as string)=="mcp_task")McpRun(n,text as string??"");
+                if((kind as string)=="mcp_task")McpRun(n,text as string??"",routine as string);
                 else if((kind as string)=="mcp_stop" && n>0 && n==mcpTaskId && Busy){mcpCallerStop=true;Stop();}
                 else if((kind as string)=="mcp_closed")McpClose(text as string??"");
             }
@@ -179,7 +196,7 @@ partial class Desktop {
     }
 
     // One task an MCP client asked for: the same Run() as a typed task, with the person's approval.
-    async void McpRun(int id,string text){
+    async void McpRun(int id,string text,string routine=null){
         if(id<=0)return;
         if(!McpOpen){return;}
         if(Busy || paused || live || reviewing || replacing || speech!=null || mcpTaskId>0){
@@ -188,6 +205,12 @@ partial class Desktop {
         if(mode!=mcpMode || !McpScopeAlive()){
             McpAnswer(id,"refused",null,null,"The shared app or mode changed, so Jump Master disconnected the MCP client.");
             McpClose("The shared app or mode changed.");return;
+        }
+        if(!string.IsNullOrEmpty(routine)){
+            var found=FindRoutine(routine);
+            if(found==null || !string.Equals(found.App,mcpApp,StringComparison.OrdinalIgnoreCase)){
+                McpAnswer(id,"refused",null,null,"That saved routine is no longer available for "+mcpApp+".");return;
+            }
         }
         mcpTaskId=id;mcpStarted=mcpCallerStop=mcpRevokeAfter=false;mcpResult=null;mcpSummary=mcpProblem=null;
         string draft=Prompt.Text;
