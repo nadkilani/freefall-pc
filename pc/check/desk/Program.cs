@@ -225,6 +225,11 @@ static class Program {
         Expect(cells.SequenceEqual(new[]{"The site advertises a free plan: three projects","Yes","https://example.com"}) && rest=="","a name inside a value cut the value: "+String.Join("|",cells));
         cells=DeskSheet.Cells("Price: 5 USD, Free plan: yes",new[]{"Price","Free plan"},out rest);
         Expect(cells.SequenceEqual(new[]{"5 USD","yes"}),"an answer with commas between its names is still read: "+String.Join("|",cells));
+        // A short name that ends a longer one is not taken out of the longer one's heading.
+        cells=DeskSheet.Cells("Currency: USD, US | Price: $10; Price: $12; Source: https://example.com",new[]{"Currency","US | Price","Price","Source"},out rest);
+        Expect(cells.SequenceEqual(new[]{"USD","$10","$12","https://example.com"}),"a name that ends a longer name was read out of it: "+String.Join(" / ",cells));
+        cells=DeskSheet.Cells("Plan: Pro, Free plan: yes; plan: again",new[]{"Plan","Free plan"},out rest);
+        Expect(cells.SequenceEqual(new[]{"Pro","yes; plan: again"}),"two names, one inside the other, with commas: "+String.Join(" / ",cells));
         var row=DeskSheet.RowFor("Acme","Price: 5; Source: https://a.example","","Finished",true,new[]{"Price","Founded"});
         Expect(row.Cells.SequenceEqual(new[]{"5",""}) && row.Source=="https://a.example" && row.Notes=="","a finished desk is a row");
         row=DeskSheet.RowFor("Acme","","The desk's browser closed.","Problem",false,new[]{"Price"});
@@ -265,6 +270,21 @@ static class Program {
             var citedSlides=DeskFiles.Slides(task,cited,when);
             Expect(far.Length>260 && citedSlides.Any(x=>x.Contains("Source: "+far+"<")),"a long address of a source is cut short in the slides");
             Expect(citedSlides.Any(x=>x.Contains("Source: https://globex.example/p. Finished<")),"a short source is no longer on one line with the outcome");
+            // The facts end above where the source starts, however long its address is.
+            var crowded=new DeskSheet.Table{Columns=new[]{"Price","Free plan","Founded","Seats","Support","Storage","Trial","Contract"}};
+            string full=String.Join("; ",crowded.Columns.Select(c=>c+": "+String.Join(" ",Enumerable.Repeat("a long answer about "+c.ToLowerInvariant(),9))));
+            crowded.Rows.Add(DeskSheet.RowFor("Acme",full+"; Source: https://shop.example/"+new String('b',1180),"","Finished",true,crowded.Columns));
+            crowded.Rows.Add(DeskSheet.RowFor("Globex",full+"; Source: https://globex.example/p","","Finished",true,crowded.Columns));
+            if(!String.IsNullOrEmpty(keep))DeskFiles.SavePresentation(Path.Combine(folder,"crowded.pptx"),task,crowded,when);
+            var crowdedSlides=DeskFiles.Slides(task,crowded,when);
+            foreach(string slide in crowdedSlides.Skip(crowdedSlides.Count-2)){
+                var facts=System.Text.RegularExpressions.Regex.Match(slide,"name=\"Facts\".*?<a:off x=\"\\d+\" y=\"(\\d+)\"/><a:ext cx=\"\\d+\" cy=\"(\\d+)\"/>");
+                var source=System.Text.RegularExpressions.Regex.Match(slide,"name=\"Source\".*?<a:off x=\"\\d+\" y=\"(\\d+)\"/>");
+                Expect(facts.Success && source.Success,"a result's slide has no facts or no source");
+                if(!facts.Success || !source.Success)continue;
+                long factsEnd=Int64.Parse(facts.Groups[1].Value)+Int64.Parse(facts.Groups[2].Value), sourceTop=Int64.Parse(source.Groups[1].Value);
+                Expect(factsEnd<sourceTop,"the facts reach "+factsEnd+" and the source starts at "+sourceTop);
+            }
             foreach(var path in new[]{book,show})
                 using(var file=System.IO.Packaging.Package.Open(path,FileMode.Open,FileAccess.Read)){
                     int parts=0;
