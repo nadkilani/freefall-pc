@@ -62,6 +62,7 @@ Tools:
     type "text"        press enter         press {mod}+a       wait 300{wait_example}
   @"target" is a short description of a visible element ("search field", "Search button", "second result"); Freefall locates it. A ref from find (@t1) also works.
   To fill a field: click it (#12 or @"the field"), then type "text", then press enter if it should submit.
+  A shortcut goes to the window in front: for save, undo, copy, paste or select all, press the keys and click nothing first.
 {wait_for}  A step meant to happen twice goes twice in one act; the same act sent again is not run.
   Every request the user speaks is new, even in the same words as an earlier one: do it again, never answer that it was already done. After act returns ok the step has run: do not run it a second time for the same request unless the user asked for it more than once.
 - find(target): check whether an element exists and where; returns a ref like t1.
@@ -231,6 +232,31 @@ def _scroll_words(line: str) -> str:
     from the Live models) are the page keys."""
     m = _SCROLL_WORDS.match(line)
     return f"press page{m.group(1).lower()}" if m else line
+
+
+_SCROLL_BY = re.compile(r"\s*(-?\d+)\s+(-?\d+)\s*`*\s*$")
+
+
+def scroll_as_keys(line: str, start: int) -> str | None:
+    """The page key that does what `scroll @"described target" 0 600` asks,
+    for when its target cannot be found: `press pagedown`, or `press pageup`
+    for a negative amount. None for a scroll by number or ref, a sideways
+    scroll, or a line that is not read. Asked to "scroll down",
+    gemini-live-1 aimed at a caption it saw in the picture in 5 of 10 tries;
+    the line failed and the retry came 2 s later, as page keys."""
+    at = len(line) - len(line[start:].lstrip())
+    if line[at : at + 1] in ('"', "'"):  # scroll "Home screen" 0 600: a target with no @
+        line = line[:at] + "@" + line[at:]
+    t = TARGET.match(line, at)
+    if t is None:
+        return None
+    desc, single, _qn, _n, _px, _py, _at, _ref, hash_name = t.groups()
+    if desc is None and single is None and hash_name is None:
+        return None
+    by = _SCROLL_BY.match(line, t.end())
+    if by is None or int(by.group(2)) == 0:
+        return None
+    return "press pagedown" if int(by.group(2)) > 0 else "press pageup"
 
 
 _NAV_LINE = re.compile(
@@ -1699,7 +1725,13 @@ class LiveAgent:
                 reveal=reveal and verb in REVEAL_VERBS,
             )
             if err:
-                return None, err
+                # A scroll whose described target is not found still scrolls:
+                # the page key goes to the window in front.
+                keys = scroll_as_keys(line, m_verb.end()) if verb == "scroll" else None
+                if keys is None:
+                    return None, err
+                self.trace.append({"t": round(self.s.clock.now(), 3), "scroll_as_keys": keys, "why": err[:120]})
+                resolved = keys
         frame = self.s.ring.newest()
         p = parse_line(resolved, width=frame.width if frame else None, height=frame.height if frame else None)
         if isinstance(p, Rejected):

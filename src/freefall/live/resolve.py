@@ -453,11 +453,15 @@ PAGE_MIN_PX = 200  # a document smaller than this each way is a field, not a pag
 # `#34 field "Address and search bar" = "example.com/page"`. Asked to "open
 # the link", gemini-live-1 opened or submitted that value in every one of its
 # failures (about a quarter of 60 tries on real Edge, Chrome and Firefox
-# lists). FREEFALL_LIST_ADDRESS_VALUE=0 lists the bar without its value
-# (read once, here). On until that is measured.
-LIST_ADDRESS_VALUE = True
-if os.environ.get("FREEFALL_LIST_ADDRESS_VALUE", "").strip() == "0":
-    LIST_ADDRESS_VALUE = False
+# lists). So the bar is listed without its value, and a text line that only
+# repeats the address is left out. Measured on Firefox, 20 tries each way,
+# alternating: right in 20 without the value against 15 with it; Edge and
+# Chrome were 20 of 20 either way, and "what page am I on" and "go to example
+# dot com" stayed 10 of 10. FREEFALL_LIST_ADDRESS_VALUE=1 lists the value
+# again (read once, here).
+LIST_ADDRESS_VALUE = False
+if os.environ.get("FREEFALL_LIST_ADDRESS_VALUE", "").strip() == "1":
+    LIST_ADDRESS_VALUE = True
 # Tell the Live model it can wait in an act for something to appear: `wait
 # @"OK" 30`, then `click @"OK"`. Asked to "click OK when the dialog shows up",
 # gemini-live-1 answered that it would keep an eye out and never acted in 10

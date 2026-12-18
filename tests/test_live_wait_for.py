@@ -356,3 +356,27 @@ def test_a_wait_for_a_name_written_after_a_hash_waits_for_that_name():
     w = live_agent.wait_for_line('wait #"OK" 20')
     assert isinstance(w, live_agent.WaitFor)
     assert (w.desc, w.number, w.seconds) == ("OK", None, 20.0)
+
+
+def test_a_scroll_whose_described_target_is_not_found_is_the_page_key():
+    line = 'scroll @"Settings (scroll for more)" 0 600'
+    assert live_agent.scroll_as_keys(line, len("scroll")) == "press pagedown"
+    assert live_agent.scroll_as_keys('scroll "Home screen" 0 -600', len("scroll")) == "press pageup"
+    assert live_agent.scroll_as_keys("scroll #4 0 600", len("scroll")) is None
+    assert live_agent.scroll_as_keys("scroll @t1 0 600", len("scroll")) is None
+    assert live_agent.scroll_as_keys('scroll @"Photos" 600 0', len("scroll")) is None
+    assert live_agent.scroll_as_keys('scroll @"Photos"', len("scroll")) is None
+
+
+def test_an_act_that_scrolls_at_something_not_on_screen_pages_the_window_in_front():
+    a, _, act = agent([NAME])
+    out = asyncio.run(a.tool_act(['scroll @"Settings (scroll for more)" 0 600']))
+    assert out["ok"] is True, out
+    assert sent(act) == ["press pagedown"]
+    assert any(t.get("scroll_as_keys") == "press pagedown" for t in a.trace)
+
+
+def test_a_click_at_something_not_on_screen_still_fails():
+    a, _, act = agent([NAME])
+    out = asyncio.run(a.tool_act(['click @"Settings (scroll for more)"']))
+    assert out["ok"] is False and act.await_count == 0

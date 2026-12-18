@@ -30,8 +30,13 @@ def test_only_an_address_bar_showing_an_address_is_one():
     assert not address_bar(el("field", "Address and search bar"))
 
 
-def test_by_default_every_value_is_listed():
-    assert resolve.LIST_ADDRESS_VALUE is True
+def test_by_default_the_address_bar_is_listed_without_its_value():
+    assert resolve.LIST_ADDRESS_VALUE is False
+    assert list_line(34, EDGE) == '#34 field "Address and search bar"'
+
+
+def test_on_every_value_is_listed(monkeypatch):
+    monkeypatch.setattr(resolve, "LIST_ADDRESS_VALUE", True)
     assert list_line(34, EDGE) == '#34 field "Address and search bar" = "C:/Users/me/AppData/Local/Temp/page.html"'
 
 
@@ -58,6 +63,7 @@ def test_off_a_text_line_that_repeats_the_address_is_not_listed(monkeypatch):
     cut = dict(el("text", address[:40]), y=130)
     page = dict(el("text", "Jump Master test page"), y=200)
     link = dict(el("link", "Jump to the end"), y=240)
+    monkeypatch.setattr(resolve, "LIST_ADDRESS_VALUE", True)
     shown, _ = ScreenList().build([bar, again, cut, page, link])
     assert shown.count(address[:40]) == 3
     monkeypatch.setattr(resolve, "LIST_ADDRESS_VALUE", False)
