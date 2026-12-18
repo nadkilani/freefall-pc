@@ -22,7 +22,13 @@ partial class Desktop {
     Border card;
     Ellipse liveDot;
     volatile int audioLevel;
-    Button chevron;
+    Button chevron, openReply;
+    static bool SendKey(Key key,ModifierKeys modifiers){
+        return key==Key.Enter && (modifiers==ModifierKeys.None || modifiers==ModifierKeys.Control);
+    }
+    void UpdateSubmit(){
+        submit.IsEnabled=draft.IsEnabled && !String.IsNullOrWhiteSpace(draft.Text);
+    }
     Point dragStart;
     bool dragArmed;
     int dock=1;
@@ -79,13 +85,15 @@ partial class Desktop {
         halt=Ui.Role(Ui.Primary("Stop","Stop task",delegate{Stop();}),Ui.RoleLive);
         barPause=Ui.Plain("Pause","Pause or resume task",PauseOrResume);
         VoiceSetup();LiveBarSetup();
-        foreach(var b in new[]{hideBar,chevron,connect,mute,liveBar,liveMuteBar,halt,barPause,submit,listen}){DockPanel.SetDock(b,Dock.Right);b.Margin=Theme.Before;bar.Children.Add(b);}
+        foreach(var b in new[]{hideBar,chevron,connect,mute,liveBar,liveMuteBar,halt,barPause,submit,listen}){DockPanel.SetDock(b,Dock.Right);bar.Children.Add(b);}
+        foreach(var b in new[]{connect,mute,liveBar,liveMuteBar,halt,barPause})b.Padding=Theme.GlyphPad;
         var input=new Grid();bar.Children.Add(input);
         // Enter is handled by the companion. Keep every pasted line and let
         // the destination validate the whole request before submitting it.
         draft=new TextBox{Background=Brushes.Transparent,BorderThickness=Theme.NoBorder,Padding=Theme.NoBorder,
             TextWrapping=TextWrapping.Wrap,MaxHeight=Theme.DraftMax,AcceptsReturn=true,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         System.Windows.Automation.AutomationProperties.SetName(draft,"Ask Jump Master");
+        System.Windows.Automation.AutomationProperties.SetHelpText(draft,"Enter sends. Shift + Enter starts a new line.");
         draft.PreviewKeyDown+=PointByNumber;
         draft.PreviewKeyDown+=ReviewPrivateDraft;
         watermark=Ui.Text("Ask Jump Master",Theme.Body,Token.InkFaint);watermark.Margin=Theme.CaretNudge;watermark.IsHitTestVisible=false;
@@ -95,6 +103,7 @@ partial class Desktop {
         draftWarning=Ui.FactLine();draftWarning.Visibility=Visibility.Collapsed;
         draftWarning.Margin=Theme.NoteGap;body.Children.Add(draftWarning);
         draft.TextChanged+=delegate{
+            UpdateSubmit();
             draftWarning.Visibility=Visibility.Collapsed;
             watermark.Visibility=Show(draft.Text.Length==0);
             if(syncing)return;
@@ -103,8 +112,11 @@ partial class Desktop {
 
         panel=new StackPanel();body.Children.Add(panel);
         result=Ui.Text("",Theme.Say,Token.Ink);result.TextWrapping=TextWrapping.Wrap;result.TextTrimming=TextTrimming.CharacterEllipsis;
-        result.MaxHeight=Theme.ReplyMax;result.Margin=Theme.NoteGap;result.Cursor=Cursors.Hand;result.ToolTip="Open the full activity";
-        result.MouseLeftButtonUp+=delegate{Restore();};panel.Children.Add(result);
+        result.MaxHeight=Theme.ReplyMax;
+        openReply=Ui.Plain("","Open the full activity",Restore);
+        openReply.Content=result;openReply.Padding=Theme.NoBorder;openReply.Margin=Theme.NoteGap;
+        openReply.HorizontalContentAlignment=HorizontalAlignment.Stretch;
+        panel.Children.Add(openReply);
         // Feature blocks (AddCompanionCard), under the reply.
         companionHost=new StackPanel();panel.Children.Add(companionHost);FillCompanion();
 
@@ -124,12 +136,18 @@ partial class Desktop {
         foreach(var b in new[]{actionMode,target})b.FontSize=Theme.SizeSmall;
         hideBar.ToolTip=summon==""?"Hide the companion":"Hide the companion ("+summon+" opens it again)";
         bubble.PreviewKeyDown+=FindAppKey;
+        bubble.PreviewKeyDown+=QuestionKey;
         bubble.PreviewKeyDown+=async(s,e)=>{
             if(e.Key==Key.D && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;if(!e.IsRepeat)ToggleTalk();}
-            if(e.Key==Key.Enter && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}
+            if(SendKey(e.Key,Keyboard.Modifiers) && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}
             if(e.Key==Key.Escape){
                 e.Handled=true;ClearMark();Silence();
-                if(workTyping){workTyping=false;UpdateFloat();}
+                if(workTyping){
+                    workTyping=false;
+                    if(recording)EndVoice();
+                    if(live)Disconnect("");
+                    QuietBar(barAside);UpdateFloat();return;
+                }
                 if(live)Disconnect("");else if(recording)EndVoice();else if(expanded)Expand(false);else if(!Busy)HideCompanion();
             }
         };
@@ -146,6 +164,8 @@ partial class Desktop {
         workType=Ui.AsGlyph(Ui.Secondary("\uE765","Type instead",delegate{
             workTyping=true;UpdateFloat();QuietBar(false);bubble.Activate();draft.Focus();
         }),"Type instead");
+        // Keep the adjacent keyboard target fixed across Mute/Unmute and Pause/Resume.
+        workHold.MinWidth=Theme.WorkToggleWidth;
         workType.FontSize=Theme.SizeWorkGlyph;workType.Padding=Theme.NoBorder;
         workType.Width=workType.Height=Theme.ControlHeight;workType.MinWidth=0;
         workType.Resources["RadiusControl"]=Theme.RadiusSurface;
@@ -174,20 +194,33 @@ partial class Desktop {
         card.CornerRadius=work?Theme.RadiusBar:Theme.RadiusSurface;
         if(!work)return;
         bool voice=liveOn || livePending;
-        workMeter.Visibility=Show(liveOn);
+        workMeter.Visibility=Show(liveOn && !liveMuted);
         LiveMeterDraw(workMeter);
-        workState.Text=voice?liveWord:paused?"Paused":"Working";
+        workState.Text=voice?(liveOn?liveWord:"Starting"):Busy && cancelled?(paused?"Pausing":"Stopping"):paused?"Paused":"Working";
         string line=voice?liveHeard:currentTask;
         workLine.Text=String.IsNullOrWhiteSpace(line)?(voice?"Say what you want done":""):Quoted(LiveRules.Tail(line,WorkLineChars));
+        if(voice && ConnectionStep!=""){
+            line=ConnectionStep;
+            workLine.Text=line;
+        }else if(voice && liveMuted){
+            line=liveSharedView.Length>0?LiveViewLabel():"Microphone off";
+            workLine.Text=line;
+        }
         workLine.ToolTip=String.IsNullOrWhiteSpace(line)?null:line;
         workLine.Visibility=Show(workLine.Text.Length>0);
         workSep.Visibility=workLine.Visibility;
         workHold.Content=voice?(liveMuted?"Unmute":"Mute"):paused?"Resume":"Pause";
         workHold.Visibility=voice?Show(liveOn):PauseTask.Visibility;
         workHold.IsEnabled=voice || PauseTask.IsEnabled;
-        System.Windows.Automation.AutomationProperties.SetName(workHold,voice?"Mute or unmute the microphone":"Pause or resume task");
+        if(voice)NameMicButton(workHold);
+        else{
+            workHold.ToolTip=paused?"Resume task":"Pause task";
+            System.Windows.Automation.AutomationProperties.SetName(workHold,(string)workHold.ToolTip);
+        }
         workEnd.Content=voice?"End":"Stop";
         System.Windows.Automation.AutomationProperties.SetName(workEnd,voice?"End live voice":"Stop task");
+        workEnd.ToolTip=voice?"End live voice":"Stop task";
+        workType.Visibility=Show(voice?liveOn:!paused && !cancelled);
         workType.ToolTip=voice?"Type instead":"Change the task";
         System.Windows.Automation.AutomationProperties.SetName(workType,voice?"Type instead":"Change the task");
     }
@@ -266,10 +299,9 @@ partial class Desktop {
         if(recording)EndVoice();else if(speech==null){Expand(true);BeginVoice(false);}
     }
     async Task SubmitBar(){
-        if(speech!=null || reviewing || replacing)return;
+        if(speech!=null || reviewing || replacing || paused || previewCancel!=null || String.IsNullOrWhiteSpace(draft.Text))return;
         workTyping=false;
         if(Busy){
-            if(String.IsNullOrWhiteSpace(draft.Text)){Stop();return;}
             if(CorrectTask(draft.Text))return;  // a change of the running task (features/Correction.cs)
         }
         // Live and in-place corrections have their own limits. Validate a
@@ -306,7 +338,10 @@ partial class Desktop {
         bubble.Hide();
     }
     void Expand(bool open){
-        expanded=open;chevron.Content=open?"\uE70E":"\uE70D";panel.Visibility=Show(open);UpdateFloat();
+        expanded=open;
+        chevron.ToolTip=open?"Collapse details":"Show details";
+        System.Windows.Automation.AutomationProperties.SetName(chevron,(string)chevron.ToolTip);
+        chevron.Content=open?"\uE70E":"\uE70D";panel.Visibility=Show(open);UpdateFloat();
         if(open && !barAside){draft.Focus();draft.CaretIndex=draft.Text.Length;}   // never while Live or Drive acts
     }
     void Caption(string text){
@@ -318,14 +353,16 @@ partial class Desktop {
         syncing=true;draft.Text=Prompt.Text;draft.CaretIndex=draft.Text.Length;syncing=false;
     }
     void UpdateFloat(){
+        UpdateAskKey();
         if(bubble==null || closing)return;
         SyncDraft();
         Caption(Captioned(paused?"Paused":recording?"Listening":Busy?currentTask:lastError!=""?"Problem":cancelled?"Stopped":finished?"Done":"Ready",
             paused?StateAttention:recording?StateListening:Busy?StateBusy:lastError!=""?StateAttention:StateIdle));
         // Live: the dot, the state and Stop take the signal colour; Stop is the one filled button.
-        halt.Visibility=Show(Busy || paused);
+        halt.Visibility=Show(Busy || paused || previewCancel!=null);
         barPause.Visibility=PauseTask.Visibility;barPause.Content=PauseTask.Content;barPause.IsEnabled=PauseTask.IsEnabled;
-        draft.IsEnabled=submit.IsEnabled=listen.IsEnabled=!paused;
+        draft.IsEnabled=listen.IsEnabled=!paused && !(Busy && cancelled) && previewCancel==null;
+        UpdateSubmit();
         Ui.Role(submit,Busy || paused?Ui.RolePlain:Ui.RolePrimary);
         Ui.Paint(liveDot,Shape.FillProperty,Busy?Token.Signal:Token.InkFaint);
         Ui.Paint(caption,TextBlock.ForegroundProperty,Busy?Token.Signal:Token.InkSoft);
@@ -334,11 +371,14 @@ partial class Desktop {
         target.Content=Demo?scope:(scope.Length>17?scope.Substring(0,16)+"…":scope)+"  ⌄";
         target.ToolTip=Demo?"The offline demo uses a simulated screen":"Choose the app to share";
         actionMode.IsEnabled=target.IsEnabled=!Busy && !paused && !Demo;
-        result.Text=lastError!=""?lastError:response;result.Visibility=Show(result.Text.Length>0);
+        result.Text=lastError!=""?lastError:response;openReply.Visibility=Show(result.Text.Length>0);
+        System.Windows.Automation.AutomationProperties.SetHelpText(openReply,result.Text);
         watermark.Text=Busy?"Change the task":finished?"Ask a follow-up":"Ask Jump Master";
         if(recording)Ui.Paint(listen,Control.BackgroundProperty,Token.Line);else listen.Background=Brushes.Transparent;
         LiveControls();LiveBarShow();ShowWorkBar();
-        submit.ToolTip=Busy?"Change the steps still to come (Enter)":"Send (Enter)";
+        string action=liveOn?"Send to Live":Busy?"Change task":"Send";
+        submit.ToolTip=action+" (Enter). Shift + Enter starts a new line.";
+        System.Windows.Automation.AutomationProperties.SetName(submit,action);
     }
 }
 

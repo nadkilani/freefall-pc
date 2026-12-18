@@ -210,7 +210,7 @@ class Config:
     # The name the planner and Live prompts give the assistant. A desktop app
     # that ships under its own name (the Windows app, Jump Master) sets it;
     # unset, the prompts read as they always have.
-    assistant_name: str = "Freefall"
+    assistant_name: str = "Jump Master"
     coordinate_space: str = "auto"  # how the planner writes X Y: auto (per provider) | pixels | norm1000
 
     # safety

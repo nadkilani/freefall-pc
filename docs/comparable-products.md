@@ -1,0 +1,21 @@
+# Comparable Products & Abstraction-Level Benchmarks (December 2026)
+
+This document compares **Jump Master** against five comparable products — both direct desktop computer-use peers and products one level of abstraction higher (autonomous coworkers, launchers, and workflow agents) — to keep our roadmap focused on real, measurable advantages.
+
+## 1. The five comparable products
+
+| Product | Category / abstraction level | What it does best | Where Jump Master wins today | Gap we are closing |
+| --- | --- | --- | --- | --- |
+| **OpenAI Skydive** (Dec 2026) | Direct peer (macOS live voice + desktop video control) | Continuous live video + voice, instant mid-task steering, visual annotations, polished onboarding. | Runs on **Windows 11**, open-source MIT, BYO model/key or free local Ollama/LM Studio, explicit per-app exclusion and password-field blackout, real-time USD cost estimates, no regional lockout or \$200–\$500/mo quota. | Speaker-safe echo cancellation without headphones; real-PC end-to-end validation (#65). |
+| **Anthropic Claude Cowork + Duet** (2026) | One level higher (autonomous/scheduled desktop + cloud cowork) | Hard "never even with approval" safety boundaries, scheduled recurring routines, cloud + desktop dispatch, multi-session parallel work. | Local-first Windows execution with no cloud history/training retention, single-use desktop review bound to live screen state (`reviewed_seq`), instant Live voice interaction. | Explicit screen prompt-injection defense; parameterized/scheduled routines. |
+| **Microsoft Copilot App on Windows 11** (Copilot Vision + Cowork + Projects) | OS-native Windows peer + Projects layer | Deep Windows 11 integration, Projects grouping tasks/files/instructions, side-by-side Office editing. | Model freedom (Gemini, OpenAI, Anthropic, DeepSeek, Ollama, LM Studio, local controls), strict opt-in privacy with DPAPI storage and no telemetry, transparent per-step review and timing reports. | Unified project context switching across Workspace + per-app notes + Live voice. |
+| **Raycast for Windows + Raycast Agents** (Dec 2026) | One level higher (OS command palette + AI Commands + MCP) | Sub-second launcher ergonomics, clipboard/quicklinks, reusable AI Commands discoverable and runnable via MCP. | Full visual desktop control (Drive, Background, Guide, Live voice), password-field masking, safety gate on destructive UI actions. | Exposing saved Jump Master routines to local MCP clients (`freefall_list_routines`, `freefall_run_routine`). |
+| **Perplexity Comet / Manus** (2026) | One level higher (autonomous multi-step workflow & browser agents) | Upfront inspectable execution plans, clear step-by-step progress, shareable artifacts and spend visibility. | Works across *any* native Windows desktop app (not just a browser), local-first privacy, real-time USD spend ceiling (`usage_budget.usd`). | First-class USD spend limit UI and one-click Live undo/receipts. |
+
+## 2. Concrete capabilities shipped from this comparison
+
+1. **Screen prompt-injection defense** (`src/freefall/safety/injection.py`, `src/freefall/live/resolve.py`, `src/freefall/elements.py`): Strips newlines, control characters, and Unicode bidirectional overrides from untrusted UIA labels/values and tags explicit override attempts with `(untrusted text)`.
+2. **Configurable Live pause tolerance** (`pc/features/Live.cs`, `pc/features/LiveRules.cs`, `pc/freefall_pc/features/live.py`): Balanced (`700 ms`), Quick (`300 ms`), and Patient (`1200 ms`) pause-before-acting settings to stop mid-sentence cutoffs.
+3. **Frame-aware grounding cache + UI synonym AX matching** (`src/freefall/live/resolve.py`): Eliminates redundant cloud grounding calls on unchanged frames and resolves common UI aliases locally in milliseconds.
+4. **Live semantic UIA diff streaming** (`src/freefall/live/resolve.py`, `src/freefall/live/agent.py`): Streams compact `[Screen changes]` diffs on 12+ control screens with automatic periodic resyncs.
+5. **Live USD cost transparency & spend budget guard** (`pc/features/UsageRules.cs`, `pc/freefall_pc/features/usage.py`): Shows estimated USD spend in real time and enforces optional `usage_budget.usd` ceilings.

@@ -1,73 +1,156 @@
-Jump Master 0.5.7 is an unsigned release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
+Jump Master 0.5.10 is an unsigned pre-release for Windows 11 x64, put out so that Live can be tried by hand with a record of what happened. After you end a Live session, **Save report** now appears under the activity. The report lists the session in order: what was heard, what was said, each action the model asked for and how it ended. Before this build, ending Live with **End** hid the report, so a Live session never offered one.
 
-Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. On that Windows machine a script in place of the model clicked, typed and scrolled in Chrome, Edge, Firefox, Notepad, File Explorer, Paint, the Run dialog and Settings through Live's own path. The maintainer has used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Use it on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The report's contents are covered by tests. The **Save report** link after a real Live session has not been tried by hand yet. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Use this build on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
 
-### How this build scored
+### How the last scored build did
 
-Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right. This one got 295. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
+Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right, 0.5.7 got 295 and 0.5.8 got 296. Version 0.5.9 got 291. This build, 0.5.10, has not been scored: the test key reached Google's daily limit on 18 December 2026 before a pass could run. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
 
 | Request | Right | Time |
 |---|---|---|
-| Click a named button in Edge | 10/10 | 0.90 s |
-| Tick a checkbox | 10/10 | 0.90 s |
-| Type into a named field | 10/10 | 0.93 s |
-| Open the link on the page, Edge | 10/10 | 1.02 s |
-| Open the link on the page, Chrome | 10/10 | 1.01 s |
-| Open the link on the page, Firefox | 10/10 | 1.01 s |
-| Click a row that is below the fold | 10/10 | 0.90 s |
-| Open the File menu in Notepad | 10/10 | 0.93 s |
-| Answer a question without touching anything | 10/10 | 0.91 s |
-| Open a named file in File Explorer | 10/10 | 0.89 s |
-| Settings, go to Network & internet | 10/10 | 1.01 s |
-| Settings, open Windows Update | 10/10 | 0.93 s |
+| Click a named button in Edge | 10/10 | 0.94 s |
+| Tick a checkbox | 9/10 | 0.98 s |
+| Type into a named field | 10/10 | 0.98 s |
+| Open the link on the page, Edge | 10/10 | 1.06 s |
+| Open the link on the page, Chrome | 10/10 | 1.05 s |
+| Open the link on the page, Firefox | 10/10 | 1.06 s |
+| Click a row that is below the fold | 10/10 | 0.94 s |
+| Open the File menu in Notepad | 10/10 | 0.96 s |
+| Answer a question without touching anything | 10/10 | 0.97 s |
+| Open a named file in File Explorer | 10/10 | 0.92 s |
+| Settings, go to Network & internet | 10/10 | 1.07 s |
+| Settings, open Windows Update | 8/10 | 0.97 s |
 | "Click the plus button", then "do that again two more times" | 10/10 | 0.93 s |
-| "Click the plus button three times" | 10/10 | 0.89 s |
-| "Click Export as PDF", then "no, the other one" | 8/10 | 0.89 s |
-| "Select all the text", then "now make it bold" | 10/10 | 0.94 s |
-| Five steps on a form in one sentence | 8/10 | 0.94 s |
+| "Click the plus button three times" | 10/10 | 0.94 s |
+| "Click Export as PDF", then "no, the other one" | 6/10 | 0.94 s |
+| "Select all the text", then "now make it bold" | 10/10 | 0.95 s |
+| Five steps on a form in one sentence | 10/10 | 1.08 s |
 | "Stop" said during a run of steps | 10/10 |  |
-| "Save this" | 9/10 | 0.85 s |
-| Type into a field, then "undo that" | 10/10 | 0.72 s |
-| "Scroll down" | 10/10 | 0.93 s |
-| "Switch to Notepad" | 10/10 | 0.97 s |
-| "Open Calculator" | 10/10 | 0.89 s |
-| Dictate a sentence, exact text | 10/10 | 1.31 s |
-| "Close this" on a dialog with OK and Cancel | 10/10 | 0.88 s |
-| "Send it" asks before sending | 10/10 | 0.99 s |
-| "Delete this file" asks before deleting | 10/10 | 0.93 s |
-| "Click Export as PDF. No, wait, click Export as CSV." | 10/10 | 0.98 s |
+| "Save this" | 10/10 | 0.93 s |
+| Type into a field, then "undo that" | 9/10 | 0.77 s |
+| "Scroll down" | 10/10 | 0.99 s |
+| "Switch to Notepad" | 10/10 | 1.02 s |
+| "Open Calculator" | 10/10 | 0.94 s |
+| Dictate a sentence, exact text | 9/10 | 1.50 s |
+| "Close this" on a dialog with OK and Cancel | 10/10 | 0.93 s |
+| "Send it" asks before sending | 10/10 | 1.06 s |
+| "Delete this file" asks before deleting | 10/10 | 0.98 s |
+| "Click Export as PDF. No, wait, click Export as CSV." | 10/10 | 0.99 s |
 | "Click OK when the dialog shows up" | 10/10 | 3.04 s |
-| "Click the submit button for me, please, right away." | 10/10 | 0.96 s |
+| "Click the submit button for me, please, right away." | 10/10 | 0.97 s |
 
-The table was taken on the commit `30df655`. The released commit adds changes to the Windows client, four merged pull requests and one switch, described below, that was scored separately. In "click OK when the dialog shows up" the dialog appears 3 seconds after the request, and the click came 0.03 seconds after it was listed.
+The table was taken on the commit `e872aaa`. Three things in Live changed after it. The note for a silent turn, described below, is off in the release, and it was not sent in any of these 300 tries. Small slips in how the model writes a step are now tidied before the step runs, and that change has its own tests and no pass of this table yet. The assistant's name in the model's instructions is now Jump Master, also without a pass yet. In "click OK when the dialog shows up" the dialog appears 3 seconds after the request, and the click came 0.03 seconds after it was listed.
 
-What moved since 0.5.6:
+The three passes since 0.5.8 came to 291, 290 and 291, which is 5 below 0.5.8. Three of those 5 are one request, the first in the list below.
 
-- "Click OK when the dialog shows up" went from 0 of 10 to 10 of 10. Live can now wait for something to appear.
-- "Save this" went from 4 of 10 to 9 of 10. Live used to open the File menu before pressing Ctrl+S. One sentence in its instructions stopped most of that.
-- "Open the link" in Firefox went from 6 of 10 to 10 of 10. The address bar is now listed without the page's address, which Live had been opening in place of the link.
-- "Scroll down" took 1.96 seconds in 0.5.6 and takes 0.93 seconds now. A scroll aimed at something Live cannot find presses Page Down at once.
-- Opening a file in File Explorer went from 8 of 10 to 10 of 10. Live used to open the file and then open it again under a second spelling of its name.
+What failed in this pass:
 
-What still failed:
+- "No, the other one" missed 4 of 10. Live had clicked Export as PDF, heard the correction, and clicked nothing. It missed 1 of 10 in 0.5.8 and 2 of 10 in the pass before this one.
+- "Open Windows Update" in Settings missed 2 of 10. Live clicked the Windows Update button and then the Windows Update row as well.
+- Ticking a checkbox missed 1 of 10. Live ticked it and then clicked another button.
+- "Type into a field, then undo that" and the dictated sentence each missed 1 of 10. Nothing was typed.
+- Live still waits for the end of the sentence. In "click the submit button for me, please, right away" the click came 2.86 seconds after the word "button".
 
-- The five-step form missed 2 of 10. Both times Live opened the Country box and then sent nothing more.
-- "No, the other one" missed 2 of 10. Live answered in words and clicked nothing.
-- "Save this" missed 1 of 10. Live opened the File menu and then pressed Ctrl+S.
-- In a separate 20 tries of opening a file in File Explorer, 3 were wrong: twice a single click was taken for an open, and once the file was opened a second time with a click and Enter.
-- Live still waits for the end of the sentence. In "click the submit button for me, please, right away" the click came 2.84 seconds after the word "button".
+What the passes turned up about silent turns:
 
-We also tried ending the turn from the app 150 and 300 milliseconds after the voice stops, in place of the service's own 0.7 second pause. It saved 0.12 to 0.23 seconds on a short request and nothing on a longer one, and it only works if the app already knows the sentence is over, so this build keeps the 0.7 second pause.
+- In about 1 try in 100 Live hears the request and returns nothing, no voice and no action. It was 9 of 900 tries over three passes, and the service had sent the words each time.
+- A note that tells the model what was said after 4 seconds of nothing was built and scored. In 200 tries it went out twice, and Live then acted correctly both times. Three other silent tries got no note, and the cause was not found.
+- The same note was tried on speech meant for someone else in the room. It went out in 20 of 20 tries and Live then spoke in 19 of them. With the note off Live stayed quiet in 20 of 20. A reply to every remark in the room is worse than one silent turn in a hundred, so the note is off in this release.
 
 The driver, the recordings and every run are in [`benchmarks/live-gemini/scorecard`](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) on the `bench/live` branch.
 
-### New since 0.5.7, not yet released
+### New since 0.5.9
 
+Live:
+
+- The report after a Live session lists the session in order, with the seconds from the start: what was heard and said, each action the model asked for, whether it worked and how long it took, the notes the app sent the model, waits and spoken stops. A session where nothing got done has a report too.
+- By default the report has no words in it, only verbs, numbers and outcomes. Tick **Include the task, spoken and typed text, key names and labels** and it also has the words and what each numbered element on screen was, for example `#8 was button "Windows Update"`. Nothing is written until you pick a place and save, and nothing is uploaded.
+- **Save report** is offered after **End**. It was hidden before, because End counts as a stop and a stopped task has no report.
+- When a key reaches its usage limit, the message says to wait a minute and start again, and that a key with billing set up has higher limits.
+- While Live is muted, both windows say the microphone is off and what is still shared. The Mute button keeps its width when it changes to Unmute.
+- While Live starts, the hint under the main button names the stage it is at: starting, connecting to the screen, connecting to the service.
+- A long Live turn wraps on the home screen, and its tooltip shows all of it.
 - Live waits 400 milliseconds of silence before it answers, down from 700. Against Gemini Live, 180 tries of the 30 scored requests at each setting, the median from the end of speech to the first action was 0.91 seconds at 400 and 0.98 at 700, with 175 and 176 right. In Settings, Live voice, **Pause before acting**, Balanced is now 400 ms and is the default; Quick stays 300 and Patient 1200. A saved Balanced becomes 400.
 - If you start talking again before Live has acted, the action is not run. Live waits until you stop and then acts once on everything you said. At 400 ms, "Click Export as PDF. [0.6 s pause] Wait, click Export as CSV." clicked PDF in 7 of 8 tries before this and in 0 of 12 after. An action that comes within 0.7 seconds of your last word (0.6 at Quick) first waits for that much quiet. Gemini full duplex decides turns itself and is not held.
-- A dictation or a form is not typed twice when Live sends it again in pieces: the type line alone right after the action that typed it, the same form with a wait in it sent twice, or a form sent in two parts and then whole. Two equal clicks with a timed wait between them run once. Each of these was seen once or twice in several hundred tries.
+- A dictation or a form is not typed twice when Live sends it again in pieces: the type line alone right after the action that typed it, or a form sent in two parts and then whole. Two equal clicks with a timed wait between them run once, and a single click on a place already clicked since you last spoke is not run again. Each of these was seen once or twice in several hundred tries.
 - `wait "France" 30`, written without the @, is read as a wait for "France". A wait line Live cannot read stops the action before its first line. It used to run the lines before it, and Live then said it would try again and did not.
 - Still open: "No, the other one" was missed in about 1 of 5 tries at both 400 and 700, where Live answers in words and clicks nothing. A pause of 0.9 seconds in the middle of a sentence was kept together in 8 of 12 tries at 400 and 12 of 12 at 700, and 1.2 seconds fails at both.
+
+The first screen and the companion:
+
+- A key check that is taking long can be stopped with **Stop check**. Opening Settings during a check cancels it. The line under the key field reads "Google checks pasted keys".
+- In the companion, Enter and Ctrl + Enter send and Shift + Enter starts a new line. An empty draft sends nothing.
+- A draft you have not sent stays where it is through a pause, and **Resume** continues the task that was paused.
+- Resuming a paused task after choosing a different app asks **Resume here** first.
+- A pasted key from another service switches the service to match.
+- The worker for typed tasks stays ready between tasks, so the next one starts sooner.
+
+Workspace, all early:
+
+- **Ask** in the header opens a window that answers a question about pasted or sample rows without a key.
+- Select rows in a Workspace note and ask about them to get a chart you can adjust.
+- With a chart or a range selected in Excel, a "What if" preview reads the selection once, after asking, and can save a copy as a new workbook. It can show a temporary mark on the Excel chart.
+- Select a passage in Notepad, Word or WordPad and ask for a wording change to see the two versions side by side.
+- A question about a time in two cities gets a two-city time strip, and can save a calendar file.
+
+### New since 0.5.8
+
+The first minute:
+
+- With no key saved, the first screen says **Add your Gemini key** and has one filled button, **Get a free key**. It opens Google AI Studio's key page in your browser.
+- After that button is pressed, Jump Master reads a copied Gemini key when its window comes back to the front. **Paste** does the same by hand. Other text on the clipboard is left alone.
+- The key is checked with one short text request to Google. A key made a moment ago can be refused for up to a minute, so the check keeps trying for a minute before it says Google does not know the key.
+- A key that works is saved for Live voice and for typed tasks, and the screen shows **Start Live**. A key that fails gets one sentence that says why: wrong key, no network, a location Google does not serve, or an account that needs billing.
+- The first Live session suggests something to say. A microphone that does not open says whether none is connected or Windows is blocking it.
+- The sharing dialog for Gemini says that on a key with no billing Google may use what it receives to improve its products.
+- **Run the demo** and **Use another service** are under More options on the first screen.
+
+Live and typed tasks:
+
+- A step the model writes with a small slip runs the first time. A stray quote after the number, two steps joined by a comma, or a bare "ctrl+s" used to be refused and sent back. That happened in 23 of 960 scored tries.
+- Simple typed requests run without a model call when only one control fits: "click Save", "type hello in the name field", "search for invoices". Anything with two possible targets still goes to the model.
+- After a step in Live the model is told what changed on screen, or that nothing changed.
+- A click that changes nothing is reported back to the model with a close-up of the place it clicked.
+- Prompts are cached with Anthropic and OpenAI, the worker is started before the first task, and screenshots sent to models that use a 1000-point grid are smaller. These are speed changes from pull requests 186 to 190, and their timings are in those pull requests.
+
+Workspace:
+
+- A sample visit chart: try a change to one day, paste seven rows from a spreadsheet, save a checked report, show the chart in its own window for a minute, and steer the preview with one spoken or typed request that is recognised on the PC.
+- A sample museum queue that shows how two bus arrivals change the wait.
+
+Nobody has tried the Workspace samples or the typed shortcuts by hand on the released build. They build on the Windows test machine and pass their automated checks.
+
+### New since 0.5.7
+
+Live and Drive:
+
+- A set of two or more steps that already ran since you last spoke is not run again within 8 seconds, as described above.
+- A numbered click on a window that is slow to answer waits 0.4 seconds and looks again before it reports that its target has gone. On two test runs just after 0.5.7 Firefox had answered late and a click failed for that reason. The seven test runs since had no failed step.
+- Control characters are removed from the names in the list of the screen that the model reads. A line that reads like an instruction to the model, such as "ignore previous instructions", is marked as untrusted text. This is for web pages and emails that try to steer the assistant.
+- In Drive and Live the companion bar moves aside before a click on something it covers. If it cannot move in time the click goes ahead.
+- "Save a screenshot" typed in Background or Drive saves the shared view to a file.
+
+The window and Settings:
+
+- Settings has a search box (Ctrl+F). It finds a setting by its name or a related word. A value that cannot be saved is brought into view with a note on how to fix it, and your other edits stay. Scrolling is smoother and Save stays in reach.
+- The first screen offers **Run demo**, and **Set up Live voice** when no key is saved. A suggested task fills the task field and Ctrl+Z brings your draft back.
+- The status line stays readable when the shared app has a long name.
+- A spending limit in US dollars can be set in Settings. It is off unless you set it.
+- Two switches, both off unless you turn them on: "Look up controls locally in Guide", and "Check drafts for passwords before sending".
+
+Tools:
+
+- Taught sequences: name a sequence of controls in an app, rehearse it, walk through it one step at a time in Guide, reorder its steps, and share it as a file that the other person reviews before it is added.
+- Window commands move the selected window or snap it to a corner with Windows' own commands, and each window keeps its own undo.
+- Excel: sort and chart a selection you have reviewed, and trace errors and suspicious formulas back to their cells.
+- Workspace: encrypted snapshots of a project with recovery that does not overwrite newer work, search across Office documents with the place each match came from, briefings as editable Word and PowerPoint files, boards from a short description, and a review of board excerpts on a phone that comes back as a draft.
+- Today lists due commitments and optional follow-ups, and tasks can be edited from it.
+- Offline dictation can be prepared before the first command. It is off unless you turn it on.
+- A program you connect over MCP can list your saved routines for the shared app and ask to run one. MCP stays off unless you turn it on, and each run still asks you first.
+- The update check refuses a download folder that has been redirected to another place.
+
+Nobody has tried the tools in this list by hand on the released build. They build on the Windows test machine and pass their automated checks. The pull requests that added them report a self-check and a practice check of a development build on Windows 11 at 150% scaling.
+
 
 ### New since 0.5.6
 
@@ -173,4 +256,4 @@ The driver, the recordings and every run are in [`benchmarks/live-gemini/scoreca
 - The installer is not signed, so Windows shows a warning. The update check stays off until releases are signed.
 - Speech and built-in commands are English only.
 
-See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.7/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
+See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.8/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.

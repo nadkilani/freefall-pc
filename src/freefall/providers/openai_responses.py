@@ -1,6 +1,6 @@
 """Stream text commands from the OpenAI Responses SSE endpoint."""
 
-import base64
+import hashlib
 import json
 import os
 from dataclasses import asdict
@@ -13,8 +13,7 @@ from .cutoff import ReplyCutOff
 
 
 def image_part(frame: Frame):
-    data = base64.b64encode(frame.jpeg).decode("ascii")
-    return {"type": "input_image", "image_url": "data:image/jpeg;base64," + data}
+    return {"type": "input_image", "image_url": frame.data_url()}
 
 
 def inputs(messages, images):
@@ -26,6 +25,13 @@ def inputs(messages, images):
         parts = [{"type": "input_text", "text": text}] if text else []
         items[-1]["content"] = parts + [image_part(f) for f in images]
     return items
+
+
+def _prompt_cache_key(messages: list[Message]) -> str | None:
+    system = "\n\n".join(m.content for m in messages if m.role == "system")
+    if len(system) < 1024:
+        return None
+    return "ff-" + hashlib.sha256(system.encode("utf-8")).hexdigest()[:16]
 
 
 class OpenAIResponses:
@@ -47,6 +53,9 @@ class OpenAIResponses:
             "store": False,
             "max_output_tokens": max_tokens,
         }
+        cache_key = _prompt_cache_key(messages)
+        if cache_key is not None:
+            body["prompt_cache_key"] = cache_key
         if tools:
             body["tools"] = [{"type": "function", **asdict(t)} for t in tools]
         key = self.api_key or os.environ.get("OPENAI_API_KEY")

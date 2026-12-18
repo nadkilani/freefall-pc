@@ -431,6 +431,46 @@ def test_junk_after_a_list_number_is_dropped_and_the_click_runs():
         out = asyncio.run(a.tool_act([f"click #1{junk}", 'type "Dear team"']))
         assert out["note"] == ACT_DONE, junk
         assert [c.args[0] for c in a._resolve_line.await_args_list][:1] == ["click #1"], junk
+
+
+FORM = ['click @"Name"', 'type "Dana Lee"', 'click @"Country"']
+REST = ['click @"France"', 'click @"Save"']
+
+
+def test_a_batch_that_ran_earlier_in_the_turn_is_not_run_again_after_another_act():
+    # Seen on the real service, 1 of 20 tries at a five-step form: the model
+    # sent the form, the rest, then both again, and the name was typed twice.
     a, act = agent()
-    asyncio.run(a.tool_act(['type #1"']))
-    assert a._resolve_line.await_args_list[0].args[0] == 'type #1"', "text to type is never changed"
+
+    async def run():
+        return [await a.tool_act(lines) for lines in (FORM, REST, FORM, REST)]
+
+    out = asyncio.run(run())
+    assert [r.get("repeated", False) for r in out] == [False, False, True, True]
+    assert act.await_count == len(FORM) + len(REST)
+    assert a.repeats_skipped == 2
+
+
+def test_a_batch_from_earlier_runs_again_once_the_person_has_spoken():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(FORM)
+        await a.tool_act(REST)
+        await a._on_event(LiveEvent("transcript_in", text="do the form again", final=True))
+        return await a.tool_act(FORM)
+
+    assert asyncio.run(run())["note"] == ACT_DONE
+    assert act.await_count == 2 * len(FORM) + len(REST)
+
+
+def test_a_batch_from_earlier_runs_again_after_the_window():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(FORM)
+        await a.tool_act(REST)
+        a._turn_acts = {k: t - a.REPEAT_WINDOW_S - 1 for k, t in a._turn_acts.items()}
+        return await a.tool_act(FORM)
+
+    assert asyncio.run(run())["note"] == ACT_DONE

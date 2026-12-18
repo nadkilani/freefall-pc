@@ -79,6 +79,16 @@ partial class Desktop {
     bool livePending;                         // from the press until the worker runs (or the start is given up)
     bool liveWorkerReady;                     // the worker takes audio (live_timing worker_ready)
     bool liveClientUp;                        // the native client connected: it watches Esc twice from now
+    bool liveConnected;
+    string ConnectionStep{
+        get{
+            if(!liveOn)return livePending?"Waiting for approval":"";
+            if(liveConnected || liveMuted || !String.IsNullOrWhiteSpace(liveHeard))return "";
+            if(!liveWorkerReady)return "Starting Live";
+            if(!liveClientUp)return "Connecting to the screen";
+            return "Connecting to "+LiveName;
+        }
+    }
     bool liveRunActive;                       // the running worker is a Live session (for the stuck-key guard)
     readonly EarlyAudio liveEarly=new EarlyAudio();
     long liveSeq;
@@ -196,6 +206,7 @@ partial class Desktop {
         // Start Live on the home screen is Go (App.cs ShowHome); Mute beside it during Live.
         liveHome=Go;
         Go.ToolTip="Start or end live voice";
+        MuteLive.MinWidth=Theme.VoiceToggleWidth;
         MuteLive.Click+=delegate{ToggleLiveMute();};
         LiveMeterBars(LiveMeter,liveLevels.Length,Theme.MeterHeight);
         liveMeter.Tick+=delegate{LiveMeterTick();};
@@ -311,7 +322,8 @@ partial class Desktop {
     }
     void LiveMicFailed(string why){
         SetLiveMuted(true);
-        Add("Voice","The microphone is off. "+why);
+        // The two causes a first session meets most, said with their fix (features/FirstKey.cs).
+        Add("Voice",FirstKeyRules.MicProblem(testing || SetupNative.waveInGetNumDevs()>0,testing || MicrophoneAllowed(),why));
         LiveShow();
     }
     void CloseLiveMic(){
@@ -321,7 +333,8 @@ partial class Desktop {
     // When a Live session ends or its start is given up, for any reason: the
     // microphone and the speaker close and what was kept goes.
     void CloseLive(){
-        liveOn=liveMuted=liveWorkerReady=liveClientUp=false;
+        liveOn=liveMuted=liveWorkerReady=liveClientUp=liveConnected=false;
+        liveSharedView="";
         liveEsc.Stop();liveMeter.Stop();livePeak=0;
         liveEarly.Clear();
         CloseLiveMic();
@@ -388,10 +401,14 @@ partial class Desktop {
     void LiveTiming(Dictionary<string,object> data){
         object stage;
         if(!data.TryGetValue("stage",out stage) || !(stage is string))return;
-        LiveStage((string)stage);
+        if(!liveOn)return;
         if((string)stage=="client_connected"){liveClientUp=true;liveEsc.Stop();}
-        if((string)stage!="worker_ready" || !liveOn || liveWorkerReady)return;
-        liveWorkerReady=true;
+        if((string)stage=="live_on" || (string)stage=="first_audio")liveConnected=true;
+        bool start=(string)stage=="worker_ready" && !liveWorkerReady;
+        if(start)liveWorkerReady=true;
+        LiveShow();
+        LiveStage((string)stage);
+        if(!start)return;
         if(liveMuted){liveEarly.Clear();SyncLiveMute();return;}
         foreach(var line in liveEarly.Drain(LivePcm.MaxChunkBytes))LiveAudioLine(line);
     }
@@ -467,7 +484,17 @@ partial class Desktop {
     }
 
     // ---- what the person sees
+    string liveSharedView="";
+    string LiveWordNow(){
+        return LiveRules.LiveWord(liveMic!=null && liveMic.Open,liveMuted,liveVoice!=null && liveVoice.Playing,
+            DateTime.UtcNow-liveStepAt<Theme.WorkingFor);
+    }
     void LiveShow(){
+        if(liveOn){
+            liveWord=LiveWordNow();
+            if(liveSharedView.Length>0)Status.Text=LiveShareLabel();
+            LiveMeterDraw(LiveMeter);LiveMeterDraw(workMeter);
+        }
         ShowHome();
         if(liveOn)SetState("live",LiveRules.MicState(liveMic!=null && liveMic.Open,liveMuted),StateBusy+50);
         else ClearState("live");
@@ -475,8 +502,14 @@ partial class Desktop {
     }
     // The status line during Live: what is shared, in words ("Sharing your voice and screen").
     string LiveSharing(int index,string app){
-        string what=!ScreenAt(index)?app:index<=0?"screen":ShareWords(index,3);
-        return "Sharing your voice and "+what;
+        liveSharedView=!ScreenAt(index)?app:index<=0?"screen":ShareWords(index,3);
+        return LiveShareLabel();
+    }
+    string LiveViewLabel(){
+        return liveSharedView=="screen"?"Screen still shared":"Still sharing "+liveSharedView;
+    }
+    string LiveShareLabel(){
+        return liveMuted?"Mic off. "+LiveViewLabel():"Sharing your voice and "+liveSharedView;
     }
 
     // ---- the level meter and the state word
@@ -509,8 +542,7 @@ partial class Desktop {
         LiveRules.Push(liveLevels,liveMuted?0:LiveRules.MeterFraction(livePeak));
         livePeak=0;
         LiveMeterDraw(LiveMeter);LiveMeterDraw(workMeter);
-        string word=LiveRules.LiveWord(liveMic!=null && liveMic.Open,liveMuted,liveVoice!=null && liveVoice.Playing,
-            DateTime.UtcNow-liveStepAt<Theme.WorkingFor);
+        string word=LiveWordNow();
         if(word==liveWord)return;
         liveWord=word;
         ShowHome();UpdateFloat();
@@ -522,6 +554,12 @@ partial class Desktop {
         liveBar.Visibility=Show(liveOn || (!Busy && !paused && speech==null));
         liveMuteBar.Visibility=Show(liveOn);
         liveMuteBar.Content=liveMuted?"Unmute":"Mute";
+        NameMicButton(liveMuteBar);
+    }
+    void NameMicButton(Button button){
+        string action=liveMuted?"Unmute microphone":"Mute microphone";
+        System.Windows.Automation.AutomationProperties.SetName(button,action);
+        button.ToolTip=action;
     }
 
     // ---- out of the way of the app being driven
@@ -864,7 +902,7 @@ partial class Desktop {
                 expect(liveEarly.Bytes>0,"a start under way keeps what it heard");
                 await StartLiveVoice();
                 expect(!liveOn && liveMic==null && liveEarly.Bytes==0 && !states.ContainsKey("live") && !Busy,"End while Live starts ends the start and lets what was heard go");
-                expect(GoText.Text==(OfflineStart?"Run the demo first":"Start Live") && Go.Tag as string==Ui.RolePrimary,"the idle state shows after a start is ended");
+                expect(GoText.Text==(OfflineStart?"Get a free key":LiveReady?"Start Live":"Set up Live") && Go.Tag as string==Ui.RolePrimary,"the idle state shows after a start is ended");
             }finally{livePending=false;}
 
             // A Live key alone starts Live: the request names a service it can use.

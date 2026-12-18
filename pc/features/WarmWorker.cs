@@ -22,19 +22,20 @@ partial class Desktop {
     void Init_WarmWorker(){
         AppClosing+=DropSpare;
         TaskEnded+=delegate{WarmSoon();};
-        SettingsSaved+=delegate{WarmSoon();};
+        SettingsSaved+=delegate{DropSpare();WarmSoon();};
+        ScopeChanged+=delegate{DropSpare();WarmSoon();};
         if(!testing)win.Dispatcher.BeginInvoke(new Action(WarmSoon),DispatcherPriority.ApplicationIdle);
     }
     static bool NeedsSpare(int vendor,bool ready){
-        return vendor==7 || ready;
+        return vendor>0 || ready;
     }
-    // A local task and Live share the same one-shot worker.
+    // Every configured vendor (cloud, local or Live) shares the same warm worker.
     void WarmSoon(){
         if(testing || closing)return;
         if(!NeedsSpare(cfg.Vendor,LiveReady)){DropSpare();return;}
         if(Busy || SpareAlive)return;
         DropSpare();
-        try{spare=Process.Start(WorkerStart(true));}
+        try{spare=Process.Start(WorkerStart(true));spare.StandardError.ReadToEndAsync();}
         catch(Exception){spare=null;}   // the run starts its own worker and says what is wrong
     }
     bool SpareAlive{get{
@@ -47,6 +48,18 @@ partial class Desktop {
         var p=spare;spare=null;
         return p;
     }
+    // Keep a healthy keep-alive worker (with warm Python + TLS pool) for the next task.
+    bool ReturnSpare(Process p){
+        if(p==null)return false;
+        try{
+            if(closing || testing || !NeedsSpare(cfg.Vendor,LiveReady) || p.HasExited){
+                Kill(p);p.Dispose();return false;
+            }
+        }catch(InvalidOperationException){p.Dispose();return false;}
+        DropSpare();
+        spare=p;
+        return true;
+    }
     void DropSpare(){
         var p=spare;spare=null;
         if(p==null)return;
@@ -54,7 +67,7 @@ partial class Desktop {
         p.Dispose();
     }
     System.Threading.Tasks.Task Check_WarmWorker(){
-        if(!NeedsSpare(7,false) || !NeedsSpare(3,true) || !NeedsSpare(0,true) || NeedsSpare(0,false) || NeedsSpare(3,false))
+        if(!NeedsSpare(7,false) || !NeedsSpare(3,true) || !NeedsSpare(0,true) || !NeedsSpare(1,false) || !NeedsSpare(3,false) || NeedsSpare(0,false))
             throw new Exception("Unexpected preloading policy");
         return System.Threading.Tasks.Task.FromResult(0);
     }

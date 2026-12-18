@@ -58,6 +58,8 @@ static class LiveRuleChecks {
 
         expect(LiveRules.Tail("Open Notepad and write a shopping list",24)=="\u2026write a shopping list","a long request shows its end from a word start: "+LiveRules.Tail("Open Notepad and write a shopping list",24));
         expect(LiveRules.Tail("  Open   Notepad ",24)=="Open Notepad","a short request shows whole, spaces tidied");
+        expect(LiveRules.Tail("abcdef\U0001F680x",3)=="\u2026\U0001F680x","keep both halves of a symbol");
+        expect(LiveRules.Tail("abcdefe\u0301x",3)=="\u2026e\u0301x","keep the accent with its letter");
         expect(LiveRules.Tail(null,24)=="","no request, no words");
         expect(LiveRules.Tail(new string('x',40),10)=="\u2026"+new string('x',9),"one long word is cut, not lost");
 

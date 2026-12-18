@@ -27,6 +27,9 @@ using Path = System.IO.Path;
 // What one setup check found. State: "ready", "problem" or "not checked".
 class SetupResult {
     public string State, Text;
+    // Why the model check failed, as the worker names it (setup_check.py reason_for): "key",
+    // "location", "billing", "access", "model", "quota", "network" or "other". Null when it is not said.
+    public string Reason;
     public static SetupResult Ready(string text){return new SetupResult{State="ready",Text=text};}
     // What is wrong and the one thing to do about it, in one or two sentences.
     public static SetupResult Problem(string text){return new SetupResult{State="problem",Text=text};}
@@ -174,13 +177,14 @@ partial class Desktop {
         finally{setupBusy=false;modelTest.IsEnabled=setupRun.IsEnabled=true;}
     }
     // Run the worker with setup_ping and read its answer. The key goes to the worker only.
-    async Task<SetupResult> Ping(Dictionary<string,object> request){
+    async Task<SetupResult> Ping(Dictionary<string,object> request,int timeoutMs=45000,System.Threading.CancellationToken cancel=default(System.Threading.CancellationToken)){
         var start=new ProcessStartInfo(Path.Combine(Root,"runtime","python.exe"),"-I -B bridge.py"){
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.Combine(Root,"runtime"),
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8};
         SetupResult found=null; string problem=null;
         try{
-            using(var p=Process.Start(start)){
+            using(var p=Process.Start(start))
+            using(cancel.Register(delegate{try{Kill(p);}catch(System.ComponentModel.Win32Exception){}})){
                 var errors=p.StandardError.ReadToEndAsync();
                 var bytes=Encoding.UTF8.GetBytes(json.Serialize(request)+"\n");
                 p.StandardInput.BaseStream.Write(bytes,0,bytes.Length);p.StandardInput.BaseStream.Flush();
@@ -189,16 +193,18 @@ partial class Desktop {
                     while((line=await p.StandardOutput.ReadLineAsync())!=null){
                         Dictionary<string,object> e;
                         try{e=json.Deserialize<Dictionary<string,object>>(line);}catch{continue;}
-                        object kind,text,ok;
+                        object kind,text,ok,reason;
                         if(e==null || !e.TryGetValue("kind",out kind))continue;
                         e.TryGetValue("text",out text);
                         if((string)kind=="setup_ping"){
                             e.TryGetValue("ok",out ok);
+                            e.TryGetValue("reason",out reason);
                             found=ok is bool && (bool)ok?SetupResult.Ready((string)text):SetupResult.Problem((string)text);
+                            found.Reason=reason as string;
                         }else if((string)kind=="error" && problem==null)problem=text as string;
                     }
                 });
-                if(await Task.WhenAny(reading,Task.Delay(45000))!=reading){Kill(p);return SetupResult.NotChecked("The model did not answer in 45 seconds. Check that it is running, then test again.");}
+                if(await Task.WhenAny(reading,Task.Delay(timeoutMs))!=reading){Kill(p);return SetupResult.NotChecked("The model did not answer in "+(timeoutMs/1000)+" seconds. Check that it is running, then test again.");}
                 await errors;p.WaitForExit();
             }
         }catch(Exception e){return SetupResult.NotChecked("The check could not start ("+e.GetType().Name+"). Check that the runtime folder is intact.");}

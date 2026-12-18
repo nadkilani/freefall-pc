@@ -100,11 +100,11 @@ partial class Desktop {
             int v=Vendor.SelectedIndex;
             if(!TakesAddress(v))return null;
             string url=Normal(address.Text);
-            if(url=="")return v==VendorCustom?"Enter the server address.":null;
+            if(url=="")return v==VendorCustom?SettingProblem(address,"Enter the server address."):null;
             Uri u;
             if(!Uri.TryCreate(url,UriKind.Absolute,out u) || (u.Scheme!="https" && u.Scheme!="http") || u.UserInfo!="" || u.Query!="" || u.Fragment!="")
-                return "Enter the server address as https://host/v1, or http://127.0.0.1:port/v1 on this PC.";
-            if(u.Scheme=="http" && !u.IsLoopback)return "Use https:// for a server on another computer.";
+                return SettingProblem(address,"Enter the server address as https://host/v1, or http://127.0.0.1:port/v1 on this PC.");
+            if(u.Scheme=="http" && !u.IsLoopback)return SettingProblem(address,"Use https:// for a server on another computer.");
             return null;
         });
         AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){

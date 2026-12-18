@@ -16,6 +16,7 @@ using System.Windows.Controls;
 // steps in full. Screenshots are never in it. Nothing is uploaded.
 partial class Desktop {
     string reportText, reportDetailed;
+    bool reportLive;               // the report is a Live session's: offered after End too
     TextBlock reportFacts, resultLine;
     FrameworkElement reportCard;   // the Save report link
 
@@ -37,22 +38,28 @@ partial class Desktop {
             object uncheckedFlag;
             reportUnchecked=e.Data.TryGetValue("result_unchecked",out uncheckedFlag) && true.Equals(uncheckedFlag);
             reportText=Text(e.Data,"report");reportDetailed=Text(e.Data,"detailed");
+            object liveFlag;
+            reportLive=e.Data.TryGetValue("live",out liveFlag) && true.Equals(liveFlag);
             // Only when all three were measured: a timing that is not known is left out, not shown.
             string screen=Millis(e.Data,"screen_ms"), model=Millis(e.Data,"model_ms"), app=Millis(e.Data,"app_ms");
             reportFacts.Text=screen==null || model==null || app==null?"":
                 Ui.Facts("Screen to model "+screen,"model to first step "+model,"app response "+app);
         });
-        TaskStarting+=delegate{reportText=reportDetailed=null;ShowResult(null);ShowReportCard(false);};
-        TaskEnded+=r=>{ShowResult(ResultSentence(r));ShowReportCard(r.Outcome!="stopped" && reportText!=null);};
+        TaskStarting+=delegate{reportText=reportDetailed=null;reportLive=false;ShowResult(null);ShowReportCard(false);};
+        TaskEnded+=r=>{ShowResult(ResultSentence(r));ShowReportCard(OfferReport(r.Outcome));};
         SettingsSaved+=delegate{ShowReportCard(false);};
         // The report belongs to the activity above it: when that is cleared, so is the offer.
-        ConversationCleared+=delegate{reportText=reportDetailed=null;ShowResult(null);ShowReportCard(false);};
-        HomeReset+=delegate{reportText=reportDetailed=null;ShowResult(null);ShowReportCard(false);};
+        ConversationCleared+=delegate{reportText=reportDetailed=null;reportLive=false;ShowResult(null);ShowReportCard(false);};
+        HomeReset+=delegate{reportText=reportDetailed=null;reportLive=false;ShowResult(null);ShowReportCard(false);};
         ShowReportCard(false);
+    }
+    // A stopped task has no report. A Live session does: End is how it finishes.
+    bool OfferReport(string outcome){
+        return (outcome!="stopped" || reportLive) && reportText!=null;
     }
     // "Dry run finished, nothing was sent to your apps." from the task's answer or problem.
     string ResultSentence(TaskResult r){
-        string said=r.Outcome=="stopped"?"You stopped the task":r.Outcome=="done"?r.Answer:lastError;
+        string said=r.Outcome=="stopped"?(reportLive?"Live ended":"You stopped the task"):r.Outcome=="done"?r.Answer:lastError;
         if(String.IsNullOrWhiteSpace(said))said=r.Outcome=="done"?"Done":"The task did not finish";
         said=said.Replace('\n',' ').Trim();
         said=Char.ToUpperInvariant(said[0])+said.Substring(1);
@@ -131,7 +138,7 @@ partial class Desktop {
         dialog.SourceInitialized+=delegate{Chrome(dialog);};
         var stack=new StackPanel{Margin=Theme.WindowPad};
         stack.Children.Add(Ui.FactLine("Report of this task","Nothing is saved until you choose a place"));
-        var detailed=Ui.Toggle("Include the task, typed text, key names and labels");detailed.Margin=Theme.NoteGap;
+        var detailed=Ui.Toggle("Include the task, spoken and typed text, key names and labels");detailed.Margin=Theme.NoteGap;
         stack.Children.Add(detailed);
         var preview=Ui.TextArea("Report preview",0);
         preview.IsReadOnly=true;preview.IsReadOnlyCaretVisible=true;preview.Height=Theme.MenuMax;preview.Margin=Theme.NoteGap;
@@ -187,6 +194,13 @@ partial class Desktop {
         if(reportCard.Visibility==Visibility.Visible)throw new Exception("A stopped task offers a report");
         await Run();
         if(reportCard.Visibility!=Visibility.Visible)throw new Exception("No report after the second finished task");
+        // A Live session finishes with End, which is a stop: its report is still offered.
+        if(OfferReport("stopped"))throw new Exception("A stopped task would offer a report");
+        Dispatch(new Dictionary<string,object>{{"kind","task_report"},{"report","Live report\n"},{"detailed","Live report, in full\n"},{"live",true}});
+        if(!reportLive || !OfferReport("stopped") || !ReportPreview(true).StartsWith("Live report, in full"))
+            throw new Exception("Ending a Live session offers no report");
+        Dispatch(new Dictionary<string,object>{{"kind","task_report"},{"report","Task report\n"},{"detailed","Task report\n"}});
+        if(reportLive || OfferReport("stopped"))throw new Exception("A task report was taken for a Live one");
         Back();
         if(reportCard.Visibility==Visibility.Visible || reportText!=null)throw new Exception("The report outlived the cleared activity");
     }

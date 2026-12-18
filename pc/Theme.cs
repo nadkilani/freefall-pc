@@ -202,6 +202,7 @@ static class Theme {
     public static readonly TextStyle Body=new TextStyle(Sans,SizeBody,FontWeights.Normal);
     public static readonly TextStyle BodyStrong=new TextStyle(Sans,SizeBody,FontWeights.SemiBold);
     public static readonly TextStyle Small=new TextStyle(Sans,SizeSmall,FontWeights.Normal);
+    public static readonly TextStyle ActivityLabel=new TextStyle(Sans,SizeFoot,FontWeights.SemiBold);
     public static readonly TextStyle Pill=new TextStyle(Sans,SizeSmall,FontWeights.Medium);   // the pointer's label
     public static readonly TextStyle Figure=new TextStyle(Sans,SizeBody,FontWeights.Normal,true);
     public static readonly TextStyle StepNumber=new TextStyle(Sans,SizeSmall,FontWeights.SemiBold,true);
@@ -227,7 +228,7 @@ static class Theme {
         ButtonPad=new Thickness(S4,S1,S4,S1), GlyphPad=new Thickness(S2,S1,S2,S1),
         FieldPad=new Thickness(S2,S1,S2,S1), MenuPad=new Thickness(S1), MenuItemPad=new Thickness(S3,S2,S3,S2),
         SurfacePad=new Thickness(S3,S2,S3,S2), TipPad=new Thickness(S2,S1,S2,S1),
-        RowPad=new Thickness(0,S3/2,0,S3/2), FieldRowPad=new Thickness(0,0,0,S4), RuleAbove=new Thickness(0,1,0,0), RowLabelNudge=new Thickness(0,S1/2,0,0), FigureGap=new Thickness(S3,S1/2,0,0),
+        RowPad=new Thickness(0,S3/2,0,S3/2), FieldRowPad=new Thickness(0,0,0,S4), RuleAbove=new Thickness(0,1,0,0), RowLabelNudge=new Thickness(0,S1/2,S3,0), TranscriptLabel=new Thickness(0,S1,S3,0), TranscriptGap=new Thickness(0,0,0,S2), FigureGap=new Thickness(S3,S1/2,0,0),
         LabelGap=new Thickness(0,0,0,S2), NoteGap=new Thickness(0,S2,0,0),
         After=new Thickness(0,0,S2,0), Before=new Thickness(S2,0,0,0), Between=new Thickness(S2,0,S2,0), CaretNudge=new Thickness(S1/2,0,0,0),
         Above=new Thickness(0,S4,0,0), Below=new Thickness(0,0,0,S4), BelowLarge=new Thickness(0,0,0,S6),
@@ -252,12 +253,13 @@ static class Theme {
         // 16, or with a check box row's 6 and CheckTail's 10, so every gap is 32.
         SectionTail=new Thickness(0,0,0,S4-S3/2);
     public const double ControlHeight=36, PromptHeight=72, AreaHeight=72, MenuMax=270, CheckSize=16, ScrollWidth=S2+S1/2,
-        DotSize=8, RowLabelWidth=88, FeedMinHeight=148, PageWidth=630, CompanionWidth=480, ReplyMax=104, DraftMax=104, TaskMax=96,
-        DialogWidth=460, MarkRing=28, MarkStroke=1.5, MarkLabelMax=220, MarkWidth=340, MarkHeight=96,
+        DotSize=8, RowLabelWidth=100, FeedMinHeight=148, PageWidth=630, CompanionWidth=480, ReplyMax=104, DraftMax=104, TaskMax=96,
+        SettingsNavWidth=208, DialogWidth=460, MarkRing=28, MarkStroke=1.5, MarkLabelMax=220, MarkWidth=340, MarkHeight=96,
         ReviewWidth=398, ReviewMax=210,
         StepBadge=20, MarkEdge=1, MarkOutset=4, MarkPad=32, CardWidth=320, CardMaxHeight=280, PracticeWidth=560, PracticeHeight=320,
         // The home screen and the Live meter (the 17 December mock-up).
-        HeadingLine=39, LargeHeight=54, FieldHeight=46, SendSize=30, SaidLabel=88, FootHeight=28,
+        HeadingLine=39, LargeHeight=54, FieldHeight=46, SendSize=30, SaidLabel=RowLabelWidth-S3, TranscriptMax=48, ActivityLine=20, ReplyLine=23, FootHeight=28,
+        WorkToggleWidth=88, VoiceToggleWidth=108,
         MeterHeight=34, BarMeterHeight=26, MeterBar=5, MeterMin=6, CompanionBarHeight=58, WorkWhatMin=150,
         ShadowBlur=10, ShadowDepth=2, ShadowOpacity=.18;
 

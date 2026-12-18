@@ -84,7 +84,7 @@ partial class Desktop {
     // ---- settings sections
     class SettingsSection {
         public FrameworkElement View;
-        public string Title; public int Order;
+        public string Title,SearchLabels; public int Order;
         public Func<FrameworkElement> Build; public Action<Profile> Load, Save; public Func<string> Validate;
     }
     readonly List<SettingsSection> sections=new List<SettingsSection>();
@@ -103,6 +103,7 @@ partial class Desktop {
         foreach(var s in sections.OrderBy(x=>x.Order)){
             var built=Ui.Section(s.Title,first,s.Build());
             s.View=built;
+            s.SearchLabels=String.Join(" ",Ui.SettingsCaptions(built));
             // Even gaps between sections: one that ends with a check box gets the rest of the gap.
             if(previous!=null && !String.IsNullOrEmpty(s.Title) && Ui.EndsWithToggle(previous))previous.Margin=Theme.SectionTail;
             Sections.Children.Add(built);
@@ -111,9 +112,12 @@ partial class Desktop {
     }
     void LoadSettings(Profile p){foreach(var s in sections.OrderBy(x=>x.Order))if(s.Load!=null)s.Load(p);}
     string ValidateSettings(){
+        invalidSetting=null;invalidGroup=null;
         foreach(var s in sections.OrderBy(x=>x.Order)){
             string problem=s.Validate==null?null:s.Validate();
-            if(!String.IsNullOrEmpty(problem)){JumpSettings(s,false);return problem;}
+            if(!String.IsNullOrEmpty(problem)){
+                invalidGroup=s;return problem;
+            }
         }
         return null;
     }

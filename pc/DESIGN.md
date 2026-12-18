@@ -4,7 +4,8 @@ This file decides how Jump Master looks and reads. It applies Nad's design brief
 ("What good design is, to Nad", 16 December 2026) to a Windows desktop assistant.
 Where the two differ, this file wins. Where this file is silent, the brief applies.
 
-Read sections 1 to 3 before changing any screen. Record every looks decision in section 9.
+Read sections 1 to 3 before changing any screen. Record visual decisions in section 9.
+Use the [Windows experience review](UX-QUALITY.md) to test a change from start to finish.
 
 ## 1. Direction
 
@@ -287,8 +288,47 @@ default grey scroll bars and check boxes; square fields beside rounded menus; sh
 hints in four places; "Simulated screen" and "Offline demo" each shown twice; a label
 that reads as a field name ("Vision model ID").
 
-## 10. Not verified
+**17 December 2026. Settings search.** The header keeps the search field in place when a
+match count replaces the section menu. Offline demo and Local commands hide fields they
+cannot use. A wheel notch eases to its destination in 120 ms. Fine wheel input follows
+each delta directly. Escape clears search first and preserves activity on exit.
 
-Nobody has looked at this on a physical Windows 11 PC. Snapshots come from a Windows
-Server runner, which may lack Segoe UI Variable and render Segoe UI instead. Display
-scaling above 100%, multiple monitors and real microphone use have no human check yet.
+**17 December 2026. Fixing a setting.** Save checks every section, including hidden
+results. An invalid value brings its field or section back into view. The correction
+appears above the action row until the section changes. Keep all other edits in place.
+
+**17 December 2026. First use.** Explain the fixed example in the demo task field.
+Local commands offers two requests for inspecting controls. Selecting a suggested
+task replaces the draft as one undoable edit. It never sends a task.
+
+**18 December 2026. Companion editing.** Give the input more room next to voice controls.
+Shift + Enter adds a line. Empty submissions leave a running task alone. The reply
+opens the activity by keyboard or click.
+
+**18 December 2026. Live voice.** Mute clears the meter immediately. Keep the shared view in
+the status and show the action the next press will take. The last request returns
+when the microphone reopens.
+
+**18 December 2026. Activity and transcripts.** Align both text columns on the same grid.
+Give longer labels room to wrap, separate speaker turns and show up to two lines per
+turn. The tooltip keeps the full text. Review screenshots use the visible bounds
+so a shadow or a long scroll area cannot change the shape of the letters.
+
+**18 December 2026. Waiting for a connection.** Show the actual stage reported by Live. A pending
+key check has a Stop check button. Leaving setup stops the check and discards late
+answers so they cannot replace a settings edit.
+
+**18 December 2026. Interrupted tasks.** Pausing and stopping appear while the worker
+winds down. A resume in another app instance needs a fresh choice, even with a
+remembered service. Stay paused and Stop both leave a new draft intact.
+
+## 10. Windows testing
+
+The development preview passed the desktop self-check and two-window practice check
+on Windows 11 at 150% scaling. We also checked the minimum Settings window, focused
+Escape, and undo after replacing a short draft. These results apply to the combined
+preview. The released installer may behave differently.
+
+The next hands-on pass should cover physical touchpad scrolling, Narrator, larger
+text, mixed display scales and a real microphone. Record results separately from
+the Windows Server screenshots.

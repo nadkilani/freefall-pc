@@ -54,7 +54,10 @@ _TASKY = re.compile(
 )
 _ARTICLE = re.compile(r"^(a|an|the|my|some|this|that|new)\b", re.I)
 _OPEN_NAME = re.compile(r"^[\w .'&+~/-]+$")
-_POLITE = re.compile(r"^(?:please\s+|hey\s+freefall[,\s]+|freefall[,\s]+|can you\s+|could you\s+)+", re.I)
+_POLITE = re.compile(
+    r"^(?:please\s+|hey\s+jump\s*master[,\s]+|jump\s*master[,\s]+|hey\s+freefall[,\s]+|freefall[,\s]+|can you\s+|could you\s+)+",
+    re.I,
+)
 # For trailing words (also app, folder and key below), match only the last
 # separator and strip the rest. On a miss, \s+ retries at every space in a run.
 _PLEASE_SUFFIX = re.compile(r"\splease[.!]*$", re.I)
@@ -174,8 +177,8 @@ class InstantError(ValueError):
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | scroll | press | click | type | repeat
-    text: str = ""  # open: the name; type: the text
+    kind: str  # open | scroll | press | click | click_element | type | type_element | repeat
+    text: str = ""  # open: the name; type/type_element: the text; click_element: the control label
     keys: tuple[str, ...] = ()
     dx: int = 0
     dy: int = 0
@@ -183,6 +186,8 @@ class Intent:
     count: int = 1
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
+    role_hint: str = ""  # click_element: optional role word ("button", "tab", "link", ...)
+    target: str = ""  # type_element: the text field label
 
 
 def _quoted(s: str) -> str | None:
@@ -395,6 +400,222 @@ def match(
     return None
 
 
+_ELEMENT_ROLE_HINTS: dict[str, frozenset[str]] = {
+    "button": frozenset({"AXButton", "AXMenuButton", "AXPopUpButton", "button"}),
+    "link": frozenset({"AXLink", "link"}),
+    "tab": frozenset({"AXTab", "tab"}),
+    "checkbox": frozenset({"AXCheckBox", "checkbox"}),
+    "radio": frozenset({"AXRadioButton", "radio"}),
+    "menu item": frozenset({"AXMenuItem", "menuitem"}),
+}
+_CLICK_ELEMENT = re.compile(
+    r"^(?:click|press|tap)\s+(?:on\s+)?(?:the\s+)?(.+?)(?:\s+(button|link|tab|checkbox|radio|menu\s+item))?$",
+    re.I,
+)
+_CLICK_POINTER_WORDS = frozenset({"here", "there", "it", "that", "this"})
+
+
+_CLICKABLE_ELEMENT_ROLES = frozenset().union(*_ELEMENT_ROLE_HINTS.values())
+
+
+def resolve_element(label: str, role_hint: str, elements: dict[int, dict] | None) -> int | None:
+    """Return the unique pressable enabled element id `#N` matching `label`, else None."""
+    if not elements or not label:
+        return None
+    from .commands import element_name
+
+    want = " ".join(label.split()).lower()
+    if not want:
+        return None
+    allowed_roles = _ELEMENT_ROLE_HINTS.get(" ".join(role_hint.split()).lower()) if role_hint else _CLICKABLE_ELEMENT_ROLES
+    if allowed_roles is None:
+        return None
+    hits: list[int] = []
+    for n, el in elements.items():
+        if not isinstance(el, dict) or el.get("enabled") is False:
+            continue
+        role = el.get("role")
+        if role not in allowed_roles:
+            continue
+        names = {
+            " ".join(str(v).split()).lower()
+            for v in (element_name(el), el.get("title"), el.get("label"))
+            if isinstance(v, str) and v.strip()
+        }
+        if want in names:
+            hits.append(n)
+            if len(hits) > 1:
+                return None
+    return hits[0] if len(hits) == 1 else None
+
+
+def match_element(text: str, elements: dict[int, dict] | None) -> Intent | None:
+    """Match a simple single-control click ("click Export", "click the Settings tab")
+    only when `elements` contains a single unambiguous actionable enabled match."""
+    if not elements or not isinstance(text, str):
+        return None
+    s = " ".join(text.strip().split())
+    if not s or len(s) > 80 or "\n" in text or "\r" in text:
+        return None
+    s = _POLITE.sub("", s).strip()
+    s = _PLEASE_SUFFIX.sub("", s).strip()
+    s = s.rstrip(".!?").strip()
+    m = _CLICK_ELEMENT.match(s)
+    if not m:
+        return None
+    raw_label = m.group(1).strip()
+    # Allow optional outer quotes around the label: click "Export"
+    unquoted = _quoted(raw_label)
+    label = (unquoted if unquoted is not None else raw_label).strip()
+    role_hint = " ".join((m.group(2) or "").split()).lower()
+    if not label or len(label) > MAX_OPEN_CHARS:
+        return None
+    if label.lower() in _CLICK_POINTER_WORDS:
+        return None
+    if unquoted is None and _TASKY.search(label):
+        return None
+    if resolve_element(label, role_hint, elements) is None:
+        return None
+    return Intent("click_element", text=label, role_hint=role_hint)
+
+
+_TEXT_FIELD_ROLES = frozenset({"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"})
+_TYPE_ELEMENT = re.compile(
+    r"^(?:type|enter|write|put)\s+(.+?)\s+(?:in|into)\s+(?:the\s+)?(.+?)(?:\s+(?:field|box|input|textbox|searchbox|bar))?$",
+    re.I,
+)
+_TYPE_CONJUNCTION = re.compile(r"\b(?:and|then)\b", re.I)
+
+
+def resolve_text_field(label: str, elements: dict[int, dict] | None) -> int | None:
+    """Return the unique enabled text-field element id `#N` matching `label`, else None."""
+    if not elements or not label:
+        return None
+    from .commands import element_name
+
+    want = " ".join(label.split()).lower()
+    if not want:
+        return None
+    hits: list[int] = []
+    for n, el in elements.items():
+        if not isinstance(el, dict) or el.get("enabled") is False:
+            continue
+        if el.get("role") not in _TEXT_FIELD_ROLES:
+            continue
+        names = {
+            " ".join(str(v).split()).lower()
+            for v in (element_name(el), el.get("title"), el.get("label"), el.get("placeholder"))
+            if isinstance(v, str) and v.strip()
+        }
+        if want in names:
+            hits.append(n)
+            if len(hits) > 1:
+                return None
+    return hits[0] if len(hits) == 1 else None
+
+
+def match_type_element(text: str, elements: dict[int, dict] | None) -> Intent | None:
+    """Match a simple single-field typing command ("type hello in Search")
+    only when `elements` contains a single unambiguous enabled text field."""
+    if not elements or not isinstance(text, str):
+        return None
+    if "\n" in text or "\r" in text or "\0" in text:
+        return None
+    s = " ".join(text.strip().split())
+    if not s:
+        return None
+    s = _POLITE.sub("", s).strip()
+    s = _PLEASE_SUFFIX.sub("", s).strip()
+    s = s.rstrip(".!?").strip()
+    m = _TYPE_ELEMENT.match(s)
+    if not m:
+        return None
+    raw_val, raw_field = m.group(1).strip(), m.group(2).strip()
+    unquoted_val = _quoted(raw_val)
+    value = unquoted_val if unquoted_val is not None else raw_val
+    unquoted_field = _quoted(raw_field)
+    field_label = (unquoted_field if unquoted_field is not None else raw_field).strip()
+    if not value or len(value) > MAX_TYPE_CHARS or not field_label or len(field_label) > MAX_OPEN_CHARS:
+        return None
+    if unquoted_field is None and _TASKY.search(field_label):
+        return None
+    if unquoted_val is None and _TYPE_CONJUNCTION.search(value):
+        return None
+    if resolve_text_field(field_label, elements) is None:
+        return None
+    return Intent("type_element", text=value, target=field_label)
+
+
+_SEARCH_TEXT_ROLES = frozenset({"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"})
+_SEARCH_QUERY = re.compile(r"^(?:search(?:\s+for)?|look\s+up)\s+(.+)$", re.I)
+# A query that is more than one plain phrase goes to the model: a second step
+# ("X, book it", "X and open the first"), a place to search ("the web for X",
+# "my email for X") or a named browser or site.
+_SEARCH_DISQUALIFY = re.compile(
+    r"[,;&]|\b(?:and|then|for|on\s+google|on\s+bing|online|the\s+web|the\s+internet|"
+    r"in\s+chrome|in\s+safari|in\s+edge|in\s+firefox)\b|^my\b",
+    re.I,
+)
+
+
+def resolve_search_field(elements: dict[int, dict] | None) -> int | None:
+    """Return the unique enabled search field `#N` in `elements`, else None."""
+    if not elements:
+        return None
+    from .commands import element_name
+
+    explicit: list[int] = []
+    named: list[int] = []
+    for n, el in elements.items():
+        if not isinstance(el, dict) or el.get("enabled") is False:
+            continue
+        role = el.get("role")
+        if role not in _SEARCH_TEXT_ROLES or el.get("secure"):
+            continue
+        if role == "AXSearchField":
+            explicit.append(n)
+        blob = " ".join(
+            str(v).lower()
+            for v in (element_name(el), el.get("title"), el.get("label"), el.get("placeholder"), el.get("id"))
+            if isinstance(v, str) and v.strip()
+        )
+        if "search" in blob:
+            named.append(n)
+    if len(explicit) == 1:
+        return explicit[0]
+    if not explicit and len(named) == 1:
+        return named[0]
+    return None
+
+
+def match_search_element(text: str, elements: dict[int, dict] | None) -> Intent | None:
+    """Match a simple in-app search ("search for quarterly report") only when
+    `elements` contains a single unambiguous enabled search field."""
+    if not elements or not isinstance(text, str):
+        return None
+    if "\n" in text or "\r" in text or "\0" in text:
+        return None
+    s = " ".join(text.strip().split())
+    if not s:
+        return None
+    s = _POLITE.sub("", s).strip()
+    s = _PLEASE_SUFFIX.sub("", s).strip()
+    s = s.rstrip(".!?").strip()
+    m = _SEARCH_QUERY.match(s)
+    if not m:
+        return None
+    raw_q = m.group(1).strip()
+    unquoted = _quoted(raw_q)
+    query = (unquoted if unquoted is not None else raw_q).strip()
+    if not query or len(query) > 200:
+        return None
+    if unquoted is None and _SEARCH_DISQUALIFY.search(query):
+        return None
+    if resolve_search_field(elements) is None:
+        return None
+    return Intent("search_element", text=query)
+
+
 def _scaled(v: int, k: float) -> int:
     """`v` times `k`, at least one 40 px line, same direction."""
     if not v:
@@ -437,7 +658,7 @@ def plan(intent: Intent, width: int, height: int, pointer: tuple[int, int] | Non
         if pointer is None:
             raise InstantError(
                 "Point at what to click, then hold the talk keys and say “click”: "
-                "the pointer is not over the screen Freefall sees."
+                "the pointer is not over the screen Jump Master sees."
             )
         if intent.count == 2:
             return [f"double {x} {y}"]

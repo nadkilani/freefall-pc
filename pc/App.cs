@@ -55,6 +55,7 @@ partial class Desktop {
     string Current { get {return Names[cfg.Vendor];} }
 
     [STAThread] static int Main(string[] args) {
+        if(args.Length==1 && args[0]=="--project-reader")return ProjectReader.Child();
         bool test = args.Contains("--check-session") || args.Contains("--check-live") || args.Contains("--check") || args.Contains("--check-voice");
         try {
             int handed;
@@ -112,7 +113,11 @@ partial class Desktop {
         var visual=new DrawingVisual();
         using(var pen=visual.RenderOpen()){
             pen.DrawRectangle(Theme.Current.Ground,null,new Rect(0,0,image.PixelWidth,image.PixelHeight));
-            pen.DrawRectangle(new VisualBrush(surface){Stretch=Stretch.Fill},null,new Rect(pad.Left,pad.Top,surface.ActualWidth,surface.ActualHeight));
+            // Exclude offscreen scroll content and shadows from the scaling calculation.
+            var offset=VisualTreeHelper.GetOffset(surface);
+            var bounds=new Rect(offset.X,offset.Y,surface.ActualWidth,surface.ActualHeight);
+            var brush=new VisualBrush(surface){ViewboxUnits=BrushMappingMode.Absolute,Viewbox=bounds,Stretch=Stretch.None,AutoLayoutContent=false};
+            pen.DrawRectangle(brush,null,new Rect(pad.Left,pad.Top,bounds.Width,bounds.Height));
         }
         image.Render(visual);
         var png=new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(image));
@@ -150,10 +155,11 @@ partial class Desktop {
         Cancel.Click += delegate { ReturnHome(); };
         Prompt.TextChanged += delegate { Hint.Visibility=Show(Prompt.Text.Length==0);SyncDraft(); };
         // Start Live; End while Live runs or starts; Stop while a typed task runs or is paused.
-        Go.Click += async delegate {
+        Go.Click += delegate {
             if(liveOn || livePending)StartOrEndLive();
-            else if(Busy || paused || taskLive)Stop();
-            else if(OfflineStart)await RunDemo();
+            else if(Busy || paused || taskLive || previewCancel!=null)Stop();
+            else if(keyChecking)CancelKeyCheck();
+            else if(OfflineStart)OpenKeyPage();   // features/FirstKey.cs
             else StartOrEndLive();
         };
         SendTask.Click += async delegate { if(!Busy && !paused) await Run(); };
@@ -162,13 +168,13 @@ partial class Desktop {
             e.Handled=true;
             if(!e.IsRepeat && !Busy && !paused) await Run();
         };
-        TryFirst.Click += delegate {
-            if(OfflineStart)OpenSampleBrief();
-            else TryRequest(TryOne);
+        TryFirst.Click += async delegate {
+            if(OfflineStart)await RunDemo();
+            else TryRequest(ExampleTask(true));
         };
         TrySecond.Click += delegate {
-            if(OfflineStart){if(!PracticeBusy())LiveKeyMissing();}
-            else TryRequest(TryTwo);
+            if(OfflineStart){if(!PracticeBusy()){Restore();Edit();}}
+            else TryRequest(ExampleTask(false));
         };
         win.PreviewKeyDown += async (s,e)=>{
             if(e.Key==System.Windows.Input.Key.Enter && System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control && !Busy && Home.IsVisible){
@@ -177,7 +183,8 @@ partial class Desktop {
             if(e.Key==System.Windows.Input.Key.Escape) {
                 var choice=System.Windows.Input.Keyboard.FocusedElement as ComboBox;
                 if(choice!=null && choice.IsDropDownOpen){choice.IsDropDownOpen=false;e.Handled=true;return;}
-                if(Prefs.IsVisible) Back(); ClearMark(); Silence();
+                if(Prefs.IsVisible){e.Handled=true;if(!ClearSettingsSearch())ReturnHome();return;}
+                ClearMark(); Silence();
             }
         };
         ModeMenu.Click += delegate { ChooseMode(ModeMenu); };
@@ -233,16 +240,27 @@ partial class Desktop {
         SendTask.Padding=Theme.NoBorder;SendTask.MinWidth=SendTask.MinHeight=0;SendTask.Width=SendTask.Height=Theme.SendSize;
         Prompt.Resources["RadiusControl"]=Theme.RadiusSurface;
         ModeMenu.ToolTip="Choose how Jump Master helps";
-        AppMenu.ToolTip="Choose the app to share or press Ctrl + K to find one";
         MuteLive.ToolTip="Mute or unmute the microphone";
         TryFirst.ToolTip=TrySecond.ToolTip="Put this in the task field";
     }
     // The home screen's two example requests (Main.xaml TryBlock). A click puts one in the field.
     const string TryOne="Open Notepad and write a shopping list", TryTwo="Where do I change the margins?";
     static string Quoted(string s){return "\u201C"+s+"\u201D";}
+    string ExampleTask(bool first){
+        if(cfg.Vendor==7)return first?"List controls":"Find controls save";
+        return first?TryOne:TryTwo;
+    }
     void TryRequest(string text){
         if(Busy || paused)return;
-        Prompt.Text=text;Prompt.Focus();Prompt.CaretIndex=Prompt.Text.Length;
+        // The first-key screen can keep the editor unbuilt until the first suggestion.
+        Prompt.ApplyTemplate();
+        Prompt.Focus();
+        if(Prompt.Text==text){Prompt.Select(text.Length,0);return;}
+        // Treat the example as one editable replacement, including in the undo stack.
+        Prompt.BeginChange();
+        try{Prompt.SelectAll();Prompt.SelectedText=text;}
+        finally{Prompt.EndChange();}
+        Prompt.Select(Prompt.Text.Length,0);
     }
     bool OfflineStart{get{return Demo && !LiveReady && !liveOn && !livePending;}}
     async Task RunDemo(){
@@ -316,12 +334,19 @@ partial class Desktop {
         if(Go==null)return;
         // Live from the moment the microphone opens (a start still waiting on the first-time
         // dialog is not Live yet); Go ends a start under way either way (Go.Click).
-        bool liveNow=liveOn, task=Busy || paused || taskLive, stop=liveNow || task;
+        bool liveNow=liveOn, task=Busy || paused || taskLive || previewCancel!=null, stop=liveNow || task;
+        UpdateAskKey();
         bool hot=taskLive || liveNow;
-        LiveMeter.Visibility=Show(liveOn);
-        Headline.Text=liveNow?liveWord:paused?"Paused":task?"Working":"What do you want done?";
+        LiveMeter.Visibility=Show(liveOn && !liveMuted);
+        ShowPracticeButton();
+        Headline.Text=liveNow?liveWord:Busy && cancelled?(paused?"Pausing":"Stopping"):paused?"Paused":task?(OfflineStart?"Running demo":"Working"):
+            keyChecking?"Checking your key":OfflineStart?"Add your Gemini key":"What do you want done?";
+        Hint.Text=Demo?"Typed tasks use a fixed example":cfg.Vendor==7?"Ctrl + L to list controls":"Or type it here";
         Said.Visibility=Show(liveNow && (SaidYou.Text.Length>0 || SaidReply.Text.Length>0));
-        TaskField.Visibility=Show(!liveNow);
+        // With no key saved the key field takes the task field's place (features/FirstKey.cs), except while the demo runs.
+        bool keyFirst=OfflineStart && !task;
+        TaskField.Visibility=Show(!liveNow && !keyFirst);
+        KeyBlock.Visibility=Show(keyFirst);
         bool fresh=!activity && !task && !liveNow;
         TryBlock.Visibility=Show(fresh);
         Scroll.Visibility=Show(!fresh);
@@ -329,22 +354,25 @@ partial class Desktop {
         // Before you start the buttons sit under the heading; during Live, under the activity.
         Grid.SetRow(StartRow,liveNow?6:2);
         StartRow.Margin=liveNow?Theme.LiveStartGap:Theme.StartGap;
-        GoText.Text=liveNow?"End":task?"Stop":OfflineStart?"Run the demo first":"Start Live";
-        Go.ToolTip=OfflineStart && !stop?"Run a sample task without sharing your screen":GoText.Text;
+        GoText.Text=liveNow?"End":task?"Stop":keyChecking?"Stop check":OfflineStart?"Get a free key":LiveReady?"Start Live":"Set up Live";
+        Go.ToolTip=OfflineStart && !stop && !keyChecking?"Open Google AI Studio in your browser":GoText.Text;
         GoGlyph.Visibility=Show(!stop && !OfflineStart);
         Go.Padding=stop?Theme.LargeTextPad:Theme.LargePad;
         Ui.Role(Go,stop?Ui.RoleLive:Ui.RolePrimary);
         System.Windows.Automation.AutomationProperties.SetName(Go,GoText.Text);
         MuteLive.Visibility=Show(liveOn);
-        MuteLive.Content=liveMuted?"Unmute":"Mute";
+        MuteLive.Content=liveMuted?"Unmute":"Mute";NameMicButton(MuteLive);
         // One hint beside the button: the talk shortcut, why Live cannot start yet, or how to stop.
-        Hotkey.Text=liveNow?"Esc twice stops everything":task?"":OfflineStart?"No key or screen sharing":LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
-        TryFirst.Content=OfflineStart?"Try a sample brief":Quoted(TryOne);
-        TryFirst.ToolTip=OfflineStart?"Open an unsaved sample in the workspace":"Put this in the task field";
-        TrySecond.Content=OfflineStart?"Set up Live voice":Quoted(TryTwo);
-        TrySecond.ToolTip=OfflineStart?"Open Settings to add a key":"Put this in the task field";
+        Hotkey.Text=liveNow?(ConnectionStep==""?"Esc twice stops everything":ConnectionStep):task || keyChecking?"":OfflineStart?(keyAsked?"Copy the key, then come back":"Opens Google AI Studio"):LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
+        ShowExamplesTitle();
+        TryFirst.Content=OfflineStart?"Run the demo":Quoted(ExampleTask(true));
+        TryFirst.ToolTip=OfflineStart?"Run a sample task on a simulated screen, with no key":"Put this in the task field";
+        TrySecond.Content=OfflineStart?"Use another service":Quoted(ExampleTask(false));
+        TryRow.Orientation=OfflineStart?Orientation.Horizontal:Orientation.Vertical;
+        TrySecond.Margin=OfflineStart?Theme.BeforeWide:Theme.NoBorder;
+        TrySecond.ToolTip=OfflineStart?"Choose OpenAI, Anthropic, a local model or another service in Settings":"Put this in the task field";
         // The footer: the Live or model service, the mode, the scope. The demo has no mode or scope to choose.
-        Provider.Content=LiveReady?LiveName:Current;
+        Provider.Content=liveNow || LiveReady?LiveName:Current;
         Provider.ToolTip=LiveReady?Ui.Facts("Live voice: "+LiveName,"Typed tasks: "+Current,"Change them in Settings"):"Change the model in Settings";
         SepMode.Visibility=ModeMenu.Visibility=SepScope.Visibility=AppMenu.Visibility=Show(!Demo);
         Dot.Visibility=Show(hot);
@@ -355,7 +383,6 @@ partial class Desktop {
     void Back(){
         Secret.Clear(); Prefs.Visibility=Visibility.Collapsed; Home.Visibility=Visibility.Visible;
         Provider.IsEnabled=true;
-        Hint.Text=cfg.Vendor==7?"Ctrl + L to list controls":"Or type it here";
         ModeMenu.IsEnabled=AppMenu.IsEnabled=!Demo;
         Apps(); SetMode(Demo?0:cfg.Mode);
         Forget(); Feed.Children.Clear(); activity=false; Raise(HomeReset);
@@ -385,9 +412,16 @@ partial class Desktop {
         ModeMenu.Content=ModeNames[mode];
     }
     // The fact line shows the shared app: "notepad · 4312".
+    void ShowExamplesTitle(){
+        ExamplesTitle.Text=OfflineStart?"More options":cfg.Vendor!=7?"Try a task":
+            Scope.SelectedIndex>0?"Try in the selected app":"Choose an app below to try these";
+    }
     void ShowScope(){
+        ShowExamplesTitle();
         var item=Scope.SelectedItem==null?"Choose app":Scope.SelectedItem.ToString().Replace("   ·   "," · ");
         AppMenu.Content=item;
+        AppMenu.ToolTip=item+Environment.NewLine+"Choose the app to share or press Ctrl + K to find one";
+        System.Windows.Automation.AutomationProperties.SetName(AppMenu,item);
     }
     // The scope list: the whole desktop first, then each display (with more than one), then
     // the open apps. The last choice is remembered; an app that has closed falls back to the
@@ -509,7 +543,7 @@ partial class Desktop {
         var text=Ui.Text(disclosure,Theme.Body,Token.Ink);text.TextWrapping=TextWrapping.Wrap;text.TextTrimming=TextTrimming.None;text.Margin=Theme.Above;
         stack.Children.Add(text);
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=Theme.ActionsRow};
-        var cancel=Ui.Secondary("Don't start","Don't start this task",delegate{review.DialogResult=false;});
+        var cancel=Ui.Secondary(paused?"Stay paused":"Don't start",paused?"Stay paused":"Don't start this task",delegate{review.DialogResult=false;});
         cancel.IsCancel=true;cancel.IsDefault=true;cancel.Margin=Theme.After;
         accept=Ui.Primary(allow,allow,delegate{review.DialogResult=true;});
         buttons.Children.Add(cancel);buttons.Children.Add(accept);stack.Children.Add(buttons);review.Content=stack;
@@ -526,7 +560,14 @@ partial class Desktop {
     // Stop: ends hands-free listening, discards a paused task, or stops the running one.
     void Stop(){
         abortPlaybook=true;
+        if(lessonWindow!=null)lessonWindow.Close();
         CloseWatch();
+        if(previewCancel!=null){
+            previewCancel.Cancel();
+            if(consentWindow!=null)consentWindow.Close();
+            if(previewWindow!=null)previewWindow.Close();
+            Status.Text="Stopped";return;
+        }
         if(chartCancel!=null){
             chartCancel.Cancel();
             if(live)Disconnect("");
@@ -534,6 +575,7 @@ partial class Desktop {
         }
         if(live){Disconnect("");return;}
         if(liveOn)CloseLive();   // Live: the microphone closes and what it kept goes at once (features/Live.cs)
+        if(paused && consentWindow!=null)consentWindow.Close();
         paused=false;
         if(!Busy){cancelled=true;Status.Text="Stopped";response="";PauseState();return;}
         StopWorker();
@@ -548,6 +590,7 @@ partial class Desktop {
         var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(1500)};
         timer.Tick+=delegate{timer.Stop();if(worker==w)Kill(w);};
         timer.Start();
+        PauseState();
     }
     static void Kill(Process w){
         try{ if(!w.HasExited)w.Kill(); }catch(InvalidOperationException){}
@@ -575,6 +618,7 @@ partial class Desktop {
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8 };
     }
     async Task Run(bool resume=false,bool reviewPointer=false){
+        if(arranging)return;
         if(reviewPointer && (Demo || mode!=1 || live || liveStarting || recording || speechPending ||
             guideTargets.Count!=1 || !String.IsNullOrWhiteSpace(Prompt.Text)))return;
         if(WorkspaceHoldsRun(resume))return;
@@ -585,8 +629,10 @@ partial class Desktop {
         if(live && !ScopeAlive()){Disconnect("Select the app again.");return;}
         disconnected=false;
         if(Busy || speech!=null || reviewing || replacing || guideActRun!=null)return;
-        var task=liveRun?"":reviewPointer?"Press it":Prompt.Text.Trim();
-        if(Demo && task=="" && !liveRun)task="Show a simulated example";
+        // A paused task and a newly typed companion draft are independent.
+        bool fromPause=resume && paused;
+        var task=liveRun?"":reviewPointer?"Press it":fromPause?currentTask:Prompt.Text.Trim();
+        if(Demo && task=="" && !liveRun)task="Simulate a click and type a greeting";
         if(task=="" && !liveRun){if(Floating)draft.Focus();else Prompt.Focus();return;}
         if(task.Equals("clear annotations",StringComparison.OrdinalIgnoreCase) ||
            task.Equals("clear drawings",StringComparison.OrdinalIgnoreCase)){ClearMark();Prompt.Clear();return;}
@@ -594,6 +640,13 @@ partial class Desktop {
         // A Live key alone starts Live: the model service the request names (features/Live.cs).
         int vendor=liveRun?LivePlanner():cfg.Vendor;
         if(liveRun && Demo)SetMode(cfg.Mode);   // from the offline demo: the saved mode, on the whole desktop
+        // A time comparison has no app target. Handle it before the scope check.
+        if(vendor==7 && !liveRun && !reviewPointer && TimeQuestion.Accepts(task)){
+            if(mcpTaskId>0 || resume || inSession || liveOn || sessionLocked || replaying || Demo || mode==0){
+                Add("Issue","Use Guide and ask directly with Local commands.");return;
+            }
+            AskTime(task);return;
+        }
         if(index<0 || (ScreenAt(index) && vendor==7)){Add("Issue","Choose one app from the list. Open the list again if it’s missing.");return;}
         string scope=(string)Scope.SelectedItem, name=ScreenAt(index)?"":scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
         var plan=new RunPlan{Task=task,Scope=scope,App=name,Identity=identities[index],Mode=mode,Vendor=vendor,Live=liveRun,ReviewPointer=reviewPointer};
@@ -605,6 +658,17 @@ partial class Desktop {
             string problem;
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
             if(!String.IsNullOrEmpty(problem)){Add("Issue",problem);return;}
+        }
+        if(vendor==7 && !liveRun && !reviewPointer && (PlainWriting.Accepts(plan.Task) ||
+            (ChartSource.Question(plan.Task??"") && DocumentWindow(plan.Identity)!=null))){
+            if(mcpTaskId>0 || resume || inSession || routedLocal || Demo){Add("Issue","Start the preview directly with Local commands.");return;}
+            await QuestionDocument(plan);return;
+        }
+        if(vendor==7 && !liveRun && !reviewPointer &&
+               (String.Equals(plan.Task,"preview budget",StringComparison.OrdinalIgnoreCase) ||
+                (ExcelTarget(plan.Identity) && (BudgetPlan.Accepts(plan.Task??"") || ChartSource.Question(plan.Task??""))))){
+            if(mcpTaskId>0 || resume || inSession || routedLocal || Demo){Add("Issue","Start the preview directly with Local commands.");return;}
+            await ExcelBudget(plan);return;
         }
         if(vendor==7 && !liveRun && !reviewPointer && ExcelChartWords(plan.Task??"")){
             if(mcpTaskId>0 || resume){Add("Issue","Start the Excel copy directly from Jump Master.");return;}
@@ -627,7 +691,8 @@ partial class Desktop {
             // What is shared and with which service is asked once per service and kind of scope, then remembered.
             string sharedKey=SharedKeyFor(index,liveRun,vendor);
             bool oneStep=guideActRun!=null;
-            if(oneStep || !LiveRules.Seen(cfg.SharedSeen,sharedKey)){
+            bool differentApp=fromPause && resumeElsewhere;
+            if(oneStep || differentApp || !LiveRules.Seen(cfg.SharedSeen,sharedKey)){
                 string shown=scope.Replace("   ·   "," · ");
                 string sees=ScreenAt(index)?ShareWords(index,1):"the visible windows and controls of the app you share.";
                 // The fact line names the mode, the scope and the model; the sentences do not repeat them.
@@ -643,8 +708,8 @@ partial class Desktop {
                 if(oneStep)message="Jump Master will check the selected app on this PC and act in Background. This step does not ask a model.";
                 if(!oneStep && vendor!=7 && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
                     message+="\n\nAlso sent: "+(prior.Length>0?"your recent tasks and replies":"")+(prior.Length>0 && !String.IsNullOrEmpty(cfg.Instructions)?" and ":"")+(!String.IsNullOrEmpty(cfg.Instructions)?"your custom instructions":"")+".";
-                if(!oneStep)message+="\n\nYou see this once for this model and scope.";
-                string allow=oneStep?"Allow once":vendor==7?"Read "+name:ScreenAt(index)?ShareWords(index,2):"Share "+name;
+                if(!oneStep && !differentApp)message+="\n\nYou see this once for this model and scope.";
+                string allow=differentApp?"Resume here":oneStep?"Allow once":vendor==7?"Read "+name:ScreenAt(index)?ShareWords(index,2):"Share "+name;
                 string facts=Ui.Facts(ModeNames[mode],ScreenAt(index)?ShareWords(index,0):shown,vendor==7?service:service+" "+model);
                 foreach(var line in approvalHooks){
                     string extra=null;
@@ -655,18 +720,28 @@ partial class Desktop {
                 try{
                     if(!ApproveTask(liveRun?"Live voice":task,facts,message,allow))return;
                 }finally{reviewing=false;}
-                if(!oneStep){
+                if(fromPause && (!paused || !InstanceAlive(plan.Identity) || index!=Scope.SelectedIndex ||
+                    index>=identities.Count || identities[index]!=plan.Identity)){
+                    if(paused)Add("Issue","The selected app changed. Choose the app again before resuming.");
+                    return;
+                }
+                if(!oneStep && !differentApp){
                     cfg.SharedSeen=LiveRules.Remember(cfg.SharedSeen,sharedKey);
                     SaveProfile();
                 }
             }
         }
         if(inSession && (!live || !ScopeAlive()))return;
+        if(vendor==7 && !liveRun && !reviewPointer && !inSession && WindowCommands.Parse(task)!=null){
+            if(mcpTaskId>0 || resume){Add("Issue","Request a window move directly from Jump Master.");return;}
+            await ArrangeSelected(plan);return;
+        }
         paused=false;
         if(!resume)completed="";
         runScope=scope;
         int runEpoch=epoch;
-        currentTask=task;lastError=response=answer="";Prompt.Clear();
+        currentTask=task;lastError=response=answer="";
+        if(!fromPause)Prompt.Clear();
         if(prior=="" && !routedLocal){Feed.Children.Clear();activity=false;}
         ClearMark(); Silence();
         finished=failed=cancelled=false;
@@ -683,25 +758,53 @@ partial class Desktop {
                 {"identity",identities[index]},{"approved",true}};
             foreach(var fill in requestHooks)fill(plan,fields);
             if(routedLocal)fields["instructions"]="";
+            bool keepAlive=!liveRun && !screenshot && !Demo && !testing && NeedsSpare(vendor,LiveReady);
+            if(keepAlive)fields["keep_alive"]=true;
             if(screenshot)fields["screenshot"]=StartScreenshot();
             var request=json.Serialize(fields);
             if(live){CancelPreview();dispatchAt=speechClock.ElapsedMilliseconds;}
             // The worker started ahead, if one is waiting (it has loaded everything), else a new one.
-            using(worker=TakeSpare()??Process.Start(WorkerStart(false))){
+            var taken=TakeSpare();
+            var w=taken??Process.Start(WorkerStart(false));
+            bool returned=false;
+            try{
+                worker=w;
                 PauseState();if(Floating)Expand(false);else UpdateFloat();
-                var errors=worker.StandardError.ReadToEndAsync();
+                Task<string> errors=taken==null?w.StandardError.ReadToEndAsync():null;
                 var bytes=Encoding.UTF8.GetBytes(request+"\n");
-                worker.StandardInput.BaseStream.Write(bytes,0,bytes.Length); worker.StandardInput.BaseStream.Flush();
+                w.StandardInput.BaseStream.Write(bytes,0,bytes.Length); w.StandardInput.BaseStream.Flush();
                 string line;
-                while((line=await worker.StandardOutput.ReadLineAsync())!=null){
-                    if(cancelled || epoch!=runEpoch)continue;
+                int readyCode=-1;
+                while((line=await w.StandardOutput.ReadLineAsync())!=null){
+                    // After a stop nothing more is shown, with one exception: End is how a Live
+                    // session finishes, and its report arrives after it (features/TaskReport.cs).
+                    if(epoch!=runEpoch || (cancelled && !liveRun))continue;
                     // A line that is not one JSON object is skipped: ending this loop would leave the worker running with Stop gone.
                     Dictionary<string,object> data;
                     try{data=json.Deserialize<Dictionary<string,object>>(line);}catch(ArgumentException){continue;}catch(InvalidOperationException){continue;}
-                    if(data!=null)Dispatch(data);
+                    if(data==null)continue;
+                    object kindObj;
+                    if(cancelled && !(data.TryGetValue("kind",out kindObj) && (kindObj as string)=="task_report"))continue;
+                    if(keepAlive && data.TryGetValue("kind",out kindObj) && (kindObj as string)=="worker_ready"){
+                        object codeObj;
+                        readyCode=data.TryGetValue("code",out codeObj) && codeObj is int?(int)codeObj:0;
+                        break;
+                    }
+                    Dispatch(data);
                 }
-                await errors; worker.WaitForExit();
-                if((!finished || worker.ExitCode!=0) && !cancelled && !failed){failed=true;Add("Issue","The task ended early. Check that the runtime folder is intact, then run it again.");}
+                if(readyCode==0 && !cancelled && !failed && finished && epoch==runEpoch){
+                    worker=null;
+                    returned=ReturnSpare(w);
+                }else{
+                    if(errors!=null && !keepAlive)await errors;
+                    w.WaitForExit();
+                    if((!finished || w.ExitCode!=0) && !cancelled && !failed){failed=true;Add("Issue","The task ended early. Check that the runtime folder is intact, then run it again.");}
+                }
+            }finally{
+                if(!returned){
+                    Kill(w);
+                    w.Dispose();
+                }
             }
         }catch(Exception e){if(!cancelled && epoch==runEpoch){failed=true;Add("Issue",e.Message);}}
         finally{

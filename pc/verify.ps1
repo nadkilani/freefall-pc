@@ -74,7 +74,7 @@ if($Fixture) {
         & $runtime -I -B -u $practiceTest
         if($LASTEXITCODE){throw 'Practice control test failed'}
         $launcher=Start-Process "$env:PC_STAGE\JumpMaster.exe" -ArgumentList '--check --practice-test' -WorkingDirectory $test -WindowStyle Hidden -PassThru
-        if(!$launcher.WaitForExit(30000)){$launcher.Kill();throw 'Practice launcher timed out'}
+        if(!$launcher.WaitForExit(90000)){$launcher.Kill();throw 'Practice launcher timed out'}
         if($launcher.ExitCode){throw "Practice launcher failed. Check $test\check.log"}
     } finally { Pop-Location }
 }

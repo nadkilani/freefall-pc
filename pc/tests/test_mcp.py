@@ -299,7 +299,9 @@ def test_an_mcp_host_lists_three_tools_and_a_task_waits_for_the_app(tmp_path):
     shim = Stdio(endpoint)
     try:
         tools = shim.request("tools/list")["result"]["tools"]
-        assert sorted(t["name"] for t in tools) == ["freefall_run_task", "freefall_status", "freefall_stop"]
+        assert sorted(t["name"] for t in tools) == [
+            "freefall_list_routines", "freefall_run_routine", "freefall_run_task", "freefall_status", "freefall_stop",
+        ]
         status = shim.request("tools/call", {"name": "freefall_status", "arguments": {}})["result"]
         assert not status.get("isError") and "Dry run" in json.dumps(status)
         bad = shim.request("tools/call", {"name": "freefall_act", "arguments": {"lines": ["press #2"]}})
@@ -431,4 +433,77 @@ def test_host_exits_and_removes_endpoint_after_max_wrong_tokens(tmp_path):
             stdin.gate.set()
             if not task.done():
                 task.cancel()
+    asyncio.run(run())
+
+
+def test_mcp_lists_and_runs_saved_routines_safely():
+    """MCP clients can list routines for the shared app and request one by exact name."""
+    async def run():
+        emitted = []
+        gw = mcp.Gateway(
+            "notepad",
+            "background",
+            lambda kind, text="", **attrs: emitted.append((kind, text, attrs)),
+            routines=[
+                {"name": "Export PDF", "steps": ['Press button "Export"', 'Press button "Save"']},
+                {"name": "Export PDF", "steps": ["duplicate ignored"]},
+            ],
+        )
+        listed = await gw.call({"token": gw.token, "tool": "freefall_list_routines", "args": {}})
+        assert listed == {
+            "app": "notepad",
+            "mode": "Background",
+            "routines": [{"name": "Export PDF", "steps": ['Press button "Export"', 'Press button "Save"']}],
+        }
+        with pytest.raises(mcp.Refused, match="No saved routine"):
+            await gw.call({"token": gw.token, "tool": "freefall_run_routine", "args": {"name": "Unknown"}})
+
+        pending = asyncio.ensure_future(
+            gw.call({"token": gw.token, "tool": "freefall_run_routine", "args": {"name": "  export pdf "}})
+        )
+        await asyncio.sleep(0)
+        assert emitted == [("mcp_task", "run Export PDF", {"id": 1, "routine": "Export PDF"})]
+        gw.answer({"op": "answer", "id": 1, "outcome": "done", "summary": "Exported"})
+        res = await pending
+        assert res["outcome"] == "done" and res["summary"] == "Exported"
+
+        guide_gw = mcp.Gateway("notepad", "guide", lambda *a, **k: None, routines=[{"name": "Export PDF", "steps": []}])
+        with pytest.raises(mcp.Refused, match="Background or Dry run"):
+            await guide_gw.call({"token": guide_gw.token, "tool": "freefall_run_routine", "args": {"name": "Export PDF"}})
+
+        # Unicode names that collapse under casefold() stay distinct like Routines.cs RoutineKey.
+        uni_emitted = []
+        uni_gw = mcp.Gateway(
+            "notepad",
+            "background",
+            lambda kind, text="", **attrs: uni_emitted.append((kind, text, attrs)),
+            routines=[
+                {"name": "Straße", "steps": ['Press button "A"']},
+                {"name": "Strasse", "steps": ['Press button "B"']},
+            ],
+        )
+        uni_list = await uni_gw.call({"token": uni_gw.token, "tool": "freefall_list_routines", "args": {}})
+        assert [r["name"] for r in uni_list["routines"]] == ["Straße", "Strasse"]
+        p2 = asyncio.ensure_future(uni_gw.call({"token": uni_gw.token, "tool": "freefall_run_routine", "args": {"name": "Strasse"}}))
+        await asyncio.sleep(0)
+        assert uni_emitted == [("mcp_task", "run Strasse", {"id": 1, "routine": "Strasse"})]
+        uni_gw.answer({"op": "answer", "id": 1, "outcome": "done"})
+        await p2
+
+        # A routine whose display name is redacted still dispatches the original name to the desktop app.
+        red_emitted = []
+        red_gw = mcp.Gateway(
+            "notepad",
+            "background",
+            lambda kind, text="", **attrs: red_emitted.append((kind, text, attrs)),
+            routines=[{"name": "Review cookie: chocolate chip", "steps": ['Press button "Open"']}],
+        )
+        red_list = await red_gw.call({"token": red_gw.token, "tool": "freefall_list_routines", "args": {}})
+        shown_name = red_list["routines"][0]["name"]
+        assert "chocolate" not in shown_name
+        p3 = asyncio.ensure_future(red_gw.call({"token": red_gw.token, "tool": "freefall_run_routine", "args": {"name": shown_name}}))
+        await asyncio.sleep(0)
+        assert red_emitted == [("mcp_task", "run Review cookie: chocolate chip", {"id": 1, "routine": "Review cookie: chocolate chip"})]
+        red_gw.answer({"op": "answer", "id": 1, "outcome": "done"})
+        await p3
     asyncio.run(run())

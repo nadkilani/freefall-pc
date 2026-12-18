@@ -47,47 +47,79 @@ partial class Desktop {
             readonly TextBox result=Ui.TextArea("Project report",200000);
             readonly WrapPanel tools=new WrapPanel();
             readonly StackPanel options=new StackPanel();
+            readonly WrapPanel commands=new WrapPanel();
+            readonly StackPanel empty=new StackPanel();
+            readonly Button compare,recover,forget,history;
             Button cancel;
+            static string VersionLabel(string path){
+                string raw=Path.GetFileNameWithoutExtension(path);
+                DateTime utc;
+                return DateTime.TryParseExact(raw,"yyyy-MM-dd"+" HH-mm-ss-fff"+" 'UTC'",System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal|System.Globalization.DateTimeStyles.AdjustToUniversal,out utc)
+                    ?utc.ToLocalTime().ToString("d")+"  ·  "+utc.ToLocalTime().ToString("HH:mm:ss.fff"):raw;
+            }
+            void UpdateActions(){
+                bool any=paths!=null && paths.Length!=0;
+                foreach(var item in new FrameworkElement[]{versions,compare,recover,forget,history,options,tools,result})
+                    item.Visibility=Desktop.Show(any);
+                empty.Visibility=Desktop.Show(!any);
+                commands.IsEnabled=work==null;
+                compare.IsEnabled=recover.IsEnabled=tools.IsEnabled=current!=null && work==null;
+                options.IsEnabled=history.IsEnabled=paths!=null && paths.Length>0 && work==null;
+                forget.IsEnabled=versions.SelectedIndex>=0 && work==null;
+                cancel.Visibility=Desktop.Show(work!=null);
+            }
             ProjectVault.Version current;
             string[] paths;
             CancellationTokenSource work;
             public ProjectDesk(Workspace parent,ProjectVault store){
                 owner=parent;vault=store;view=parent.Sheet("Project history");
                 view.Content=root;
-                DockTop(root,Ui.Text("Project history",Theme.SayLarge,Token.Ink));
-                DockTop(root,Ui.Note("Save a local snapshot of a project folder. Compare changes or recover a separate copy. Only your Windows account can open the encrypted history."));
-                var commands=new WrapPanel();
-                DockTop(root,commands);
+                var top=new DockPanel();
+                var controls=ScrollArea(top);
+                view.SizeChanged+=delegate{controls.MaxHeight=Math.Max(Theme.ControlHeight,view.ActualHeight*0.54);};
+                DockTop(top,Ui.Text("Project history",Theme.SayLarge,Token.Ink));
+                DockTop(top,Ui.Note("Snapshots are encrypted for your Windows account. Times are local. Recovery creates a separate copy."));
+
+                DockTop(top,commands);
                 versions.Width=245;versions.Margin=Theme.After;commands.Children.Add(versions);
-                Add(commands,"New snapshot",Capture);
-                Add(commands,"Compare with folder",Compare);
-                Add(commands,"Recover copy",Restore);
-                Add(commands,"Forget",Forget);
-                DockTop(root,options);DockTop(root,tools);
+                var capture=Ui.Primary("New snapshot","Save a snapshot of a folder",Capture);capture.Margin=Theme.After;commands.Children.Add(capture);
+                compare=Add(commands,"Compare with folder",Compare);
+                recover=Add(commands,"Recover files",RecoverMenu);
+                forget=Add(commands,"Forget",Forget);
+                history=Ui.Secondary("Search history","Search all saved versions",Timeline);history.Margin=Theme.Before;
+                DockTop(top,options);DockTop(top,tools);
                 var footer=new DockPanel{Margin=Theme.Above};
                 DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
                 cancel=Ui.Secondary("Stop","Stop project work",delegate{if(work!=null)work.Cancel();});
                 DockPanel.SetDock(cancel,Dock.Right);footer.Children.Add(cancel);cancel.Visibility=Visibility.Collapsed;
                 footer.Children.Add(info);
+                DockTop(root,controls);
+                empty.Children.Add(Ui.Text("Save the first version of a folder",Theme.SayLarge,Token.Ink));
+                empty.Children.Add(Ui.Note("Save local documents, slides, spreadsheets and text files. Your folder stays where it is."));
+                empty.Children.Add(Ui.Note("Later, search across saved versions, compare the folder with a snapshot or bring back just the files you need."));
+                DockTop(root,empty);
                 result.IsReadOnly=true;result.Height=Double.NaN;result.VerticalAlignment=VerticalAlignment.Stretch;
                 result.VerticalScrollBarVisibility=ScrollBarVisibility.Auto;root.Children.Add(result);
                 versions.SelectionChanged+=delegate{if(versions.SelectedIndex>=0)Load();};
                 view.Closing+=(s,e)=>{if(work!=null){work.Cancel();e.Cancel=true;info.Text="Stopping. Close again when finished.";return;}current=null;};
                 SetupTools();
+                Add(tools,"Run in parallel",StartReaders);
                 Refresh();
             }
             partial void SetupTools();
             public void Show(){view.ShowDialog();}
-            static void Add(Panel target,string label,Action click){
-                var b=Ui.Secondary(label,label,click);b.Margin=Theme.After;target.Children.Add(b);
+            static Button Add(Panel target,string label,Action click){
+                var b=Ui.Secondary(label,label,click);b.Margin=Theme.After;target.Children.Add(b);return b;
             }
             void Refresh(){
                 current=null;tools.IsEnabled=options.IsEnabled=false;
                 result.Clear();versions.Items.Clear();
                 paths=vault.List();
-                foreach(var path in paths)versions.Items.Add(Path.GetFileNameWithoutExtension(path));
+                foreach(var path in paths)versions.Items.Add(VersionLabel(path));
+                UpdateActions();
                 if(paths.Length>0)versions.SelectedIndex=0;
-                else info.Text="Take a snapshot to get started. No folders are monitored.";
+                else info.Text="Up to 150 supported files and 32 MB per snapshot. No folders are monitored.";
             }
             void Report(string text,string status){
                 result.Text=text;result.ScrollToHome();info.Text=status;
@@ -96,8 +128,7 @@ partial class Desktop {
                 if(work!=null)return;
                 work=new CancellationTokenSource();
                 var token=work.Token;
-                tools.IsEnabled=options.IsEnabled=versions.IsEnabled=false;
-                cancel.Visibility=Visibility.Visible;
+                UpdateActions();
                 info.Text="Working on this PC";
                 Action done=null;
                 try{done=await Task.Run(()=>fn(token),token);}
@@ -105,20 +136,20 @@ partial class Desktop {
                 catch(IOException e){info.Text=e.Message;}
                 catch(Exception){info.Text="Couldn't complete this operation. Check the file format and access.";}
                 finally{
-                    work.Dispose();work=null;versions.IsEnabled=true;
-                    tools.IsEnabled=options.IsEnabled=current!=null;
-                    cancel.Visibility=Visibility.Collapsed;
+                    work.Dispose();work=null;UpdateActions();
                 }
-                if(done!=null)done();
+                if(done!=null && !token.IsCancellationRequested)done();
+                else if(token.IsCancellationRequested)info.Text="Stopped. Check the destination for any files already saved.";
             }
             void Load(){
                 var path=paths[versions.SelectedIndex];
+                string passages=keepPassages;keepPassages=null;
                 current=null;result.Clear();
                 Run(stop=>{
                     var v=vault.Load(path);
                     return delegate{
-                        current=v;tools.IsEnabled=options.IsEnabled=true;
-                        Report(String.Join("\r\n",v.Files.Keys.OrderBy(f=>f)),v.Files.Count+" files   ·   "+v.Root);
+                        current=v;UpdateActions();
+                        Report(passages??String.Join("\r\n",v.Files.Keys.OrderBy(f=>f)),Ui.Facts(v.Files.Count+(v.Files.Count==1?" file":" files"),v.Root));
                     };
                 });
             }
@@ -142,16 +173,6 @@ partial class Desktop {
                 Run(stop=>{
                     var lines=ProjectVault.CompareFolder(v,stop).ToArray();
                     return ()=>Report(lines.Length==0?"No changes in supported files.":String.Join("\r\n",lines),lines.Length+" differences   ·   "+v.Root);
-                });
-            }
-            void Restore(){
-                if(work!=null || current==null)return;
-                var path=Choose("Create a new, unencrypted folder with all "+current.Files.Count+" files. Original files stay unchanged.");
-                if(path==null)return;
-                var v=current;
-                Run(stop=>{
-                    var output=ProjectVault.Restore(v,path,stop);
-                    return ()=>Report(output,"Recovered "+v.Files.Count+" files to a new folder.");
                 });
             }
             void Forget(){

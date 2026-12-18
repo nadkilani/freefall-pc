@@ -174,18 +174,23 @@ def test_stale_follow_up_timer_never_stops_a_newer_question(monkeypatch):
     monkeypatch.setattr(events, "report", lambda *a, **k: None)
     monkeypatch.setattr(question, "FOLLOW_S", 0.05)
     ctx = TaskContext(dict(desktop=True, mode="background", vendor="openai", task="Draft email"), None)
-    ctx.send_to_brain = lambda kind, data: None
 
     async def go():
         s = question._state(ctx)
         s["idle"] = asyncio.Event()
         s["idle"].set()
+        newer = question.follow_up("Draft email", "Which subject?", "Status")
+
+        def replace_when_sent(kind, data):
+            # Replace it at the handoff. Windows may run both short sleeps on the same tick.
+            assert kind == "input.text.append" and s["follow"] == data["text"]
+            s["follow"] = newer
+
+        ctx.send_to_brain = replace_when_sent
         first = asyncio.ensure_future(question._ask(ctx, "Which recipient?"))
         await asyncio.sleep(0)
         question.answer(ctx, {"op": "answer", "id": s["open"], "text": "Alice"})
-        await asyncio.sleep(0.01)
-        # First follow-up started and was replaced by a second question's follow-up before FOLLOW_S elapsed.
-        s["follow"] = question.follow_up("Draft email", "Which subject?", "Status")
         await first
+        assert s["follow"] is newer
         assert not ctx.stopping
     asyncio.run(go())

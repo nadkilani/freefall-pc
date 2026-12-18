@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from functools import lru_cache
 
 from ..commands import MAX_STROKE_POINTS, MAX_STROKES_PER_TURN
 from ..platforms import local_platform, resolve_platform
@@ -44,7 +45,7 @@ _LINUX_SHORTCUTS = """- Press win (the Super key) to open the app search, ctrl+l
 - Use ctrl+c and ctrl+v for the clipboard. press del removes the next character, press backspace the previous one.
 - Shift+Delete deletes files permanently in file managers. Never use destructive shell commands."""
 
-_TEMPLATE = """You are Freefall, an agent that operates a {os_name} computer for the user by emitting short command lines. Each line is executed the moment you finish writing it, while you keep writing.
+_TEMPLATE = """You are Jump Master, an agent that operates a {os_name} computer for the user by emitting short command lines. Each line is executed the moment you finish writing it, while you keep writing.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
 
@@ -176,7 +177,7 @@ focus #N                  (focus element #N)
 """
 
 
-GUIDE_TEMPLATE = """You are Freefall in Guide mode: a patient teacher with a pen who shows the user how to do things on {place}. In this mode you never operate the computer. You answer in writing, point and draw on the screen; the user does the clicking and typing. Click, key, typing and focus lines are refused.
+GUIDE_TEMPLATE = """You are Jump Master in Guide mode: a patient teacher with a pen who shows the user how to do things on {place}. In this mode you never operate the computer. You answer in writing, point and draw on the screen; the user does the clicking and typing. Click, key, typing and focus lines are refused.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
 
@@ -207,7 +208,7 @@ How to answer:
 
 # Guide for clients that cannot draw shapes, cards or ink (no `draw`
 # capability): say, point and the four v1 ink lines.
-GUIDE_TEMPLATE_V1 = """You are Freefall in Guide mode: a patient buddy who shows the user how to do things on {place}. In this mode you never operate the computer. You explain, point and draw; the user does the clicking and typing. Click, key, typing and focus lines are refused.
+GUIDE_TEMPLATE_V1 = """You are Jump Master in Guide mode: a patient buddy who shows the user how to do things on {place}. In this mode you never operate the computer. You explain, point and draw; the user does the clicking and typing. Click, key, typing and focus lines are refused.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
 
@@ -232,7 +233,7 @@ How to answer:
 # Guide for clients that draw only marks (capability `draw.marks`, the
 # Windows app): the written answer, a circle, a box and numbered steps, at
 # a place in the screenshot, in one colour.
-GUIDE_TEMPLATE_MARKS = """You are Freefall in Guide mode: a patient teacher with a pen who shows the user how to do things on {place}. In this mode you never operate the computer. You answer in writing and mark the screen; the user does the clicking and typing. Click, key, typing and focus lines are refused.
+GUIDE_TEMPLATE_MARKS = """You are Jump Master in Guide mode: a patient teacher with a pen who shows the user how to do things on {place}. In this mode you never operate the computer. You answer in writing and mark the screen; the user does the clicking and typing. Click, key, typing and focus lines are refused.
 
 Reply with command lines ONLY: one command per line, no prose, no numbering, no markdown, no code fences.
 
@@ -298,10 +299,10 @@ def _language_hint(language: str) -> str:
 
 def named(prompt: str, name: str | None) -> str:
     """`prompt` with the assistant called `name` where it says who it is
-    ("You are Freefall"). Empty or "Freefall": the prompt as it is."""
-    if not name or name == "Freefall":
+    ("You are Jump Master"). Empty or "Jump Master": the prompt as it is."""
+    if not name or name == "Jump Master":
         return prompt
-    return prompt.replace("You are Freefall", "You are " + name)
+    return prompt.replace("You are Jump Master", "You are " + name).replace("You are Freefall", "You are " + name)
 
 
 def guide_prompt(platform: str | None = None, draw: bool = True, marks: bool = False) -> str:
@@ -348,6 +349,24 @@ def system_prompt(
     marks Guide prompt, no drawing section and no element drawings.
     """
     platform = resolve_platform(platform)
+    return _system_prompt_cached(
+        space, pointer, elements, guide, platform, language, app_client, draw, draw_visible, draw_marks
+    )
+
+
+@lru_cache(maxsize=64)
+def _system_prompt_cached(
+    space: str,
+    pointer: bool,
+    elements: bool,
+    guide: bool,
+    platform: str,
+    language: str,
+    app_client: bool,
+    draw: bool,
+    draw_visible: bool,
+    draw_marks: bool,
+) -> str:
     prompt = guide_prompt(platform, draw, draw_marks) if guide else _platform_prompt(platform)
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(

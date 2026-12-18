@@ -13,7 +13,7 @@ static class WorkbookAudit {
         public bool Error;
         public override string ToString(){return (Error?"ERROR":"CHECK")+"   "+Source+"   /   "+Address+"\r\n"+Title+"   ·   "+Why;}
     }
-    static readonly Regex Reference=new Regex(@"(?<![\w$.!])(\$?[A-Z]{1,3})(\$?)([1-9][0-9]{0,6})(?![\w(])");
+    static readonly Regex Reference=new Regex(@"(?<![\w$.!])(\$?[A-Z]{1,3})(\$?)([1-9][0-9]{0,6})(?![\w.(])");
     static bool InGrid(Match m){
         return ProjectEvidence.ColumnIndex(m.Groups[1].Value.TrimStart('$'))<=16384 &&
             Int32.Parse(m.Groups[3].Value)<=1048576;

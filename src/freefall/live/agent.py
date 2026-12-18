@@ -51,7 +51,7 @@ from .resolve import (
 from ..brain.prompt import named
 from ..platforms import resolve_platform
 
-_PROMPT = """You are Freefall, a voice and screen assistant on the user's {computer}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
+_PROMPT = """You are Jump Master, a voice and screen assistant on the user's {computer}. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).
 
 Act with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.
 
@@ -222,12 +222,63 @@ ACT_SCROLLED = (
     "Scrolled. screen_list is what is visible now. If what the user asked for is in it, act on it by its "
     "number now. If it is not, press pagedown again (up to three times) before you say it is not there."
 )
+# Slips in how the Live models write a line, each seen in the scorecard runs
+# (23 of 960 tries had a line refused for one of them, the model then sent
+# it again about a second later, and 2 of the 23 tries ended wrong):
+#   click #1"            a stray quote, bracket or stop after the number
+#                        (also `click #1;`, `click #1&nbsp;`, `click #1”`)
+#   click #1"Export as PDF"   the element's own name glued to its number
+#   click #1, type "hello"    two steps on one line
+#   wait @"France" 10,        a comma left at the end
+#   ctrl+s                    a shortcut with no `press`
+#   click #1<control character>thought ...   its thinking after a step
+# Each is read as the step it plainly is. Text between quotes is never touched.
+_STEP_WORDS = "|".join(sorted(set(VERBS) | set(VERB_ALIASES), key=len, reverse=True))
+_STEP_START = re.compile(rf"\s*(?:{_STEP_WORDS})\b", re.I)
+_NUMBER_THEN_JUNK = re.compile(r"""^(\s*[A-Za-z_]+\s+#\d+)\s*(?:&nbsp;|[\\"'`}\]);,.\u201c\u201d\u2018\u2019\s])+$""")
+_NUMBER_THEN_NAME = re.compile(r"""^(\s*[A-Za-z_]+\s+#(\d+))\s*\\?"+([^"\\]+)\\?"+\s*$""")
+_BARE_SHORTCUT = re.compile(
+    r"^\s*(?:(?:ctrl|control|alt|shift|win|windows|cmd|command|meta)\s*\+\s*)+[A-Za-z0-9]+\s*$", re.I
+)
+
+
+def tidy_line(line: str) -> list[str]:
+    """One line as the model wrote it, as the steps it holds (see the list of
+    slips above). A line with none of them comes back unchanged."""
+    parts: list[str] = []
+    start, quoted, i = 0, False, 0
+    while i < len(line):
+        c = line[i]
+        if c == "\\" and quoted:
+            i += 2
+            continue
+        if c == '"':
+            quoted = not quoted
+        elif not quoted and (ord(c) < 32 and c != "\t"):
+            # Nothing a step holds comes after a control character.
+            line = line[:i]
+            break
+        elif not quoted and c == "," and (not line[i + 1 :].strip() or _STEP_START.match(line[i + 1 :])):
+            parts.append(line[start:i])
+            start = i + 1
+        i += 1
+    parts.append(line[start:])
+    out = []
+    for part in parts:
+        if not part.strip():
+            continue
+        if len(parts) > 1:
+            part = part.strip()
+        m = _NUMBER_THEN_JUNK.match(part)
+        if m:
+            part = m.group(1)
+        elif _BARE_SHORTCUT.match(part):
+            part = "press " + re.sub(r"\s+", "", part)
+        out.append(part)
+    return out or [line]
+
+
 _ESCAPED_ONLY = re.compile(r'''^(\s*type\s+)\\"(.*)\\"\s*$''', re.S)
-# Junk after a numbered target and nothing else, seen from gemini-live-1:
-# `click #1"`, `click #1”`, `click #1;`, `click #1&nbsp;`. Each was refused
-# and usually sent again a second later; once it was not, and the dictation was
-# never typed.
-_NUMBER_JUNK = re.compile(r"^(\s*(?!type\b|say\b|note\b)[a-z]+\s+#\d{1,6})(?:\s|&nbsp;|[\"'`;,.\u201c\u201d\u2018\u2019])+$", re.I)
 
 
 def _unescape(m: re.Match) -> str:
@@ -258,6 +309,12 @@ GONE_RECHECK_S = 0.4  # pause before the second look for a numbered element that
 NUDGE = (
     "[Freefall note] You answered but sent no tool call, so nothing happened on screen. "
     "If the user asked for an action, call act now. If there is nothing to do, say nothing more."
+)
+
+
+SILENT_NOTE = (
+    '[Freefall note] The user said: "{heard}". You have not answered. '
+    "If that was a request, act on it or answer now. If it was not meant for you, say nothing."
 )
 
 
@@ -832,6 +889,7 @@ class LiveAgent:
     # this long without one, or after a final transcript or the model's turn.
     UTTERANCE_GAP_S = 1.5
     STOP_SETTLE_S = 0.35  # a lone "stop" waits this long for more words of the same sentence
+    SILENT_TURN_S = 4.0  # words heard and no answer of any kind for this long: one note
     # Audio or frame sends that keep failing this long (every send failed, none
     # went through) end Live with an error; a shorter failure (the provider's
     # socket being replaced) only drops what could not be sent.
@@ -900,6 +958,11 @@ class LiveAgent:
         # The lines of the last act that ran, as the client got them.
         self._last_resolved: tuple[str, ...] = ()
         self._lists_at_act = 0
+        # Batches of two or more lines that ran since the person last spoke,
+        # by key, with when: after a tool result the model sometimes replays
+        # its whole turn (form filled in twice; OK clicked twice, 0.3 s apart).
+        self._turn_acts: dict[tuple[str, ...], float] = {}
+        self._turn_acts_inputs = 0
         self.repeats_skipped = 0
         self.stale_retries = 0
         self.spoke_again = 0  # acts not run: the user was talking again (SPOKE_AGAIN)
@@ -947,6 +1010,9 @@ class LiveAgent:
         self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
         self._barged: set[str] = set()  # call ids cancelled by a barge-in
         self._stop_check: asyncio.Task | None = None  # see _stop_if_still
+        self._silent_check: asyncio.Task | None = None  # see _note_if_silent
+        self._answered_inputs = -1  # the request the model last answered (voice or tool call)
+        self._silent_noted = -1  # the request the silent-turn note last went out for
         # Set by a spoken "stop" until the user speaks again: the agent's
         # voice is dropped and its tool calls (duplex ones come late) refused.
         self.heard_stop = False
@@ -987,6 +1053,9 @@ class LiveAgent:
     async def close(self) -> None:
         self.closed = True
         self._drop_voice()
+        check = getattr(self, "_silent_check", None)
+        if check is not None and not check.done():
+            check.cancel()
         self.cancel_tools()
         # A provider disconnect initiates shutdown from the event loop task itself.
         others = [t for t in self.loops if t is not asyncio.current_task()]
@@ -1213,11 +1282,11 @@ class LiveAgent:
             table = await store.next_table(table)
             self._list_wake.set()
 
-    async def refresh_list(self) -> bool:
+    async def refresh_list(self, *, force: bool = False) -> bool:
         """Read the elements and send a list if it changed. A table the
         client pushes for each frame is used as is; otherwise the client is
         asked (ax.query, what find reads) once at the start, then only while
-        the session is busy."""
+        the session is busy (or when `force=True` right after an action)."""
         r = self.resolver
         if r is None or not self.lists_ok or self._held():
             return False
@@ -1236,7 +1305,7 @@ class LiveAgent:
                 table = await store.wait_for(f.seq, f.width, f.height, timeout=0.3) if f is not None else store.latest
                 elements = list(table.elements.values()) if table is not None else asked
         else:
-            if self._list_tried and not self._list_busy():
+            if not force and self._list_tried and not self._list_busy():
                 return False
             elements = await r.refresh()
             # Tried once the client answered with elements; an empty answer
@@ -1267,6 +1336,7 @@ class LiveAgent:
                 return False
             now = self.s.clock.now()
             r.screen.record(text, entries, now, is_diff=(wire != text))
+            self._last_list_wire = wire
             self._list_t = now
             self._act_list_until = -1e9  # the one list an act is owed has gone out
             self.metrics.lists_sent += 1
@@ -1308,6 +1378,7 @@ class LiveAgent:
         if ev.kind == "tool_call":
             self._turn_calls = getattr(self, "_turn_calls", 0) + 1
             self._called_inputs, self._called_t = getattr(self, "user_inputs", 0), s.clock.now()
+            self._answered_inputs = self._called_inputs
             if ev.call_id and (ev.call_id in self._tool_tasks or ev.call_id in self._answered):
                 # The same call again (a reconnect that resends it): never a
                 # second click. A running call answers when it finishes.
@@ -1360,6 +1431,12 @@ class LiveAgent:
                     self.user_inputs += 1
                 self._utterance_open = not ev.final
                 self._last_heard_t = now
+                if resolve.LIVE_SILENT_NOTE and getattr(self, "_silent_noted", -1) != self.user_inputs:
+                    # Each new piece of the sentence starts the wait again.
+                    check = getattr(self, "_silent_check", None)
+                    if check is not None and not check.done():
+                        check.cancel()
+                    self._silent_check = asyncio.create_task(self._note_if_silent(self.user_inputs))
             heard = self.user_text + ev.text
             self.user_text = heard if not ev.final else ev.text
             self.trace.append({"t": round(s.clock.now(), 3), "user": self.user_text[-200:]})
@@ -1380,8 +1457,10 @@ class LiveAgent:
             if self.heard_stop:
                 return
             self.agent_text += ev.text
+            self._answered_inputs = self.user_inputs
             await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
+            self._answered_inputs = self.user_inputs
             if self.speak and not self.heard_stop:
                 gate = self._voice_gate
                 if (gate is not None and not gate.done()) or self._voice_waits(s.clock.now()):
@@ -1475,6 +1554,29 @@ class LiveAgent:
         if not self.closed and not self.heard_stop and self.user_inputs == utterance and is_stop(self.user_text):
             await self._spoken_stop()
 
+    async def _note_if_silent(self, utterance: int) -> None:
+        """The service sent the words of a request and the model then sent
+        nothing, no voice and no tool call: tell it once what was said. A
+        stop word, a request the model answered, and one the user has
+        already followed with another get no note."""
+        await asyncio.sleep(self.SILENT_TURN_S)
+        heard = " ".join(self.user_text.split())
+        if (
+            self.closed
+            or self.heard_stop
+            or self.user_inputs != utterance
+            or getattr(self, "_answered_inputs", -1) == utterance
+            or getattr(self, "_silent_noted", -1) == utterance
+            or self._tool_tasks
+            or not any(c.isalpha() for c in heard)
+            or is_stop(heard)
+        ):
+            return
+        self._silent_noted = utterance
+        self.silent_notes = getattr(self, "silent_notes", 0) + 1
+        self.trace.append({"t": round(self.s.clock.now(), 3), "silent_note": heard[-120:]})
+        await self.backend.send_text(SILENT_NOTE.format(heard=heard[-300:].replace('"', "'")))
+
     async def _spoken_stop(self) -> None:
         """The user's whole utterance was a stop word ("stop", "arrête"...):
         stop like Esc twice (tools, a delegated job), drop the agent's queued
@@ -1489,9 +1591,29 @@ class LiveAgent:
         await s.stop()
 
     # ------------------------------------------------------------------- tools
+    def _numbers_meant(self, ev: LiveEvent) -> dict[str, str]:
+        """For the session report: what each #N in an act call named when
+        the call arrived (`{"#8": "button 'Windows Update'"}`). Read before
+        the call runs, because a later list can give a number to something
+        else. The model never sees this."""
+        try:
+            lines = ev.args.get("lines") if ev.name == "act" and isinstance(ev.args, dict) else None
+            screen = getattr(self.resolver, "screen", None)
+            if not lines or screen is None:
+                return {}
+            out: dict[str, str] = {}
+            for n in re.findall(r"#(\d{1,5})", " ".join([lines] if isinstance(lines, str) else [str(x) for x in lines])):
+                entry = screen.entry(int(n))
+                if entry is not None and len(out) < 12:
+                    out["#" + n] = entry.describe()[:120] + (" (" + entry.side + ", out of view)" if entry.side else "")
+            return out
+        except Exception:  # noqa: BLE001 - a report detail is never a reason to fail a tool call
+            return {}
+
     async def _tool(self, ev: LiveEvent) -> None:
         t0 = self.s.clock.now()
         self.last_tool_t = t0
+        meant = self._numbers_meant(ev)
         handler = {
             "act": self.tool_act,
             "find": self.tool_find,
@@ -1531,9 +1653,10 @@ class LiveAgent:
         self.metrics.tool_calls.append(
             {"t": t0, "done_t": done, "name": ev.name, "args": ev.args, "ok": bool(result.get("ok", True))}
         )
-        self.trace.append(
-            {"t": round(t0, 3), "ms": round((done - t0) * 1000), "tool": ev.name, "args": ev.args, "result": result}
-        )
+        row = {"t": round(t0, 3), "ms": round((done - t0) * 1000), "tool": ev.name, "args": ev.args, "result": result}
+        if meant:
+            row["meant"] = meant
+        self.trace.append(row)
         await self._reply(ev, result)
 
     def _request_for(self, ev: LiveEvent) -> RequestTiming:
@@ -1976,11 +2099,34 @@ class LiveAgent:
                 resolved = _move_points(resolved, pts, moved)
         return resolved, None
 
+    def _without_own_name(self, line: str) -> str:
+        """`click #1"Export as PDF"` where #1 is Export as PDF in the list is
+        `click #1`. Any other text after the number is left for the parser
+        to refuse: it may be text the model meant to type."""
+        m = _NUMBER_THEN_NAME.match(line)
+        if not m:
+            return line
+        said = " ".join(m.group(3).split()).casefold()
+        screen = getattr(self.resolver, "screen", None)
+        for (_role, name, _nth), n in getattr(screen, "numbers", {}).items():
+            if n == int(m.group(2)) and " ".join(str(name).split()).casefold() == said:
+                return m.group(1)
+        return line
+
     def _denials_at_queue(self) -> int:
         """The denial count when this call was queued; the current count for
         a call made directly rather than through _on_event."""
         queued = _DENIALS_AT_QUEUE.get()
         return self.denials if queued is None else queued
+
+    def _within_window(self, seen: dict, same_input: bool) -> dict:
+        """The entries of `seen` (what ran -> when) since the user last spoke
+        and within the repeat window. After the window the same step is a new
+        one, as it is for a whole batch."""
+        if not same_input:
+            return {}
+        now = self.s.clock.now()
+        return {k: t for k, t in seen.items() if now - t < self.REPEAT_WINDOW_S}
 
     def _lists_sent(self) -> int:
         return getattr(getattr(self, "metrics", None), "lists_sent", 0)
@@ -1989,7 +2135,9 @@ class LiveAgent:
         denials = self._denials_at_queue()
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
-        lines = [_scroll_words(_NUMBER_JUNK.sub(r"\1", _ESCAPED_ONLY.sub(_unescape, str(l)))) for l in lines]
+        lines = [_scroll_words(_ESCAPED_ONLY.sub(_unescape, str(l))) for l in lines]
+        if resolve.LIVE_TIDY_LINES:
+            lines = [self._without_own_name(part) for l in lines for part in tidy_line(l)]
         if not lines:
             return {"ok": False, "error": "no lines"}
         # Refuse an oversized batch before taking the turn or sending a line.
@@ -2022,20 +2170,20 @@ class LiveAgent:
             last = self._last_act
             nav = all(_NAV_LINE.match(line) for line in key)
             lines = {k for k in key if not _PLAIN_WAIT.match(k)}
-            # Every line that ran since the user last spoke, while each act ran.
+            # Every line that ran, and every place clicked, since the user last
+            # spoke and within the repeat window.
             same_input = last is not None and last[2] == self.user_inputs
-            ran_since_input = getattr(self, "_ran_lines", frozenset()) if same_input else frozenset()
-            # The places clicked since the user last spoke, while each act ran.
-            clicked_since_input = getattr(self, "_clicked", frozenset()) if same_input else frozenset()
+            if getattr(self, "_turn_acts_inputs", -1) != self.user_inputs:
+                self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
+            ran_since_input = {
+                k for act in self._within_window(self._turn_acts, same_input) for k in act if not _PLAIN_WAIT.match(k)
+            }
+            clicked_recent = self._within_window(getattr(self, "_clicked", {}), same_input)
+            clicked_since_input = set(clicked_recent)
             if (
-                # An act that waits for its target is a new request each time:
-                # what it acts on is whatever appears next, so it is never
-                # taken for a repeat of an earlier one. Unless it types: the
-                # same wait-and-type batch again is the same form filled
-                # twice, not a wait for something new (gemini-live-1 sent a
-                # nine-line form batch twice, 1 s apart, and the name and
-                # email were typed twice and Save pressed twice).
-                (not any(waits) or (last is not None and last[0] == key and any(_TEXT_LINE.match(k) for k in key)))
+                # An act that waits for its target is left to the rule for
+                # batches further down: a lone wait may be asked for again.
+                not any(waits)
                 and last is not None
                 # The same act, or the same lines a different number of times:
                 # one model pressed a button 12 times by sending "click #12"
@@ -2066,6 +2214,14 @@ class LiveAgent:
                 if not nav:
                     self._last_act = (last[0], last[1], last[2], self.s.clock.now())
                 return await self._repeated(batch)
+            # A batch of several lines that already ran since the person last
+            # spoke, also when another act came in between (A, B, then A and B
+            # again) and also when it waits for its target (the wait is met at
+            # once the second time, and the click lands twice).
+            earlier = self._turn_acts.get(key)
+            if len(key) >= 2 and not nav and earlier is not None and self.s.clock.now() - earlier < self.REPEAT_WINDOW_S:
+                self._turn_acts[key] = self.s.clock.now()
+                return await self._repeated(batch)
             if lines:
                 self._last_act = None
             # One turn for the whole batch: a typed request, an instant
@@ -2082,6 +2238,8 @@ class LiveAgent:
                 # first; only asked for with LIST_OUT_OF_VIEW on.
                 r = getattr(self, "resolver", None)
                 reveal = {"reveal": True} if r is not None and r.lists_out_of_view else {}
+                frame_before = self.s.ring.newest()
+                seq_before = frame_before.seq if frame_before is not None else -1
                 ran: list[str] = []
                 for i, line in enumerate(batch):
                     if waits[i] is not None:
@@ -2118,6 +2276,9 @@ class LiveAgent:
                         ):
                             self._last_act = (last[0], last[1], last[2], self.s.clock.now())
                             return await self._repeated(batch)
+                        act_frame = self.s.ring.newest()
+                        if act_frame is not None:
+                            seq_before = act_frame.seq
                         out = await self.s.live_act([resolved])
                         status = out[-1] if out else "no result"
                         if not status.rstrip().endswith("(error: stale_target)") or attempt == STALE_RETRIES:
@@ -2139,7 +2300,10 @@ class LiveAgent:
                         self._count_undoable(ran[:-1])  # the lines before it did run
                         return {"ok": False, "done": done, "error": status}
             scrolled = all(_SCROLL_LINE.match(line) for line in key)
+            planned = getattr(self.s, "mode", None) == "dry-run"
             self._nav_moved = False
+            post_diff: str | None = None
+            post_changed: bool | None = None
             if scrolled:
                 shown = self.resolver.screen.last_text if self.resolver is not None else None
                 # Send the list of what scrolled into view before the result,
@@ -2152,14 +2316,49 @@ class LiveAgent:
                     if errors is not None:
                         errors.append(f"screen list after scroll: {exc}"[:200])
                 self._nav_moved = self.resolver is not None and self.resolver.screen.last_text != shown
+            elif (
+                not planned
+                and not (waits and waits[-1] is not None)
+                and seq_before >= 0
+                and self.resolver is not None
+                and self.lists_ok
+                and self.resolver.screen.sent
+            ):
+                # Closed-loop post-action perception: wait up to POST_ACT_WAIT_S
+                # (300 ms, covering the 250 ms native capture cadence) for the
+                # first post-action frame. Only emit screen_changed=False when a
+                # post-action frame was actually observed with changed=False.
+                wait_s = getattr(self, "POST_ACT_WAIT_S", 0.30)
+                after = await self.s.ring.wait_for(
+                    lambda f, seq=seq_before: f.seq > seq,
+                    wait_s,
+                )
+                frame_changed = after is not None and bool(after.changed)
+                list_changed = False
+                if frame_changed:
+                    try:
+                        list_changed = await self.refresh_list(force=True)
+                    except Exception as exc:
+                        errors = getattr(getattr(self, "metrics", None), "errors", None)
+                        if errors is not None:
+                            errors.append(f"screen list after act: {exc}"[:200])
+                if list_changed and getattr(self, "_last_list_wire", None):
+                    post_diff = self._last_list_wire
+                    post_changed = True
+                elif frame_changed:
+                    post_changed = True
+                elif after is not None and not after.changed and any(_CLICK_LINE.match(r_line) for r_line in ran):
+                    post_changed = False
             self._lists_at_act = self._lists_sent()
             if lines:
-                self._ran_lines = ran_since_input | lines
-                self._clicked = clicked_since_input | {r for r in ran if _CLICK_LINE.match(r)}
-                self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
+                ran_t = self.s.clock.now()
+                self._clicked = {**clicked_recent, **dict.fromkeys((r for r in ran if _CLICK_LINE.match(r)), ran_t)}
+                self._last_act = (key, self.frames_out, self.user_inputs, ran_t)
+                if getattr(self, "_turn_acts_inputs", -1) != self.user_inputs:
+                    self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
+                self._turn_acts[key] = ran_t
             self._last_resolved = tuple(ran)
             self._count_undoable(ran)
-        planned = getattr(self.s, "mode", None) == "dry-run"
         if scrolled and not planned and self.resolver is not None and self.resolver.screen.last_text:
             # The list itself, in the result: the model reads a tool result
             # within the turn, but not a list sent as context beside it.
@@ -2168,7 +2367,12 @@ class LiveAgent:
             # A wait with nothing after it (1 of 20 tries): the model then
             # told the user the dialog never appeared. Say what happened.
             return {"ok": True, "done": done, "note": ACT_WAITED.format(target=waits[-1].label)}
-        return {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
+        result: dict[str, Any] = {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
+        if post_diff is not None:
+            result["screen_changes"] = post_diff
+        elif post_changed is False:
+            result["screen_changed"] = False
+        return result
 
     def _count_undoable(self, ran) -> None:
         """Bookkeeping for undo(): one more act batch whose lines ran and

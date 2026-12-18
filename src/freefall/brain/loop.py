@@ -220,7 +220,7 @@ class BrainConfig:
     # lines are refused here with feedback. Needs draw on.
     draw_marks: bool = False
     # What the prompt calls the assistant (Config.assistant_name).
-    assistant_name: str = "Freefall"
+    assistant_name: str = "Jump Master"
     # The Freefall app client runs the lines: it can `open "Name"` (prompt.py).
     app_client: bool = False
     # Background mode: input goes to one app's pid, so global shortcuts
@@ -605,6 +605,7 @@ class Brain:
         # Repeated-step guard: the action lines of this turn and of the last
         # turn that acted, and how many turns in a row repeated them.
         self._turn_actions: list[str] = []
+        self._turn_click_px: tuple[int, int] | None = None
         self._prev_actions: list[str] = []
         self._repeat_streak = 0
         self.replans_skipped = 0  # stale-plan checks the element table answered without a frame upload
@@ -1894,6 +1895,77 @@ class Brain:
             if chain:
                 self.feedback.append(f"AX at inspect {box} center: " + " < ".join(e.label() for e in chain[:3]))
 
+    def _auto_zoom_miss(self, x: int, y: int, size: int = 240) -> bool:
+        """Attach a zoomed crop around a coordinate click that produced no visible screen change."""
+        frame = self.ring.newest()
+        if frame is None or not frame.jpeg or self.extra_images:
+            return False
+        half = max(32, size // 2)
+        left, top = max(0, x - half), max(0, y - half)
+        right, bottom = min(frame.width, x + half), min(frame.height, y + half)
+        if right <= left or bottom <= top:
+            return False
+        box = (left, top, right, bottom)
+        try:
+            from io import BytesIO
+
+            from PIL import Image
+
+            img = Image.open(BytesIO(frame.jpeg))
+            crop = img.crop(box)
+            scale = min(4.0, 640 / max(crop.width, crop.height, 1))
+            if scale > 1:
+                crop = crop.resize((int(crop.width * scale), int(crop.height * scale)))
+            buf = BytesIO()
+            crop.convert("RGB").save(buf, "JPEG", quality=80)
+            self.extra_images.append(
+                Frame(jpeg=buf.getvalue(), width=crop.width, height=crop.height, t=frame.t, label=f"missed click zoom {box}")
+            )
+            return True
+        except Exception:
+            return False
+
+    def _fit_for_model(self, frame: Frame, has_table: bool) -> Frame:
+        """Downscale oversized screenshots sent to scale-invariant (norm1000)
+        models to cut vision prefill tokens and upload latency while preserving
+        logical `(frame.width, frame.height)` for coordinate mapping."""
+        if not (self.space == "norm1000" or getattr(self.provider, "native_grid", False)):
+            return frame
+        target_edge = 1024 if has_table else 1280
+        if max(frame.width, frame.height) <= target_edge or not frame.jpeg:
+            return frame
+        try:
+            from io import BytesIO
+
+            from PIL import Image
+
+            from ..capture.gate import fit_size
+
+            img = Image.open(BytesIO(frame.jpeg))
+            if max(img.width, img.height) <= target_edge:
+                return frame
+            nw, nh = fit_size(img.width, img.height, target_edge)
+            small = img.resize((nw, nh), Image.Resampling.BILINEAR)
+            buf = BytesIO()
+            small.convert("RGB").save(buf, "JPEG", quality=72, optimize=False)
+            jpeg = buf.getvalue()
+            if len(jpeg) >= len(frame.jpeg):
+                return frame
+            return Frame(
+                jpeg=jpeg,
+                width=frame.width,
+                height=frame.height,
+                t=frame.t,
+                seq=frame.seq,
+                display=frame.display,
+                changed=frame.changed,
+                diff=frame.diff,
+                label=frame.label,
+                meta=frame.meta,
+            )
+        except Exception:
+            return frame
+
     # -------------------------------------------------------------- app watch
     async def _watch_app_response(self, timing: ActionTiming) -> None:
         if timing.dispatched_t is None:
@@ -1998,7 +2070,7 @@ class Brain:
             hints=hints,
             dry_run=self.cfg.dry_run,
             space=self.space,
-            elements=table.lines(self.space) if table else None,
+            elements=table.lines(self.space, tag_untrusted=True) if table else None,
             elements_truncated=bool(table and table.truncated),
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
@@ -2010,7 +2082,8 @@ class Brain:
             **{**parts, "hints": [h for h in hints if h not in self.private_hints], "app_notes": None}
         )
         self.feedback = []
-        images = list(frames) + self.extra_images
+        model_frames = [self._fit_for_model(f, bool(table)) for f in frames]
+        images = model_frames + self.extra_images
         self.extra_images = []
         prompt = system_prompt(
             self.space,
@@ -2058,6 +2131,8 @@ class Brain:
                     continue  # the lines left in the queue are skipped as interrupted
                 if cmd.verb in MUTATING and timing.extra.get("verdict") != "deny":
                     self._turn_mutated = True
+                    if not timing.extra.get("error") and cmd.verb in ("click", "double") and "x" in cmd.args and "y" in cmd.args:
+                        self._turn_click_px = (int(cmd.args["x"]), int(cmd.args["y"]))
                 if (
                     not self.cfg.dry_run
                     and cmd.verb in MUTATING
@@ -2359,6 +2434,26 @@ class Brain:
                 "the task. Do something different, or say what is blocking you. The same actions again will be "
                 "skipped."
             )
+        elif (
+            self._repeat_streak == 0
+            and not moved
+            and changes0 is not None
+            and not self.cfg.dry_run
+            and not self.cfg.guide
+            and self._turn_mutated
+            and not self.feedback
+        ):
+            zoomed = self._auto_zoom_miss(*self._turn_click_px) if self._turn_click_px is not None else False
+            if zoomed:
+                self.feedback.append(
+                    "Your last action (" + "; ".join(acts) + ") did not visibly change the screen. "
+                    "A zoomed crop around the click is attached; verify the exact target before retrying."
+                )
+            else:
+                self.feedback.append(
+                    "Your last action (" + "; ".join(acts) + ") did not visibly change the screen. "
+                    "Verify whether the target was missed, disabled, covered, or already in that state before retrying."
+                )
 
     async def _replan_watch(self, request_t: float) -> None:
         """Mid-stream stale-plan detection: an unexpected screen change (not
@@ -2720,6 +2815,7 @@ class Brain:
             self._stroke_capped = False
             self._turn_verbs = set()
             self._turn_actions, self._repeat_blocked = [], []
+            self._turn_click_px = None
             changes0 = getattr(self.ring, "changes", None)
             self._model_failed = False
             self._turn_commands = 0

@@ -238,11 +238,24 @@ partial class Desktop {
     readonly DispatcherTimer escHint=new DispatcherTimer{Interval=EscTwice};
     void OnEscape(object sender,KeyEventArgs e){
         if(e.Key!=Key.Escape || e.Handled || (sender!=win && (bubble==null || sender!=bubble)))return;
+        // An active Settings search handles Escape before the draft guard.
+        // Leave Esc on an open picker to the window's normal dropdown handling.
+        if(sender==win && Prefs.IsVisible && SettingsQuery.Text.Length>0 && !Busy && previewCancel==null){
+            shortcutEsc=DateTime.MinValue;
+            if(e.IsRepeat)e.Handled=true;
+            return;
+        }
         var window=(Window)sender;
         var now=DateTime.UtcNow;
         bool twice=!e.IsRepeat && sender==lastEscWindow && now-shortcutEsc<EscTwice;
         shortcutEsc=twice?DateTime.MinValue:now;lastEscWindow=sender;
         // Twice within a second always stops a running task.
+        if(previewCancel!=null){
+            // Keep the collapsed companion open to receive the second press.
+            e.Handled=true;
+            if(twice)Stop();
+            return;
+        }
         if(Busy && twice){e.Handled=true;Stop();return;}
         // One Esc in a field that holds text closes nothing; a second one goes on as usual.
         if(!twice && HoldsText(window)){
@@ -288,29 +301,32 @@ partial class Desktop {
         if(ShortcutProblem(ModCtrl|ModShift,(int)'K',0)!=null)throw new Exception("Ctrl + Shift + K was refused");
         if(ShortcutProblem(ModCtrl|ModAlt,(int)'O',0)!=null)throw new Exception("Ctrl + Alt + O was refused");
 
-        // Settings refuses a clashing shortcut of your own.
-        Edit();
-        openChoice.SelectedIndex=3;recordedMods=ModCtrl;recordedKey='C';
-        string problem=ValidateSettings();
-        if(problem==null || !problem.Contains("copies"))throw new Exception("Settings accepted Ctrl + C: "+problem);
-        recordedKey=0;
-        if(ValidateSettings()==null)throw new Exception("Settings accepted an empty shortcut of your own");
-        openChoice.SelectedIndex=0;
-        Back();
+        if(DesktopPreview){
+            if(openChoice!=null || openRecorder!=null)throw new Exception("Preview exposed global shortcut settings");
+        }else{
+            // Settings refuses a clashing shortcut of your own.
+            Edit();
+            openChoice.SelectedIndex=3;recordedMods=ModCtrl;recordedKey='C';
+            string problem=ValidateSettings();
+            if(problem==null || !problem.Contains("copies"))throw new Exception("Settings accepted Ctrl + C: "+problem);
+            recordedKey=0;
+            if(ValidateSettings()==null)throw new Exception("Settings accepted an empty shortcut of your own");
+            openChoice.SelectedIndex=0;
+            Back();
 
-        // Your own shortcut and tray only change what opens the companion, and the tooltips say so.
-        int choice=cfg.OpenChoice,omods=cfg.OpenModifiers,okey=cfg.OpenKey;
-        try{
-            cfg.OpenChoice=3;cfg.OpenModifiers=(int)(ModCtrl|ModShift);cfg.OpenKey='K';
-            RegisterTalk();
-            if(summon!="Ctrl + Shift + K")throw new Exception("Your own shortcut was not used: "+summon);
-            cfg.OpenChoice=1;RegisterTalk();
-            if(summon!="Ctrl + Shift + Space")throw new Exception("The chosen preset was not used: "+summon);
-            if(trayOpenItem!=null && trayOpenItem.ShortcutKeyDisplayString!=summon)throw new Exception("The tray menu shows another shortcut");
-            cfg.OpenChoice=4;RegisterTalk();
-            if(summon!="")throw new Exception("Tray only still has a shortcut: "+summon);
-        }finally{cfg.OpenChoice=choice;cfg.OpenModifiers=omods;cfg.OpenKey=okey;RegisterTalk();}
-
+            // Your own shortcut and tray only change what opens the companion, and the tooltips say so.
+            int choice=cfg.OpenChoice,omods=cfg.OpenModifiers,okey=cfg.OpenKey;
+            try{
+                cfg.OpenChoice=3;cfg.OpenModifiers=(int)(ModCtrl|ModShift);cfg.OpenKey='K';
+                RegisterTalk();
+                if(summon!="Ctrl + Shift + K")throw new Exception("Your own shortcut was not used: "+summon);
+                cfg.OpenChoice=1;RegisterTalk();
+                if(summon!="Ctrl + Shift + Space")throw new Exception("The chosen preset was not used: "+summon);
+                if(trayOpenItem!=null && trayOpenItem.ShortcutKeyDisplayString!=summon)throw new Exception("The tray menu shows another shortcut");
+                cfg.OpenChoice=4;RegisterTalk();
+                if(summon!="")throw new Exception("Tray only still has a shortcut: "+summon);
+            }finally{cfg.OpenChoice=choice;cfg.OpenModifiers=omods;cfg.OpenKey=okey;RegisterTalk();}
+        }
         // One Esc in a draft with text neither hides the companion nor clears the draft.
         Compact();
         await Settle();
@@ -320,8 +336,29 @@ partial class Desktop {
         if(!Floating || !expanded || draft.Text!="keep this draft")throw new Exception("One Esc closed the companion or cleared the draft");
         PressEsc(bubble);
         if(expanded || draft.Text!="keep this draft")throw new Exception("Esc twice did not close the reply, or it cleared the draft");
+        previewCancel=new System.Threading.CancellationTokenSource();
+        try{
+            shortcutEsc=DateTime.MinValue;
+            UpdateFloat();halt.Focus();
+            PressEsc(bubble);
+            if(!Floating || previewCancel.IsCancellationRequested)throw new Exception("The companion missed the first Esc");
+            PressEsc(bubble);
+            if(!previewCancel.IsCancellationRequested)throw new Exception("The companion missed the second Esc");
+        }finally{previewCancel.Dispose();previewCancel=null;UpdateFloat();}
         NewChat();
         Restore();
+
+        // A budget read can be stopped before any task worker exists.
+        shortcutEsc=DateTime.MinValue;
+        previewCancel=new System.Threading.CancellationTokenSource();
+        try{
+            ShowHome();
+            if(GoText.Text!="Stop")throw new Exception("No stop control during the Excel read");
+            PressEsc(win);
+            if(previewCancel.IsCancellationRequested)throw new Exception("One Esc stopped the read");
+            PressEsc(win);
+            if(!previewCancel.IsCancellationRequested)throw new Exception("Esc twice missed the read");
+        }finally{previewCancel.Dispose();previewCancel=null;ShowHome();}
 
         // Esc twice within a second stops a running task, from the main window;
         // one Esc does not (the owner's 0.4.1 self-test, on this Esc handling).

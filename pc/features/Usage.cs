@@ -21,13 +21,13 @@ using System.Windows.Threading;
 // one limit and resumes the interrupted task through the normal approval;
 // Stop discards it. Nothing a model or a spoken phrase does reaches AllowMore.
 partial class Desktop {
-    public partial class Profile { public int UsageRequests, UsageMinutes; }   // 0: no limit
+    public partial class Profile { public int UsageRequests, UsageMinutes; public decimal UsageUsd; }   // 0: no limit
 
     UsageMeter usage;
     readonly Stopwatch usageActive=new Stopwatch(), usageListening=new Stopwatch();
     double usageActiveBase, usageListeningBase;
     readonly DispatcherTimer usageTick=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
-    TextBox usageRequestsBox, usageMinutesBox;
+    TextBox usageRequestsBox, usageMinutesBox, usageUsdBox;
     readonly List<UsageView> usageViews=new List<UsageView>();
     string usageInterrupted;      // the task the limit stopped, kept for Allow more
     bool usageTripped;            // the limit stopped the running task
@@ -35,26 +35,34 @@ partial class Desktop {
     class UsageView {public FrameworkElement Card; public TextBlock Facts, Note; public Button Allow, Stop; public StackPanel Actions;}
 
     void Init_Usage(){
-        usage=new UsageMeter(cfg.UsageRequests,cfg.UsageMinutes);
+        usage=new UsageMeter(cfg.UsageRequests,cfg.UsageMinutes,cfg.UsageUsd);
         AddSettingsSection("Usage limit",520,delegate{
             usageRequestsBox=Ui.TextField("Most model requests per session",5);
             usageMinutesBox=Ui.TextField("Most minutes in use per session",4);
+            usageUsdBox=Ui.TextField("Most estimated spend per session (USD)",8);
             var s=new StackPanel();
             s.Children.Add(Ui.Field("Most model requests per session",usageRequestsBox));
-            var minutes=Ui.Field("Most minutes in use per session",usageMinutesBox,
-                Ui.Note("Jump Master pauses before going past either and asks you before going on. Leave empty for no limit. A session starts again when you clear the activity."));
+            var minutes=Ui.Field("Most minutes in use per session",usageMinutesBox);
             minutes.Margin=Theme.NoteGap;
             s.Children.Add(minutes);
+            var usd=Ui.Field("Most estimated spend per session (USD)",usageUsdBox,
+                Ui.Note("Jump Master pauses before going past any limit and asks you before going on. Spend limits apply where a model rate is known. Leave empty for no limit. A session starts again when you clear the activity."));
+            usd.Margin=Theme.NoteGap;
+            s.Children.Add(usd);
             return s;
         },delegate(Profile p){
             usageRequestsBox.Text=p.UsageRequests>0?p.UsageRequests.ToString():"";
             usageMinutesBox.Text=p.UsageMinutes>0?p.UsageMinutes.ToString():"";
+            usageUsdBox.Text=p.UsageUsd>0m?p.UsageUsd.ToString("0.00##",System.Globalization.CultureInfo.InvariantCulture):"";
         },delegate(Profile p){
             p.UsageRequests=UsageLimitValue(usageRequestsBox.Text);
             p.UsageMinutes=UsageLimitValue(usageMinutesBox.Text);
+            p.UsageUsd=UsageUsdLimitValue(usageUsdBox.Text);
         },delegate{
-            if(UsageLimitValue(usageRequestsBox.Text)<0 || UsageLimitValue(usageRequestsBox.Text)>10000)return "Choose from 1 to 10,000 model requests, or leave it empty.";
-            if(UsageLimitValue(usageMinutesBox.Text)<0 || UsageLimitValue(usageMinutesBox.Text)>600)return "Choose from 1 to 600 minutes, or leave it empty.";
+            if(UsageLimitValue(usageRequestsBox.Text)<0 || UsageLimitValue(usageRequestsBox.Text)>10000)return SettingProblem(usageRequestsBox,"Choose from 1 to 10,000 model requests, or leave it empty.");
+            if(UsageLimitValue(usageMinutesBox.Text)<0 || UsageLimitValue(usageMinutesBox.Text)>600)return SettingProblem(usageMinutesBox,"Choose from 1 to 600 minutes, or leave it empty.");
+            decimal u=UsageUsdLimitValue(usageUsdBox.Text);
+            if(u<0m || u>1000m)return SettingProblem(usageUsdBox,"Choose from 0.01 to 1,000 USD, or leave it empty.");
             return null;
         });
         AddDashboardCard(520,delegate{return UsageCard();});
@@ -75,6 +83,7 @@ partial class Desktop {
             var left=new List<string>();
             if(usage.RequestLimit>0)left.Add(UsageMeter.Count(usage.RequestsLeft,"model request","model requests"));
             if(usage.MinuteLimit>0)left.Add(UsageMeter.Clock(usage.SecondsLeft)+" in use");
+            if(usage.UsdLimit>0m)left.Add(UsageMeter.FormatUsdLimit(usage.UsdLeft)+" USD estimated");
             return "Your usage limit leaves "+String.Join(" and ",left)+" in this session. Jump Master pauses before going past it.";
         });
         On("usage",e=>{
@@ -85,10 +94,14 @@ partial class Desktop {
             else usage.End(id,UsageInt(e.Data,"input_tokens"),UsageInt(e.Data,"output_tokens"),
                 UsageMeter.Lite(cfg.Vendor,cfg.Models[cfg.Vendor]) && !liveOn);
             if(e.Data.ContainsKey("checks_uncounted"))usage.ChecksUncounted=true;
-            UsageShow();
+            if(usage.Paused==null && usage.UsdLimit>0m && usage.UsdLeft<=0m && usage.Check()!=null){
+                if(Busy){usageTripped=true;StopWorker();}
+                UsagePause(true);
+            }else UsageShow();
         });
         On("usage_limit",e=>{
-            usage.Paused=e.Data.ContainsKey("limit") && (e.Data["limit"] as string)=="time"?"time":"requests";
+            string reason=e.Data.ContainsKey("limit")?(e.Data["limit"] as string):null;
+            usage.Paused=reason=="time"?"time":reason=="cost"?"cost":"requests";
             usageTripped=true;
             UsagePause(true);
         });
@@ -107,6 +120,11 @@ partial class Desktop {
         };
         ConversationCleared+=UsageReset;
         HomeReset+=UsageReset;
+        SettingsSaved+=delegate{
+            usage.UpdateLimits(cfg.UsageRequests,cfg.UsageMinutes,cfg.UsageUsd);
+            if(usage.Paused==null)ClearState("usage");
+            UsageShow();
+        };
         usageTick.Tick+=delegate{UsageMeasure();UsageShow();};
         usageTick.Start();
         UsageShow();
@@ -117,6 +135,13 @@ partial class Desktop {
         if(t.Length==0)return 0;
         int n;
         return Int32.TryParse(t,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out n) && n>0?n:-1;
+    }
+    static decimal UsageUsdLimitValue(string text){
+        var t=(text??"").Trim();
+        if(t.StartsWith("$",StringComparison.Ordinal))t=t.Substring(1).Trim();
+        if(t.Length==0)return 0m;
+        decimal d;
+        return Decimal.TryParse(t,System.Globalization.NumberStyles.AllowDecimalPoint,System.Globalization.CultureInfo.InvariantCulture,out d) && d>=0.01m?d:-1m;
     }
     static long? UsageInt(Dictionary<string,object> data,string key){
         object v;
@@ -199,6 +224,10 @@ partial class Desktop {
     // The person's click: one more limit, then the interrupted task again, through its approval.
     void UsageAllowMore(){
         if(Busy || usage.Paused==null)return;
+        if(usageInterrupted!=null && Prompt.Text.Length>0 && Prompt.Text!=usageInterrupted){
+            Add("Issue","Your draft has changed. Clear it to resume the earlier task, or stop that task to keep editing.");
+            return;
+        }
         usage.AllowMore();
         ClearState("usage");
         string task=usageInterrupted;
@@ -221,7 +250,7 @@ partial class Desktop {
     }
     // A new session: the counts, the clocks and the pause start again.
     void UsageReset(){
-        usage.Reset(cfg.UsageRequests,cfg.UsageMinutes);
+        usage.Reset(cfg.UsageRequests,cfg.UsageMinutes,cfg.UsageUsd);
         usageActive.Reset();usageListening.Reset();usageActiveBase=usageListeningBase=0;
         usageInterrupted=null;usageTripped=false;
         ClearState("usage");
@@ -267,6 +296,11 @@ partial class Desktop {
             try{Prompt.Text="scroll up";await Run();}finally{TaskStarting-=count;}
             if(started!=0 || Busy || usage.Paused!="requests" || Prompt.Text!="scroll up")throw new Exception("A task ran past the usage limit");
             if(usageViews[0].Actions.Visibility!=Visibility.Visible || usageViews[0].Card.Visibility!=Visibility.Visible)throw new Exception("No way to go on after the pause");
+            usageInterrupted="original request";
+            UsageAllowMore();
+            if(usage.Paused!="requests" || Prompt.Text!="scroll up" || Busy)
+                throw new Exception("Allow more replaced a different draft");
+            usageInterrupted=null;
             usage.AllowMore();ClearState("usage");
             if(usage.Check()!=null || usage.RequestsLeft!=1)throw new Exception("Allow more did not allow one more request");
         }finally{cfg.UsageRequests=saved;Prompt.Clear();Back();}

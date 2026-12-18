@@ -115,3 +115,111 @@ def test_the_ping_for_a_custom_server_needs_the_address_settings_shows(bridge, t
     assert w.finish() == 0, w.events
     assert w.wait_kind("setup_ping")["ok"] is True
     assert not marker.exists()
+
+
+# ---- the first screen's key check (pc/features/FirstKey.cs): a reason and a retry
+
+
+class Refused(Exception):
+    pass
+
+
+@pytest.mark.parametrize("error, reason", [
+    ("HTTP 400: API key not valid. Please pass a valid API key. (API_KEY_INVALID)", "key"),
+    ("HTTP 401: UNAUTHENTICATED ACCESS_TOKEN_TYPE_UNSUPPORTED", "key"),
+    ("HTTP 400: FAILED_PRECONDITION User location is not supported for the API use.", "location"),
+    ("HTTP 429: The Gemini API free tier is not available for this project. To use the Gemini API, please set up billing", "billing"),
+    ("HTTP 403: PERMISSION_DENIED Your project has been denied access", "access"),
+    ("HTTP 404: models/nope is not found", "model"),
+    ("HTTP 429: RESOURCE_EXHAUSTED quota exceeded", "quota"),
+    ("HTTP 500: upstream broke", "other"),
+])
+def test_a_failed_check_names_its_reason(error, reason):
+    from freefall_pc.features import setup_check
+
+    assert setup_check.reason_for(Refused(error), KEY) == reason
+
+
+def test_a_place_google_does_not_serve_and_an_account_with_no_free_use_are_said_plainly():
+    from freefall_pc.features import setup_check
+
+    where = setup_check.explain(Refused("HTTP 400: User location is not supported for the API use."), "Google Gemini", KEY)
+    assert where.startswith("Google Gemini is not offered from this location.")
+    paid = setup_check.explain(Refused("The Gemini API free tier is not available for this project."), "Google Gemini", KEY)
+    assert "no free use for this account" in paid
+
+
+def waiting_ping(monkeypatch, answers):
+    """ping_why with _ping_once answering from `answers` in turn and no real sleeping."""
+    import asyncio
+
+    from freefall_pc.features import setup_check
+
+    calls = []
+
+    async def once(req, cfg):
+        calls.append(1)
+        return answers[min(len(calls), len(answers)) - 1]
+
+    clock = [0.0]
+
+    async def nap(seconds):
+        clock[0] += seconds
+
+    monkeypatch.setattr(setup_check, "_ping_once", once)
+    monkeypatch.setattr(setup_check.asyncio, "sleep", nap)
+    monkeypatch.setattr(setup_check.time, "perf_counter", lambda: clock[0])
+    return lambda **req: (asyncio.run(setup_check.ping_why(req, None)), len(calls))
+
+
+def test_a_new_key_refused_at_first_is_tried_again_until_it_works(monkeypatch):
+    refused = (False, "Google Gemini refused the key.", "key")
+    run = waiting_ping(monkeypatch, [refused, refused, (True, "Google Gemini answered in 0.4 s.", "")])
+    (ok, text, reason), calls = run(setup_ping_wait=60)
+    assert ok is True and reason == "" and calls == 3
+
+
+def test_a_key_that_stays_refused_is_reported_when_the_wait_is_over(monkeypatch):
+    run = waiting_ping(monkeypatch, [(False, "Google Gemini refused the key.", "key")])
+    (ok, text, reason), calls = run(setup_ping_wait=20)
+    assert ok is False and reason == "key" and calls == 5  # at 0, 5, 10, 15 and 20 seconds
+
+
+def test_with_no_wait_and_for_any_other_reason_there_is_one_try(monkeypatch):
+    run = waiting_ping(monkeypatch, [(False, "Google Gemini refused the key.", "key")])
+    assert run()[1] == 1
+    run = waiting_ping(monkeypatch, [(False, "Could not reach Google Gemini.", "network")])
+    assert run(setup_ping_wait=60)[1] == 1
+
+
+@pytest.mark.parametrize("value", [True, -1, 91, "60"])
+def test_the_wait_is_a_number_of_seconds_up_to_ninety(value):
+    from freefall_pc.features import setup_check
+
+    with pytest.raises(ValueError):
+        setup_check.check_wait(value, {"setup_ping": True})
+    with pytest.raises(ValueError):
+        setup_check.check_wait(60, {})
+    setup_check.check_wait(60, {"setup_ping": True})
+
+
+@posix
+def test_the_answer_carries_the_reason(bridge, tmp_path):
+    error = f"HTTP 400: API key not valid. Please pass a valid API key. {KEY}"
+    w, _ = ping(bridge, tmp_path, features=[recording_provider(tmp_path, error=error)])
+    assert w.finish() == 0, w.events
+    event = w.wait_kind("setup_ping")
+    assert event["ok"] is False and event["reason"] == "key", event
+
+
+def test_google_words_for_an_old_key_and_a_live_only_model():
+    from freefall_pc.features import setup_check
+
+    # What Google answered on 18 December 2026: 400 for a made-up key of the old shape,
+    # and 400 for a Live model asked for plain text.
+    old = Refused("HTTP 400 from generativelanguage.googleapis.com: API key not valid. Please pass a valid API key. (400)")
+    assert setup_check.reason_for(old, KEY) == "key"
+    assert "refused the key" in setup_check.explain(old, "Google Gemini", KEY)
+    live = Refused("HTTP 400 from generativelanguage.googleapis.com: models/gemini-live-1 is only available through the Interactions API. (400)")
+    assert setup_check.reason_for(live, KEY) == "model"
+    assert "Live voice only" in setup_check.explain(live, "Google Gemini", KEY)
