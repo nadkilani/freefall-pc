@@ -187,21 +187,26 @@ def test_worker_op_reports_what_happened():
     assert failed == ("live_undo", "Undo did not run.", {"ok": False, "remaining": 0})
 
 
-def test_tool_act_emits_live_undo_count_and_worker_relays_it():
+def test_worker_syncs_undo_count_when_acted_count_changes():
     from types import SimpleNamespace
 
     from freefall_pc.features import live
 
-    async def go():
-        a, sess = _agent()
-        await a.tool_act(['type "hello"'])
-        assert ("live.undo", {"remaining": 1}) in sess.emitted
-
-    asyncio.run(go())
-
     emitted = []
-    ctx = SimpleNamespace(emit=lambda kind, text, **kw: emitted.append((kind, text, kw)))
-    live.undo_count(ctx, {"data": {"remaining": 3}})
-    assert emitted == [("live_undo", "", {"remaining": 3})]
+    ctx = SimpleNamespace(
+        request={"live": {"provider": "fake"}},
+        state={},
+        stopping=False,
+        emit=lambda kind, text, **kw: emitted.append((kind, text, kw)),
+    )
+    agent_stub = SimpleNamespace(acted_count=0)
+    live._state(ctx)["agent"] = agent_stub
+    live._sync_undo(ctx)
+    assert emitted == []
+    agent_stub.acted_count = 2
+    live._sync_undo(ctx)
+    live._sync_undo(ctx)  # unchanged count emits nothing
+    assert emitted == [("live_undo", "", {"remaining": 2})]
+
 
 

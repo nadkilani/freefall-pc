@@ -421,7 +421,9 @@ async def undo(ctx, msg):
         text = "Pressed " + str(result.get("line") or "undo").removeprefix("press ") + " in the app."
     else:
         text = str(result.get("error") or "Undo did not run.")[:300]
-    ctx.emit("live_undo", text, ok=ok, remaining=int(result.get("remaining") or 0))
+    remaining = max(0, int(result.get("remaining") or 0))
+    s["undo_count"] = remaining
+    ctx.emit("live_undo", text, ok=ok, remaining=remaining)
 
 
 def _flush_typed(ctx):
@@ -519,6 +521,7 @@ def transcript(ctx, event):
     role = data.get("role")
     if role in ("user", "agent") and isinstance(data.get("text"), str):
         ctx.emit("live_text", data["text"][:4000], role=role, final=data.get("final") is True)
+    _sync_undo(ctx)
     return None
 
 
@@ -527,14 +530,30 @@ def activity(ctx, event):
     data = event.get("data") or {}
     ctx.emit("live_activity", who=str(data.get("who") or "")[:20], active=data.get("active") is True,
              interrupted=data.get("interrupted") is True)
+    _sync_undo(ctx)
     return None
 
 
-@hooks.on_brain_message("live.undo")
-def undo_count(ctx, event):
-    data = event.get("data") or {}
-    ctx.emit("live_undo", "", remaining=max(0, int(data.get("remaining") or 0)))
+@hooks.on_client_message("command.result")
+def after_command(ctx, event):
+    """After a Live step finishes, report the new undoable count to the UI."""
+    if active(ctx):
+        try:
+            asyncio.get_running_loop().call_soon(_sync_undo, ctx)
+        except RuntimeError:
+            _sync_undo(ctx)
     return None
+
+
+def _sync_undo(ctx):
+    s = _state(ctx)
+    agent = s.get("agent")
+    if agent is None:
+        return
+    count = max(0, int(getattr(agent, "acted_count", 0) or 0))
+    if count != s.get("undo_count", 0):
+        s["undo_count"] = count
+        ctx.emit("live_undo", "", remaining=count)
 
 
 def _agent(ctx):
