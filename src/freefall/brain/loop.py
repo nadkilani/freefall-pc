@@ -1952,14 +1952,18 @@ class Brain:
         frame = frames[-1]
         self.draw_budget.new_turn()
         # The element table read for this frame (the client sends it just
-        # after the frame); none when the client sends no tables or its newest
-        # one is for another frame size.
-        self.table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
-        # A new turn: lines that move focus have run, and client_focus() reads
-        # their time against the client's reports instead.
+        # after the frame) and the frontmost app bundle are independent:
+        # await them concurrently so turn startup pays only max(t_ax, t_app).
         self._client_stale = False
         self._planned_held = set(self.gate.held)
-        self._plan_app = await self.front_bundle()
+        if self.elements:
+            self.table, self._plan_app = await asyncio.gather(
+                self.elements.wait_for(frame.seq, frame.width, frame.height),
+                self.front_bundle(),
+            )
+        else:
+            self.table = None
+            self._plan_app = await self.front_bundle()
         table = self.table
         request_t = self.clock.now()
         obs_t = max(frame.t, frame.meta.get("verified_t", frame.t))
