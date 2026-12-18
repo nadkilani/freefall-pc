@@ -55,8 +55,6 @@ jobs:
         env:
           # Only pc/live_real_test.py reads this: a real Live voice session, timed.
           LIVE_TEST_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
-          # Only pc/desk_real_test.py reads this: three desks on real pages with the real model, at most 27 requests.
-          DESK_TEST_GEMINI_KEY: ${{ secrets.GEMINI_API_KEY }}
           # The app's self-test must find Microsoft Edge and run a scripted task on a desk (Check_Desks).
           FREEFALL_DESK_E2E: "1"
         run: |

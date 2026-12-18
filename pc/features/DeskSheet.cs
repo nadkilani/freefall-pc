@@ -46,8 +46,6 @@ static class DeskSheet {
     }
 
     // A first task nobody has to write: three lines, pages anyone can read, a couple of minutes.
-    // The first is the task pc/desk_real_test.py gives a real model, so that check is a check
-    // of what a new person runs first (pc/tests/test_desk_link.py holds the two together).
     public sealed class Example {public string Name, Task, Columns; public string[] Lines;}
     public const int ExampleMinutes=5;
     public static readonly Example[] Examples={

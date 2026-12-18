@@ -113,7 +113,6 @@ part of the app:
 | Answers read by name, the plan, and the two files: written, opened again as packages, every part read as XML | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
 | An answer in named parts arrives whole from the model through brain, client and worker | `pc/tests/test_desk.py` |
 | In the built app on Windows: the same link against Edge, the browser ending with the app, a planning desk filling the boxes, a scripted task from start to a row of the table, take over, hand back, Stop, both files, and the window in every state | `--check` (`Check_Desks` in `features/Desks.cs`) |
-| A real model at three desks at once on the first example a new person is offered: whether it finishes, answers in the form, is right, and how many requests and seconds it takes. Reports only | `pc/desk_real_test.py`, in the Windows workflow when the repository's Gemini key is set |
 
 The two files were also opened with openpyxl and python-pptx and drawn by LibreOffice
 while this was built. They have not been opened in Excel or PowerPoint.

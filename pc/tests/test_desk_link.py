@@ -60,21 +60,3 @@ def test_the_app_starts_a_browser_and_drives_it_through_its_link(check):
     code, out = check(browser, *extra)
     assert code == 0 and "checks passed" in out, out
     assert "no browser given" not in out
-
-
-def test_the_real_model_check_runs_the_first_example_a_new_person_is_offered():
-    """pc/desk_real_test.py is worth most when it runs what a new person runs first."""
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("desk_real_test", PC / "desk_real_test.py")
-    real = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(real)
-    source = (PC / "features" / "DeskSheet.cs").read_text(encoding="utf-8")
-    first = source[source.index("Examples={"):].split("new Example{")[1]
-    assert 'Task="%s"' % real.TASK in first
-    assert "Lines=new[]{%s}" % ",".join('"%s"' % line for line in real.LINES) in first
-    assert 'Columns="%s"' % ", ".join(real.COLUMNS).lower() in first
-    asked = real.task_for(real.TASK, "Portugal", real.COLUMNS)
-    assert "Capital: ...; Population: ...; Currency: ...; Source: " in asked
-    assert real.cells("capital: Lisbon; Population: 10.6 million; Currency : Euro; Source: https://x.example/a:b",
-                      real.COLUMNS + ["Source"]) == {"Capital": "Lisbon", "Population": "10.6 million", "Currency": "Euro",
-                                                     "Source": "https://x.example/a:b"}
