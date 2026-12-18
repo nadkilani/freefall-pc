@@ -13,12 +13,13 @@ def test_interaction_rules(tmp_path):
         dotnet = "/opt/dotnet/dotnet"
     if not dotnet:
         pytest.skip("requires the .NET SDK")
+    env = dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1", DOTNET_NOLOGO="1", NuGetAudit="false")
     project = Path(__file__).resolve().parents[1] / "check/interaction/interaction.csproj"
     subprocess.run(
         [dotnet, "build", str(project), "--artifacts-path", str(tmp_path), "-v", "q"],
-        check=True, timeout=180,
+        env=env, check=True, timeout=180,
     )
     subprocess.run(
         [dotnet, str(tmp_path / "bin/interaction/debug/interaction.dll")],
-        check=True, cwd=tmp_path, timeout=30,
+        env=env, check=True, cwd=tmp_path, timeout=30,
     )

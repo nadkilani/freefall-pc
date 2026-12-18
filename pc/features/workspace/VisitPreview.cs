@@ -14,7 +14,7 @@ partial class Desktop {
             var page=Sheet("Visit chart");
             var preview=new VisitPreview(VisitWeek.Sample());
             page.Content=ScrollArea(preview);
-            page.PreviewKeyDown+=(s,e)=>{
+            page.KeyDown+=(s,e)=>{
                 if(e.Key!=Key.Escape)return;
                 e.Handled=true;
                 if(!preview.CancelPreview())page.Close();
