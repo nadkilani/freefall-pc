@@ -10,6 +10,9 @@ static partial class Program {
             Expect(QuestionWords.Preview(reply,accept)==null);
         Expect(QuestionWords.Preview("TRY get to 2700 without changing Rent",
             q=>QuestionWords.StartingPreview(q,BudgetPlan.Sample))!=null);
+        Expect(QuestionWords.Preview("TRY fit this on one page",accept)=="fit this on one page");
+        Expect(PaperCopy.Accepts("How would this fit on one page?") && !PaperCopy.Accepts("fit this on one page and print"));
+        try{PaperCopy.Document(new byte[1]);Expect(false);}catch(System.IO.InvalidDataException){}
         var dialog=new QuestionWords("chart",table);
         for(int i=0;i<9;i++)dialog.Remember("turn "+i,"response");
         Expect(!dialog.Context.Contains("turn 4") && dialog.Context.Contains("turn 8") && dialog.Context.Contains(table));

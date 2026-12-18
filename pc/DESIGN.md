@@ -214,6 +214,11 @@ new snapshot from the Windows runner and reading it cold.
 
 ## 9. Decisions
 
+**18 December 2026. Paper preview.** The print image uses dark text on
+white paper in both palettes so the reviewed page matches the exported
+image. Adjust line spacing while keeping the 12-point type size fixed.
+The first page remains visible when text spills over. Save stays disabled.
+
 Newest first. Each entry: what was recommended, what was picked, what was rejected and why.
 
 **17 December 2026. The home screen is a product you talk to.** Nad looked at the app and

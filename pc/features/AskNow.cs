@@ -49,6 +49,7 @@ partial class Desktop {
         "What if "+DayOfWeek.Saturday+" had no school visits?",
         "Cut travel by 10%",
         "Make this less formal",
+        "Fit this on one page",
         "Find a time for "+TimeQuestion.Title("new york")+" and "+TimeQuestion.Title("berlin")
     };
     StackPanel QuestionPanel(Window page){
@@ -129,7 +130,8 @@ partial class Desktop {
         var page=PreviewPage(owner,"Ask on this PC");
         if(selected!=null)BesideSource(page,selected.Handle.ToInt32());
         FrameworkElement answer;
-        if(PlainWriting.Accepts(request)){
+        if(PaperCopy.Accepts(request))answer=new PaperPreview(sample?PaperSample:source,origin,page,()=>CheckCopySource(page,check));
+        else if(PlainWriting.Accepts(request)){
             var writing=new PlainWriting(sample?"Please do not hesitate to call at 15:30. In order to join, use the link.":source);
             answer=new WritingView(writing,origin+". Save a separate, unencrypted text file to keep the proposal.","Save a copy",async delegate(string text){
                 var picker=new SaveFileDialog{Title="Choose a new text file",Filter="Text file|*.txt",
@@ -178,7 +180,7 @@ partial class Desktop {
             if(!ChartSource.Question(SampleQuestions[0]) ||
                data.Resolve(SampleQuestions[0],-1,out target,out percent,out intent)!=null ||
                data.Scenario(target,percent)!=1700 || !BudgetPlan.Accepts(SampleQuestions[1]) ||
-               !PlainWriting.Accepts(SampleQuestions[2]) || !TimeQuestion.Accepts(SampleQuestions[3]))
+               !PlainWriting.Accepts(SampleQuestions[2]) || !PaperCopy.Accepts(SampleQuestions[3]) || !TimeQuestion.Accepts(SampleQuestions[4]))
                 throw new Exception("Missing question example");
         }finally{page.Close();}
         return Task.FromResult(0);

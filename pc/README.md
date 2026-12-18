@@ -508,6 +508,18 @@ display clears the figures. A cleared window cannot restart. If using a call,
 share only that window and stop sharing before closing it. Jump Master does
 not start a call, share a screen or detect who is watching.
 
+### Fit a selection on one page
+
+In **Ask on this PC**, choose **Fit this on one page** with a selection or
+up to 8,000 pasted characters. With neither, try the sample. Move the line
+spacing control. The preview keeps the text at 12 points and uses US Letter
+paper. If it overflows, check the start of page two and adjust the spacing
+or shorten the source. Saving stays disabled until the whole text fits.
+
+**Save one page** writes a new unencrypted image PDF using the exact image
+you reviewed. The copy preserves the layout, loses selectable text and
+omits the original formatting. No printer or document editor is used.
+
 ### Ask in your words
 
 **Try** still runs the built-in previews without a model. For other questions,
