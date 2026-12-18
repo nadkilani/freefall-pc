@@ -26,6 +26,8 @@ its time and, when it ends, its result.
   table on the clipboard for a spreadsheet. Cells that a spreadsheet would run as a
   formula are written as text.
 - A result that nothing checked is marked as the model's report.
+- A desk ends at its time limit or after 3 model turns for each minute of that limit (30
+  turns in 10 minutes), whichever comes first. Its row says which.
 
 ## What a desk is not
 
@@ -76,6 +78,7 @@ On a GitHub Windows runner (4 cores, 16 GB, Edge 159), `pc/desk_probe.py`:
 | The app's rules, browser start and link (pictures, takeover input, dialogs, tabs, closing) on any OS | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
 | In the built app on Windows: the same link against Edge, the browser ending with the app, a scripted task from start to result, take over, hand back, Stop, and the window in every state | `--check` (`Check_Desks` in `features/Desks.cs`) |
 
-Not checked yet: a real model on a desk (the checks script the model), a desk on a PC
+Not checked yet: a real model on a desk (the checks script the model, so nothing here says
+how well a model researches on the web or whether its turns are enough), a desk on a PC
 other than the runner, more than one display scale, and pages inside cross-origin frames
 (their controls are not listed and their password fields are not blacked out).
