@@ -602,6 +602,12 @@ class LiveAgent:
     # Screen lists: at most one per this many seconds (a number that cannot
     # be found sends a fresh one at once).
     LIST_GAP_S = 1.0
+    # What an action changed is listed without that wait: for this long after
+    # an act finishes, the next list that differs goes out at once, one per
+    # act. On the Windows test machine a click made right after a list had
+    # its result listed 0.9 s later (the rest of the gap) against 0.1 s for a
+    # click made later. 0 turns this off.
+    ACT_LIST_WINDOW_S = 1.5
     # A new utterance on a backend that reports none: a user transcript after
     # this long without one, or after a final transcript or the model's turn.
     UTTERANCE_GAP_S = 1.5
@@ -692,6 +698,7 @@ class LiveAgent:
         self._list_wake = asyncio.Event()
         self._list_lock = asyncio.Lock()
         self._list_t = -1e9
+        self._act_list_until = -1e9
         self._list_tried = False
         self.agent_text = ""
         self.user_text = ""
@@ -913,7 +920,7 @@ class LiveAgent:
         while self.lists_ok:
             await self._list_wake.wait()
             self._list_wake.clear()
-            wait = self.LIST_GAP_S - (self.s.clock.now() - self._list_t)
+            wait = self._list_wait()
             if wait > 0:
                 await asyncio.sleep(wait)
             try:
@@ -922,6 +929,15 @@ class LiveAgent:
                 raise
             except Exception as exc:
                 self.metrics.errors.append(f"screen list: {type(exc).__name__}: {exc}"[:200])
+
+    def _list_wait(self) -> float:
+        """Seconds until the next list may go out: the rest of LIST_GAP_S
+        since the last one, and none just after an act (ACT_LIST_WINDOW_S)
+        until a list has shown what it changed."""
+        now = self.s.clock.now()
+        if now < self._act_list_until:
+            return 0.0
+        return self.LIST_GAP_S - (now - self._list_t)
 
     async def _tables(self) -> None:
         """A new element table from the client wakes the list as a frame
@@ -988,6 +1004,7 @@ class LiveAgent:
             now = self.s.clock.now()
             r.screen.record(text, entries, now, is_diff=(wire != text))
             self._list_t = now
+            self._act_list_until = -1e9  # the one list an act is owed has gone out
             self.metrics.lists_sent += 1
             self.metrics.list_chars += len(wire)
             self.trace.append({"t": round(now, 3), "screen_list": len(entries), "chars": len(wire), "diff": wire != text})
@@ -1199,6 +1216,9 @@ class LiveAgent:
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
         done = self.s.clock.now()
         self.last_tool_t = done
+        if ev.name == "act" and self.ACT_LIST_WINDOW_S > 0:
+            self._act_list_until = done + self.ACT_LIST_WINDOW_S
+            self._list_wake.set()
         request = _REQUEST.get()
         # A repeat that was skipped did nothing: the request was done when its
         # first act finished, and that time stays.

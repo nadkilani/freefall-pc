@@ -140,6 +140,26 @@ def test_a_list_is_sent_when_it_changes_and_not_when_it_does_not():
     assert s["lists_sent"] == 2 and s["list_chars"] == sum(len(c) for c in contexts)
 
 
+def test_what_an_act_changed_is_listed_without_the_gap_once():
+    from freefall.live.base import LiveEvent
+
+    screen = [SEND, CANCEL]
+    a, _, _ = agent(screen)
+
+    async def run():
+        assert await a.refresh_list() is True
+        assert 0.5 < a._list_wait() <= a.LIST_GAP_S  # a list just went out
+        await a._tool(LiveEvent("tool_call", name="act", call_id="c1", args={"lines": ["click #1"]}))
+        assert a._list_wait() == 0.0  # the act's result is listed at once
+        screen.append(TO)
+        assert await a.refresh_list() is True
+        assert 0.5 < a._list_wait() <= a.LIST_GAP_S  # once: the gap is back
+        await a._tool(LiveEvent("tool_call", name="find", call_id="c2", args={"target": "#1"}))
+        assert a._list_wait() > 0.5  # only an act earns it
+
+    asyncio.run(run())
+
+
 def test_when_idle_the_client_is_not_asked_again():
     screen = [SEND]
     a, calls, _ = agent(screen)
