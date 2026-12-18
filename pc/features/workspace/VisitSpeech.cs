@@ -55,7 +55,7 @@ sealed partial class VisitPreview {
         int target,percent;
         ChartCommand.Intent intent;
         int? reference;
-        string issue=data.Resolve(text,Selected,out target,out percent,out intent,out reference);
+        string issue=data.Resolve(text,Selected,out target,out percent,out intent,out reference,stage==Stage.Compare);
         if(issue==null && intent==ChartCommand.Intent.Move && target==baseline)
             issue="That row is the comparison. Choose a different row.";
         if(issue!=null){speechStatus.Text=issue;phrase.Focus();return;}

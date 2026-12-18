@@ -111,7 +111,7 @@ sealed class CountTable {
         if(target<0 || target>=Count)return Pick;
         return target==baseline?"Choose two different rows.":null;
     }
-    public string Resolve(string words,int current,out int target,out int percent,out ChartCommand.Intent intent,out int? baseline){
+    public string Resolve(string words,int current,out int target,out int percent,out ChartCommand.Intent intent,out int? baseline,bool adjusting=false){
         baseline=null;target=current;percent=0;
         string q=words.Trim();
         if(q.StartsWith("compare ",StringComparison.OrdinalIgnoreCase)){
@@ -170,6 +170,8 @@ sealed class CountTable {
         if(intent==ChartCommand.Intent.Unknown)return "Use the exact row and column names in this table.";
         if(intent==ChartCommand.Intent.Discard)return null;
         if(target<0 || target>=Count)return Pick;
+        // A slider carried to an empty subset still controls the next row.
+        if(adjusting && intent==ChartCommand.Intent.Share)return null;
         bool scenario=intent==ChartCommand.Intent.Remove || intent==ChartCommand.Intent.Share;
         return scenario && PartOf(target)==0?"This row already has none of that group.":null;
     }

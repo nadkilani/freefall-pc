@@ -293,6 +293,12 @@ sealed partial class VisitPreview : StackPanel {
         if(Selected!=4 || !report.Text.Contains("already zero"))throw new Exception("Empty subset");
         Interpret("next row",false);
         if(Selected!=5 || share.Value!=50)throw new Exception("Lost share after empty subset");
+        Interpret("previous row",false);
+        Interpret("keep 25%");
+        if(share.Value!=25 || !report.Text.Contains("already zero"))throw new Exception("Ignored percentage on empty subset");
+        Interpret("next row",false);
+        if(share.Value!=25 || !report.Text.Contains(1890.ToString("N0")))throw new Exception("Carried the wrong percentage");
+        Interpret("keep half");
         render("visit-scenario");
         Interpret("wait, keep them, just explain the spike");
         if(stage!=Stage.Draft || listening!=null)throw new Exception("Correction changed microphone state");
