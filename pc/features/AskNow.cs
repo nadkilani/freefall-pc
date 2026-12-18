@@ -51,7 +51,8 @@ partial class Desktop {
         "Fit this on one page",
         "Find a time for "+TimeQuestion.Title("new york")+" and "+TimeQuestion.Title("berlin"),
         "Explore numbers",
-        "What needs me?"
+        "What needs me?",
+        ArrivalModel.Question
     };
     StackPanel QuestionPanel(Window page){
         var panel=new StackPanel{Margin=Theme.WindowPad};
@@ -129,7 +130,10 @@ partial class Desktop {
         var page=PreviewPage(owner,"Ask on this PC");
         if(selected!=null)BesideSource(page,selected.Handle.ToInt32());
         FrameworkElement answer;
-        if(QuestionWords.Decisions(request)){
+        if(ArrivalModel.Starts(request)){
+            if(!sample)throw new FormatException("Clear the source first. This rehearsal uses fictional arrivals only.");
+            answer=new ArrivalView();
+        }else if(QuestionWords.Decisions(request)){
             var note=new Notebook.Note{Title=origin,Body=sample?DecisionView.Sample:source};
             answer=new DecisionView(new[]{note},origin);
         }else if(QuantityTool.Accepts(request)){
@@ -188,7 +192,8 @@ partial class Desktop {
                data.Resolve(SampleQuestions[0],-1,out target,out percent,out intent)!=null ||
                data.Scenario(target,percent)!=1700 || !BudgetPlan.Accepts(SampleQuestions[1]) ||
                !PlainWriting.Accepts(SampleQuestions[2]) || !PaperCopy.Accepts(SampleQuestions[3]) || !TimeQuestion.Accepts(SampleQuestions[4]) ||
-               !new QuantityTool(QuantityTool.Sample).Parse(SampleQuestions[5]) || !QuestionWords.Decisions(SampleQuestions[6]))
+               !new QuantityTool(QuantityTool.Sample).Parse(SampleQuestions[5]) || !QuestionWords.Decisions(SampleQuestions[6]) ||
+               !ArrivalModel.Starts(SampleQuestions[7]))
                 throw new Exception("Missing question example");
         }finally{page.Close();}
         return Task.FromResult(0);
