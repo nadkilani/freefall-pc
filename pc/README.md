@@ -174,6 +174,8 @@ Windows English speech recognition runs locally. The provider gets accepted requ
 
 ## Live voice
 
+With OpenAI Realtime, choose **Let OpenAI judge when I finish speaking** to use [semantic turn detection](https://developers.openai.com/api/docs/guides/realtime-vad/) with low eagerness. The provider estimates when your sentence is complete. It can still interrupt or wait too long. This optional setting replaces the fixed pause for OpenAI only. Turn it off to resume your saved pause. Audio still goes to OpenAI.
+
 **Mute** closes the microphone and clears audio still waiting in the app and worker when each receives the mute command. Audio already forwarded cannot be recalled. Screen sharing and typed requests continue. Choose **End** to stop the session.
 
 Starting **Live** uses your Live voice service even when **Local commands** is selected. It shares microphone audio and the chosen screen or app with that service, and the sharing notice names that service before the microphone starts. Local commands without Live stay offline.

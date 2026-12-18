@@ -252,6 +252,12 @@ static class LiveRuleChecks {
         expect((string)live["provider"]=="openai-realtime" && (string)live["model"]=="gpt-x" && !(bool)live["speak"] && (int)live["silence_ms"]==1200,"a chosen model and pause are sent");
         expect(LiveRules.SilenceValue(0)==300 && LiveRules.SilenceValue(1)==700 && LiveRules.SilenceValue(2)==1200 && LiveRules.SilenceValue(99)==700,"pause choices fall back to 300 ms, as before the setting");
 
+        LiveRules.AddLive(r,2,"",false,"k",700,true);
+        live=(Dictionary<string,object>)r["live"];
+        expect((bool)live["semantic_turns"] && !live.ContainsKey("silence_ms"),"OpenAI chooses when speech ends");
+        LiveRules.AddLive(r,0,"",false,"k",700,true);
+        live=(Dictionary<string,object>)r["live"];
+        expect(!live.ContainsKey("semantic_turns") && (int)live["silence_ms"]==700,"Gemini keeps its pause");
         var whole=new Dictionary<string,object>();
         LiveRules.AddScope(whole,"",false,false);
         expect(whole.ContainsKey("whole") && (bool)whole["whole"],"the whole desktop sends whole");
