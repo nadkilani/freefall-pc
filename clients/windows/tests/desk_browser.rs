@@ -170,11 +170,15 @@ impl Drop for Running {
 }
 
 fn launch(browser: &PathBuf) -> Running {
+    // One profile for each browser this file starts. Two with the same folder
+    // would be one browser: the second start hands its page to the first and ends.
+    static STARTED: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let profile = std::env::temp_dir().join(format!(
         "jm-desk-test-{}-{}",
         std::process::id(),
-        Instant::now().elapsed().as_nanos()
+        STARTED.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
     ));
+    let _ = std::fs::remove_dir_all(&profile);
     std::fs::create_dir_all(&profile).unwrap();
     let mut cmd = Command::new(browser);
     cmd.arg(format!("--user-data-dir={}", profile.display())).args([
