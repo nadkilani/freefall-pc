@@ -11,6 +11,7 @@ static partial class Program {
         CheckSelection();
         CheckQuestions();
         CheckWriting();
+        CheckTime();
         CheckChartSource();
         Expect(ChartCommand.Parse("Wait. Keep them, just explain the spike.")==ChartCommand.Intent.Explain);
         Expect(ChartCommand.Parse("KEEP half")==ChartCommand.Intent.Share);

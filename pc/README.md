@@ -558,3 +558,17 @@ plain text file after a second selection check. Word formatting is excluded.
 You can also select a tab-separated count table with headings and ask the same
 chart questions as in Excel. If an app does not expose one selected text range,
 use a draft. The source document and clipboard stay untouched.
+
+**Compare local times.** Ask **find a time for New York and Berlin** in
+Workspace's **Ask selection** or the companion in Local commands with Guide.
+Name just one city to compare it with your PC. The comparison uses the
+question and system time zones only. It does not inspect the selected document,
+calendar, contacts or availability.
+
+Use the arrow keys or drag to try 30-minute slots at 15-minute intervals.
+Both dates and UTC offsets follow the time-zone rules on your PC. The dark
+strip marks starts that fall entirely within 09:00 to 17:00 in both places.
+The date starts tomorrow in the first city. Weekends are included. Save a
+new tentative .ics file if useful. No invitation is sent. Supported cities
+are Berlin, London, Paris, New York, Chicago, Denver, Los Angeles, Tokyo,
+Singapore, Sydney, Mumbai and Dubai.

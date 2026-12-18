@@ -32,6 +32,7 @@ partial class Desktop {
                     OpenBudget(request);return;
                 }
                 try{
+                    if(TimeQuestion.Accepts(request)){host.ShowTime(page,request);return;}
                     if(PlainWriting.Accepts(request)){AskWriting(page,start,rows);return;}
                     int end=start+rows.Length;
                     if((start>0 && editor.Text[start-1]!='\n') ||
@@ -53,6 +54,7 @@ partial class Desktop {
             panel.Children.Add(Ui.Field("What would you like to try?",field));
             panel.Children.Add(Ui.Primary("Preview","Preview an answer on this PC",ask));
             panel.Children.Add(status);
+            panel.Children.Add(Ui.Note("Try “find a time for new york and berlin”. This only uses the clocks."));
             panel.Children.Add(Ui.Note("For a paragraph, try “make this less formal”. Choose which phrases to keep."));
             panel.Children.Add(Ui.Note("For a table with labels, totals and included counts, include headings. Try “what if west had no returns?” or “explain the spike”."));
             panel.Children.Add(Ui.Note("For two columns of labels and costs without headings, try “cut travel by 10%”. An empty draft uses a sample budget."));

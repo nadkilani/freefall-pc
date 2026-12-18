@@ -15,6 +15,7 @@
     <Compile Include="../../features/workspace/VisitWeek.cs" />
     <Compile Include="../../features/workspace/CountTable.cs" />
     <Compile Include="../../features/workspace/PlainWriting.cs" />
+    <Compile Include="../../features/workspace/TimeQuestion.cs" />
     <Compile Include="../../features/workspace/ChartSource.cs" />
   </ItemGroup>
 </Project>

@@ -639,6 +639,10 @@ partial class Desktop {
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
             if(!String.IsNullOrEmpty(problem)){Add("Issue",problem);return;}
         }
+        if(vendor==7 && !liveRun && !reviewPointer && TimeQuestion.Accepts(plan.Task)){
+            if(mcpTaskId>0 || resume || inSession || routedLocal || Demo || mode==0){Add("Issue","Use Guide and ask directly with Local commands.");return;}
+            AskTime(plan);return;
+        }
         if(vendor==7 && !liveRun && !reviewPointer && (PlainWriting.Accepts(plan.Task) ||
             (ChartSource.Question(plan.Task??"") && DocumentWindow(plan.Identity)!=null))){
             if(mcpTaskId>0 || resume || inSession || routedLocal || Demo){Add("Issue","Start the preview directly with Local commands.");return;}
