@@ -23,6 +23,10 @@ from freefall.live.gemini import GeminiLiveBackend
 from freefall.live.resolve import Resolver
 from freefall.types import Frame
 import freefall.providers.gemini_live as gl
+import freefall.live.resolve as _rs
+
+if os.environ.get("FF_LIST_DIFFS") and hasattr(_rs, "LIST_DIFFS"):
+    _rs.LIST_DIFFS = True
 
 KEY = os.environ["GEMINI_API_KEY"]
 W, H = 1280, 800
@@ -200,7 +204,18 @@ class Run:
     async def start(self):
         await self.agent.start()
         self.mic = asyncio.create_task(self._mic())
+        if os.environ.get("FF_CHURN") and hasattr(self.sim, "churn"):
+            self.churner = asyncio.create_task(self._churn())
+            await asyncio.sleep(7.0)
         await asyncio.sleep(2.5)
+
+    async def _churn(self):
+        n = 0
+        while True:
+            await asyncio.sleep(1.2)
+            n += 1
+            self.sim.churn(n)
+            self.sim.push()
 
     async def _mic(self):
         while True:
@@ -252,6 +267,8 @@ class Run:
             skips=a.repeats_skipped, lists=a.metrics.lists_sent, errors=[scrub(x) for x in a.metrics.errors],
             emitted=[e for e in self.emitted if e[1] in ("ink.draw", "say") or e[1].startswith("draw") or e[1].startswith("ink")],
             trace=trace, state=self.sim.st,
+            list_kinds=[(e.get("screen_list"), e.get("chars"), e.get("diff", e.get("kind"))) for e in a.trace if "screen_list" in e or "screen_changes" in e or "diff" in e][-12:],
+            list_chars=a.metrics.list_chars,
             barged=[e["args"] for e in trace if "result" in e and "talking over" in json.dumps(e["result"])],
             act_results=[(e["tool"], e["result"].get("ok"), str(e["result"].get("error", ""))[:80]) for e in trace if "result" in e],
         )
@@ -347,6 +364,7 @@ class Form(Sim):
             s.st["menu"] = not s.st["menu"]
         elif e["role"] == "menuitem":
             s.st.update(country=t, menu=False)
+            s.st.setdefault("hist", []).append(t)
         elif t == "Save":
             s.st["saved"] = True
         elif t == "Cancel":
@@ -779,6 +797,8 @@ def Real(name, drop_taskbar=False):
 
         def draw(s):
             im = Image.new("RGB", (W, H), (240, 240, 244))
+            ImageDraw.Draw(im).rectangle((0, 780, 40 + 9 * (len(s.els) % 7) * 20, 800), fill=(90, 90, 200 if any(e["title"].startswith("Notification:") for e in s.els) else 90))
+            ImageDraw.Draw(im).text((600, 400), next((e["title"] for e in s.els if e["title"].startswith("Clock")), ""), fill=(0, 0, 0))
             out = io.BytesIO()
             im.save(out, "JPEG", quality=60)
             return out.getvalue()
@@ -809,6 +829,14 @@ def Real(name, drop_taskbar=False):
 
         def on_press(s, keys):
             s.st["keys"].append("+".join(keys))
+
+        def churn(s, n):
+            """What a live desktop does on its own: the clock ticks and a row comes and goes."""
+            for e in s.els:
+                if e["title"].startswith("Clock"):
+                    e["title"] = f"Clock 4:{24 + n // 60:02d}:{n % 60:02d} PM 12/17/2026"
+            extra = el("button", "Notification: build finished", 16, 760, 300, 22)
+            s.els = [e for e in s.els if e["title"] != extra["title"]] + ([extra] if n % 2 else [])
 
     return R
 
@@ -877,7 +905,27 @@ async def s2slow(r):
     await r.settle(quiet=5, most=25)
 
 
-SCEN.update({"11b": (Form, s11b, j11b), "2s": (Form, s2slow, j2)})
+async def s13c(r):
+    await r.say("plus3")
+    await r.settle(quiet=5, most=12)
+
+
+def j13c(res, sim):
+    return sim.st["plus"] == 3, f"plus pressed {sim.st['plus']} times; tools {[(t[1], t[2]) for t in res['tools']]} skips {res['skips']}"
+
+
+async def s15(r):
+    await r.say("country2")
+    await r.settle(quiet=5, most=16)
+
+
+def j15(res, sim):
+    h = sim.st.get("hist", [])
+    opens = [x["on"] for x in sim.log].count("Country")
+    return h == ["France", "Japan"] and sim.st["country"] == "Japan", f"chosen {h}, Country box clicked {opens} times, skips {res['skips']}, tools {[(t[1], t[2]) for t in res['tools']]} results {[a for a in res.get('act_results', []) if a[1] is False]}"
+
+
+SCEN.update({"11b": (Form, s11b, j11b), "2s": (Form, s2slow, j2), "13c": (Editor, s13c, j13c), "15": (Form, s15, j15)})
 
 
 async def one(name):
