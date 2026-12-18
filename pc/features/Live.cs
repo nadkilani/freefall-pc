@@ -116,6 +116,7 @@ partial class Desktop {
     // What the home screen and the companion bar show during Live: the state word, the
     // last thing heard, and a level meter from the microphone (the same chunks BargeIn hears).
     string liveWord="Listening", liveHeard="";
+    bool liveShowReply;                       // true when the newest Live turn was Jump Master's reply
     double livePeak;                          // the loudest chunk since the meter last drew
     readonly double[] liveLevels=new double[5];
     DateTime liveStepAt=DateTime.MinValue;    // the last step or pointer move: "Working"
@@ -306,7 +307,7 @@ partial class Desktop {
             liveVoice=new LiveVoice(speaker,()=>liveClock.Elapsed.TotalMilliseconds);
             liveEscDown=GetAsyncKeyState(27)<0;liveLastEsc=DateTime.MinValue;
             // A new session: nothing heard or said yet, a flat meter.
-            liveHeard="";SaidYou.Text=SaidReply.Text="";liveWord="Listening";livePeak=0;liveStepAt=DateTime.MinValue;
+            liveHeard="";liveShowReply=false;SaidYou.Text=SaidReply.Text="";liveWord="Listening";livePeak=0;liveStepAt=DateTime.MinValue;
             Array.Clear(liveLevels,0,liveLevels.Length);
             if(!testing){liveEsc.Start();liveMeter.Start();}
         }
@@ -336,7 +337,7 @@ partial class Desktop {
     // When a Live session ends or its start is given up, for any reason: the
     // microphone and the speaker close and what was kept goes.
     void CloseLive(){
-        liveOn=liveMuted=liveWorkerReady=liveClientUp=liveConnected=false;
+        liveOn=liveMuted=liveWorkerReady=liveClientUp=liveConnected=liveShowReply=false;
         liveSharedView="";
         liveEsc.Stop();liveMeter.Stop();livePeak=0;
         liveEarly.Clear();liveEarlyText.Clear();
@@ -444,7 +445,7 @@ partial class Desktop {
         // During Live the home screen shows the last thing heard and the last reply
         // (You, Jump Master); the activity rows are the steps.
         if(liveOn){
-            if(user)SetHeard(words);else SaidReply.Text=words;
+            if(user)SetHeard(words);else{SaidReply.Text=words;liveShowReply=true;}
             if(!user || !Flag(data,"final"))response=words;
             if(!user && Flag(data,"final"))answer=words;
             ShowHome();UpdateFloat();
@@ -453,7 +454,7 @@ partial class Desktop {
         if(Flag(data,"final"))Add(user?"You":"Jump Master",words);
         else{response=words;UpdateFloat();}
     }
-    void SetHeard(string words){liveHeard=words;SaidYou.Text=words;}
+    void SetHeard(string words){liveHeard=words;liveShowReply=false;SaidYou.Text=words;}
     // Match Python's len(text) in the Live worker. A UTF-16 surrogate pair
     // represents one code point, including emoji outside the basic plane.
     static bool LiveRequestTooLong(string text){
@@ -843,8 +844,19 @@ partial class Desktop {
             ToggleLiveMute();
             expect(!liveMuted && liveMic!=null && liveMic.Open,"Unmute opens it again");
             response="";
+            Dispatch(new Dictionary<string,object>{{"kind","live_text"},{"role","user"},{"text","What is the zoom level?"},{"final",true}});
+            expect(!liveShowReply && liveHeard=="What is the zoom level?","user speech shows in liveHeard");
             Dispatch(new Dictionary<string,object>{{"kind","live_text"},{"role","agent"},{"text","Opening the file menu"},{"final",false}});
-            expect(response=="Opening the file menu","what the live model says shows in the companion");
+            expect(response=="Opening the file menu" && liveShowReply,"what the live model says shows in the companion");
+            if(workBar!=null){
+                bool savedAside0=barAside;bool savedConn0=liveConnected;bool savedSpeak0=cfg.LiveSpeak;
+                try{
+                    barAside=true;liveConnected=true;cfg.LiveSpeak=false;ShowWorkBar();
+                    expect(workLine.Text=="Opening the file menu","companion bar shows the reply unquoted when replies are muted");
+                    Dispatch(new Dictionary<string,object>{{"kind","live_text"},{"role","user"},{"text","Thanks"},{"final",true}});
+                    expect(!liveShowReply && workLine.Text.Contains("Thanks"),"user speech switches companion bar back to quoted request");
+                }finally{barAside=savedAside0;liveConnected=savedConn0;cfg.LiveSpeak=savedSpeak0;ShowWorkBar();}
+            }
             // Typed text goes to Live, never down the task-change path; a step not done is one row.
             expect(!LiveTyped("  "),"nothing typed, nothing sent");
             var savedDraft=Prompt.Text;
