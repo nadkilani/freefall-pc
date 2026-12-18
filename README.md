@@ -2,14 +2,26 @@
 
 **An open-source Skydive alternative for Windows.** Ask Jump Master to show you a button, talk you through a task or operate your PC. Start offline with a practice window, or connect Gemini Live or OpenAI Realtime for conversation.
 
+<!-- windows-downloads:start -->
+## Windows 11 x64 · Latest preview v0.5.6
+
+**Jump Master is still in preview.** GitHub’s “Latest” badge points to [Freefall PC v0.4.0](https://github.com/nadkilani/jump-master/releases/tag/v0.4.0), an older preview under the previous name. For Jump Master, use the versioned downloads below.
+
 [**Windows installer · MSI**](https://github.com/nadkilani/jump-master/releases/download/v0.5.6/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.6/JumpMaster-Portable-x64.zip) · [Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.6/SHA256SUMS.txt) · [Release notes](https://github.com/nadkilani/jump-master/releases/tag/v0.5.6)
 
 > [!WARNING]
 > **v0.5.6 is an unsigned preview for Windows 11 x64.** [Check the download](docs/windows/getting-started.md) and try it on disposable work first. Drive can use your real mouse and keyboard. Press **Esc twice** to stop.
+<!-- windows-downloads:end -->
 
 [Get started](docs/windows/getting-started.md) · [Voice commands](docs/windows/voice-commands.md) · [Models](docs/windows/supported-models.md) · [Privacy](docs/windows/privacy.md) · [Troubleshooting](docs/windows/troubleshooting.md) · [Full guide](pc/README.md)
 
-![Jump Master during a Live session: it shows what you said, what it answered and the two steps it took, with End and Mute buttons](pc/screenshots/home-live.png)
+## Watch Jump Master control a Windows app
+
+![Jump Master adds a star in a practice window. The user declines Send, and the receipt stays unchanged.](pc/media/windows-demo.gif)
+
+[**Download the 27-second demo with sound**](https://raw.githubusercontent.com/nadkilani/jump-master/2ef5c096c23e27312c8b8b4d4f63cc1657f67188/pc/media/windows-demo.mp4) · [MP4 in this repo](pc/media/windows-demo.mp4) · [Still image](pc/media/windows-demo.png) · [Repeat the steps](docs/windows/getting-started.md#repeat-the-video)
+
+In this scripted recording of v0.5.6, Jump Master uses Local commands to click **Add star** in a separate practice app. When asked to click **Send**, it stops for approval. Choosing **Decline** leaves the practice receipt unchanged. The demo uses no API key. Both windows were recorded in the same session and shown side by side with added highlights and sound effects.
 
 ## Try it without a key
 
@@ -22,6 +34,8 @@
 [Watch the 30-second walkthrough](pc/media/workspace.mp4) · Scripted Windows session with sample data and edited timing.
 
 ## What you can ask
+
+![Jump Master during a Live session showing the request, reply and two steps with End and Mute controls](pc/screenshots/home-live.png)
 
 - "Open Notepad and write a shopping list for pancakes." Jump Master opens the app and types.
 - "Make the title bold and centre it." It clicks the buttons with the real pointer.

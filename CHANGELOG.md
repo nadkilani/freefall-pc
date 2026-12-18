@@ -8,4 +8,4 @@
 
 ## Earlier builds
 
-See [all published versions](https://github.com/nadkilani/jump-master/releases). The [older stable channel](https://github.com/nadkilani/jump-master/releases/latest) can lag the preview linked on the [home page](README.md).
+See [all published versions](https://github.com/nadkilani/jump-master/releases). [Freefall PC v0.4.0](https://github.com/nadkilani/jump-master/releases/tag/v0.4.0) was also described as a Windows preview. Check the [home page](README.md) for the recommended Windows download.

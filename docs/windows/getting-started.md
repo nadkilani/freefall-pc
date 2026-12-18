@@ -26,4 +26,15 @@ Open Jump Master from Start or run `JumpMaster.exe` from the extracted ZIP.
 
 [Practice with a real Windows control](../../pc/README.md#practice-on-a-real-windows-control) · [Review sharing](privacy.md)
 
+## Repeat the video
+
+The [recording](../../pc/media/windows-demo.mp4) uses Jump Master v0.5.6 and its separate practice app. All input in the recording was scripted. The practice app counts stars and records simulated sends locally.
+
+1. Select **Local commands** and open the practice window. **Try real controls** also opens it from the offline demo after you confirm the switch.
+2. Keep **JumpMasterPractice** selected. Change Guide to **Background**. Replace the suggested text with “Click Add star” and press Enter.
+3. Review the selected app in the access prompt. Approve reading the practice app only. Watch the counter change from zero to one.
+4. Type “Click Send” and press Enter. At **Review one action**, select **Decline**. The practice window should still say “No practice sends yet”.
+
+The soundtrack and highlights are editorial additions. The demo illustrates typed local commands. It does not measure Live voice latency.
+
 [Back to Jump Master](../../README.md)
