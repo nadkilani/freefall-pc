@@ -902,6 +902,14 @@ impl Accessibility for WinAx {
                 {
                     continue;
                 }
+                // File Explorer answered a part of a name ("file 075") with
+                // an item of another name, and that item was clicked: only
+                // an item named as asked is the one. A placeholder with no
+                // name yet is checked once it is made.
+                let named = found.CurrentName().map(|n| n.to_string()).unwrap_or_default();
+                if !named.trim().is_empty() && !uia::names_item(&named, name) {
+                    continue;
+                }
                 // A placeholder until it is made: make it, then have its
                 // list scroll to it. `reveal` reads where it shows then.
                 let made = found
@@ -916,6 +924,9 @@ impl Accessibility for WinAx {
                 one.SetTreeScope(TreeScope_Element).map_err(err("tree scope"))?;
                 let cached = found.BuildUpdatedCache(&one).map_err(err("read the item"))?;
                 let mut u = self.read(&CachedElement(cached), true);
+                if !uia::names_item(&u.name, name) {
+                    continue;
+                }
                 map_rects(&mut u, region, frame);
                 // ScrollIntoView was asked: the reveal's steps go on with
                 // the scroll pattern of the list.

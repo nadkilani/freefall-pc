@@ -152,6 +152,14 @@ pub fn web_framework(framework_id: &str) -> bool {
     f.eq_ignore_ascii_case("chrome") || f.eq_ignore_ascii_case("gecko")
 }
 
+/// Whether an item a list gave for a lookup by name is named as asked:
+/// the same name, spaces around it and letter case aside. A list may
+/// answer a part of a name with whatever it finds first.
+pub fn names_item(got: &str, asked: &str) -> bool {
+    let (got, asked) = (got.trim(), asked.trim());
+    !asked.is_empty() && got.to_lowercase() == asked.to_lowercase()
+}
+
 /// A program that draws inside another app's window and has no window of
 /// its own to be chosen by: the WebView2 runtime, which shows the search
 /// results of Windows 11's Start and Search and the content of apps built
@@ -1938,6 +1946,15 @@ mod tests {
     }
 
     /// The "Save" rows of the table, and the read that a lookup of the first one reaches.
+    #[test]
+    fn an_item_found_by_name_has_that_name() {
+        assert!(names_item("jm-file-075", "jm-file-075"));
+        assert!(names_item(" JM-File-075 ", "jm-file-075"));
+        assert!(!names_item("jm-file-127", "file 075"));
+        assert!(!names_item("jm-file-075", "file 075"), "a part of a name is chosen by the brain, not here");
+        assert!(!names_item("", "file 075") && !names_item("x", " "));
+    }
+
     #[test]
     fn what_a_webview_draws_in_a_window_counts_as_that_window() {
         assert!(drawing_helper(r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\131.0\msedgewebview2.exe"));
