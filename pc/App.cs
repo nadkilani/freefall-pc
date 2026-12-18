@@ -594,7 +594,7 @@ partial class Desktop {
         if(reviewPointer && guideActRun==null)return;
         task=liveRun?"":(plan.Task??"").Trim();
         if(task=="" && !liveRun){Prompt.Focus();return;}
-        bool screenshot=!liveRun && !resume && ScreenshotWords(task);
+        bool screenshot=!liveRun && ScreenshotWords(task);
         if(screenshot && (Demo || mode<2)){
             Add("Issue","To save a screenshot, select a real app in Background or a display in Drive.");return;
         }

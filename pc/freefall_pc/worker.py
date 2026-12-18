@@ -172,14 +172,21 @@ async def session(req, ctx, cfg, stop):
             report("stopped", "Stopped.")
             return "stopped"
         port = server.sockets[0].getsockname()[1]
-        args = [client_path(), "--brain", f"ws://127.0.0.1:{port}/v1/session", "--mode", req["mode"]]
+        # Capture the actual selected view with no ability to send input.
+        mode = "dry-run" if req.get("screenshot") else req["mode"]
+        args = [client_path(), "--brain", f"ws://127.0.0.1:{port}/v1/session", "--mode", mode]
         if ctx.client_seconds is not None:
             args.extend(["--seconds", str(ctx.client_seconds)])
         # The desktop app's own windows: input there is never a takeover.
         args.extend(["--ui-pid", str(os.getppid())])
         if req["vendor"] == "fake":
             args.append("--fake")
-        args.extend(hooks.extra_client_args(ctx))
+        flags = hooks.extra_client_args(ctx)
+        if req.get("screenshot"):
+            # Preserve display selection. Input capabilities such as --open
+            # and --routines do not apply to a read-only capture.
+            flags = [flag for flag in flags if flag == "--desktop"]
+        args.extend(flags)
         if req.get("app"):
             # The approved instance by pid, so the client binds that process
             # and no other window of the same name (issue 17).

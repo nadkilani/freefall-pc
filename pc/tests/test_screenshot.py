@@ -18,8 +18,15 @@ def test_refuse_ineligible_capture(change):
 def test_standalone_capture_uses_no_remote_planner():
     cfg = SimpleNamespace(provider="hosted", decider="hosted")
     screenshot.configure(cfg, REQ)
-    assert (cfg.provider, cfg.decider) == ("fake:snapshot", "local")
+    assert (cfg.provider, cfg.decider, cfg.dry_run) == ("fake:snapshot", "local", True)
     assert screenshot.fake.SCRIPTS["snapshot"].startswith("done ")
+
+
+def test_standalone_screenshot_never_installs_model_meter(monkeypatch):
+    from freefall_pc.features import usage
+    ctx = SimpleNamespace(request=REQ | {"vendor": "gemini", "mode": "drive"}, state={})
+    monkeypatch.setattr(usage.model_calls, "install", lambda ctx: pytest.fail("meter installed"))
+    usage.start(ctx)
 
 
 def test_only_one_accepted_frame_and_no_held_or_stale_pixels():

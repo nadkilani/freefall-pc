@@ -26,6 +26,7 @@ def configure(cfg, req):
         fake.SCRIPTS["snapshot"] = 'done "Screenshot requested"\n'
         cfg.provider = "fake:snapshot"
         cfg.decider = "local"
+        cfg.dry_run = True
 
 
 @hooks.on_start
