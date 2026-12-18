@@ -607,6 +607,8 @@ partial class Desktop {
         if(reviewPointer && guideActRun==null)return;
         task=liveRun?"":(plan.Task??"").Trim();
         if(task=="" && !liveRun){Prompt.Focus();return;}
+        // Only a real app in Background or a display in Drive; anywhere else the words go on as an ordinary task.
+        bool screenshot=!liveRun && !resume && mcpTaskId<=0 && !Demo && mode>=2 && ScreenshotWords(task);
         // Recent tasks and replies last while the app runs (Clear activity and New task clear them), as the original's memory does.
         string prior=vendor!=7?previous:"";
         if(resume){
@@ -673,6 +675,7 @@ partial class Desktop {
                 {"task",task},{"context",prior},{"instructions",cfg.Instructions},{"desktop",true},{"mode",Modes[mode]},{"app",name},
                 {"identity",identities[index]},{"approved",true}};
             foreach(var fill in requestHooks)fill(plan,fields);
+            if(screenshot)fields["screenshot"]=StartScreenshot();
             var request=json.Serialize(fields);
             if(live){CancelPreview();dispatchAt=speechClock.ElapsedMilliseconds;}
             // The worker started ahead, if one is waiting (it has loaded everything), else a new one.
