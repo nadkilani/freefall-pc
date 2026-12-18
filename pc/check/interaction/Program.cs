@@ -5,6 +5,7 @@ static partial class Program {
     static void Expect(bool ok){if(!ok)throw new Exception("Interaction check failed");}
     static void Main(){
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
+        CheckReport();
         var week=VisitWeek.Sample();
         Expect(week.Scenario(5,0)==1700 && week.Scenario(5,50)==2080 && week.Scenario(5,100)==2460);
         Expect(week.Caption(5).Contains("+840") && week.Caption(5).Contains("+760"));

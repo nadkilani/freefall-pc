@@ -7,6 +7,7 @@
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../features/workspace/VisitReport.cs" />
     <Compile Include="../../features/workspace/VisitWeek.cs" />
   </ItemGroup>
 </Project>

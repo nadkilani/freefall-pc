@@ -11,8 +11,11 @@ using System.Windows.Shapes;
 partial class Desktop {
     sealed partial class Workspace {
         void OpenVisitChart(){
-            var page=Sheet("Visit chart");
-            var preview=new VisitPreview(VisitWeek.Sample());
+            ShowWeek(Sheet("Visit chart"),VisitWeek.Sample(),true);
+        }
+        void ShowWeek(Window page,VisitWeek week,bool practice){
+            var preview=new VisitPreview(week,practice);
+            if(practice)preview.Children.Add(Ui.Secondary("Paste visits","Open a separate chart from pasted rows",()=>PasteVisits(page)));
             page.Content=ScrollArea(preview);
             page.KeyDown+=(s,e)=>{
                 if(e.Key!=Key.Escape)return;
@@ -42,11 +45,13 @@ sealed partial class VisitPreview : StackPanel {
     readonly Button compare,explain,accept,cancel,undo;
     int Selected {get{return day.SelectedIndex;}}
 
-    public VisitPreview(VisitWeek source){
+    readonly TextBlock exportStatus=Ui.Note("");
+    readonly StackPanel export=new StackPanel();
+    public VisitPreview(VisitWeek source,bool practice=true){
         week=source;
         Margin=Theme.WindowPad;
         Children.Add(Ui.Text("Gallery visits",Theme.SayLarge,Token.Ink));
-        Children.Add(Ui.Note("Practice data. Closing this chart clears the caption. Nothing is saved."));
+        Children.Add(Ui.Note(practice?"Practice data. Closing this chart clears the caption. Nothing is saved.":"Pasted values. Closing this chart clears the caption. Saved reports stay on disk."));
         Children.Add(plot);
         for(int i=0;i<VisitWeek.Days;i++)day.Items.Add(week.Summary(i));
         day.SelectedIndex=5;
@@ -68,6 +73,12 @@ sealed partial class VisitPreview : StackPanel {
             b.Margin=Theme.After;buttons.Children.Add(b);
         }
         Children.Add(buttons);
+        if(!practice){
+            export.Children.Add(Ui.Note("Save the original totals and this caption in a new unencrypted HTML file. The caption includes school counts."));
+            export.Children.Add(Ui.Secondary("Save report","Save a new report with the caption",ExportReport));
+            export.Children.Add(exportStatus);
+            Children.Add(export);
+        }
         var rows=new StackPanel();
         for(int i=0;i<VisitWeek.Days;i++)rows.Children.Add(Ui.Note(week.Summary(i)));
         Children.Add(new Expander{Header="Inspect source rows",Content=rows,Margin=Theme.Above});
@@ -84,6 +95,7 @@ sealed partial class VisitPreview : StackPanel {
     }
 
     void Change(Stage next){
+        exportStatus.Text="";
         stage=next;
         if(stage==Stage.Compare)share.Value=0;
         Refresh();
@@ -106,6 +118,7 @@ sealed partial class VisitPreview : StackPanel {
         control.Visibility=stage==Stage.Compare?Visibility.Visible:Visibility.Collapsed;
         accept.Visibility=stage==Stage.Draft?Visibility.Visible:Visibility.Collapsed;
         cancel.Visibility=stage==Stage.Compare || stage==Stage.Draft?Visibility.Visible:Visibility.Collapsed;
+        export.Visibility=stage==Stage.Added?Visibility.Visible:Visibility.Collapsed;
         undo.Visibility=stage==Stage.Added?Visibility.Visible:Visibility.Collapsed;
         report.Text=stage==Stage.Compare ?
             String.Format("Preview at {0}%. Dashed line shows {1:N0} visits. Original stays at {2:N0}.",share.Value,week.Scenario(i,(int)share.Value),week.Total(i)):

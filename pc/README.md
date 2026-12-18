@@ -418,3 +418,12 @@ on Saturday shows 2,080 visits. The source still contains 2,460. Choose
 **Explain original** to drop the scenario, then **Add caption** or **Discard preview**.
 Esc dismisses a proposal first. **Undo caption** removes the caption. The sample
 runs locally without a model or microphone. Closing the window clears the exercise.
+
+**Paste visits** opens a separate chart for selected spreadsheet values. Copy
+seven rows in Monday to Sunday order. Use three tab-separated columns for
+weekday, total visits and school visits. Use whole numbers without separators,
+no headings. A pasted week is a snapshot. Reopen it from fresh rows after
+editing Excel. Add a caption and choose **Save report** to create a new,
+unencrypted HTML file with the original totals and the caption, which includes
+school counts. The app checks the bytes it wrote and refuses to overwrite a
+file. Undo only affects the open chart.
