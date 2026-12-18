@@ -35,6 +35,8 @@ partial class Desktop {
         try{await Run(true);}catch(Exception ex){Add("Issue",ex.Message);}
     }
     void PauseState(){
+        // Never resume a playbook step as an ordinary command without its role check.
+        if(replaying && paused && !Busy){abortPlaybook=true;paused=false;cancelled=true;}
         string label=paused?"Resume":"Pause";
         PauseTask.Content=label;
         PauseTask.Visibility=Show((paused || Busy) && Acting(mode) && !liveOn && !liveRunActive);
