@@ -293,6 +293,20 @@ def test_windows_scroll_example_uses_wheel_pixels_and_a_list_number_resolves():
     assert 'scroll @"target" 0 5' in live_prompt("macos")
 
 
+def test_a_name_written_after_a_hash_is_that_element():
+    a, _, _ = agent([SEND, CANCEL])
+
+    async def run():
+        await a.refresh_list()
+        assert await a._resolve_line('click #"Send"') == ("click 940 632", None)
+        assert await a._resolve_line('double #"Cancel"') == ("double 840 632", None)
+        # A number in quotes after # stays a list number.
+        n = number(a, "Cancel")
+        assert await a._resolve_line(f'click #"{n}"') == ("click 840 632", None)
+
+    asyncio.run(run())
+
+
 def test_a_quoted_number_is_a_name_when_an_element_has_that_name():
     one = el("button", "1", 10, 10)  # centre 50 22, e.g. a page number
     a, _, _ = agent([SEND, one])

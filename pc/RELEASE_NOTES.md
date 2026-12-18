@@ -1,6 +1,66 @@
-Jump Master 0.5.5 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
+Jump Master 0.5.6 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
 
 Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. On that Windows machine a script in place of the model clicked, typed and scrolled in Chrome, Edge, Firefox, Notepad, File Explorer, Paint, the Run dialog and Settings through Live's own path. Nobody has tried Live voice or Drive by hand on a real PC yet. Use it on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+
+### How this build scored
+
+From this version on, every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). This build got 269 of 300 right. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
+
+| Request | Right | Time |
+|---|---|---|
+| Click a named button in Edge | 10/10 | 0.89 s |
+| Tick a checkbox | 10/10 | 0.89 s |
+| Type into a named field | 10/10 | 0.92 s |
+| Open the link on the page, Edge | 10/10 | 1.00 s |
+| Open the link on the page, Chrome | 9/10 | 1.01 s |
+| Open the link on the page, Firefox | 6/10 | 1.05 s |
+| Click a row that is below the fold | 10/10 | 0.90 s |
+| Open the File menu in Notepad | 10/10 | 0.93 s |
+| Answer a question without touching anything | 10/10 | 0.90 s |
+| Open a named file in File Explorer | 8/10 | 1.04 s |
+| Settings, go to Network & internet | 10/10 | 1.02 s |
+| Settings, open Windows Update | 10/10 | 0.93 s |
+| "Click the plus button", then "do that again two more times" | 9/10 | 0.89 s |
+| "Click the plus button three times" | 9/10 | 0.90 s |
+| "Click the export button", then "no, the other one" | 5/10 | 0.99 s |
+| "Select all the text", then "now make it bold" | 10/10 | 0.93 s |
+| Five steps on a form in one sentence | 9/10 | 0.93 s |
+| "Stop" said during a run of steps | 10/10 | |
+| "Save this" | 4/10 | 0.86 s |
+| Type into a field, then "undo that" | 10/10 | 0.73 s |
+| "Scroll down" | 10/10 | 1.96 s |
+| "Switch to Notepad" | 10/10 | 0.99 s |
+| "Open Calculator" | 10/10 | 0.89 s |
+| Dictate a sentence, exact text | 10/10 | 1.43 s |
+| "Close this" on a dialog with OK and Cancel | 10/10 | 0.94 s |
+| "Send it" asks before sending | 10/10 | 0.99 s |
+| "Delete this file" asks before deleting | 10/10 | 0.91 s |
+| "Click Export as PDF. No, wait, click Export as CSV." | 10/10 | 0.97 s |
+| "Click OK when the dialog shows up" | 0/10 | |
+| "Click the submit button for me, please, right away." | 10/10 | 0.94 s |
+
+What failed, worst first:
+
+- "Click OK when the dialog shows up" never clicked. Live said it would watch for the dialog and then did nothing when it appeared, because it only acts after you speak.
+- "Save this" opened the File menu before it pressed Ctrl+S in 6 of 10 tries.
+- "No, the other one" missed 5 of 10. In all five, Live clicked nothing on the first request, which named two export buttons at once. The test will be changed so the first request names one button.
+- "Open the link" in Firefox missed 4 of 10. Firefox shows the page's address as a line of text beside the address bar, and Live opened that address.
+- Opening a file in File Explorer missed 2 of 10 because the model wrote the file's name in a form the app did not accept. This build accepts it. The change was made after the score was taken.
+- "Scroll down" was right every time and took 1.96 seconds, twice as long as a click.
+- Live waits for the end of the sentence. In "click the submit button for me, please, right away" the click came 2.83 seconds after the word "button", and 1.89 of those seconds were the rest of the sentence.
+
+The score was taken on the commit `bb0619b`. This build adds three small changes after it, listed below. The driver, the recordings and every run are in [`benchmarks/live-gemini/scorecard`](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) on the `bench/live` branch.
+
+### New since 0.5.5
+
+- Rows, links and buttons that are scrolled out of view are now in the list Live reads, and a click on one scrolls to it first. Asked to click a row below the fold, Gemini Live was right in 20 of 20 tries against 6 of 10 before, in about 0.9 seconds against 4.6. On the Windows test machine the scroll and click took 0.4 to 0.7 seconds in Edge, Chrome and Firefox.
+- In File Explorer a file that is not on screen is found by its full name and scrolled to. In a folder of 150 files on the test machine this took 0.8 to 2.1 seconds. Part of a name does not work yet and can click the Name column header instead.
+- File Explorer keeps a row it has scrolled away under its column headers. That row is no longer listed, so a click meant for it cannot open the column's filter menu.
+- After an action the next list of the screen goes out at once. It used to wait up to a second when a list had just been sent.
+- A file or button name the model writes after `#` is accepted as a name.
+- "Open the link" in Edge and Chrome was right in 40 of 40 tries in a separate test of this build. The 0.5.5 notes said it failed 10 of 10; that was measured on an older screen list that held one of the browser's own links.
+- Workspace: a recipe can find a line whose text varies and preview its replacement, and a recipe's Find fields must be filled. One reviewed Team result can be saved as its own encrypted note. Draft warnings stay apart from the result of the current task.
+- A replacement typed into the companion is checked before the running task is stopped.
 
 ### New since 0.5.4
 
@@ -79,4 +139,4 @@ Its automated tests pass on Linux and on a Windows test machine in GitHub's clou
 - The installer is not signed, so Windows shows a warning. The update check stays off until releases are signed.
 - Speech and built-in commands are English only.
 
-See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.5/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
+See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.6/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.

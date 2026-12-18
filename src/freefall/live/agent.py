@@ -290,6 +290,7 @@ TARGET = re.compile(
       | @(-?\d{1,5})\s*,\s*(-?\d{1,5})(?![\w.])       # 5, 6 @930,633
       | @(\d{1,6})(?![\w.,])                         # 7 @12
       | @(t\d+)\b                                    # 8 @t1
+      | \#"((?:[^"\\]|\\.)+)"                       # 9 #"name": the model's slip for @"name"
     )""",
     re.X,
 )
@@ -1509,7 +1510,11 @@ class LiveAgent:
         """One TARGET match as "x y", or an error. `found` collects the
         element it named (a Found, or None for a raw point). `reveal`: the
         line clicks, so an element out of view is scrolled into view first."""
-        desc, single, quoted_n, n, px, py, at_n, ref = m.groups()
+        desc, single, quoted_n, n, px, py, at_n, ref, hash_name = m.groups()
+        if hash_name is not None:
+            # `double #"beta-notes"`: gemini-live-1 wrote a name after # in 2
+            # of 10 tries at opening a file, and the line failed. A name.
+            desc = hash_name
         if px is not None:
             if found is not None:
                 found.append(None)
