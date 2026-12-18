@@ -307,6 +307,27 @@ def test_a_name_written_after_a_hash_is_that_element():
     asyncio.run(run())
 
 
+def test_one_click_sent_again_under_another_spelling_is_not_run_twice():
+    a, _, act = agent([SEND, CANCEL])
+
+    async def run():
+        await a.refresh_list()
+        n = number(a, "Send")
+        first = await a.tool_act(['double #"Send"'])
+        again = await a.tool_act([f"double #{n}"])
+        other = await a.tool_act(['double @"Cancel"'])
+        a.user_inputs += 1  # the user asked again
+        asked = await a.tool_act([f"double #{n}"])
+        return first, again, other, asked
+
+    first, again, other, asked = asyncio.run(run())
+    assert first["ok"] and not first.get("repeated")
+    assert again.get("repeated") is True
+    assert other["ok"] and not other.get("repeated")
+    assert asked["ok"] and not asked.get("repeated")
+    assert [c.args[0][0] for c in act.await_args_list] == ["double 940 632", "double 840 632", "double 940 632"]
+
+
 def test_a_quoted_number_is_a_name_when_an_element_has_that_name():
     one = el("button", "1", 10, 10)  # centre 50 22, e.g. a page number
     a, _, _ = agent([SEND, one])

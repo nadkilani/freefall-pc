@@ -224,16 +224,17 @@ def _unescape(m: re.Match) -> str:
     return m.group(1) + quote(m.group(2).replace('\\"', '"'))
 
 
-_SCROLL_WORDS = re.compile(r"^\s*(?:press\s+)?(?:scroll\s+|page\s*)(down|up)\s*$", re.I)
+_SCROLL_WORDS = re.compile(r"^\s*(?:press\s+)?(?:scroll\s+|page\s*)(down|up)(?:\s+-?\d+){0,2}\s*$", re.I)
 
 
 def _scroll_words(line: str) -> str:
     """`scroll down`, `scroll up`, and a bare `pagedown` or `pageup` (all seen
-    from the Live models) are the page keys."""
+    from the Live models) are the page keys. So is `scroll down 0 500`."""
     m = _SCROLL_WORDS.match(line)
     return f"press page{m.group(1).lower()}" if m else line
 
 
+_CLICK_LINE = re.compile(r"^(click|double)\s+-?\d+\s+-?\d+\s*$")
 _SCROLL_BY = re.compile(r"\s*(-?\d+)\s+(-?\d+)\s*`*\s*$")
 
 
@@ -784,6 +785,8 @@ class LiveAgent:
         self.frames_out = 0
         self.user_inputs = 0
         self._last_act: tuple[tuple[str, ...], int, int, float] | None = None
+        # The lines of the last act that ran, as the client got them.
+        self._last_resolved: tuple[str, ...] = ()
         self._lists_at_act = 0
         self.repeats_skipped = 0
         self.stale_retries = 0
@@ -1578,11 +1581,14 @@ class LiveAgent:
         self.items_found += 1
         return f
 
-    async def _described(self, desc: str, reveal: bool = False) -> tuple[Found | None, str | None]:
+    async def _described(
+        self, desc: str, reveal: bool = False, wait_s: float | None = None
+    ) -> tuple[Found | None, str | None]:
         """@"description": a list number written in quotes, an exact role and
         name (@"button 'Send'") among the known elements, else the resolver.
         With LIST_OUT_OF_VIEW on, the best match may be out of view: a click
-        (`reveal`) scrolls it into view first."""
+        (`reveal`) scrolls it into view first. `wait_s`: how long the
+        resolver waits for it to appear (its own default when None)."""
         n = self._list_number(desc)
         if n is not None:
             return await self._numbered(n, reveal)
@@ -1608,7 +1614,8 @@ class LiveAgent:
         # A click on a row that is not on screen nor listed out of view is
         # also looked for in the part of the app's lists scrolled away.
         virtual = self._in_lists if reveal and r.finds_items and self._scrolls() else None
-        f = await r.find(desc, virtual=virtual)
+        waits = {} if wait_s is None else {"wait_s": wait_s}
+        f = await r.find(desc, virtual=virtual, **waits)
         if f is None:
             return None, f"could not find {desc!r} on screen"
         if f.error is not None:
@@ -1624,7 +1631,7 @@ class LiveAgent:
         return await self._reveal(c, label, t0)
 
     async def _target(
-        self, m: re.Match, found: list | None = None, reveal: bool = False
+        self, m: re.Match, found: list | None = None, reveal: bool = False, wait_s: float | None = None
     ) -> tuple[str | None, str | None]:
         """One TARGET match as "x y", or an error. `found` collects the
         element it named (a Found, or None for a raw point). `reveal`: the
@@ -1647,7 +1654,7 @@ class LiveAgent:
             return f"{f.x} {f.y}", None
         if desc is not None or single is not None:
             text = re.sub(r"\\(.)", r"\1", desc) if desc is not None else single
-            f, err = await self._described(text, reveal)
+            f, err = await self._described(text, reveal, wait_s)
         else:
             f, err = await self._numbered(int(quoted_n or n or at_n), reveal)
         if f is None:
@@ -1666,6 +1673,7 @@ class LiveAgent:
         bare: bool = False,
         found: list | None = None,
         reveal: bool = False,
+        wait_s: float | None = None,
     ) -> tuple[str | None, str | None]:
         """Replace each target in `line` (from `start`) with its centre.
         `only_at`: only the target at that index (Guide's point). `bare`: a
@@ -1682,7 +1690,7 @@ class LiveAgent:
                 continue  # inside quoted text
             if only_at is not None and m.start() != only_at:
                 continue
-            xy, err = await self._target(m, found, reveal)
+            xy, err = await self._target(m, found, reveal, wait_s)
             if err:
                 return None, err
             parts.append(line[pos : m.start()] + xy)
@@ -1725,6 +1733,7 @@ class LiveAgent:
         resolved = line
         if verb in REF_VERBS:
             target_at = len(line) - len(line[m_verb.end() :].lstrip())
+            keys = scroll_as_keys(line, m_verb.end()) if verb == "scroll" else None
             resolved, err = await self._targets(
                 line,
                 start=m_verb.end(),
@@ -1732,11 +1741,13 @@ class LiveAgent:
                 # point "instruction" is text for the pointer lane, never a target
                 bare=verb in POINTER,
                 reveal=reveal and verb in REVEAL_VERBS,
+                # What a scroll is aimed at is there already: no wait for
+                # it to appear (1.5 s before the page key otherwise).
+                wait_s=0.0 if keys is not None else None,
             )
             if err:
                 # A scroll whose described target is not found still scrolls:
                 # the page key goes to the window in front.
-                keys = scroll_as_keys(line, m_verb.end()) if verb == "scroll" else None
                 if keys is None:
                     return None, err
                 self.trace.append({"t": round(self.s.clock.now(), 3), "scroll_as_keys": keys, "why": err[:120]})
@@ -1845,6 +1856,7 @@ class LiveAgent:
                 # first; only asked for with LIST_OUT_OF_VIEW on.
                 r = getattr(self, "resolver", None)
                 reveal = {"reveal": True} if r is not None and r.lists_out_of_view else {}
+                ran: list[str] = []
                 for i, line in enumerate(batch):
                     if waits[i] is not None:
                         # Never sent to the client: the act waits here until
@@ -1859,6 +1871,21 @@ class LiveAgent:
                         resolved, err = await self._resolve_line(line.strip(), **reveal)
                         if err:
                             return {"ok": False, "done": done, "error": err}
+                        if (
+                            # One click sent again under another spelling:
+                            # `double #"beta-notes"` and then `double #36`
+                            # opened the same file twice in 2 of 10 tries.
+                            # The texts differ, the place and the verb do not.
+                            len(batch) == 1
+                            and attempt == 0
+                            and last is not None
+                            and _CLICK_LINE.match(resolved)
+                            and getattr(self, "_last_resolved", ()) == (resolved,)
+                            and last[2] == self.user_inputs
+                            and self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S
+                        ):
+                            self._last_act = (last[0], last[1], last[2], self.s.clock.now())
+                            return await self._repeated(batch)
                         out = await self.s.live_act([resolved])
                         status = out[-1] if out else "no result"
                         if not status.rstrip().endswith("(error: stale_target)") or attempt == STALE_RETRIES:
@@ -1872,6 +1899,7 @@ class LiveAgent:
                         seq = before.seq if before is not None else -1
                         await self.s.ring.wait_for(lambda f, seq=seq: f.seq > seq, STALE_WAIT_S)
                     done.append(status)
+                    ran.append(resolved)
                     self.last_act_t = self.s.clock.now()
                     if act_failed(status):
                         if act_denied(status):
@@ -1893,6 +1921,7 @@ class LiveAgent:
                 self._nav_moved = self.resolver is not None and self.resolver.screen.last_text != shown
             self._lists_at_act = self._lists_sent()
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
+            self._last_resolved = tuple(ran)
         planned = getattr(self.s, "mode", None) == "dry-run"
         if scrolled and not planned and self.resolver is not None and self.resolver.screen.last_text:
             # The list itself, in the result: the model reads a tool result

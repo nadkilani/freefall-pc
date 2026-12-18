@@ -370,9 +370,11 @@ def test_a_scroll_whose_described_target_is_not_found_is_the_page_key():
 
 def test_an_act_that_scrolls_at_something_not_on_screen_pages_the_window_in_front():
     a, _, act = agent([NAME])
+    t0 = time.perf_counter()
     out = asyncio.run(a.tool_act(['scroll @"Settings (scroll for more)" 0 600']))
     assert out["ok"] is True, out
     assert sent(act) == ["press pagedown"]
+    assert time.perf_counter() - t0 < 0.5  # no wait for the target to appear
     assert any(t.get("scroll_as_keys") == "press pagedown" for t in a.trace)
 
 
@@ -380,3 +382,15 @@ def test_a_click_at_something_not_on_screen_still_fails():
     a, _, act = agent([NAME])
     out = asyncio.run(a.tool_act(['click @"Settings (scroll for more)"']))
     assert out["ok"] is False and act.await_count == 0
+
+
+def test_scroll_down_with_amounts_after_it_is_the_page_key():
+    a, _, act = agent([NAME])
+    out = asyncio.run(a.tool_act(["scroll down 0 500"]))
+    assert out["ok"] is True and sent(act) == ["press pagedown"]
+
+
+def test_a_scroll_at_something_on_screen_still_scrolls_there():
+    a, _, act = agent([NAME])
+    out = asyncio.run(a.tool_act(['scroll @"Name" 0 600']))
+    assert out["ok"] is True and sent(act) == ["scroll 80 72 0 600"]
