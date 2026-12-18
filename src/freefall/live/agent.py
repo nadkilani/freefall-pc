@@ -15,6 +15,7 @@ the screen; its function calls become Freefall line commands.
 from __future__ import annotations
 
 import asyncio
+from asyncio import to_thread  # bound once: tests swap this module's asyncio for a clock
 import json
 import re
 import statistics
@@ -671,24 +672,46 @@ def voiced(pcm: bytes, threshold: float = 0.01) -> bool:
     return math.sqrt(sum(x * x for x in a[::4]) / len(a[::4])) / 32768 > threshold
 
 
+DIFF_THUMB_W = 160  # frames are compared as gray thumbnails this wide
+
+
+def frame_thumb(img: Image.Image) -> Image.Image:
+    """The gray thumbnail `diff_box` compares. A frame's thumbnail is the
+    same every time, so the frame loop keeps the last sent one instead of
+    building it again from the full image for every new frame."""
+    h = max(1, round(img.height * DIFF_THUMB_W / img.width))
+    return img.convert("L").resize((DIFF_THUMB_W, h))
+
+
+def diff_thumbs(
+    prev: Image.Image | None,
+    prev_size: tuple[int, int] | None,
+    cur: Image.Image,
+    cur_size: tuple[int, int],
+    threshold: int = 24,
+) -> tuple[float, tuple[int, int, int, int] | None]:
+    """`diff_box` on thumbnails made by `frame_thumb`, with the full frame sizes."""
+    width, height = cur_size
+    if prev is None or prev_size != cur_size:
+        return 1.0, (0, 0, width, height)
+    w, h = cur.size
+    d = ImageChops.difference(prev, cur).point(lambda v: 255 if v > threshold else 0)
+    box = d.getbbox()
+    if box is None:
+        return 0.0, None
+    sx, sy = width / w, height / h
+    full = (int(box[0] * sx), int(box[1] * sy), int(box[2] * sx) + 1, int(box[3] * sy) + 1)
+    frac = (box[2] - box[0]) * (box[3] - box[1]) / (w * h)
+    return frac, full
+
+
 def diff_box(
     prev: Image.Image | None, cur: Image.Image, threshold: int = 24
 ) -> tuple[float, tuple[int, int, int, int] | None]:
     """(changed fraction 0..1, bounding box in `cur` pixels) between frames."""
     if prev is None or prev.size != cur.size:
         return 1.0, (0, 0, cur.width, cur.height)
-    w = 160
-    h = max(1, round(cur.height * w / cur.width))
-    a = prev.convert("L").resize((w, h))
-    b = cur.convert("L").resize((w, h))
-    d = ImageChops.difference(a, b).point(lambda v: 255 if v > threshold else 0)
-    box = d.getbbox()
-    if box is None:
-        return 0.0, None
-    sx, sy = cur.width / w, cur.height / h
-    full = (int(box[0] * sx), int(box[1] * sy), int(box[2] * sx) + 1, int(box[3] * sy) + 1)
-    frac = (box[2] - box[0]) * (box[3] - box[1]) / (w * h)
-    return frac, full
+    return diff_thumbs(frame_thumb(prev), prev.size, frame_thumb(cur), cur.size, threshold)
 
 
 QUEUED_AFTER_DENY = "skipped: an earlier action was denied, so this one did not run"
@@ -1075,9 +1098,28 @@ class LiveAgent:
         except _SendsFailed:
             await self._end_failed("frame")
 
+    def _examine(self, f: Frame, prev, prev_size):
+        """Decode `f` and compare it with the last sent frame's thumbnail:
+        (thumbnail, size, changed fraction, box, crop or None), or None when
+        it does not decode. Runs on a worker thread: on a 1440p screen this
+        took about 50 ms per frame on the event loop, where it held up tool
+        calls and audio arriving at the same moment."""
+        try:
+            with Image.open(BytesIO(f.jpeg)) as im:
+                img = im.convert("RGB")
+        except Exception:
+            return None
+        thumb = frame_thumb(img)
+        frac, box = diff_thumbs(prev, prev_size, thumb, img.size)
+        crop = None
+        if box is not None and self.backend.prefers_crops and prev is not None and frac < self.crop_below:
+            crop = self._crop(f, img, box)
+        return thumb, img.size, frac, box, crop
+
     async def _frame_loop(self) -> None:
         ring = self.s.ring
-        last_seq, last_sent, prev = 0, -1e9, None
+        # The last sent frame, as the thumbnail it is compared by, and its size.
+        last_seq, last_sent, prev, prev_size = 0, -1e9, None, None
         while True:
             f = await ring.wait_for(lambda f, after=last_seq: f.seq > after, timeout=5)
             if f is None:
@@ -1098,24 +1140,27 @@ class LiveAgent:
             if self.frame_held(f):
                 self.metrics.frames_skipped += 1
                 continue
-            try:
-                with Image.open(BytesIO(f.jpeg)) as im:
-                    img = im.convert("RGB")
-            except Exception:
+            seen = await to_thread(self._examine, f, prev, prev_size)
+            if seen is None:
                 continue
-            frac, box = diff_box(prev, img)
+            thumb, size, frac, box, crop = seen
             if box is None:
                 self.metrics.frames_skipped += 1
                 continue
+            # A hold can start while the frame was examined: checked again,
+            # so a frame from before it is never sent.
+            if self.frame_held(f):
+                self.metrics.frames_skipped += 1
+                continue
             send, note = f, ""
-            if self.backend.prefers_crops and prev is not None and frac < self.crop_below:
-                send, note = self._crop(f, img, box)
+            if crop is not None:
+                send, note = crop
                 self.metrics.crops_sent += 1
             if await self._send_frame(send, note):
                 self.frames_out += 1
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
-                prev = img
+                prev, prev_size = thumb, size
                 self._list_wake.set()  # the elements may have changed with it
 
     # ------------------------------------------------------------ screen list
