@@ -104,9 +104,23 @@ static class Ui {
         return t;
     }
     // The label above a field: says what the value is.
+    static readonly object fieldCaption=new object();
     public static TextBlock FieldLabel(string text){
-        var t=Text(text,Theme.Small,Token.InkSoft);t.Margin=Theme.LabelGap;
+        var t=Text(text,Theme.Small,Token.InkSoft);t.Tag=fieldCaption;t.Margin=Theme.LabelGap;
         return t;
+    }
+    // Called once during Settings construction, before loading the profile. Only
+    // visit declared labels and toggles. Never descend into editors or pickers.
+    public static IEnumerable<string> SettingsCaptions(UIElement item){
+        var label=item as TextBlock;
+        if(label!=null && label.Tag==fieldCaption)yield return label.Text;
+        var toggle=item as CheckBox;
+        if(toggle!=null && toggle.Content is string)yield return (string)toggle.Content;
+        var panel=item as Panel;
+        if(panel!=null)foreach(UIElement child in panel.Children)
+            foreach(var caption in SettingsCaptions(child))yield return caption;
+        var border=item as Border;
+        if(border!=null)foreach(var caption in SettingsCaptions(border.Child))yield return caption;
     }
     // A label, its control and at most one sentence under it.
     public static StackPanel Field(string label,FrameworkElement control,TextBlock note=null){
