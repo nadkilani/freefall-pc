@@ -351,6 +351,24 @@ def test_a_number_whose_element_is_gone_fails_and_a_fresh_list_is_sent():
     assert len(a.backend.contexts) == 2 and "Send" not in a.backend.contexts[1]
 
 
+def test_a_number_the_pushed_table_lacks_is_asked_for_before_it_is_called_gone():
+    # Firefox on the Windows runner: the list held the page's button, the
+    # table the client had pushed did not, and the click failed in 5 ms.
+    store = ElementStore()
+    store.receive({"table": "t1", "frame_seq": 1, "frame": [1280, 831], "elements": [dict(SEND, n=7), dict(CANCEL, n=8)]})
+    a, calls, act = agent([SEND, CANCEL], store=store)
+
+    async def run():
+        await a.refresh_list()
+        n = number(a, "Send")
+        store.receive({"table": "t2", "frame_seq": 2, "frame": [1280, 831], "elements": [dict(CANCEL, n=8)]})
+        return await a.tool_act([f"click #{n}"])
+
+    result = asyncio.run(run())
+    assert result["ok"] is True, result
+    assert calls == [1] and act.await_args_list[0].args[0] == ["click 940 632"]
+
+
 def test_an_unknown_number_and_a_far_point_are_refused():
     a, _, _ = agent([SEND])
 

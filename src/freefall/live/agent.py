@@ -1454,6 +1454,15 @@ class LiveAgent:
             return await self._numbered_out_of_view(n, entry, reveal, t0)
         known = await r.current()
         c = confirm(entry, known or [])
+        if c is None and r.ax_query is not None:
+            # The table the client pushed can lag the list the number came
+            # from (Firefox on the Windows runner: the list, read by asking,
+            # held the page's button and the pushed table did not, so the
+            # click failed in 5 ms). Ask once before calling it gone.
+            asked = await r.refresh()
+            if asked is not None:
+                known = asked
+                c = confirm(entry, known)
         if c is None:
             sent = known is not None and await self.send_list(known)
             fresh = "a new screen list was sent" if sent else "the newest screen list shows what is there"
