@@ -240,7 +240,7 @@ partial class Desktop {
         if(e.Key!=Key.Escape || e.Handled || (sender!=win && (bubble==null || sender!=bubble)))return;
         // An active Settings search handles Escape before the draft guard.
         // Leave Esc on an open picker to the window's normal dropdown handling.
-        if(sender==win && Prefs.IsVisible && SettingsQuery.Text.Length>0 && !Busy && budgetCancel==null){
+        if(sender==win && Prefs.IsVisible && SettingsQuery.Text.Length>0 && !Busy && previewCancel==null){
             shortcutEsc=DateTime.MinValue;
             if(e.IsRepeat)e.Handled=true;
             return;
@@ -250,7 +250,7 @@ partial class Desktop {
         bool twice=!e.IsRepeat && sender==lastEscWindow && now-shortcutEsc<EscTwice;
         shortcutEsc=twice?DateTime.MinValue:now;lastEscWindow=sender;
         // Twice within a second always stops a running task.
-        if(budgetCancel!=null){
+        if(previewCancel!=null){
             // Keep the collapsed companion open to receive the second press.
             e.Handled=true;
             if(twice)Stop();
@@ -336,29 +336,29 @@ partial class Desktop {
         if(!Floating || !expanded || draft.Text!="keep this draft")throw new Exception("One Esc closed the companion or cleared the draft");
         PressEsc(bubble);
         if(expanded || draft.Text!="keep this draft")throw new Exception("Esc twice did not close the reply, or it cleared the draft");
-        budgetCancel=new System.Threading.CancellationTokenSource();
+        previewCancel=new System.Threading.CancellationTokenSource();
         try{
             shortcutEsc=DateTime.MinValue;
             UpdateFloat();halt.Focus();
             PressEsc(bubble);
-            if(!Floating || budgetCancel.IsCancellationRequested)throw new Exception("The companion missed the first Esc");
+            if(!Floating || previewCancel.IsCancellationRequested)throw new Exception("The companion missed the first Esc");
             PressEsc(bubble);
-            if(!budgetCancel.IsCancellationRequested)throw new Exception("The companion missed the second Esc");
-        }finally{budgetCancel.Dispose();budgetCancel=null;UpdateFloat();}
+            if(!previewCancel.IsCancellationRequested)throw new Exception("The companion missed the second Esc");
+        }finally{previewCancel.Dispose();previewCancel=null;UpdateFloat();}
         NewChat();
         Restore();
 
         // A budget read can be stopped before any task worker exists.
         shortcutEsc=DateTime.MinValue;
-        budgetCancel=new System.Threading.CancellationTokenSource();
+        previewCancel=new System.Threading.CancellationTokenSource();
         try{
             ShowHome();
             if(GoText.Text!="Stop")throw new Exception("No stop control during the Excel read");
             PressEsc(win);
-            if(budgetCancel.IsCancellationRequested)throw new Exception("One Esc stopped the read");
+            if(previewCancel.IsCancellationRequested)throw new Exception("One Esc stopped the read");
             PressEsc(win);
-            if(!budgetCancel.IsCancellationRequested)throw new Exception("Esc twice missed the read");
-        }finally{budgetCancel.Dispose();budgetCancel=null;ShowHome();}
+            if(!previewCancel.IsCancellationRequested)throw new Exception("Esc twice missed the read");
+        }finally{previewCancel.Dispose();previewCancel=null;ShowHome();}
 
         // Esc twice within a second stops a running task, from the main window;
         // one Esc does not (the owner's 0.4.1 self-test, on this Esc handling).

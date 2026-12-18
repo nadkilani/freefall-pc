@@ -209,7 +209,7 @@ partial class Desktop {
                 page.DialogResult=true;
                 Tell(exact?"Draft updated. Use Ctrl + Z to undo before saving.":"Could not verify the draft. Check the note before saving.");
             },delegate{host.ReviewBudgetFile(page,plan,"Workspace draft");});
-            preview.AddPresentation(delegate{return host.BudgetPage(page,"Budget totals",true);});
+            preview.AddPresentation(delegate{return host.PreviewPage(page,"Budget totals",true);});
             if(request!=null)preview.Ask(request);
             page.Content=ScrollArea(preview);
             page.KeyDown+=(s,e)=>{if(e.Key==Key.Escape)page.Close();};

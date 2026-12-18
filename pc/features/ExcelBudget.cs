@@ -7,10 +7,10 @@ using System.Windows.Controls;
 using System.Windows.Input;
 
 partial class Desktop {
-    CancellationTokenSource budgetCancel;
-    Window budgetWindow;
+    CancellationTokenSource previewCancel;
+    Window previewWindow;
     void Init_ExcelBudget(){
-        AppClosing+=delegate{if(budgetCancel!=null)budgetCancel.Cancel();};
+        AppClosing+=delegate{if(previewCancel!=null)previewCancel.Cancel();};
     }
     bool BudgetTarget(RunPlan plan,bool starting=true){
         int i=Scope.SelectedIndex;
@@ -24,7 +24,7 @@ partial class Desktop {
         bool budget=String.Equals(plan.Task,"preview budget",StringComparison.OrdinalIgnoreCase);
         bool counts=!budget && !BudgetPlan.Accepts(plan.Task);
         reviewing=true;
-        var cancel=budgetCancel=new CancellationTokenSource();
+        var cancel=previewCancel=new CancellationTokenSource();
         try{
             ShowHome();UpdateFloat();
             Status.Text="Checking the Excel selection";
@@ -49,7 +49,7 @@ partial class Desktop {
         }catch(Exception){
             if(!closing && !cancel.IsCancellationRequested)Add("Issue","Check the Excel window and select the same cells again. Keep the selection in place until the preview opens.");
         }finally{
-            budgetCancel=null;budgetWindow=null;reviewing=false;
+            previewCancel=null;previewWindow=null;reviewing=false;
             if(!closing){ShowHome();Status.Text="Local commands";UpdateFloat();}
         }
     }
@@ -135,7 +135,7 @@ partial class Desktop {
            !Object.Equals((object)range.HasFormula,false) || !Object.Equals((object)range.MergeCells,false))throw new FormatException();
     }
 
-    Window BudgetPage(Window owner,string title,bool presentation=false){
+    Window PreviewPage(Window owner,string title,bool presentation=false){
         var page=new Window{Owner=owner,Title=title,ShowInTaskbar=false,UseLayoutRounding=true,
             Width=Theme.PageWidth,Height=Theme.PageWidth+Theme.S8,MinWidth=Theme.DialogWidth,
             WindowStartupLocation=WindowStartupLocation.CenterScreen};
@@ -146,9 +146,9 @@ partial class Desktop {
         if(!presentation)page.KeyDown+=(s,e)=>{if(e.Key==Key.Escape)page.Close();};
         return page;
     }
-    // Place the disposable control on the Excel monitor. Keep the sheet in
+    // Place the disposable control on the source monitor. Keep the sheet in
     // view without moving, clicking or activating the user's source window.
-    static void BesideExcel(Window page,int hwnd){
+    static void BesideSource(Window page,int hwnd){
         page.Loaded+=delegate{
             var area=System.Windows.Forms.Screen.FromHandle(new IntPtr(hwnd)).WorkingArea;
             var scale=PresentationSource.FromVisual(page).CompositionTarget.TransformToDevice;
@@ -159,30 +159,30 @@ partial class Desktop {
         };
     }
     void ShowCountQuestion(BudgetSelection source,RunPlan plan){
-        var page=budgetWindow=BudgetPage(Floating?bubble:win,"Ask selection",true);
+        var page=previewWindow=PreviewPage(Floating?bubble:win,"Ask selection",true);
         int selected=source.Counts.InitialRow(plan.Task,source.ActiveRow);
         var preview=QuestionChart(page,source.Counts,source.Description+"\nSnapshot only. Excel stays unchanged.",plan.Task,selected);
-        var session=budgetCancel;
+        var session=previewCancel;
         preview.AddCopy(page,async stop=>{
-            if(budgetCancel!=session || !BudgetTarget(plan,false))return false;
+            if(previewCancel!=session || !BudgetTarget(plan,false))return false;
             using(var linked=CancellationTokenSource.CreateLinkedTokenSource(stop.Token,session.Token)){
                 var latest=await ReadBudget(plan.Identity,source,linked,true);
-                return budgetCancel==session && !linked.IsCancellationRequested &&
+                return previewCancel==session && !linked.IsCancellationRequested &&
                     BudgetTarget(plan,false) && source.Counts.SameAs(latest.Counts);
             }
         });
-        BesideExcel(page,source.Window);
+        BesideSource(page,source.Window);
         page.ShowDialog();
     }
     void ShowBudget(BudgetSelection source,string request){
-        var page=budgetWindow=BudgetPage(Floating?bubble:win,"What if");
+        var page=previewWindow=PreviewPage(Floating?bubble:win,"What if");
         var plan=source.Plan;
         var preview=new BudgetView(plan,source.Description+"\nSnapshot only. Excel stays unchanged.","Review changes",delegate{
             ReviewBudgetFile(page,plan,source.Description);
         });
         if(request!=null)preview.Ask(request);
-        BesideExcel(page,source.Window);
-        preview.AddPresentation(delegate{return BudgetPage(page,"Budget totals",true);});
+        BesideSource(page,source.Window);
+        preview.AddPresentation(delegate{return PreviewPage(page,"Budget totals",true);});
         page.Content=new ScrollViewer{Content=preview,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         page.ShowDialog();
     }

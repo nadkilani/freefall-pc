@@ -153,7 +153,7 @@ partial class Desktop {
         // Start Live; End while Live runs or starts; Stop while a typed task runs or is paused.
         Go.Click += delegate {
             if(liveOn || livePending)StartOrEndLive();
-            else if(Busy || paused || taskLive || budgetCancel!=null)Stop();
+            else if(Busy || paused || taskLive || previewCancel!=null)Stop();
             else if(OfflineStart)OpenKeyPage();   // features/FirstKey.cs
             else StartOrEndLive();
         };
@@ -327,7 +327,7 @@ partial class Desktop {
         if(Go==null)return;
         // Live from the moment the microphone opens (a start still waiting on the first-time
         // dialog is not Live yet); Go ends a start under way either way (Go.Click).
-        bool liveNow=liveOn, task=Busy || paused || taskLive || budgetCancel!=null, stop=liveNow || task;
+        bool liveNow=liveOn, task=Busy || paused || taskLive || previewCancel!=null, stop=liveNow || task;
         bool hot=taskLive || liveNow;
         LiveMeter.Visibility=Show(liveOn);
         Headline.Text=liveNow?liveWord:paused?"Paused":task?(OfflineStart?"Running demo":"Working"):
@@ -553,10 +553,10 @@ partial class Desktop {
         abortPlaybook=true;
         if(lessonWindow!=null)lessonWindow.Close();
         CloseWatch();
-        if(budgetCancel!=null){
-            budgetCancel.Cancel();
+        if(previewCancel!=null){
+            previewCancel.Cancel();
             if(consentWindow!=null)consentWindow.Close();
-            if(budgetWindow!=null)budgetWindow.Close();
+            if(previewWindow!=null)previewWindow.Close();
             Status.Text="Stopped";return;
         }
         if(chartCancel!=null){
@@ -638,6 +638,11 @@ partial class Desktop {
             string problem;
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
             if(!String.IsNullOrEmpty(problem)){Add("Issue",problem);return;}
+        }
+        if(vendor==7 && !liveRun && !reviewPointer && (PlainWriting.Accepts(plan.Task) ||
+            (ChartSource.Question(plan.Task??"") && DocumentWindow(plan.Identity)!=null))){
+            if(mcpTaskId>0 || resume || inSession || routedLocal || Demo){Add("Issue","Start the preview directly with Local commands.");return;}
+            await QuestionDocument(plan);return;
         }
         if(vendor==7 && !liveRun && !reviewPointer &&
                (String.Equals(plan.Task,"preview budget",StringComparison.OrdinalIgnoreCase) ||

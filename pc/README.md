@@ -543,3 +543,18 @@ contents, formatting and macros are left out. It is unencrypted.
 preview remains open and the entire file still matches. Close Excel first
 without saving. **Undo caption** affects just the preview. Closing the
 preview discards its temporary controls and leaves any saved file intact.
+
+**Ask about a paragraph.** Select a passage in a Workspace draft, choose
+**Ask selection** and type **make this less formal**. Try “Please do not
+hesitate to call at 15:30.” Underlined phrases are suggested replacements.
+Switch between the original and proposed text and deselect individual edits.
+Review before applying to the draft. Ctrl + Z reverses the change.
+
+In **Local commands** with Guide, choose Word or Notepad with one visible
+window. Select up to 8,000 plain text characters in the document and ask the
+same question. Jump Master asks before reading the selection via Windows UI
+Automation. It uses a small local English phrase list. You can save a new
+plain text file after a second selection check. Word formatting is excluded.
+You can also select a tab-separated count table with headings and ask the same
+chart questions as in Excel. If an app does not expose one selected text range,
+use a draft. The source document and clipboard stay untouched.
