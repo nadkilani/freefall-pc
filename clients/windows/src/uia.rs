@@ -135,6 +135,23 @@ pub fn reads_value(control_type: i32, is_password: bool, under_password: bool) -
     !is_password && !under_password && matches!(control_type, control::EDIT | control::COMBO_BOX)
 }
 
+/// Is this element's own text (TextPattern) read as its value when it has
+/// none? A document only: the text area of Windows 11 Notepad offers no
+/// ValuePattern, so what was typed in it was in no element table. Never a
+/// password field, never anything under one. The read is capped at
+/// MAX_VALUE_CHARS, so a long document costs no more than a short one.
+pub fn reads_text(control_type: i32, is_password: bool, under_password: bool) -> bool {
+    !is_password && !under_password && control_type == control::DOCUMENT
+}
+
+/// A UIA framework id that is a browser engine ("Chrome" for Edge, Chrome and
+/// apps built on them, "Gecko" for Firefox). A page's document is not read
+/// as one value: its text is already in the table line by line.
+pub fn web_framework(framework_id: &str) -> bool {
+    let f = framework_id.trim();
+    f.eq_ignore_ascii_case("chrome") || f.eq_ignore_ascii_case("gecko")
+}
+
 /// A field value as the table holds it: at most MAX_VALUE_CHARS characters.
 pub fn clip_value(v: &str) -> String {
     v.chars().take(MAX_VALUE_CHARS).collect()
@@ -1791,6 +1808,11 @@ mod tests {
         assert!(!reads_value(control::EDIT, false, true), "under a password field");
         assert!(!reads_value(control::BUTTON, false, false));
         assert!(!reads_value(control::DOCUMENT, false, false), "documents can be huge");
+        assert!(reads_text(control::DOCUMENT, false, false), "a capped read of the document's own text");
+        assert!(!reads_text(control::DOCUMENT, true, false) && !reads_text(control::DOCUMENT, false, true));
+        assert!(!reads_text(control::EDIT, false, false) && !reads_text(control::TEXT, false, false));
+        assert!(web_framework("Chrome") && web_framework("Gecko") && web_framework(" chrome "));
+        assert!(!web_framework("Win32") && !web_framework("XAML") && !web_framework(""));
         assert_eq!(clip_value(&"x".repeat(500)).len(), MAX_VALUE_CHARS);
         assert!(
             !property::CACHED.contains(&30045) && !property::DIALOG.contains(&30045),

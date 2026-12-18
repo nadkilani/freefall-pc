@@ -40,7 +40,7 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationExpandCollapsePattern, IUIAutomationItemContainerPattern, IUIAutomationVirtualizedItemPattern,
     IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, IUIAutomationScrollItemPattern,
     IUIAutomationScrollPattern, IUIAutomationSelectionItemPattern,
-    IUIAutomationTogglePattern, IUIAutomationValuePattern, ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement,
+    IUIAutomationTextPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern, UIA_TextPatternId, ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement,
     ScrollAmount_NoAmount, TreeScope_Descendants, TreeScope_Subtree, UIA_IsScrollPatternAvailablePropertyId,
     UIA_ScrollItemPatternId, UIA_ScrollPatternId,
     UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
@@ -364,6 +364,21 @@ impl WinAx {
                 && let Ok(v) = p.CurrentValue()
             {
                 out.value = Some(uia::clip_value(&v.to_string()));
+            }
+            // A document with no value (Windows 11 Notepad's text area): the
+            // start of its own text, unless it is a web page. A framework id
+            // that cannot be read is taken for a page, so nothing is read.
+            if out.value.is_none()
+                && uia::reads_text(control_type, is_password, under_password)
+                && !e.CurrentFrameworkId().map(|f| uia::web_framework(&f.to_string())).unwrap_or(true)
+                && let Ok(p) = e.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
+                && let Ok(r) = p.DocumentRange()
+                && let Ok(t) = r.GetText(uia::MAX_VALUE_CHARS as i32)
+            {
+                let t = t.to_string();
+                if !t.trim().is_empty() {
+                    out.value = Some(uia::clip_value(&t));
+                }
             }
             // On or off, for Guide's pointer and its follow-up (issue 9). A
             // failed read leaves the value out: unknown, never off.
