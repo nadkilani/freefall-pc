@@ -32,13 +32,13 @@ sealed partial class Notebook {
         },true);
     }
     public sealed class Tile {
-        public string Heading,Text;
+        public string Heading,Text,Stable;
         public Note Note;
     }
     public IEnumerable<Tile> Tiles(Board b){
         var notes=Find(b.Topic).ToArray();
         if(b.Tasks)foreach(var a in Agenda.Ordered(notes).Where(a=>!a.Suggested))
-            yield return new Tile{Heading="Tasks",Text=a.When(DateTime.Today)+"   ·   "+a.Text,Note=a.Note};
+            yield return new Tile{Heading="Tasks",Text=a.When(DateTime.Today)+"   ·   "+a.Text,Stable=a.Text,Note=a.Note};
         if(b.Risks)foreach(var n in notes)
             foreach(var line in n.Body.Split('\n').Where(s=>Regex.IsMatch(s,@"\b(risks?|blocked|overdue|delay(?:ed)?|pending)\b",RegexOptions.IgnoreCase)))
                 yield return new Tile{Heading="Risks",Text=line.Trim(),Note=n};
@@ -74,6 +74,7 @@ partial class Desktop {
             var prompt=Ui.TextField("Topic or board description",160);
             DockTop(root,Ui.Field("Try “make a board for launch with tasks and risks” or just enter a topic",prompt));
             var choices=Ui.Choice("Saved boards",null);
+            choices.Width=Theme.CardWidth/2;choices.Margin=Theme.After;
             var buttons=new WrapPanel();DockTop(root,buttons);
             var tasks=Ui.Toggle("Tasks");var risks=Ui.Toggle("Risks");var notes=Ui.Toggle("Notes");
             var info=Ui.Note("Boards read saved notes. Risk labels come from keywords and need review.");
@@ -85,15 +86,20 @@ partial class Desktop {
                 if(board==null)return;
                 board.Tasks=tasks.IsChecked==true;board.Risks=risks.IsChecked==true;board.Notes=notes.IsChecked==true;
                 var cards=book.Tiles(board).ToLookup(t=>t.Heading);
-                info.Text=board.Topic+"   ·   "+cards["Tasks"].Count()+" tasks   ·   "+cards["Risks"].Count()+" possible risks   ·   "+
-                    cards["Notes"].Count()+" notes";
+                info.Text=board.Topic+"   ·   "+cards.SelectMany(g=>g).Select(t=>t.Note.Id).Distinct().Count()+
+                    " source notes. Review possible risks before acting.";
                 foreach(var group in cards){
-                    list.Children.Add(Ui.Text(group.Key+"   "+group.Count(),Theme.BodyStrong,Token.Ink));
+                    var heading=Ui.Text(group.Key+"   "+group.Count(),Theme.SayLarge,Token.Ink);
+                    heading.Margin=Theme.Below;list.Children.Add(heading);
                     foreach(var tile in group.Take(30)){
                         var row=new DockPanel{Margin=Theme.Below};
                         var open=Ui.Secondary("Open","Open "+tile.Note.Title,delegate{page.Close();OpenNote(tile.Note);});
                         DockPanel.SetDock(open,Dock.Right);row.Children.Add(open);
-                        row.Children.Add(Ui.Note(tile.Note.Title+"\n"+(tile.Text.Length>350?tile.Text.Substring(0,350)+"…":tile.Text)));
+                        var detail=new StackPanel{Margin=Theme.After};
+                        detail.Children.Add(Ui.FactLine(tile.Note.Title));
+                        int len=tile.Text.Length>350 && Char.IsHighSurrogate(tile.Text[349])?349:350;
+                        detail.Children.Add(Ui.Text(tile.Text.Length>350?tile.Text.Substring(0,len)+"…":tile.Text,Theme.Body,Token.Ink));
+                        row.Children.Add(detail);
                         list.Children.Add(row);
                     }
                     if(group.Count()>30)list.Children.Add(Ui.Note("Showing the first 30. Try a narrower topic."));

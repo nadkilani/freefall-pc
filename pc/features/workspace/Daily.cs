@@ -82,7 +82,7 @@ partial class Desktop {
                     DockPanel.SetDock(open,Dock.Right);row.Children.Add(open);
                     var detail=new StackPanel{Margin=Theme.After};
                     detail.Children.Add(Ui.FactLine(item.When(day)+"   /   "+item.Note.Title));
-                    detail.Children.Add(Ui.Note(item.Text));row.Children.Add(detail);list.Children.Add(row);
+                    detail.Children.Add(Ui.Text(item.Text,Theme.Body,Token.Ink));row.Children.Add(detail);list.Children.Add(row);
                 }
                 if(picks.Length==0)list.Children.Add(Ui.Note("No matching tasks in saved notes."));
                 if(picks.Length>100)list.Children.Add(Ui.Note("Showing the first 100. Narrow the search for more."));
