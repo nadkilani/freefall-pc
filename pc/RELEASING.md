@@ -1,13 +1,17 @@
 # Releasing Jump Master
 
-A release is three signed binaries (JumpMaster.exe, freefall-windows.exe, the MSI), the
+## Preview channel
+
+The manual **publish unsigned Windows preview** workflow takes packages from a successful Windows build of the selected commit. It always creates a prerelease and leaves the latest stable link alone. Verify the published files before updating README links to a specific tag. Run `python pc/check_downloads.py` after editing the links.
+
+## Stable channel
+
+A release includes four signed binaries (JumpMaster.exe, JumpMasterPractice.exe, freefall-windows.exe and the MSI), the
 portable zip, SHA256SUMS.txt, and an update manifest signed with the update key. The
 ordinary build (`pc/package.ps1`, the Windows CI) stays unsigned. Only `pc/release.ps1`
 signs, and it stops with no release if anything is unsigned or does not verify.
-JumpMasterPractice.exe, the practice window, ships in the MSI and the zip but is not
-in the signed list yet.
 
-Until the two things below exist, the app's update check says "Updates are not set up
+Until the prerequisites below exist, the app's update check says "Updates are not set up
 in this build" and offers nothing. That is on purpose.
 
 ## What you need to obtain, once
@@ -46,19 +50,20 @@ in this build" and offers nothing. That is on purpose.
 3. On the release PC, in PowerShell 7 in the checkout root, with the developer tools in
    pc/README.md installed:
 
-       ./pc/release.ps1 -Version 0.5.0 -UpdateKey D:\keys\freefall-update.pem -Thumbprint <thumbprint>
+       $version = (Get-Content pc/VERSION -Raw).Trim()
+       ./pc/release.ps1 -Version $version -UpdateKey D:\keys\freefall-update.pem -Thumbprint <thumbprint>
 
-   (`FREEFALL_SIGN_THUMBPRINT` may give the thumbprint instead.) It builds, signs the two
+   (`FREEFALL_SIGN_THUMBPRINT` may give the thumbprint instead.) It builds, signs the three
    executables before they are packaged, builds the MSI and zip, signs the MSI, checks
    with `signtool verify /pa` and `Get-AuthenticodeSignature` that every signature is
    valid, timestamped and from this certificate, checks that the copies inside the MSI
    and the zip are the signed ones, then signs `freefall-update.json` with the update key
    and checks it against the keys pinned in `update_keys.json`.
-4. Create the GitHub release `v0.5.0` in nadkilani/jump-master (not a draft, not a
-   prerelease) and upload every file in `dist\release`, unchanged:
+4. Create a stable GitHub release in nadkilani/jump-master with a fresh tag matching
+   `v$version`. Upload every file in `dist\release` unchanged.
    `JumpMaster-Setup-x64.msi`, `JumpMaster-Portable-x64.zip`, `SHA256SUMS.txt`,
    `freefall-update.json`, `freefall-update.json.sig`.
-5. From another PC, run `signtool verify /pa` on the downloaded MSI and on both
+5. From another PC, run `signtool verify /pa` on the downloaded MSI and all three
    executables in the portable zip, and check SHA256SUMS.txt.
 
 ## Install, upgrade and uninstall on a clean Windows 11 machine

@@ -417,7 +417,16 @@ def test_release_is_built_signed_and_offered_by_the_app(dist, signing, tmp_path,
         assert got["status"] == "downloaded" and Path(got["path"]).read_bytes() == (out / NAME).read_bytes()
 
 
-@pytest.mark.parametrize("unsigned", ["JumpMaster.exe", "freefall-windows.exe", NAME])
+def test_unsigned_workflow_only_publishes_previews():
+    workflow = (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+    assert "inputs.prerelease" not in workflow
+    assert "--prerelease --latest=false" in workflow
+    script = (ROOT / "pc/release.ps1").read_text(encoding="utf-8")
+    assert "JumpMasterPractice.exe" in pc_release.STAGED
+    assert all(f"'{name}'" in script for name in pc_release.STAGED)
+
+
+@pytest.mark.parametrize("unsigned", [*pc_release.STAGED, NAME])
 def test_release_refused_when_a_binary_is_unsigned(dist, signing, tmp_path, unsigned):
     key_file, _ = signing
     if unsigned == NAME:

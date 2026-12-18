@@ -1,6 +1,6 @@
 """Jump Master release: the signed update manifest and the release folder (issue 35).
 
-pc/release.ps1 runs this on Windows after it has signed JumpMaster.exe,
+pc/release.ps1 runs this on Windows after it has signed JumpMaster.exe, JumpMasterPractice.exe,
 freefall-windows.exe and the MSI with signtool and verified them. The steps
 that need no Windows API are here so they are tested on any OS
 (pc/tests/test_updates.py). See pc/RELEASING.md.
@@ -48,7 +48,7 @@ _spec.loader.exec_module(release_files)
 MSI = updates.INSTALLER
 ZIP = "JumpMaster-Portable-x64.zip"
 SUMS = "SHA256SUMS.txt"
-STAGED = ("JumpMaster.exe", "freefall-windows.exe")  # in dist/JumpMaster, and inside the MSI and the zip
+STAGED = ("JumpMaster.exe", "JumpMasterPractice.exe", "freefall-windows.exe")
 RELEASE = frozenset({MSI, ZIP, SUMS, update.MANIFEST_NAME, update.SIGNATURE_NAME})
 
 

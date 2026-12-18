@@ -2,7 +2,7 @@
 #
 #   ./pc/release.ps1 -Version 0.4.1 -UpdateKey D:\keys\freefall-update.pem -Thumbprint <40 hex>
 #
-# Signs JumpMaster.exe and freefall-windows.exe before they are packaged, signs the
+# Signs the desktop, practice app and native client before packaging, signs the
 # MSI, verifies every signature with signtool and Get-AuthenticodeSignature, checks
 # that the copies inside the MSI and the portable zip are the signed ones, then signs
 # the update manifest with the Ed25519 key and writes dist\release. It stops, with no
@@ -50,7 +50,7 @@ if(Test-Path -LiteralPath dist\release){Remove-Item -LiteralPath dist\release -R
 ./pc/engine.ps1
 ./pc/ui.ps1
 $stage="$PWD\dist\JumpMaster"
-$binaries=@('JumpMaster.exe','freefall-windows.exe')
+$binaries=@('JumpMaster.exe','JumpMasterPractice.exe','freefall-windows.exe')
 foreach($n in $binaries){ Sign "$stage\$n"; Verify "$stage\$n" }
 ./pc/package.ps1
 $msi="$PWD\dist\JumpMaster-Setup-x64.msi"

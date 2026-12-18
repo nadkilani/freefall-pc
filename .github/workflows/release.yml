@@ -1,20 +1,15 @@
 # Publishes a GitHub release from a build the windows workflow already made
-# and verified. Started by hand only (Actions tab, "publish release", Run
+# and verified. Started by hand only (Actions tab, "publish unsigned Windows preview", Run
 # workflow), so only people who can write to the repository can publish.
 #
 # It takes the newest green windows run for the commit it runs on, checks the
 # packages against that run's SHA256SUMS.txt, and attaches them unchanged to
 # release v<pc/VERSION> with pc/RELEASE_NOTES.md as the text. Nothing is built
 # or signed here.
-name: publish release
+name: publish unsigned Windows preview
 
 on:
   workflow_dispatch:
-    inputs:
-      prerelease:
-        description: Mark it as a pre-release
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -34,7 +29,6 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
-      PRERELEASE: ${{ inputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       - name: Find the green Windows build of this commit
@@ -61,13 +55,10 @@ jobs:
             echo "::error::Release $tag exists already. Raise pc/VERSION for a new one."
             exit 1
           fi
-          flags=()
-          title="Jump Master $version"
-          if [ "$PRERELEASE" = "true" ]; then
-            flags+=(--prerelease)
-            title="$title (pre-release)"
-          fi
+          # This workflow consumes unsigned CI artifacts. Stable releases
+          # must use the signed output from pc/release.ps1.
+          title="Jump Master $version (unsigned preview)"
           gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$title" \
-            --notes-file pc/RELEASE_NOTES.md "${flags[@]}" \
+            --notes-file pc/RELEASE_NOTES.md --prerelease --latest=false \
             art/dist/JumpMaster-Setup-x64.msi art/dist/JumpMaster-Portable-x64.zip art/dist/SHA256SUMS.txt
           echo "Published $tag from windows run $RUN" >> "$GITHUB_STEP_SUMMARY"
