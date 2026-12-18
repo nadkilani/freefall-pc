@@ -124,6 +124,9 @@ jobs:
           python -m pytest -p no:cacheprovider -q --no-header 2>&1 | tee pytest.log || {
             grep -E "^(FAILED|ERROR)" pytest.log | head -30 | while read -r l; do echo "::error title=pytest::$l"; done; exit 1; }
       - name: Clippy and client tests
+        env:
+          # The desk test must find Microsoft Edge on the runner and drive it.
+          FREEFALL_DESK_E2E: "1"
         run: |
           FREEFALL_PYTHON="$(python -c 'import sys; print(sys.executable)')"
           export FREEFALL_PYTHON

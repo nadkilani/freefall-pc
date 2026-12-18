@@ -31,6 +31,7 @@
 
 pub mod background;
 pub mod brain;
+pub mod desk;
 pub mod desktop;
 pub mod frame;
 pub mod hooks;
@@ -59,6 +60,7 @@ pub const CLIENT_NAME: &str = concat!(
 pub fn disclosure(a: &Args) -> String {
     let display = a.display.unwrap_or(1);
     let what = match &a.private {
+        Some(_) if a.desk.is_some() => "only its own browser (a desk), never your screen".to_string(),
         Some(name) => format!("only the windows of {name} (Private mode)"),
         None if a.desktop => "your whole desktop (the display with the window in front)".to_string(),
         None if !a.exclude_apps.is_empty() => format!(
@@ -99,10 +101,25 @@ pub fn main() -> i32 {
         // for one that already answers.
         let backends = fakes::backends(a.private.as_ref().map(|_| FAKE_TARGET)).0;
         runner::run_with_output(CLIENT_NAME, &a, backends, RunHooks::fake(), print).map_err(explain)
+    } else if let Some(endpoint) = &a.desk {
+        run_desk(&a, endpoint, print)
     } else {
         run_real(&a, print)
     };
     runner::exit_code(result)
+}
+
+/// A desk run: the session is bound to the browser at `endpoint`, which the
+/// Jump Master app started for it. No hooks watch the person's keyboard or
+/// mouse: a desk never takes them, and the app stops a desk by ending it.
+fn run_desk(a: &Args, endpoint: &str, output: impl FnMut(String)) -> Result<(), String> {
+    eprintln!("{}", disclosure(a));
+    let (backends, target) = desk::backends(endpoint)?;
+    let hooks = RunHooks {
+        target,
+        user_events: Box::new(Vec::new),
+    };
+    runner::run_with_output(CLIENT_NAME, a, backends, hooks, output)
 }
 
 /// A real run, with the bundled brain started first when none listens
@@ -223,6 +240,12 @@ mod tests {
         let pid = runner::parse_args(&["--private".to_string(), "pid:4242".to_string()]).unwrap();
         assert!(disclosure(&pid).contains("only the windows of pid:4242"));
         assert!(disclosure(&full).contains("(display 1)"));
+        let desk: Vec<String> = ["--mode", "background", "--desk", "ws://127.0.0.1:9/devtools/browser/a"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let desk = disclosure(&runner::parse_args(&desk).unwrap());
+        assert!(desk.contains("only its own browser") && desk.contains("never your screen"), "{desk}");
         let second = runner::parse_args(&["--display".to_string(), "2".to_string()]).unwrap();
         assert!(disclosure(&second).contains("your full screen (display 2)"), "the chosen display is named");
     }
