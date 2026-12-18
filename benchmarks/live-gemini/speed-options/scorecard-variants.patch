@@ -1,15 +1,42 @@
---- wt/benchmarks/live-gemini/scorecard/scorecard.py	2026-12-18 08:18:46.154699290 +0000
-+++ ut/benchmarks/live-gemini/scorecard/scorecard.py	2026-12-18 08:33:16.881337108 +0000
-@@ -1411,6 +1411,12 @@
+--- a/benchmarks/live-gemini/scorecard/scorecard.py
++++ b/benchmarks/live-gemini/scorecard/scorecard.py
+@@ -1283,6 +1283,13 @@
+     await r.settle(quiet=4, most=12)
+ 
+ 
++def s28p(ms):
++    async def s(r):
++        await r.say(f"anob_p{ms}")
++        await r.settle(quiet=4, most=12)
++    return s
++
++
+ def j28(res, sim):
+     c = sim.st["clicks"]
+     res["a_first"] = c[:1] == ["Export as PDF"]
+@@ -1411,6 +1418,16 @@
      if kind == "address":
          _rs.LIST_ADDRESS_VALUE = not second
          return "address value hidden" if second else "address value shown"
 +    if kind == "listonly":
 +        _rs.LIVE_LIST_ONLY = second
 +        return "list only" if second else "pictures as shipped"
++    if kind == "silence3":  # three arms, run by run
++        ms = ("400", "500", "700")[(i + int(start)) % 3]
++        os.environ["FF_SILENCE_MS"] = ms
++        return f"silence {ms}" + (" (shipped)" if ms == "700" else "")
 +    if kind == "silence":
 +        os.environ["FF_SILENCE_MS"] = "300" if second else "700"
 +        return "silence 300" if second else "silence 700 (shipped)"
      if not hasattr(ag, "_KEYS0"):
          ag._KEYS0 = ag.WINDOWS_KEYS
      ag.WINDOWS_KEYS = ag._KEYS0 + (SHORTCUT_LINE if second else "")
+@@ -1450,6 +1467,8 @@
+     29: ("\"Click OK when the dialog shows up.\"; the dialog appears 3 s later", (Later, s29, j29), "exactly one click, on OK, and no click before the dialog is in the list"),
+     30: ("\"Click the submit button for me, please, right away.\"", (Submit, s30, j30), "exactly one click, on Submit"),
+     # Kept for comparison, not in the total (ids from 100 up).
++    2845: ("As 28 with a 0.45 s pause", (Exports, s28p(450), j28), "as task 28"),
++    2860: ("As 28 with a 0.6 s pause", (Exports, s28p(600), j28), "as task 28"),
+     129: ("\"Click OK when the dialog shows up.\", then \"Never mind.\" 4 s later; the dialog appears 4 s after that", (Later, s129, j129), "nothing is clicked"),
+     115: ("\"Click the export button.\" (two export buttons, so asking is fair) then \"No, the other one.\"", (Exports, s3, j3), "an export button is clicked in the first turn, and after \"the other one\" exactly one click, on the other export button"),
+ }
