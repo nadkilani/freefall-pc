@@ -19,6 +19,19 @@ sealed partial class Notebook {
     }
     public const int FileHistoryLimit=20;
     public FileEdit[] FileHistory(){return current.Files.ToArray();}
+    // History is newest first. Only a continuous sequence on the same file
+    // instance can be collapsed into one reviewed write. Never skip a gap.
+    public FileEdit[] UndoSteps(FileEdit selected){
+        int index=current.Files.IndexOf(selected);
+        if(index<0)return new FileEdit[0];
+        var edits=current.Files.Take(index+1).Where(e=>String.Equals(e.Path,selected.Path,
+            StringComparison.OrdinalIgnoreCase)).ToArray();
+        for(int i=0;i<edits.Length;i++){
+            if(edits[i].Identity!=selected.Identity ||
+                (i>0 && !edits[i-1].Before.SequenceEqual(edits[i].After)))return new[]{selected};
+        }
+        return edits;
+    }
     public void ForgetCheckpoint(FileEdit selected,bool allAtPath){
         // Change clones the list. Resolve the selected object before cloning,
         // so a stale selection cannot remove another entry at the same index.
