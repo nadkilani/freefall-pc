@@ -32,6 +32,9 @@ You write one task and, if you want more than one desk, a list: one desk per lin
 at once; the rest start as desks end. Each row shows a live picture, the desk's last step,
 its time and, when it ends, its result.
 
+Esc twice within a second stops every desk, as it stops any other task. The app watches
+for it while desks work. Stop all desks and closing the window do the same.
+
 **One table, made together.** Name what every desk should report ("price, free plan,
 founded") and each desk answers in that form, with the address of the page it came from.
 The answers are read by name into one table: a row for each line, a column for each

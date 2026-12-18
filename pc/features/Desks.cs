@@ -80,6 +80,17 @@ partial class Desktop {
     Task<DeskLoaded> deskSpareWorker;
     string deskSpareExe;
     readonly DispatcherTimer deskTick=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
+    // Esc twice within a second stops every desk, as it stops everything else. No native
+    // client watches the person's keys for a desk, so the app does while desks work.
+    readonly DispatcherTimer deskKeys=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(35)};
+    DateTime deskEsc; bool deskEscDown;
+    void DeskEscape(bool down,DateTime now){
+        if(down && !deskEscDown){
+            if((now-deskEsc).TotalMilliseconds<=1000)DesksStopAll(null);
+            deskEsc=now;
+        }
+        deskEscDown=down;
+    }
     Window deskWindow;
     TextBox deskTask, deskLines, deskColumns;
     string[] deskCols=new string[0];   // the facts the desks of the last start report
@@ -121,6 +132,7 @@ partial class Desktop {
         AddDashboardCard(490,delegate{return deskHome;});
         AppClosing+=delegate{DesksClose();};
         deskTick.Tick+=delegate{foreach(var d in desks)if(d.Active)DeskFacts(d);};
+        deskKeys.Tick+=delegate{DeskEscape(GetAsyncKeyState(27)<0,DateTime.UtcNow);};
         // Profiles a run left behind when it ended without closing its desks.
         if(!testing)Task.Run(delegate{DeskBrowser.Sweep(deskFolder);});
     }
@@ -232,7 +244,7 @@ partial class Desktop {
         var actions=new StackPanel{Orientation=Orientation.Horizontal};
         foreach(var b in new[]{deskStart,deskPlan,deskStopAll,deskSave,deskDeck,deskCopy,deskNew,deskClear})actions.Children.Add(b);
         DeskPlace(pane,actions,Theme.Above);
-        deskClosing=Ui.Note("Closing this window stops every desk. Minimise it to keep them working.");
+        deskClosing=Ui.Note("Esc twice or closing this window stops every desk. Minimise it to keep them working.");
         DeskPlace(pane,deskClosing,Theme.NoteGap);
         deskProblemHost=new StackPanel();
         DeskPlace(pane,deskProblemHost,Theme.NoteGap);
@@ -278,6 +290,8 @@ partial class Desktop {
         bool busy=active+waiting>0;
         if(busy && !deskTick.IsEnabled)deskTick.Start();
         if(!busy)deskTick.Stop();
+        if(busy && !deskKeys.IsEnabled && !testing){deskEscDown=false;deskKeys.Start();}
+        if(!busy)deskKeys.Stop();
         if(deskHome!=null){
             deskHome.Visibility=Show(busy);
             deskHomeFacts.Text=Ui.Facts(DeskCountWords(active)+" working",waiting>0?waiting+" waiting":"",Names[deskVendor]+" receives their pages");
@@ -1647,7 +1661,12 @@ partial class Desktop {
             DeskExpect(failed.Problem=="Stopped after 15 turns without finishing" && failed.Text.Text==failed.Problem,"a stopped desk lost the reason it stopped");
             // Stop all: waiting desks never start, and nothing is left working.
             working.State=DeskStopped;yours.State=DeskStopped;working.ReviewId=null;
-            DesksStopAll(null);
+            // Esc twice within a second is Stop all desks; one press, or two a while apart, is not.
+            var esc=DateTime.UtcNow;
+            DeskEscape(true,esc);DeskEscape(false,esc);
+            DeskEscape(true,esc.AddMilliseconds(1500));DeskEscape(false,esc.AddMilliseconds(1500));
+            DeskExpect(waiting.State==DeskWaiting,"Esc pressed twice a while apart stopped the desks");
+            DeskEscape(true,esc.AddMilliseconds(1900));DeskEscape(false,esc.AddMilliseconds(1900));
             DeskExpect(waiting.State==DeskStopped && !desks.Any(d=>d.Active) && deskHome.Visibility!=Visibility.Visible,"Stop all desks left a desk waiting or working");
             // Desks ended: the window says how it went and keeps the table in view, and the one filled button opens it as a file.
             deskWindow.UpdateLayout();
