@@ -103,6 +103,8 @@ partial class Desktop {
         TaughtStep[] resolved=null;
         var targets=new Dictionary<string,string>();
         Action<bool> launch=dry=>{
+            if(cfg.Vendor!=7){tip.Text="Choose Local commands first.";return;}
+            if(coach && !cfg.Marks){tip.Text="Turn on pointer marks in Settings to see each step.";return;}
             if(selected==null || selected.Count==0 || !String.IsNullOrWhiteSpace(Prompt.Text)){
                 tip.Text="Choose steps and clear the task field before running.";return;
             }
@@ -141,7 +143,8 @@ partial class Desktop {
             if(draft && selected.Count>0)list.Children.Add(Ui.Note("Give a changing label an input name, such as customer. Repeat the name to reuse the answer. Leave it blank to keep the label."));
             if(!draft)foreach(var step in selected.Where(s=>!String.IsNullOrEmpty(s.Input))){
                 if(inputs.ContainsKey(step.Input))continue;
-                var answer=Ui.TextField("Exact label for "+step.Input,96);
+                // Keep an overflow character and line breaks for validation.
+                var answer=Ui.TextField("Exact label for "+step.Input,97);answer.AcceptsReturn=true;
                 inputs.Add(step.Input,answer);
                 list.Children.Add(Ui.Field("Exact control label for "+step.Input,answer));
             }
@@ -175,7 +178,9 @@ partial class Desktop {
                             tip.Text="Give it a unique name. Keep up to 20 playbooks.";return;
                         }
                         if(lesson.Any(s=>!ValidInput(s.Input))){tip.Text="Use letters, numbers and spaces for input names.";return;}
-                        all.Add(new Playbook{Name=name,Steps=lesson.Select(TemplateStep).ToList()});SaveProfile();lesson.Clear();page.Close();
+                        all.Add(new Playbook{Name=name,Steps=lesson.Select(TemplateStep).ToList()});
+                        if(!SaveProfile()){all.RemoveAt(all.Count-1);tip.Text="Could not save. Your steps are still here.";return;}
+                        lesson.Clear();page.Close();
                     });
                     button("Discard",delegate{lesson.Clear();refresh();});
                 }
@@ -186,7 +191,9 @@ partial class Desktop {
                 button("Delete",delegate{
                     if(MessageBox.Show(page,"Delete this saved playbook?",all[i-1].Name,MessageBoxButton.YesNo,
                         MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-                    all.RemoveAt(i-1);SaveProfile();page.Close();
+                    var prior=all[i-1];all.RemoveAt(i-1);
+                    if(!SaveProfile()){all.Insert(i-1,prior);tip.Text="Could not remove the playbook.";return;}
+                    page.Close();
                 });
             }
         };
