@@ -997,7 +997,7 @@ class Session:
                 draw_visible="draw.visible" in self.capabilities and not self.local,
                 # `draw.marks` alone: a subset (draw.MARK_VERBS), see BrainConfig.
                 draw_marks="draw.marks" in self.capabilities and "draw" not in self.capabilities,
-                assistant_name=getattr(cfg, "assistant_name", "Freefall"),
+                assistant_name=getattr(cfg, "assistant_name", "Jump Master"),
             ),
         )
         if planning and not self.local and self.mode == "background":
@@ -1360,7 +1360,7 @@ class Session:
                     raise instant.InstantError(f"Nothing was done: the app stopped sending the screen ({why}).")
                 frame = self.ring.newest() or await self.ring.wait_first()
                 if frame is None:
-                    raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
+                    raise instant.InstantError("No screen frame yet: Jump Master needs Screen Recording to act.")
                 pinned_table = None
                 if intent.kind in ("click_element", "type_element"):
                     table = (
