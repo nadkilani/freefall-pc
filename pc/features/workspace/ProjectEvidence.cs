@@ -27,13 +27,19 @@ sealed class ProjectEvidence {
     public List<Passage> Lines=new List<Passage>();
     public List<Sheet> Sheets=new List<Sheet>();
     public List<string> Skipped=new List<string>();
+    public HashSet<string> Partial=new HashSet<string>();
     readonly CancellationToken stop;
     long budget=24000000,readLimit=72000000;
     int remaining=50000;
     int characters=24000000;
+    int reservedRows,reservedChars;
     ProjectEvidence(CancellationToken token){stop=token;}
     public static ProjectEvidence Read(ProjectVault.Version v,CancellationToken token){
         var result=new ProjectEvidence(token);
+        if(v.Files.Keys.Any(k=>!k.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase))){
+            result.reservedRows=12500;
+            result.reservedChars=6000000;
+        }
         foreach(var file in v.Files.OrderByDescending(f=>f.Key.EndsWith(".xlsx",StringComparison.OrdinalIgnoreCase)).ThenBy(f=>f.Key)){
             token.ThrowIfCancellationRequested();
             int n=result.Lines.Count, count=result.Sheets.Count;
@@ -47,6 +53,7 @@ sealed class ProjectEvidence {
                 result.remaining=saved;result.characters=chars;
                 result.budget=xml; // Discarded XML still counts toward the hard read limit.
                 result.Skipped.Add(file.Key);
+                result.Partial.Remove(file.Key);
             }
         }
         return result;
@@ -154,6 +161,7 @@ sealed class ProjectEvidence {
                         if(number<1 || number>1048576)throw new InvalidDataException();
                         bool hidden=row.GetAttribute("hidden")=="1" || row.GetAttribute("hidden")=="true";
                         var words=new StringBuilder();
+                        bool include=!hidden && remaining>reservedRows;
                         foreach(var c in Nodes(row,"c")){
                             if(sheet.Cells.Count>=50000)throw new InvalidDataException();
                             string kind=c.GetAttribute("t"),address=c.GetAttribute("r");
@@ -181,12 +189,14 @@ sealed class ProjectEvidence {
                                     cell.Formula=WorkbookAudit.Translate(master,column,number);
                             }
                             sheet.Cells.Add(cell);
-                            if(!hidden){
-                                if(raw.Length+words.Length>characters)throw new InvalidDataException();
-                                words.Append(address+" "+(raw==""?"[uncalculated]":raw)+"   ");
+                            if(include){
+                                string display=raw==""?"[uncalculated]":raw;
+                                if(words.Length+address.Length+display.Length+4>characters-reservedChars)include=false;
+                                else words.Append(address).Append(' ').Append(display).Append("   ");
                             }
                         }
-                        if(!hidden)Add(file,sheet.Name+" · row "+number,words.ToString());
+                        if(include)Add(file,sheet.Name+" · row "+number,words.ToString());
+                        else if(!hidden)Partial.Add(file);
                     }
                     Sheets.Add(sheet);
                 }
@@ -226,6 +236,7 @@ sealed class ProjectEvidence {
         }).Select(pair=>pair.Item1).Take(30).ToArray();
     }
     public string Coverage(){
-        return Lines.Count+" passages"+(Skipped.Count==0?"":"   ·   Unreadable or over limit: "+String.Join(", ",Skipped.Take(4)));
+        return Lines.Count+" passages"+(Partial.Count==0?"":"   ·   Partial search: "+String.Join(", ",Partial.Take(4)))+
+            (Skipped.Count==0?"":"   ·   Unreadable or over limit: "+String.Join(", ",Skipped.Take(4)));
     }
 }

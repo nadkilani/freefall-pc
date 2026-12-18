@@ -61,8 +61,9 @@ partial class Desktop {
                 versions.Width=245;versions.Margin=Theme.After;commands.Children.Add(versions);
                 Add(commands,"New snapshot",Capture);
                 Add(commands,"Compare with folder",Compare);
-                Add(commands,"Recover copy",Restore);
+                Add(commands,"Recover files",RecoverMenu);
                 Add(commands,"Forget",Forget);
+                Add(commands,"Search history",Timeline);
                 DockTop(root,options);DockTop(root,tools);
                 var footer=new DockPanel{Margin=Theme.Above};
                 DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
@@ -74,6 +75,7 @@ partial class Desktop {
                 versions.SelectionChanged+=delegate{if(versions.SelectedIndex>=0)Load();};
                 view.Closing+=(s,e)=>{if(work!=null){work.Cancel();e.Cancel=true;info.Text="Stopping. Close again when finished.";return;}current=null;};
                 SetupTools();
+                Add(tools,"Run in parallel",StartReaders);
                 Refresh();
             }
             partial void SetupTools();
@@ -109,7 +111,8 @@ partial class Desktop {
                     tools.IsEnabled=options.IsEnabled=current!=null;
                     cancel.Visibility=Visibility.Collapsed;
                 }
-                if(done!=null)done();
+                if(done!=null && !token.IsCancellationRequested)done();
+                else if(token.IsCancellationRequested)info.Text="Stopped. Check the destination for any files already saved.";
             }
             void Load(){
                 var path=paths[versions.SelectedIndex];
@@ -142,16 +145,6 @@ partial class Desktop {
                 Run(stop=>{
                     var lines=ProjectVault.CompareFolder(v,stop).ToArray();
                     return ()=>Report(lines.Length==0?"No changes in supported files.":String.Join("\r\n",lines),lines.Length+" differences   ·   "+v.Root);
-                });
-            }
-            void Restore(){
-                if(work!=null || current==null)return;
-                var path=Choose("Create a new, unencrypted folder with all "+current.Files.Count+" files. Original files stay unchanged.");
-                if(path==null)return;
-                var v=current;
-                Run(stop=>{
-                    var output=ProjectVault.Restore(v,path,stop);
-                    return ()=>Report(output,"Recovered "+v.Files.Count+" files to a new folder.");
                 });
             }
             void Forget(){

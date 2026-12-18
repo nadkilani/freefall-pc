@@ -55,6 +55,7 @@ partial class Desktop {
     string Current { get {return Names[cfg.Vendor];} }
 
     [STAThread] static int Main(string[] args) {
+        if(args.Length==1 && args[0]=="--project-reader")return ProjectReader.Child();
         bool test = args.Contains("--check-session") || args.Contains("--check-live") || args.Contains("--check") || args.Contains("--check-voice");
         try {
             int handed;

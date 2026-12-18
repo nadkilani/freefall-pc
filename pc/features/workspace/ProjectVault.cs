@@ -40,7 +40,10 @@ sealed class ProjectVault {
     public static IEnumerable<string> CompareFolder(Version before,CancellationToken stop){
         return Compare(before,Scan(before.Root,stop,before));
     }
-    static Version Scan(string root,CancellationToken stop,Version before){
+    public static Version Remaining(string root,CancellationToken stop,string[] excluded){
+        return Scan(root,stop,null,new HashSet<string>(excluded,StringComparer.OrdinalIgnoreCase));
+    }
+    static Version Scan(string root,CancellationToken stop,Version before,HashSet<string> excluded=null){
         Regular(root);
         var path=Path.GetFullPath(root).TrimEnd('\\')+"\\";
         if(path==Path.GetPathRoot(path))throw new IOException("Choose a project folder, not a drive.");
@@ -57,6 +60,7 @@ sealed class ProjectVault {
                 if((attr&FileAttributes.Directory)!=0){dirs.Push(f);continue;}
                 if(!Types.Contains(Path.GetExtension(f),StringComparer.OrdinalIgnoreCase) || Path.GetFileName(f).StartsWith("~$"))continue;
                 var key=f.Substring(path.Length);CheckName(key);
+                if(excluded!=null && excluded.Contains(key))continue;
                 // Only equal-length snapshot entries need a byte comparison.
                 byte[] saved;
                 if(before!=null && (!before.Files.TryGetValue(key,out saved) || new FileInfo(f).Length!=saved.Length)){
