@@ -16,12 +16,44 @@ partial class Desktop {
     FrameworkElement modelField,keyField;
     CheckBox Speak, Marks, Startup;
 
+    bool syncingVendor;
+
+    // Unambiguous API key prefixes: pasting a key for another service switches to it
+    // automatically instead of failing with a 401 on the user's first task.
+    // Bare "sk-" is intentionally not matched (shared by DeepSeek and custom servers).
+    static int DetectKeyVendor(string raw){
+        string k=(raw??"").Trim();
+        if(k.Length<20)return -1;
+        if(k.StartsWith("AIza",StringComparison.Ordinal) && k.Length>=30)return 3;        // Google Gemini
+        if(k.StartsWith("sk-ant-",StringComparison.Ordinal))return 2;                     // Anthropic
+        if(k.StartsWith("sk-or-v1-",StringComparison.Ordinal))return 4;                   // OpenRouter
+        if(k.StartsWith("sk-proj-",StringComparison.Ordinal) || k.StartsWith("sk-svcacct-",StringComparison.Ordinal))return 1; // OpenAI
+        if(k.StartsWith("vck_",StringComparison.Ordinal))return 9;                        // Vercel AI Gateway
+        return -1;
+    }
+
     void CoreSettings(){
         AddSettingsSection("Model",100,delegate{
             Vendor=Ui.Choice("Model service",Names);
             Vendor.SelectionChanged+=delegate{SelectVendor();};
             Model=Ui.TextField("Model name",160);
             Secret=Ui.SecretField("Key",1024);
+            Secret.PasswordChanged+=delegate{
+                if(syncingVendor)return;
+                int v=Vendor.SelectedIndex;
+                if(v==10)return; // Custom server may legitimately use any provider key
+                string pasted=Secret.Password;
+                int detected=DetectKeyVendor(pasted);
+                if(detected>0 && detected!=v){
+                    syncingVendor=true;
+                    try{
+                        Vendor.SelectedIndex=detected;
+                        SelectVendor();
+                        Secret.Password=pasted;
+                        Privacy.Text="Recognized a "+Names[detected]+" key and selected "+Names[detected]+". "+VendorNote(detected);
+                    }finally{syncingVendor=false;}
+                }
+            };
             Privacy=Ui.Note("");
             modelField=Ui.Field("Model name",Model);
             keyField=Ui.Field("Key",Secret);
@@ -32,7 +64,14 @@ partial class Desktop {
             int v=Vendor.SelectedIndex;
             p.Vendor=v; p.Models[v]=Model.Text.Trim(); p.Keys[v]=Secret.Password.Trim();
         },delegate{
-            return Vendor.SelectedIndex!=0 && String.IsNullOrWhiteSpace(Model.Text)?SettingProblem(Model,"Enter the model name."):null;
+            int v=Vendor.SelectedIndex;
+            if(v!=0 && String.IsNullOrWhiteSpace(Model.Text))return SettingProblem(Model,"Enter the model name.");
+            if(v!=10 && TakesKey(v)){
+                int detected=DetectKeyVendor(Secret.Password);
+                if(detected>0 && detected!=v)
+                    return SettingProblem(Secret,"That looks like a "+Names[detected]+" key. Choose "+Names[detected]+" above, or paste a key for "+Names[v]+".");
+            }
+            return null;
         });
         if(!DesktopPreview)AddSettingsSection("Shortcut to talk",200,delegate{
             return Shortcut=Ui.Choice("Shortcut to talk",new[]{"Ctrl + Alt + Space","Ctrl + Alt + V","Ctrl + Alt + F","Microphone button only"});
@@ -83,10 +122,14 @@ partial class Desktop {
     }
     void SelectVendor(){
         int v=Vendor.SelectedIndex; if(v<0)return;
-        Model.Text=cfg.Models[v]; Secret.Password=cfg.Keys[v]??"";
-        Model.IsEnabled=v!=0 && v!=7; Secret.IsEnabled=TakesKey(v);
-        modelField.Visibility=Show(Model.IsEnabled);keyField.Visibility=Show(Secret.IsEnabled);
-        Privacy.Text=VendorNote(v);
+        bool wasSyncing=syncingVendor;
+        syncingVendor=true;
+        try{
+            Model.Text=cfg.Models[v]; Secret.Password=cfg.Keys[v]??"";
+            Model.IsEnabled=v!=0 && v!=7; Secret.IsEnabled=TakesKey(v);
+            modelField.Visibility=Show(Model.IsEnabled);keyField.Visibility=Show(Secret.IsEnabled);
+            Privacy.Text=VendorNote(v);
+        }finally{syncingVendor=wasSyncing;}
     }
     void Store(){
         try{
