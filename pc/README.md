@@ -130,6 +130,12 @@ Drag the companion to the top-left, top-centre or top-right of any display to do
 
 Guide pointers, marks and pinned answers appear on whichever display shows the shared app or the shared display, also at a negative position or at a different scaling from the primary display (for example 100% and 150%). Jump Master reads each display's position and scaling from Windows as it places them, so they follow a display change too.
 
+## Save a screenshot
+
+Choose a real app in Background or a display in Drive. Say or type **“Take a screenshot.”** Jump Master saves one JPEG of the shared view in **Pictures\Jump Master**. The image uses Jump Master's capture resolution and privacy masks. A selected app stays isolated. Your Pictures folder may sync to the cloud.
+
+In Live, confirm **Save image** when the final transcript arrives. If your voice provider does not finalize the request, type it into the Live bar. The request expires after ten seconds without a usable frame. The offline demo, Guide and Dry run do not save screenshots.
+
 ## Local commands
 
 While Local commands is selected, Jump Master keeps one worker ready for the next request. It uses memory while waiting. It starts no screen capture, client or microphone until a request arrives. Each worker handles one task and exits. The normal sharing and review prompts still apply.

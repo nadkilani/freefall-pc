@@ -176,7 +176,7 @@ partial class Desktop {
         workMeter.Visibility=Show(liveOn);
         LiveMeterDraw(workMeter);
         workState.Text=voice?liveWord:paused?"Paused":"Working";
-        string line=voice?liveHeard:currentTask;
+        string line=voice?(captureNotice!=""?captureNotice:liveHeard):currentTask;
         workLine.Text=String.IsNullOrWhiteSpace(line)?(voice?"Say what you want done":""):Quoted(LiveRules.Tail(line,WorkLineChars));
         workLine.ToolTip=String.IsNullOrWhiteSpace(line)?null:line;
         workLine.Visibility=Show(workLine.Text.Length>0);

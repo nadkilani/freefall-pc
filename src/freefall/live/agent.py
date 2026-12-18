@@ -78,6 +78,7 @@ If a tool fails, fix it or tell the user in a few words. If the user corrects yo
 WINDOWS_KEYS = """
 
 This is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.
+For a simple request to take a screenshot, the Windows app handles saving the shared view locally. Do not operate Snipping Tool, use shortcuts or claim the file was saved. Tell the user to check the app's save prompt.
 - To open an app, a folder or a link, act with one line: open "Notepad", open "Downloads", open "https://example.com". If open fails, press win, then type "the app name", then press enter.
 - Shortcuts use ctrl: ctrl+c copy, ctrl+v paste, ctrl+n new, ctrl+s save, ctrl+w close a tab or document, ctrl+a select all.
 - alt+tab changes apps, alt+f4 closes a window, esc cancels, tab moves between fields.

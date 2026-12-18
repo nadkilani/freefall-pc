@@ -405,6 +405,7 @@ partial class Desktop {
         // During Live the home screen shows the last thing heard and the last reply
         // (You, Jump Master); the activity rows are the steps.
         if(liveOn){
+            if(user && Flag(data,"final") && ScreenshotWords(words))LiveScreenshot();
             if(user)SetHeard(words);else SaidReply.Text=words;
             if(!user || !Flag(data,"final"))response=words;
             if(!user && Flag(data,"final"))answer=words;
@@ -430,6 +431,9 @@ partial class Desktop {
     bool LiveTyped(string text){
         text=(text??"").Trim();
         if(!liveOn || text.Length==0)return false;
+        if(ScreenshotWords(text)){
+            Prompt.Clear();workTyping=false;SetHeard(text);LiveScreenshot();UpdateFloat();return true;
+        }
         // Never turn a qualified instruction into a shorter, different command.
         bool tooLong=LiveRequestTooLong(text);
         if(tooLong || text.IndexOf('\0')>=0){
