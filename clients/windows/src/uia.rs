@@ -765,6 +765,42 @@ pub fn revealed(offscreen: bool, rect: [i64; 4], frame: [u32; 2]) -> bool {
     !offscreen && rect[2] > 1 && rect[3] > 1 && cx >= 0 && cy >= 0 && cx < frame[0] as i64 && cy < frame[1] as i64
 }
 
+/// One scroll step on an ancestor container when revealing an element.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RevealStep {
+    PageDown,
+    PageUp,
+    PageRight,
+    PageLeft,
+    /// One line up so a row sitting under its list's sticky column headers
+    /// moves down into the visible area below them.
+    LineUp,
+}
+
+/// Which way to scroll `container` so an element at `at` comes into view.
+/// When `covered` (a row placed under its list's column headers by
+/// ScrollIntoView when scrolling up, as File Explorer does), `at` is inside
+/// `container` so `side_of` is None: scrolling up one line pushes the row
+/// below the headers.
+pub fn reveal_step(
+    at: [i64; 4],
+    container: [i64; 4],
+    covered: bool,
+    vertical: bool,
+    horizontal: bool,
+) -> Option<RevealStep> {
+    if covered {
+        return vertical.then_some(RevealStep::LineUp);
+    }
+    match side_of(at, container)?.0 {
+        Side::Below if vertical => Some(RevealStep::PageDown),
+        Side::Above if vertical => Some(RevealStep::PageUp),
+        Side::Right if horizontal => Some(RevealStep::PageRight),
+        Side::Left if horizontal => Some(RevealStep::PageLeft),
+        _ => None,
+    }
+}
+
 fn non_empty(s: &str) -> Option<String> {
     (!s.trim().is_empty()).then(|| s.to_string())
 }
@@ -2439,6 +2475,23 @@ mod tests {
         assert!(under_header([300, 171, 600, 24], &[[300, 170, 600, 26]]));
         assert!(!under_header([300, 196, 600, 24], &[[300, 170, 600, 26]]));
         assert!(!under_header([1000, 171, 100, 24], &[[300, 170, 600, 26]]));
+    }
+
+    #[test]
+    fn a_revealed_row_under_column_headers_scrolls_up_one_line() {
+        let list = [300, 170, 600, 400];
+        let under = [300, 171, 600, 24];
+        // Inside the list bounds, so side_of is None, but covered by the header:
+        // scroll up one line to push the row below the header bar.
+        assert_eq!(reveal_step(under, list, true, true, false), Some(RevealStep::LineUp));
+        assert_eq!(reveal_step(under, list, true, false, true), None);
+        // Not covered and inside the list: no scroll needed.
+        assert_eq!(reveal_step([300, 220, 600, 24], list, false, true, true), None);
+        // Outside the list: page in each direction.
+        assert_eq!(reveal_step([300, 620, 600, 24], list, false, true, false), Some(RevealStep::PageDown));
+        assert_eq!(reveal_step([300, 100, 600, 24], list, false, true, false), Some(RevealStep::PageUp));
+        assert_eq!(reveal_step([950, 220, 100, 24], list, false, false, true), Some(RevealStep::PageRight));
+        assert_eq!(reveal_step([100, 220, 100, 24], list, false, false, true), Some(RevealStep::PageLeft));
     }
 
     #[test]

@@ -40,8 +40,9 @@ use windows::Win32::UI::Accessibility::{
     IUIAutomationExpandCollapsePattern, IUIAutomationItemContainerPattern, IUIAutomationVirtualizedItemPattern,
     IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern, IUIAutomationScrollItemPattern,
     IUIAutomationScrollPattern, IUIAutomationSelectionItemPattern,
-    IUIAutomationTextPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern, UIA_TextPatternId, ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement,
-    ScrollAmount_NoAmount, TreeScope_Descendants, TreeScope_Subtree, UIA_IsScrollPatternAvailablePropertyId,
+    IUIAutomationTextPattern, IUIAutomationTogglePattern, IUIAutomationValuePattern, UIA_TextPatternId,
+    ScrollAmount_LargeDecrement, ScrollAmount_LargeIncrement, ScrollAmount_NoAmount, ScrollAmount_SmallDecrement,
+    TreeScope_Children, TreeScope_Descendants, TreeScope_Subtree, UIA_IsScrollPatternAvailablePropertyId,
     UIA_ScrollItemPatternId, UIA_ScrollPatternId,
     UIA_AutomationIdPropertyId, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId,
     UIA_ExpandCollapsePatternId, UIA_HelpTextPropertyId, UIA_InvokePatternId, UIA_IsEnabledPropertyId,
@@ -824,14 +825,23 @@ impl Accessibility for WinAx {
                 return Err("a password field is never scrolled to".into());
             }
             let at = screen_rect(&live).ok_or("its place cannot be read")?;
+            let at_i64 = [at[0] as i64, at[1] as i64, at[2] as i64, at[3] as i64];
             let rect = uia::frame_rect(at, region, frame);
             let offscreen = live.CurrentIsOffscreen().map(|b| b.as_bool()).unwrap_or(true);
+            let mut covered = false;
             if uia::revealed(offscreen, rect, frame) {
-                return Ok(Reveal::InView(rect));
+                let ct = live.CurrentControlType().map(|t| t.0).unwrap_or(0);
+                if matches!(ct, uia::control::LIST_ITEM | uia::control::DATA_ITEM) {
+                    covered = self.covered_by_header(&live, owner.pid, at_i64);
+                }
+                if !covered {
+                    return Ok(Reveal::InView(rect));
+                }
             }
             // The element's own ScrollItemPattern first, once: browsers and
-            // most lists scroll it into view in one call.
-            if self.scroll_item_tried != Some(handle) {
+            // most lists scroll it into view in one call. Skip when already
+            // placed under a column header (ScrollIntoView put it there).
+            if !covered && self.scroll_item_tried != Some(handle) {
                 self.scroll_item_tried = Some(handle);
                 if let Ok(p) = live.GetCurrentPatternAs::<IUIAutomationScrollItemPattern>(UIA_ScrollItemPatternId)
                     && p.ScrollIntoView().is_ok()
@@ -839,29 +849,35 @@ impl Accessibility for WinAx {
                     return Ok(Reveal::Scrolled);
                 }
             }
-            // Then a page at a time, by the scroll pattern of the nearest
-            // list or page above it that it lies beyond.
+            // Then a page at a time (or one line up when covered by column
+            // headers), by the scroll pattern of the nearest list or page
+            // above it.
             let walker = self.uia.ControlViewWalker().map_err(err("walker"))?;
             let mut above = walker.GetParentElement(&live).ok();
             let mut depth = 0;
-            let at = [at[0] as i64, at[1] as i64, at[2] as i64, at[3] as i64];
             while let Some(a) = above {
                 if depth >= uia::REVEAL_DEPTH || a.CurrentProcessId().map(|p| p as u32).ok() != Some(owner.pid) {
                     break;
                 }
                 if let Ok(p) = a.GetCurrentPatternAs::<IUIAutomationScrollPattern>(UIA_ScrollPatternId)
                     && let Some(r) = screen_rect(&a)
-                    && let Some((side, _)) = uia::side_of(at, [r[0] as i64, r[1] as i64, r[2] as i64, r[3] as i64])
                 {
                     let vertical = p.CurrentVerticallyScrollable().map(|b| b.as_bool()).unwrap_or(false);
                     let horizontal = p.CurrentHorizontallyScrollable().map(|b| b.as_bool()).unwrap_or(false);
-                    let step = match side {
-                        uia::Side::Below if vertical => Some((ScrollAmount_NoAmount, ScrollAmount_LargeIncrement)),
-                        uia::Side::Above if vertical => Some((ScrollAmount_NoAmount, ScrollAmount_LargeDecrement)),
-                        uia::Side::Right if horizontal => Some((ScrollAmount_LargeIncrement, ScrollAmount_NoAmount)),
-                        uia::Side::Left if horizontal => Some((ScrollAmount_LargeDecrement, ScrollAmount_NoAmount)),
-                        _ => None,
-                    };
+                    let step = uia::reveal_step(
+                        at_i64,
+                        [r[0] as i64, r[1] as i64, r[2] as i64, r[3] as i64],
+                        covered,
+                        vertical,
+                        horizontal,
+                    )
+                    .map(|s| match s {
+                        uia::RevealStep::PageDown => (ScrollAmount_NoAmount, ScrollAmount_LargeIncrement),
+                        uia::RevealStep::PageUp => (ScrollAmount_NoAmount, ScrollAmount_LargeDecrement),
+                        uia::RevealStep::PageRight => (ScrollAmount_LargeIncrement, ScrollAmount_NoAmount),
+                        uia::RevealStep::PageLeft => (ScrollAmount_LargeDecrement, ScrollAmount_NoAmount),
+                        uia::RevealStep::LineUp => (ScrollAmount_NoAmount, ScrollAmount_SmallDecrement),
+                    });
                     if let Some((h, v)) = step {
                         p.Scroll(h, v).map_err(err("scroll"))?;
                         return Ok(Reveal::Scrolled);
@@ -1034,6 +1050,59 @@ impl WinAx {
             }
         }
         Ok(out)
+    }
+
+    /// Whether a list row at screen rectangle `at` lies under one of its
+    /// ancestor list's column headers (File Explorer's ScrollIntoView on a
+    /// row above the viewport places it behind the sticky Header bar).
+    unsafe fn covered_by_header(&self, live: &IUIAutomationElement, pid: u32, at: [i64; 4]) -> bool {
+        let Ok(walker) = (unsafe { self.uia.ControlViewWalker() }) else {
+            return false;
+        };
+        let mut above = unsafe { walker.GetParentElement(live) }.ok();
+        let mut depth = 0;
+        while let Some(a) = above {
+            if depth >= uia::REVEAL_DEPTH || unsafe { a.CurrentProcessId() }.map(|p| p as u32).ok() != Some(pid) {
+                break;
+            }
+            if unsafe { a.CurrentControlType() }.map(|t| uia::item_list_type(t.0)).unwrap_or(false) {
+                let headers = unsafe { self.list_headers(&a, pid) };
+                return uia::under_header(at, &headers);
+            }
+            above = unsafe { walker.GetParentElement(&a) }.ok();
+            depth += 1;
+        }
+        false
+    }
+
+    /// Screen rectangles of a list's direct `Header` children (column headers
+    /// in details view).
+    unsafe fn list_headers(&self, list: &IUIAutomationElement, pid: u32) -> Vec<[i64; 4]> {
+        let Ok(cond) = (unsafe {
+            self.uia
+                .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(uia::control::HEADER))
+        }) else {
+            return Vec::new();
+        };
+        let Ok(found) = (unsafe { list.FindAll(TreeScope_Children, &cond) }) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for i in 0..unsafe { found.Length() }.unwrap_or(0) {
+            let Ok(h) = (unsafe { found.GetElement(i) }) else {
+                continue;
+            };
+            if unsafe { h.CurrentProcessId() }.map(|p| p as u32).ok() != Some(pid) {
+                continue;
+            }
+            if let Some(r) = screen_rect(&h) {
+                let rect = [r[0] as i64, r[1] as i64, r[2] as i64, r[3] as i64];
+                if rect[2] > 1 && rect[3] > 1 {
+                    out.push(rect);
+                }
+            }
+        }
+        out
     }
 
     /// Password fields to black out of the next frame (#17): bounds only,
