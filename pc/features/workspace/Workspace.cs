@@ -24,7 +24,7 @@ partial class Desktop {
             foreach(Window w in win.OwnedWindows)if(w is Workspace)w.Activate();
         };
         Ui.Role(WorkspaceButton,Ui.RolePlain);
-        WorkspaceButton.Click+=delegate{
+        Action<bool> open=delegate(bool sample){
             if(workspaceOpen || Busy || live || liveOn || livePending || recording || speech!=null || reviewing || paused){
                 Add("Issue","Finish the current task before opening the workspace.");return;
             }
@@ -34,6 +34,7 @@ partial class Desktop {
                     var index=Scope.SelectedIndex;
                     var room=new Workspace(this,book,index>=0 && index<identities.Count &&
                         identities[index]==replyIdentity?lastReply:null);
+                    if(sample)room.StartSample();
                     room.ShowDialog();
                 }
             }catch(Exception){Add("Issue","Could not open the workspace. Close other copies and check the data folder.");}
@@ -43,8 +44,12 @@ partial class Desktop {
                 if(next!=null)win.Dispatcher.BeginInvoke(next);
             }
         };
+        WorkspaceButton.Click+=delegate{open(false);};
+        sampleAction=delegate{open(true);};
     }
 
+    Action sampleAction;
+    void OpenSampleBrief(){if(!PracticeBusy() && sampleAction!=null)sampleAction();}
     bool workspaceOpen;
     // A start (Live, a task, the companion) while the workspace is open closes the
     // workspace first, with its usual question about unsaved edits, then starts.
@@ -196,6 +201,7 @@ partial class Desktop {
                 }
             }));
         }
+        public void StartSample(){SampleBrief();}
         void SampleBrief(){
             Draft("Monday briefing","# Launch plan\r\nAction due tomorrow. Maya will review the budget.\r\n"+
                 "Risk. Venue approval is pending.\r\n\r\n# Budget\r\n120 + 80 = 210\r\n"+

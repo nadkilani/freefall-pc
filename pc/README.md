@@ -29,6 +29,8 @@ Close the old app before installing Jump Master. The per-user MSI replaces the p
 
 ## First run
 
+With the offline demo selected and no Live key, choose **Run the demo first** for a simulated task, **Try a sample brief** for a local draft in Workspace or **Set up Live voice** to enter a provider key. The demo waits until your current task field is clear.
+
 1. Open the app. Start JumpMaster.exe from the unpacked portable folder, or install JumpMaster-Setup-x64.msi and open Jump Master from Start. If you use the portable folder, keep the runtime folder, JumpMasterPractice.exe and freefall-windows.exe beside JumpMaster.exe.
 2. Click **Run the demo first** under Try (or type a task and press Enter). The demo uses a simulated screen, simulated input and a fixed script. It needs no API key and sends nothing. A task you type in demo mode can get the same example back.
 3. Choose a model. Click **Offline demo** or the gear to open Settings. **Local commands** handles simple tasks with no model and no network. For tasks that need ordinary language or reading the screen, choose OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, a custom server or your ChatGPT plan (see Models and services). Replace the suggested ID with a model that can read images and that your account or server actually serves. Hosted models need their own API key and may charge you. Local servers use localhost on port 11434 for Ollama or 1234 for LM Studio.
