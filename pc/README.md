@@ -354,6 +354,8 @@ In **Teach**, add a line such as **Prepared for {{input:client}} by {{input:owne
 
 To change a name that varies across notes, start with a draft containing `Owner {{input:previous}}`. In **Teach**, change that line to `Owner {{input:next}}`, capture the step and save the recipe. Open a note containing `Owner Maya`, choose the recipe and enter `Maya` for the old name and `Ali` for the new one. **Rehearse** previews `Owner Ali`. A missing line, two matching lines, or both the literal template and the filled line stop the edit.
 
+Older recipes keep their original matching behavior. To make an old rule ask for a value that appears only in the line to find, capture that step in a new recipe. Older builds cannot import the new `replace-fields` operation.
+
 Capture the step and save the recipe. In **Recipes**, fill in each value, choose **Rehearse** and review the draft. Switching recipes clears the fields. Rehearsal values stay out of the saved recipe and its export. Any text you type directly into the teaching example can be captured.
 
 Choose **Review steps** to see the draft before and after each edit. If a step fails, the preview opens at that step and shows the rule beside the text it tried to change. Earlier steps remain available for inspection. Only a successful rehearsal can be applied to the draft.
