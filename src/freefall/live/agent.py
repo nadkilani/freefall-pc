@@ -248,6 +248,7 @@ _AGREES = re.compile(
 )
 _STOPPING = re.compile(r"\bstop(ped|ping|s)?\b", re.I)
 NUDGE_QUIET_S = 8.0  # no note this soon after any tool call
+GONE_RECHECK_S = 0.4  # pause before the second look for a numbered element that seems gone
 NUDGE = (
     "[Freefall note] You answered but sent no tool call, so nothing happened on screen. "
     "If the user asked for an action, call act now. If there is nothing to do, say nothing more."
@@ -1525,6 +1526,16 @@ class LiveAgent:
             if asked is not None:
                 known = asked
                 c = confirm(entry, known)
+            if c is None:
+                # A window that is slow to answer gives a short read: its
+                # own buttons and none of its page (Firefox on the Windows
+                # runner, after "no answer from a window after 2010 ms").
+                # That is not proof the element went, so ask once more.
+                await asyncio.sleep(GONE_RECHECK_S)
+                asked = await r.refresh()
+                if asked is not None:
+                    known = asked
+                    c = confirm(entry, known)
         if c is None:
             sent = known is not None and await self.send_list(known)
             fresh = "a new screen list was sent" if sent else "the newest screen list shows what is there"
