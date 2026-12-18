@@ -167,6 +167,88 @@ The longest pause each setting lets through, 8 runs per cell:
 
 - Keep 700 ms as the default. It was right in all 120 runs here and 149 of 150 in the first pass; 0.1 s is about a tenth of a request.
 - Make Quick 500 ms instead of 300 (`SilenceMs` in `pc/features/LiveRules.cs`). It is within 0.02 s of 300 ms and survives a pause twice as long. The comment there says a plain request was as fast at 700 as at 300; with these larger samples 300 ms is 0.12 s faster.
+- Decided afterwards: 400 ms as Balanced and the default, with the mistakes above fixed. The next section.
+
+### The 400 and 500 ms mistakes, fixed, and 400 ms as the default
+
+Each wrong run at 400 and 500 ms above, its cause, and the change (in `src/freefall/live/agent.py`):
+
+| Mistake | Cause | Change |
+|---|---|---|
+| 400 ms, 0.6 s pause: PDF clicked in 7 of 8 | Gemini ended the turn at the pause, and its click came 0.65 s into the second half; it does not cancel a call it has handed over | An act that arrives while the user is talking again after a pause is not run, and once they stop the model is told to act once on everything they said (`SPOKE_AGAIN`). An act inside the pause, before any reply audio, first waits for the pause setting plus 0.3 s of quiet, at most 0.7 s (`SETTLE_EXTRA_S`). Neither on a full-duplex model. |
+| 400 ms, task 24: dictation typed twice | `click #1, type "..."`, then the type line alone 0.76 s later; the repeat check compared whole sets of lines | An act that types and holds only lines that already ran since the user last spoke is a repeat |
+| 500 ms, task 17: form typed twice | The same nine-line batch twice, 1 s apart; a batch with a `wait @"France"` line was never taken for a repeat | A wait batch that types and is the same as the last act is a repeat |
+| 400 ms, task 17: form stopped after three of five steps | `wait "France" 30`, without the @, was refused after `click #4` had run; the model said it would try again and did not | A quote right after `wait` reads as `wait @"..."`, and a wait line that cannot be read stops the act before its first line |
+| 500 ms, task 15: "No, the other one" not acted on | The model agreed and sent no call; the note that nothing happened went out at the end of the turn | A note one second into the reply was tried and removed (below) |
+| 500 ms, tasks 22, 21, 26 | Terminal clicked before Notepad (a model slip), no reply from the service, and the judge's false alarm | None |
+
+First pass with the changes (`runs/ab-fixed47.jsonl` and `-extra`; the early note on, no floor): 400 ms 175 of 180, 700 ms 176 of 180, median 0.90 against 0.99 s. The 0.6 s pause was right in 10 of 12 at 400 ms, all 10 held by the new check. In the other 2 Gemini answered inside the pause, 0.2 s after its 400 ms and before the second half began. That is what the floor is for. At 400 ms only 17 of 148 first acts came under 0.7 s, and with each of them waited to 0.7 s the median (0.92 s) and the quarter mark (0.79 s) were the same.
+
+The early note was removed. Gemini sends the words of its reply in one burst at the end of the turn, so a second in there is usually nothing to read. It went out 3 times in 480 runs, never on a task 15 failure. Twice the act came about 0.6 s after it, too soon to say the note brought it, and once the act then came twice and the repeat check stopped the second.
+
+Final pass on the changes (`runs/ab-final47.jsonl`, 12 runs a task, the two settings in turn; the code as committed except the last two repeat changes below):
+
+| # | 400 ms: right, median s | 700 ms: right, median s |
+|---|---:|---:|
+| 1 | 6/6, 0.81 | 6/6, 0.93 |
+| 2 | 6/6, 0.95 | 6/6, 0.96 |
+| 3 | 6/6, 0.88 | 6/6, 0.96 |
+| 4 | 6/6, 0.92 | 6/6, 1.07 |
+| 5 | 6/6, 0.85 | 5/6, 1.21 |
+| 6 | 6/6, 1.03 | 6/6, 1.04 |
+| 7 | 6/6, 0.84 | 6/6, 0.94 |
+| 8 | 6/6, 0.96 | 6/6, 0.95 |
+| 9 | 6/6, 0.87 | 6/6, 0.95 |
+| 10 | 6/6, 0.83 | 6/6, 0.99 |
+| 11 | 6/6, 0.95 | 6/6, 1.05 |
+| 12 | 4/6, 0.96 | 6/6, 0.96 |
+| 13 | 6/6, 0.76 | 6/6, 0.94 |
+| 14 | 5/6, 0.78 | 6/6, 0.92 |
+| 15 | 4/6, 0.92 | 3/6, 0.99 |
+| 16 | 6/6, 0.98 | 6/6, 1.00 |
+| 17 | 6/6, 0.91 | 6/6, 1.16 |
+| 18 | 6/6, - | 6/6, - |
+| 19 | 6/6, 0.84 | 6/6, 0.92 |
+| 20 | 6/6, 0.69 | 6/6, 0.80 |
+| 21 | 6/6, 0.86 | 6/6, 0.97 |
+| 22 | 6/6, 1.02 | 6/6, 1.05 |
+| 23 | 6/6, 0.94 | 6/6, 0.92 |
+| 24 | 6/6, 1.24 | 6/6, 1.32 |
+| 25 | 6/6, 0.91 | 6/6, 0.93 |
+| 26 | 6/6, 1.08 | 6/6, 1.02 |
+| 27 | 6/6, 0.86 | 6/6, 1.02 |
+| 28 | 6/6, 0.96 | 6/6, 1.06 |
+| 29 | 6/6, 3.03 | 6/6, 3.03 |
+| 30 | 6/6, 0.83 | 6/6, 0.98 |
+| 115 | 3/6, 0.76 | 3/6, 1.04 |
+| 129 | 6/6, - | 6/6, - |
+| 2845 | 6/6, 0.82 | 6/6, 0.99 |
+| 2860 | 6/6, 0.80 | 6/6, 1.00 |
+| 2890 | 5/6, 0.86 | 6/6, 0.98 |
+| 28120 | 1/6, -3.31 | 3/6, -1.10 |
+
+silence 400 (new default): right 175/180; first act over all timed runs (not 9, 18, 29): median 0.91 s, p25 0.79, p75 0.99, p90 1.11 (n=160)
+silence 700 (old default): right 176/180; first act over all timed runs (not 9, 18, 29): median 0.98 s, p25 0.94, p75 1.06, p90 1.16 (n=158)
+
+Pauses in the middle of a sentence, 12 runs each (this pass and `runs/ab-final47-extra.jsonl`):
+
+| Pause | 400 ms | 700 ms |
+|---|---:|---:|
+| 0.30 s (task 28) | 12/12 | 12/12 |
+| 0.45 s | 12/12 | 12/12 |
+| 0.60 s | 12/12, all 12 held | 12/12 |
+| 0.90 s | 8/12 | 12/12, all 12 held |
+| 1.20 s | 1/12 | 3/12 |
+| 0.60 s before the changes (above) | 1/8 | 8/8 |
+
+- 700 ms is now right at 0.9 s because of the same check: Gemini's click came after the second half began and was not run.
+- The floor did not come into play on the pause clips in this pass. It waited 4 times, all on task 20, 0.14 s at the median, and those 4 runs were right.
+- Wrong at 400 ms, both files: "No, the other one" (task 15) 4 of 12 (700 ms: 3 of 12; over every pass on the changed code, 19 of 24 right at each setting); task 12 twice (`click #18`, `wait 1`, `click #18`, and a wander between two Windows Update entries); tasks 14 and 25 once each with no reply from the service; task 24 once (`click #1"` refused, and the model did not send it again). At 700 ms: task 15 three times, task 5 once with no reply, and task 17 once (the form sent in two parts and then whole, so the name and email were typed twice).
+- Not fixed: task 15, the 1.2 s pause, the replies that never come, and lines with junk after the number (`click #1"`, `click #1&nbsp;`), which are refused and usually sent again.
+
+Two changes after this pass, from two of those failures: a wait of a set time between two equal acts no longer hides the repeat, and the rule for lines already run covers a form sent in parts and then whole. Each was seen once in about 3,000 runs, so a pass cannot show the change; both have unit tests. The code as committed then got 118 of 120 on the default path (`runs/final-default400.jsonl`, 4 runs a task, the scorecard reading 400 from the config): median 0.91 s, quarter mark 0.76 s, 4 of 4 on the 0.6 s pause. The two wrong runs were a single click on the file in task 10 and no reply from the service in task 12.
+
+The setting: Balanced (`LiveRules.cs`, index 1, the default) is 400 ms; Quick stays 300 and Patient 1200. The saved setting is the index, so whoever had Balanced now gets 400. `live_silence_ms` in `config.py` is 400.
 
 ## 3. A simple click with no model
 
@@ -204,7 +286,8 @@ With the fix (`runs/fastpath-parakeet-padded.jsonl`): no transcript empty, media
 
 - `runs/ab-listonly.jsonl`, `runs/ab-silence.jsonl`: every run, with `variant`.
 - `runs/ab-silence3.jsonl`, `runs/ab-silence3-pause.jsonl`: the 400/500/700 ms passes.
+- `runs/ab-fixed47.jsonl` and `-extra` (first pass on the changes), `runs/ab-final47.jsonl` and `-extra` (final pass), `runs/final-default400.jsonl` (the code as committed, default setting).
 - `runs/fastpath-parakeet.jsonl` (before the fix), `runs/fastpath-parakeet-padded.jsonl` (after), `runs/fastpath-whisper.jsonl`: one line per task: clips, what was heard, transcription ms, and the click and verdict where the matcher fired.
-- `scorecard-variants.patch`: the `listonly`, `silence` and `silence3` kinds for `SCORECARD_ALT` in `scorecard.py`, and tasks 2845 and 2860.
+- `scorecard-variants.patch`: the `listonly`, `silence`, `silence3` and `silence47` kinds for `SCORECARD_ALT` in `scorecard.py`, and tasks 2845, 2860, 2890 and 28120.
 - `list-only.patch`: the switch tested in 1, on `2505c40`.
-- `scripts/ab_summary.py` (the tables above, `SCORECARD_DIR=<scorecard folder> python ab_summary.py runs/<file>`), `scripts/fastpath_eval.py` (`FREEFALL_SRC` picks the code under test), `scripts/make_pause_clips.py`, `scripts/loop_lag.py`.
+- `scripts/ab_summary.py` (the tables above, `SCORECARD_DIR=<scorecard folder> python ab_summary.py runs/<file>`), `scripts/fastpath_eval.py` (`FREEFALL_SRC` picks the code under test), `scripts/make_pause_clips.py`, `scripts/loop_lag.py`, `scripts/fix_events.py` (what each change did per arm, and every wrong run).
