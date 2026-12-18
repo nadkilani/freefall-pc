@@ -108,3 +108,37 @@ def test_an_answer_and_a_stop_are_not_nudged(monkeypatch):
     a.user_inputs += 1
     turn(a, LiveEvent("transcript_out", text="Okay, stopping."), END)
     assert a.backend.send_text.await_count == 0
+
+
+def test_the_spoken_confirmation_after_an_act_is_not_nudged(monkeypatch):
+    # gemini-live-1 ends the turn after the tool call and then says "Sure,
+    # clicking that now." as a turn with no call in it: 100 of 102 notes in
+    # the first scoring went out after the act had already run.
+    a = nudged_agent(monkeypatch)
+    call = LiveEvent("tool_call", call_id="c1", name="act", args={"lines": ['click @"Send"']})
+
+    async def run():
+        await a.refresh_list()
+        await a._on_event(call)
+        await asyncio.gather(*a._tool_tasks.values())
+        await a._on_event(END)
+        await a._on_event(SAID)
+        await a._on_event(END)
+
+    asyncio.run(run())
+    assert a.backend.send_text.await_count == 0
+
+
+def test_a_late_piece_of_the_same_sentence_does_not_bring_the_note_back(monkeypatch):
+    # The transcript of what the user said can arrive after the call it led
+    # to, and count as a new thing said. A call a moment ago still means
+    # the model acted.
+    a = nudged_agent(monkeypatch)
+    a._called_inputs, a._called_t = a.user_inputs, a.s.clock.now()
+    a.user_inputs += 1
+    turn(a, SAID, END)
+    assert a.backend.send_text.await_count == 0
+    # Long after the last call, an empty agreement to a new request is told.
+    a._called_t = a.s.clock.now() - live_agent.NUDGE_QUIET_S - 1
+    turn(a, SAID, END)
+    assert a.backend.send_text.await_count == 1

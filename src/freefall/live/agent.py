@@ -247,6 +247,7 @@ _AGREES = re.compile(
     re.I,
 )
 _STOPPING = re.compile(r"\bstop(ped|ping|s)?\b", re.I)
+NUDGE_QUIET_S = 8.0  # no note this soon after any tool call
 NUDGE = (
     "[Freefall note] You answered but sent no tool call, so nothing happened on screen. "
     "If the user asked for an action, call act now. If there is nothing to do, say nothing more."
@@ -1183,6 +1184,7 @@ class LiveAgent:
             ev = replace(ev, name=ev.name.rsplit(":", 1)[1])
         if ev.kind == "tool_call":
             self._turn_calls = getattr(self, "_turn_calls", 0) + 1
+            self._called_inputs, self._called_t = getattr(self, "user_inputs", 0), s.clock.now()
             if ev.call_id and (ev.call_id in self._tool_tasks or ev.call_id in self._answered):
                 # The same call again (a reconnect that resends it): never a
                 # second click. A running call answers when it finishes.
@@ -1295,6 +1297,13 @@ class LiveAgent:
             if (
                 resolve.LIVE_NUDGE
                 and calls == 0
+                # The service ends a turn after the tool call and the model
+                # then speaks "Sure, clicking that now." as a turn of its
+                # own: 100 of 102 notes went out after the act had run, and
+                # the model then pressed Send on a dictated message. A call
+                # for this request, or any call a moment ago, means it acted.
+                and getattr(self, "_called_inputs", -1) != self.user_inputs
+                and s.clock.now() - getattr(self, "_called_t", -NUDGE_QUIET_S) >= NUDGE_QUIET_S
                 and not self.heard_stop
                 and not self._tool_tasks
                 and getattr(self, "_nudged_at", -1) != self.user_inputs
