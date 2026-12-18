@@ -280,3 +280,101 @@ def test_a_different_act_between_two_equal_ones_is_not_a_repeat():
 
     assert asyncio.run(run())["note"] == ACT_DONE
     assert act.await_count == 3
+
+
+def test_lines_of_the_act_that_just_ran_sent_again_alone_are_a_repeat():
+    # gemini-live-1, dictation at 400 ms of end-of-speech silence: after
+    # ['click #1', 'type "Dear team..."'] it sent ['type "Dear team..."']
+    # 0.8 s later and the message was typed twice.
+    a, act = agent()
+    text = 'type "Dear team, the meeting moves to Friday."'
+
+    async def run():
+        first = await a.tool_act(['click @"Message"', text])
+        ran = act.await_count
+        again = await a.tool_act([text])
+        return first, ran, again
+
+    first, ran, again = asyncio.run(run())
+    assert first["note"] == ACT_DONE and ran == 2
+    assert again.get("repeated") is True and act.await_count == ran, "typed once"
+
+
+def test_a_part_of_the_last_act_runs_after_new_input_or_when_it_failed():
+    a, act = agent()
+    text = 'type "hello"'
+
+    async def after_input():
+        await a.tool_act(['click @"Name"', text])
+        a.user_inputs += 1  # the user asked again
+        return await a.tool_act([text])
+
+    assert asyncio.run(after_input())["note"] == ACT_DONE and act.await_count == 3
+    a, act = agent()
+    act.side_effect = [["click 1 2 (ok)"], ["type hello (error: the app did not answer)"], ["type hello (ok)"]]
+
+    async def after_failure():
+        await a.tool_act(['click @"Name"', text])
+        return await a.tool_act([text])
+
+    assert asyncio.run(after_failure())["ok"] is True and act.await_count == 3
+
+
+def test_more_than_the_last_act_is_a_new_act():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(['type "hello"'])
+        return await a.tool_act(['click @"Name"', 'type "hello"'])
+
+    assert asyncio.run(run())["note"] == ACT_DONE and act.await_count == 3
+
+
+def test_a_wait_of_a_set_time_between_two_equal_clicks_does_not_hide_the_repeat():
+    # gemini-live-1 at 400 ms: click #18, wait 1, click #18, and Windows
+    # Update was clicked twice.
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(['click @"Windows Update"'])
+        waited = await a.tool_act(["wait 1"])
+        again = await a.tool_act(['click @"Windows Update"'])
+        with_wait = await a.tool_act(["wait 500", 'click @"Windows Update"'])
+        return waited, again, with_wait
+
+    waited, again, with_wait = asyncio.run(run())
+    assert waited["note"] == ACT_DONE, "the wait itself runs"
+    assert again.get("repeated") is True and with_wait.get("repeated") is True
+    assert act.await_count == 2, "one click and the wait"
+
+
+def test_a_form_sent_in_two_parts_and_then_whole_is_not_typed_twice():
+    # gemini-live-1 at 700 ms: six lines, then the last three, then all nine,
+    # and the name and email were typed twice.
+    a, act = agent()
+    first = ['click @"Name"', 'type "Dana Lee"', 'click @"Email"', 'type "dana@example.com"']
+    second = ['click @"Newsletter"', 'click @"Save"']
+
+    async def run():
+        await a.tool_act(first)
+        await a.tool_act(second)
+        return await a.tool_act(first + second)
+
+    assert asyncio.run(run()).get("repeated") is True
+    assert act.await_count == 6
+
+
+def test_a_key_pressed_again_between_other_steps_is_a_step_not_a_repeat():
+    a, act = agent()
+
+    async def run():
+        await a.tool_act(["press tab"])
+        await a.tool_act(['type "Dana Lee"'])
+        third = await a.tool_act(["press tab"])
+        await a.tool_act(['click @"Name"', 'type "x"', "press tab"])
+        fifth = await a.tool_act(["press tab"])
+        return third, fifth
+
+    third, fifth = asyncio.run(run())
+    assert third["note"] == ACT_DONE and fifth["note"] == ACT_DONE
+    assert act.await_count == 7
