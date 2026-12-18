@@ -150,15 +150,26 @@ partial class Desktop {
         Cancel.Click += delegate { ReturnHome(); };
         Prompt.TextChanged += delegate { Hint.Visibility=Show(Prompt.Text.Length==0);SyncDraft(); };
         // Start Live; End while Live runs or starts; Stop while a typed task runs or is paused.
-        Go.Click += delegate { if(liveOn || livePending || (!Busy && !paused && !taskLive)) StartOrEndLive(); else Stop(); };
+        Go.Click += async delegate {
+            if(liveOn || livePending)StartOrEndLive();
+            else if(Busy || paused || taskLive)Stop();
+            else if(OfflineStart)await RunDemo();
+            else StartOrEndLive();
+        };
         SendTask.Click += async delegate { if(!Busy && !paused) await Run(); };
         Prompt.KeyDown += async (s,e)=>{
             if(e.Key!=System.Windows.Input.Key.Enter || System.Windows.Input.Keyboard.Modifiers!=System.Windows.Input.ModifierKeys.None)return;
             e.Handled=true;
             if(!e.IsRepeat && !Busy && !paused) await Run();
         };
-        TryFirst.Click += delegate { TryRequest(TryOne); };
-        TrySecond.Click += async delegate { if(Demo && !LiveReady) await RunDemo(); else TryRequest(TryTwo); };
+        TryFirst.Click += delegate {
+            if(OfflineStart)OpenSampleBrief();
+            else TryRequest(TryOne);
+        };
+        TrySecond.Click += delegate {
+            if(OfflineStart){if(!PracticeBusy())LiveKeyMissing();}
+            else TryRequest(TryTwo);
+        };
         win.PreviewKeyDown += async (s,e)=>{
             if(e.Key==System.Windows.Input.Key.Enter && System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control && !Busy && Home.IsVisible){
                 e.Handled=true; await Run();
@@ -229,10 +240,13 @@ partial class Desktop {
         if(Busy || paused)return;
         Prompt.Text=text;Prompt.Focus();Prompt.CaretIndex=Prompt.Text.Length;
     }
-    // "Run the demo first": the offline demo's example task.
+    bool OfflineStart{get{return Demo && !LiveReady && !liveOn && !livePending;}}
     async Task RunDemo(){
-        if(Busy || paused || !Demo)return;
-        Prompt.Clear();
+        if(PracticeBusy() || !OfflineStart)return;
+        if(!String.IsNullOrWhiteSpace(Prompt.Text)){
+            Add("Demo","Finish or clear your draft before starting the demo.");
+            return;
+        }
         try{await Run();}catch(Exception e){Add("Issue",e.Message);}
     }
     // The talk shortcut as text (Native.cs RegisterTalk), shown beside Start Live when a Live key is set.
@@ -310,18 +324,20 @@ partial class Desktop {
         // Before you start the buttons sit under the heading; during Live, under the activity.
         Grid.SetRow(StartRow,liveNow?6:2);
         StartRow.Margin=liveNow?Theme.LiveStartGap:Theme.StartGap;
-        GoText.Text=liveNow?"End":task?"Stop":"Start Live";
-        GoGlyph.Visibility=Show(!stop);
+        GoText.Text=liveNow?"End":task?"Stop":OfflineStart?"Run the demo first":"Start Live";
+        Go.ToolTip=OfflineStart && !stop?"Run a sample task without sharing your screen":GoText.Text;
+        GoGlyph.Visibility=Show(!stop && !OfflineStart);
         Go.Padding=stop?Theme.LargeTextPad:Theme.LargePad;
         Ui.Role(Go,stop?Ui.RoleLive:Ui.RolePrimary);
         System.Windows.Automation.AutomationProperties.SetName(Go,GoText.Text);
         MuteLive.Visibility=Show(liveOn);
         MuteLive.Content=liveMuted?"Unmute":"Mute";
         // One hint beside the button: the talk shortcut, why Live cannot start yet, or how to stop.
-        Hotkey.Text=liveNow?"Esc twice stops everything":task?"":LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
-        TryFirst.Content=Quoted(TryOne);
-        TrySecond.Content=Demo && !LiveReady?"Run the demo first":Quoted(TryTwo);
-        TrySecond.ToolTip=Demo && !LiveReady?"Run the offline demo. Nothing is sent.":"Put this in the task field";
+        Hotkey.Text=liveNow?"Esc twice stops everything":task?"":OfflineStart?"No key or screen sharing":LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
+        TryFirst.Content=OfflineStart?"Try a sample brief":Quoted(TryOne);
+        TryFirst.ToolTip=OfflineStart?"Open an unsaved sample in the workspace":"Put this in the task field";
+        TrySecond.Content=OfflineStart?"Set up Live voice":Quoted(TryTwo);
+        TrySecond.ToolTip=OfflineStart?"Open Settings to add a key":"Put this in the task field";
         // The footer: the Live or model service, the mode, the scope. The demo has no mode or scope to choose.
         Provider.Content=LiveReady?LiveName:Current;
         Provider.ToolTip=LiveReady?Ui.Facts("Live voice: "+LiveName,"Typed tasks: "+Current,"Change them in Settings"):"Change the model in Settings";
@@ -504,6 +520,7 @@ partial class Desktop {
     }
     // Stop: ends hands-free listening, discards a paused task, or stops the running one.
     void Stop(){
+        CloseWatch();
         if(live){Disconnect("");return;}
         if(liveOn)CloseLive();   // Live: the microphone closes and what it kept goes at once (features/Live.cs)
         paused=false;

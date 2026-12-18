@@ -135,6 +135,52 @@ pub fn reads_value(control_type: i32, is_password: bool, under_password: bool) -
     !is_password && !under_password && matches!(control_type, control::EDIT | control::COMBO_BOX)
 }
 
+/// Is this element's own text (TextPattern) read as its value when it has
+/// none? A document only: the text area of Windows 11 Notepad offers no
+/// ValuePattern, so what was typed in it was in no element table. Never a
+/// password field, never anything under one. The read is capped at
+/// MAX_VALUE_CHARS, so a long document costs no more than a short one.
+pub fn reads_text(control_type: i32, is_password: bool, under_password: bool) -> bool {
+    !is_password && !under_password && control_type == control::DOCUMENT
+}
+
+/// A UIA framework id that is a browser engine ("Chrome" for Edge, Chrome and
+/// apps built on them, "Gecko" for Firefox). A page's document is not read
+/// as one value: its text is already in the table line by line.
+pub fn web_framework(framework_id: &str) -> bool {
+    let f = framework_id.trim();
+    f.eq_ignore_ascii_case("chrome") || f.eq_ignore_ascii_case("gecko")
+}
+
+/// Whether an item a list gave for a lookup by name is named as asked:
+/// the same name, spaces around it and letter case aside. A list may
+/// answer a part of a name with whatever it finds first.
+pub fn names_item(got: &str, asked: &str) -> bool {
+    let (got, asked) = (got.trim(), asked.trim());
+    !asked.is_empty() && got.to_lowercase() == asked.to_lowercase()
+}
+
+/// A program that draws inside another app's window and has no window of
+/// its own to be chosen by: the WebView2 runtime, which shows the search
+/// results of Windows 11's Start and Search and the content of apps built
+/// on it (new Outlook, Teams). UI Automation reports what it draws under
+/// its own process, so the table, which keeps only the window's own
+/// process, held one search box for an open Search window. Its elements in
+/// a window being read count as that window's.
+pub fn drawing_helper(image_path: &str) -> bool {
+    crate::winlist::exe_matches(image_path, "msedgewebview2.exe")
+}
+
+/// The process an element counts as when the window of `owner` is read:
+/// `owner` for an element of a drawing helper (`helper`: whether its
+/// process is one, and not an excluded app), its own otherwise.
+pub fn counted_as(pid: u32, owner: Option<u32>, helper: &mut dyn FnMut(u32) -> bool) -> u32 {
+    match owner {
+        Some(o) if pid != 0 && pid != o && helper(pid) => o,
+        _ => pid,
+    }
+}
+
 /// A field value as the table holds it: at most MAX_VALUE_CHARS characters.
 pub fn clip_value(v: &str) -> String {
     v.chars().take(MAX_VALUE_CHARS).collect()
@@ -1791,6 +1837,11 @@ mod tests {
         assert!(!reads_value(control::EDIT, false, true), "under a password field");
         assert!(!reads_value(control::BUTTON, false, false));
         assert!(!reads_value(control::DOCUMENT, false, false), "documents can be huge");
+        assert!(reads_text(control::DOCUMENT, false, false), "a capped read of the document's own text");
+        assert!(!reads_text(control::DOCUMENT, true, false) && !reads_text(control::DOCUMENT, false, true));
+        assert!(!reads_text(control::EDIT, false, false) && !reads_text(control::TEXT, false, false));
+        assert!(web_framework("Chrome") && web_framework("Gecko") && web_framework(" chrome "));
+        assert!(!web_framework("Win32") && !web_framework("XAML") && !web_framework(""));
         assert_eq!(clip_value(&"x".repeat(500)).len(), MAX_VALUE_CHARS);
         assert!(
             !property::CACHED.contains(&30045) && !property::DIALOG.contains(&30045),
@@ -1895,6 +1946,29 @@ mod tests {
     }
 
     /// The "Save" rows of the table, and the read that a lookup of the first one reaches.
+    #[test]
+    fn an_item_found_by_name_has_that_name() {
+        assert!(names_item("jm-file-075", "jm-file-075"));
+        assert!(names_item(" JM-File-075 ", "jm-file-075"));
+        assert!(!names_item("jm-file-127", "file 075"));
+        assert!(!names_item("jm-file-075", "file 075"), "a part of a name is chosen by the brain, not here");
+        assert!(!names_item("", "file 075") && !names_item("x", " "));
+    }
+
+    #[test]
+    fn what_a_webview_draws_in_a_window_counts_as_that_window() {
+        assert!(drawing_helper(r"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\131.0\msedgewebview2.exe"));
+        assert!(drawing_helper("MSEdgeWebView2.EXE"));
+        assert!(!drawing_helper(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"));
+        assert!(!drawing_helper(r"C:\Windows\notepad.exe"));
+        let mut helper = |pid: u32| pid == 77;
+        assert_eq!(counted_as(77, Some(10), &mut helper), 10, "the helper's element is the window's");
+        assert_eq!(counted_as(88, Some(10), &mut helper), 88, "another app's stays its own");
+        assert_eq!(counted_as(10, Some(10), &mut helper), 10);
+        assert_eq!(counted_as(77, None, &mut helper), 77, "no window being read: nothing is adopted");
+        assert_eq!(counted_as(0, Some(10), &mut helper), 0, "an unread process is never adopted");
+    }
+
     fn listed(roots: &[UiaElement]) -> (usize, Option<usize>) {
         let start = |_: u32| Some(ME.start_time);
         let nodes: Vec<_> = roots.iter().map(|r| to_ax(r, &start)).collect();
