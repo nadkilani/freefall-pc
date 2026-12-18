@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.Linq;
 using System.Drawing;
 using System.Runtime.InteropServices;
@@ -16,14 +17,27 @@ sealed class WindowCommands {
     [DllImport("user32.dll")]static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr window,out int pid);
     internal static string Parse(string request){
-        var m=Regex.Match(request.Trim(),@"\A(?:(?:snap|move|put) (?:this |the )?(?:window|app) (?:to |on )?(?:the )?(left|right)(?: half)?|center (?:this |the )?(?:window|app)|undo window move)[.!]?\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+        if(String.IsNullOrWhiteSpace(request))return null;
+        var text=Regex.Replace(request.Trim(),@" +"," ");
+        const string window=@"(?:this |the )?(?:window|app)";
+        const string location=@"(?:(?:to |on |in )(?:the )?|the )?";
+        const string side=@"(?:(?<side>left|right)(?: half)?|(?<side>(?:top|bottom)[ -](?:left|right))(?: corner)?|centre|center)";
+        var m=Regex.Match(text,@"\A(?:(?:snap|move|put) "+window+" "+location+side+
+            @"|(?:center|centre) "+window+@"|(?<undo>undo) (?:the )?(?:last )?window move)[.!]?\z",
+            RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
         if(!m.Success)return null;
-        return m.Groups[1].Success?m.Groups[1].Value.ToLowerInvariant():request.Trim().StartsWith("undo",StringComparison.OrdinalIgnoreCase)?"undo":"center";
+        if(m.Groups["undo"].Success)return "undo";
+        return m.Groups["side"].Success?m.Groups["side"].Value.ToLowerInvariant().Replace('-',' '):"center";
     }
     internal static Rectangle Layout(Rectangle screen,string side){
-        int half=screen.Width/2;
         if(side=="center")return new Rectangle(screen.X+screen.Width/8,screen.Y+screen.Height/8,screen.Width*3/4,screen.Height*3/4);
-        return new Rectangle(screen.X+(side=="left"?0:half),screen.Y,side=="left"?half:screen.Width-half,screen.Height);
+        int half=screen.Width/2,middle=screen.Height/2;
+        bool left=side=="left" || side=="top left" || side=="bottom left";
+        bool right=side=="right" || side=="top right" || side=="bottom right";
+        if(!left && !right)throw new ArgumentException();
+        bool bottom=side.StartsWith("bottom"),top=side.StartsWith("top");
+        return new Rectangle(screen.X+(left?0:half),screen.Y+(bottom?middle:0),
+            left?half:screen.Width-half,top?middle:bottom?screen.Height-middle:screen.Height);
     }
     static Rectangle Read(IntPtr h,int id){
         int pid;Bounds r;
@@ -31,9 +45,13 @@ sealed class WindowCommands {
             throw new InvalidOperationException();
         return Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom);
     }
-    string identity;
-    IntPtr last;
-    Rectangle before,after;
+    // Keep a short in-memory history. Moving another window must not erase this one's undo.
+    sealed class Placement {
+        public string Identity;
+        public IntPtr Handle;
+        public Rectangle Before,After;
+    }
+    readonly List<Placement> moves=new List<Placement>();
     internal async Task<string> Move(string target,string side){
         int pid=Int32.Parse(target.Split('-')[0]);
         using(var p=Process.GetProcessById(pid)){
@@ -41,27 +59,33 @@ sealed class WindowCommands {
             IntPtr h=p.MainWindowHandle;
             var rect=Read(h,pid);
             bool undo=side=="undo";
-            if(undo && (target!=identity || last!=h || rect!=after))return "No matching move to undo. The window may have changed.";
-            var dest=undo?before:Layout(Screen.FromHandle(h).WorkingArea,side);
+            var previous=moves.LastOrDefault(m=>m.Identity==target && m.Handle==h);
+            if(previous!=null && previous.After!=rect){
+                moves.RemoveAll(m=>m.Identity==target && m.Handle==h);
+                previous=null;
+            }
+            if(undo && previous==null)return "No matching move to undo. The window may have changed.";
+            var dest=undo?previous.Before:Layout(Screen.FromHandle(h).WorkingArea,side);
             if(!undo && rect==dest)return "The window is already in that position.";
             if(!Screen.AllScreens.Any(s=>s.WorkingArea.IntersectsWith(dest)))return "The earlier display is unavailable.";
             if(p.HasExited || Read(h,pid)!=rect ||
                 !SetWindowPos(h,IntPtr.Zero,dest.X,dest.Y,dest.Width,dest.Height,0x4000|0x14))throw new InvalidOperationException();
+            var actual=rect;
             for(int attempt=0;attempt<12;attempt++){
                 await Task.Delay(35);
-                if(Read(h,pid)==dest){
-                    if(undo)identity=null;
-                    else{last=h;before=rect;after=dest;identity=target;}
-                    return undo?"Restored the previous window position.":"Window position verified. Say “undo window move” to restore it.";
-                }
+                actual=Read(h,pid);
+                if(actual==dest)break;
             }
-            var actual=Read(h,pid);
-            if(actual!=rect){
-                if(!undo){last=h;before=rect;identity=target;}
-                after=actual;
-                return "The app adjusted the size or position. Say “undo window move” to try the earlier position.";
+            if(actual==rect)return "The window did not move.";
+            if(undo){
+                if(actual==dest){moves.Remove(previous);return "Restored the previous window position.";}
+                previous.After=actual;
+            }else{
+                moves.Add(new Placement{Identity=target,Handle=h,Before=rect,After=actual});
+                if(moves.Count>12)moves.RemoveAt(0);
+                if(actual==dest)return "Moved to the "+side+". Say “undo window move” to restore it.";
             }
-            return "The window did not move.";
+            return "The app adjusted the size or position. Say “undo window move” to try the earlier position.";
         }
     }
 }
@@ -87,6 +111,15 @@ partial class Desktop {
         if(WindowCommands.Layout(screen,"left").Right!=right.Left || right.Right!=0 ||
            WindowCommands.Parse("Move the window to the left")!="left" || WindowCommands.Parse("snap window left and close it")!=null)
             throw new Exception("Window layout");
+        var area=new Rectangle(-1501,-901,1501,901);
+        var top=WindowCommands.Layout(area,"top left");
+        var opposite=WindowCommands.Layout(area,"bottom right");
+        if(top.Right!=opposite.Left || top.Bottom!=opposite.Top || opposite.Right!=0 || opposite.Bottom!=0 ||
+            WindowCommands.Parse("Move this window to the top-right corner.")!="top right" ||
+            WindowCommands.Parse("Put the app in the centre")!="center" ||
+            WindowCommands.Parse("undo the last window move")!="undo" ||
+            WindowCommands.Parse("move window bottom left then close")!=null ||
+            WindowCommands.Parse("snap window left\nclick")!=null)throw new Exception("Window corners");
         return Task.FromResult(0);
     }
 }
