@@ -9,7 +9,10 @@ using System.Windows.Controls;
 // Demonstrate named requests, never raw desktop input. A recording contains
 // app names and control names/roles only. Rebind processes at every replay.
 partial class Desktop {
-    public class TaughtStep { public string App,Label,Role; }
+    public class TaughtStep { public string App,Label,Role; public int Slot; }
+    static string BindingName(TaughtStep step){return step.Slot==0?step.App:step.App+" (instance "+(step.Slot+1)+")";}
+    readonly Dictionary<string,List<string>> teachingInstances=new Dictionary<string,List<string>>();
+    string teachingIdentity,expectedIdentity;
     public class Playbook { public string Name;public List<TaughtStep> Steps=new List<TaughtStep>(); }
     public partial class Profile {public List<Playbook> Playbooks=new List<Playbook>();}
     bool teaching,replaying,abortPlaybook,stepAcknowledged,stepAccepted;
@@ -30,11 +33,12 @@ partial class Desktop {
         AppClosing+=delegate{abortPlaybook=true;teaching=false;};
         AddRunCheck(plan=>{
             if(!replaying)return null;
-            return expectedStep!=null && cfg.Vendor==7 && plan.App==expectedStep.App &&
+            return expectedStep!=null && cfg.Vendor==7 && plan.App==expectedStep.App && plan.Identity==expectedIdentity &&
                 plan.Task=="Click "+expectedStep.Label && !plan.Live && mcpTaskId==0?null:"Finish the playbook first.";
         });
         TaskStarting+=plan=>{
             matchedStep=null;stepAcknowledged=stepAccepted=false;
+            teachingIdentity=plan.Identity;
             teachingApp=teaching && win.IsVisible && !live && !plan.Live && !plan.ReviewPointer &&
                 plan.Mode==2 && plan.Vendor==7 && mcpTaskId==0 && lesson.Count<StepLimit &&
                 Regex.IsMatch(plan.Task,@"^(?:click|tap|select)\s+\S",RegexOptions.IgnoreCase)?plan.App:null;
@@ -53,6 +57,10 @@ partial class Desktop {
             stepAccepted=r.Outcome=="done" && matchedStep!=null &&
                 (r.Mode==1 || (r.Mode==2 && stepAcknowledged));
             if(teaching && teachingApp!=null && stepAccepted && !replaying && lesson.Count<StepLimit){
+                List<string> instances;
+                if(!teachingInstances.TryGetValue(teachingApp,out instances))teachingInstances[teachingApp]=instances=new List<string>();
+                if(!instances.Contains(teachingIdentity))instances.Add(teachingIdentity);
+                matchedStep.Slot=instances.IndexOf(teachingIdentity);
                 lesson.Add(matchedStep);
                 if(lesson.Count>=StepLimit)teaching=false;
                 PlaybookCaption();
@@ -100,6 +108,7 @@ partial class Desktop {
             foreach(var pair in bindings){
                 if(pair.Value.SelectedIndex<0){tip.Text="Choose a running instance for "+pair.Key+".";return;}
                 var pick=apps.Single(a=>a.Item1==(string)pair.Value.SelectedItem);
+                if(targets.ContainsValue(pick.Item2)){tip.Text="Choose a different running instance for each binding.";return;}
                 targets.Add(pair.Key,pick.Item2);
             }
             preview=dry;execute=true;page.Close();
@@ -113,12 +122,13 @@ partial class Desktop {
             selected=draft?lesson:all[i-1].Steps;
             tip.Text=draft?"Name the demonstrated steps to keep them in your encrypted settings.":
                 "Rehearse points without clicking. Run presses each listed control in order. A changed or missing control stops the sequence.";
-            foreach(var app in selected.Select(x=>x.App).Distinct()){
-                var pick=Ui.Choice("Choose "+app,null);
+            foreach(var group in selected.GroupBy(BindingName)){
+                var app=group.First().App;
+                var pick=Ui.Choice("Choose "+group.Key,null);
                 foreach(var a in apps.Where(a=>a.Item1.StartsWith(app+"   ·   ",StringComparison.Ordinal)))pick.Items.Add(a.Item1);
                 pick.SelectedIndex=pick.Items.Count==1?0:-1;
-                bindings.Add(app,pick);
-                list.Children.Add(Ui.Field(app,pick));
+                bindings.Add(group.Key,pick);
+                list.Children.Add(Ui.Field(group.Key,pick));
             }
             int n=0;
             foreach(var step in selected){
@@ -127,13 +137,14 @@ partial class Desktop {
                     var remove=Ui.Plain("Remove","Remove step",delegate{lesson.Remove(step);refresh();});
                     DockPanel.SetDock(remove,Dock.Right);row.Children.Add(remove);
                 }
-                row.Children.Add(Ui.Note((++n)+".   "+step.App+"    /    "+step.Role+"    /    "+step.Label));
+                row.Children.Add(Ui.Note((++n)+".   "+BindingName(step)+"    /    "+step.Role+"    /    "+step.Label));
                 list.Children.Add(row);
             }
             if(draft){
                 button(lesson.Count==0?"Teach":"Keep teaching",delegate{
                     if(cfg.Vendor!=7 || mode!=2){tip.Text="Choose Local commands and Background on the home screen first.";return;}
                     if(lesson.Count==StepLimit){tip.Text="Remove a step or save this playbook.";return;}
+                    if(lesson.Count==0)teachingInstances.Clear();
                     teaching=true;page.Close();
                 });
                 if(lesson.Count>0){
@@ -172,7 +183,8 @@ partial class Desktop {
         try{
             foreach(var step in steps){
                 if(closing || abortPlaybook || paused || Busy || cfg.Vendor!=7)break;
-                string id=targets[step.App];
+                string id=targets[BindingName(step)];
+                expectedIdentity=id;
                 Apps();
                 int pick=identities.IndexOf(id);
                 if(pick<=0 || !Scope.Items[pick].ToString().StartsWith(step.App+"   ·   ",StringComparison.Ordinal))break;
@@ -187,7 +199,8 @@ partial class Desktop {
             }
         }catch(Exception){Add("Issue","Could not continue this playbook. Check the selected applications.");}
         finally{
-            replaying=false;expectedStep=null;PlaybookCaption();
+            if(expectedStep!=null && Prompt.Text=="Click "+expectedStep.Label)Prompt.Clear();
+            replaying=false;expectedStep=null;expectedIdentity=null;PlaybookCaption();
             if(!closing){
                 if(!paused){SetMode(original,false);Apps();}
                 Add(count==steps.Length?"Jump Master":"Issue",(preview?"Rehearsal found ":"Windows acknowledged ")+count+

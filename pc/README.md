@@ -136,7 +136,7 @@ Guide pointers, marks and pinned answers appear on whichever display shows the s
 
 In **Local commands**, choose Background. On the main window open **Playbooks → New playbook → Teach**. Choose a disposable app, say or type “Click” and an exact button name, then repeat with another app. The visible teaching counter includes only named presses Windows acknowledged. Jump Master does not record general mouse or keyboard activity. The actions you demonstrate are real.
 
-Choose **Stop teaching** to inspect, remove or discard steps. Give the sequence a name to save it in your Windows-encrypted settings. This retains app names, control labels and roles. Labels may be sensitive. Keep up to 20 playbooks of 12 steps each. Hiding the main window ends teaching.
+Choose **Stop teaching** to inspect, remove or discard steps. Give the sequence a name to save it in your Windows-encrypted settings. This retains app names, instance numbers, control labels and roles. Labels may be sensitive. Keep up to 20 playbooks of 12 steps each. Hiding the main window ends teaching. Assign a different running process to each numbered instance. Pausing ends replay. Check what ran before restarting.
 
 Choose a saved sequence and check each target instance. **Rehearse** looks up the controls in Guide without pressing them. It cannot reveal controls that require an earlier click. **Run steps** uses Background and checks each label and role again. A missing, duplicate or changed match stops the sequence. **Stop playbook** prevents further steps. Previous actions are not undone. Check the result in each app.
 

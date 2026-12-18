@@ -376,7 +376,7 @@ partial class Desktop {
     void SetMode(int n,bool remember=true){
         if(n<0 || n>=Modes.Length)n=0;
         mode=n;
-        if(remember && !Demo && cfg.Mode!=n){cfg.Mode=n;SaveProfile();}
+        if(remember && !replaying && !Demo && cfg.Mode!=n){cfg.Mode=n;SaveProfile();}
         if(n!=1 && guideTargets.Count!=0)ForgetGuideTargets();
         ModeMenu.Content=ModeNames[mode];
     }
@@ -398,7 +398,7 @@ partial class Desktop {
     }
     void RememberScope(){
         int i=Scope.SelectedIndex;
-        if(listing || Demo || i<0 || i>=identities.Count || cfg.ScopeIdentity==identities[i])return;
+        if(listing || replaying || Demo || i<0 || i>=identities.Count || cfg.ScopeIdentity==identities[i])return;
         cfg.ScopeIdentity=identities[i];SaveProfile();
     }
     void ListScopes(){
