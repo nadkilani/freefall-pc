@@ -253,21 +253,25 @@
    </DockPanel>
    <!-- The current choices as plain words (each opens its picker), and what is shared. -->
    <Border Grid.Row="7" Margin="{DynamicResource FootGap}" Padding="{DynamicResource FootPad}" BorderThickness="{DynamicResource RuleAbove}" BorderBrush="{DynamicResource Line}" TextElement.FontSize="{DynamicResource SizeFoot}">
-    <Grid>
-     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-     <DockPanel Name="Options" LastChildFill="False">
-      <Button Name="Provider" Padding="{DynamicResource NoBorder}"/>
-      <TextBlock Name="SepMode" Text="·" Margin="{DynamicResource Beside}" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}"/>
-      <Button Name="ModeMenu" Padding="{DynamicResource NoBorder}"/>
-      <TextBlock Name="SepScope" Text="·" Margin="{DynamicResource Beside}" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}"/>
-      <Button Name="AppMenu" Padding="{DynamicResource NoBorder}"/>
+    <WrapPanel>
+     <Grid Name="Options" Margin="{DynamicResource After}">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <StackPanel Orientation="Horizontal">
+       <Button Name="Provider" Padding="{DynamicResource NoBorder}"/>
+       <TextBlock Name="SepMode" Text="·" Margin="{DynamicResource Beside}" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}"/>
+       <Button Name="ModeMenu" Padding="{DynamicResource NoBorder}"/>
+       <TextBlock Name="SepScope" Text="·" Margin="{DynamicResource Beside}" VerticalAlignment="Center" Foreground="{DynamicResource InkSoft}"/>
+      </StackPanel>
+      <Button Grid.Column="1" Name="AppMenu" HorizontalAlignment="Left" Padding="{DynamicResource NoBorder}">
+       <Button.ContentTemplate><DataTemplate><TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/></DataTemplate></Button.ContentTemplate>
+      </Button>
       <ComboBox Name="Scope" Visibility="Collapsed" AutomationProperties.Name="Shared app"/>
-     </DockPanel>
-     <DockPanel Grid.Column="1" HorizontalAlignment="Right" Margin="{DynamicResource Before}">
+     </Grid>
+     <DockPanel VerticalAlignment="Center">
       <Ellipse Name="Dot" Fill="{DynamicResource InkFaint}" Width="{DynamicResource DotSize}" Height="{DynamicResource DotSize}" Margin="{DynamicResource After}" VerticalAlignment="Center" Visibility="Collapsed"/>
-      <TextBlock Name="Status" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      <TextBlock Name="Status" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Center" TextWrapping="Wrap"/>
      </DockPanel>
-    </Grid>
+    </WrapPanel>
    </Border>
   </Grid>
   <Grid Grid.Row="1" Margin="{DynamicResource PageGap}" Visibility="{Binding ElementName=Prefs,Path=Visibility}">
