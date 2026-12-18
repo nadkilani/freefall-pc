@@ -81,6 +81,9 @@ def test_the_real_model_check_runs_the_first_example_a_new_person_is_offered():
     # As the table reads it: a name inside another value is not where that name's own value starts.
     assert real.cells("Capital: Lisbon, whose currency: the euro; Currency: Euro", ["Capital", "Currency"]) == {
         "Capital": "Lisbon, whose currency: the euro", "Currency": "Euro"}
+    assert real.cells("Currency: USD, US | Price: $10; Price: $12; Source: https://example.com",
+                      ["Currency", "US | Price", "Price", "Source"]) == {
+        "Currency": "USD", "US | Price": "$10", "Price": "$12", "Source": "https://example.com"}
 
 
 def test_the_real_model_check_never_runs_on_a_push():

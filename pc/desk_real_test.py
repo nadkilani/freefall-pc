@@ -54,14 +54,25 @@ def task_for(task, line, columns):
 
 def cells(answer, names):
     """An answer read by name, as DeskSheet.Cells reads it: a name where the asked form puts
-    it (at the start, or after a separator), and anywhere else only when it is nowhere like that."""
+    it (at the start, or after a separator), and anywhere else only when it is nowhere like that.
+    A name is never taken out of a longer name's heading, and no two names share any of the answer."""
+    def loose(name):
+        return r"(?<![A-Za-z0-9])(" + re.escape(name) + r" *:)"
+
+    def within(m, name):
+        return any(o.start(1) <= m.start(1) and o.end(1) >= m.end(1)
+                   for other in names if len(other) > len(name) for o in re.finditer(loose(other), answer, re.I))
+
     marks = []
-    for name in names:
-        label = re.escape(name) + r" *:"
-        m = (re.search(r"(?:^|[;|\n\r])[ \t]*(" + label + ")", answer, re.I)
-             or re.search(r"(?<![A-Za-z0-9])(" + label + ")", answer, re.I))
-        if m:
-            marks.append((m.start(1), m.end(1), name))
+    for asked in (True, False):
+        for name in sorted(names, key=len, reverse=True):
+            if any(n == name for _, _, n in marks):
+                continue
+            pattern = r"(?:^|[;|\n\r])[ \t]*(" + re.escape(name) + r" *:)" if asked else loose(name)
+            m = next((m for m in re.finditer(pattern, answer, re.I) if not within(m, name)
+                      and not any(m.start(1) < end and m.end(1) > start for start, end, _ in marks)), None)
+            if m:
+                marks.append((m.start(1), m.end(1), name))
     marks.sort()
     got = {n: "" for n in names}
     for i, (_, end, name) in enumerate(marks):
