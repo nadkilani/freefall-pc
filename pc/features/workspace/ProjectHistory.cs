@@ -63,6 +63,7 @@ partial class Desktop {
                 Add(commands,"Compare with folder",Compare);
                 Add(commands,"Recover copy",Restore);
                 Add(commands,"Forget",Forget);
+                Add(commands,"Search history",Timeline);
                 DockTop(root,options);DockTop(root,tools);
                 var footer=new DockPanel{Margin=Theme.Above};
                 DockPanel.SetDock(footer,Dock.Bottom);root.Children.Add(footer);
@@ -109,7 +110,8 @@ partial class Desktop {
                     tools.IsEnabled=options.IsEnabled=current!=null;
                     cancel.Visibility=Visibility.Collapsed;
                 }
-                if(done!=null)done();
+                if(done!=null && !token.IsCancellationRequested)done();
+                else if(token.IsCancellationRequested)info.Text="Stopped. Check the destination for any files already saved.";
             }
             void Load(){
                 var path=paths[versions.SelectedIndex];
