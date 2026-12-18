@@ -259,9 +259,10 @@ static class Theme {
         // The home screen and the Live meter (the 17 December mock-up).
         HeadingLine=39, LargeHeight=54, FieldHeight=46, SendSize=30, SaidLabel=88, FootHeight=28,
         MeterHeight=34, BarMeterHeight=26, MeterBar=5, MeterMin=6, CompanionBarHeight=58, WorkWhatMin=150,
-        // Desks (features/Desks.cs): the window, a desk's live picture in its row (a desk's page
-        // is 1280 x 800, so 240 x 150), and the window that shows one desk at full size.
-        DeskWidth=960, DeskHeight=760, DeskPictureWidth=240, DeskPictureHeight=150, TakeoverWidth=1344, TakeoverHeight=960,
+        // Desks (features/Desks.cs): the window, a desk's tile (three fit the window) with its
+        // live picture (a desk's page is 1280 x 800, so 272 x 170), and the window that shows
+        // one desk at full size.
+        DeskWidth=960, DeskHeight=760, DeskTileWidth=288, DeskPictureWidth=272, DeskPictureHeight=170, TakeoverWidth=1344, TakeoverHeight=960,
         ShadowBlur=10, ShadowDepth=2, ShadowOpacity=.18;
 
     // Every token as an application resource: brushes by token name, every

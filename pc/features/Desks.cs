@@ -53,7 +53,7 @@ partial class Desktop {
         public string ReviewId, ReviewText, QuestionId, QuestionText;
         public byte[] Frame;
         // The row, and the window that shows the desk at full size while the person has it.
-        public FrameworkElement Row; public Image Picture, Page; public TextBlock Title, Facts, Text, Ask; public StackPanel Actions; public TextBox Reply;
+        public FrameworkElement Row; public Image Picture, Page; public TextBlock Title, Facts, Text, Ask; public Panel Actions; public TextBox Reply;
         public Window Takeover; public TextBox AddressBox; public TextBlock TakeFacts;
         public bool Active {get{return State==DeskStarting || State==DeskWorking || State==DeskPausing || State==DeskYours;}}
         public bool Ended {get{return State==DeskFinished || State==DeskStopped || State==DeskFailed;}}
@@ -71,8 +71,10 @@ partial class Desktop {
     Button deskStart, deskPlan, deskStopAll, deskSave, deskDeck, deskCopy, deskClear;
     TextBlock deskFacts, deskEmpty, deskClosing, deskHomeFacts, deskDoing;
     StackPanel deskForm;
+    Grid deskGrid; string deskGridShape;   // the table the desks fill, as the window shows it
     FrameworkElement deskProblem, deskHome;
-    StackPanel deskRows, deskProblemHost;
+    Panel deskRows;   // one tile for each desk, side by side
+    StackPanel deskProblemHost;
     string deskFolder, deskExe, deskModel, deskKey;
     int deskNumber, deskLimit=1, deskSeconds=600, deskVendor;
 
@@ -169,12 +171,13 @@ partial class Desktop {
         deskProblemHost=new StackPanel();
         DeskDock(pane,deskProblemHost,Theme.NoteGap);
 
-        deskRows=new StackPanel();
+        deskRows=new WrapPanel{ItemWidth=Theme.DeskTileWidth};
         // The empty list says what desks are for.
         deskEmpty=Ui.Note("Each desk works in a browser of its own, so you keep your screen, pointer and keyboard. "+
             "You watch every desk here, can take over any of them, and get what they found as one table.");
         var list=new StackPanel();
-        list.Children.Add(deskEmpty);list.Children.Add(deskRows);
+        deskGrid=new Grid{Margin=Theme.Below};deskGridShape=null;
+        list.Children.Add(deskEmpty);list.Children.Add(deskGrid);list.Children.Add(deskRows);
         pane.Children.Add(new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=Theme.Above});
         return pane;
     }
@@ -210,17 +213,53 @@ partial class Desktop {
         deskClear.Visibility=Show(!busy && desks.Count>0);
         deskTask.IsEnabled=deskLines.IsEnabled=deskColumns.IsEnabled=deskCount.IsEnabled=deskMinutes.IsEnabled=!busy;
         deskEmpty.Visibility=Show(desks.Count==0);
+        DeskGridShow();
+    }
+    // The table as it fills: a row for each desk, a column for each fact, then the source.
+    // It is what the person reads before saving anything, so a desk that has not ended says so
+    // in its row and a desk that failed says why.
+    void DeskGridShow(){
+        var shown=desks.Where(d=>!d.Plan).ToList();
+        bool on=deskCols.Length>0 && shown.Count>0;
+        deskGrid.Visibility=Show(on);
+        string shape=!on?"":String.Join(",",deskCols)+"\n"+String.Join("\n",shown.Select(d=>d.Number+" "+d.State+" "+(d.Ended?d.Outcome+" "+d.Problem:"")));
+        if(shape==deskGridShape)return;
+        deskGridShape=shape;
+        deskGrid.Children.Clear();deskGrid.RowDefinitions.Clear();deskGrid.ColumnDefinitions.Clear();
+        if(!on)return;
+        var head=new List<string>{"Item"};head.AddRange(deskCols);head.Add(DeskSheet.SourceName);
+        foreach(var name in head)deskGrid.ColumnDefinitions.Add(new ColumnDefinition());
+        Action<int,int,string,TextStyle,string> cell=(row,column,text,style,colour)=>{
+            var t=Ui.Text(DeskShort(text,200),style,colour);t.TextWrapping=TextWrapping.Wrap;t.TextTrimming=TextTrimming.None;t.Margin=Theme.After;
+            var b=new Border{BorderThickness=Theme.Rule,Padding=Theme.RowPad,Child=t};
+            Ui.Paint(b,Border.BorderBrushProperty,Token.Line);
+            Grid.SetRow(b,row);Grid.SetColumn(b,column);deskGrid.Children.Add(b);
+        };
+        deskGrid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        for(int c=0;c<head.Count;c++)cell(0,c,head[c],Theme.Small,Token.InkSoft);
+        int r=0;
+        foreach(var d in shown){
+            deskGrid.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            r++;
+            var line=DeskSheet.RowFor(String.IsNullOrEmpty(d.Line)?"Desk "+d.Number:d.Line,d.Ended?d.Outcome:"",d.Problem,d.State,d.State==DeskFinished,deskCols);
+            cell(r,0,line.Item,Theme.BodyStrong,Token.Ink);
+            for(int c=0;c<deskCols.Length;c++){
+                // A desk with nothing to show yet says where it is; one that ended without an answer in the form says what it gave.
+                bool said=line.Cells.Any(x=>x!="");
+                string text=said?line.Cells[c]:c>0?"":d.State==DeskFinished?line.Notes:(d.State+(line.Notes!=""?". "+line.Notes:""));
+                cell(r,c+1,text,Theme.Body,said?Token.Ink:Token.InkSoft);
+            }
+            cell(r,head.Count-1,line.Source,Theme.Small,Token.InkSoft);
+        }
     }
     static string DeskCountWords(int n){return n==1?"1 desk":n+" desks";}
 
     // ---- one desk's row
     FrameworkElement DeskRow(Desk d){
-        var g=new Grid();
-        g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
-        g.ColumnDefinitions.Add(new ColumnDefinition());
+        // A tile: the desk's live picture over its words, so several desks are in view at once.
         d.Picture=new Image{Stretch=Stretch.Uniform};
         var frame=new Border{Width=Theme.DeskPictureWidth,Height=Theme.DeskPictureHeight,BorderThickness=Theme.Hairline,Child=d.Picture,
-            Margin=Theme.GlyphGap,VerticalAlignment=VerticalAlignment.Top};
+            Margin=Theme.LabelGap,HorizontalAlignment=HorizontalAlignment.Left};
         Ui.Paint(frame,Border.BorderBrushProperty,Token.Line);Ui.Paint(frame,Border.BackgroundProperty,Token.Raised);
         if(d.Frame!=null)d.Picture.Source=DeskImage(d.Frame);
         var s=new StackPanel();
@@ -232,10 +271,10 @@ partial class Desktop {
         d.Ask=Ui.Text("",Theme.BodyStrong,Token.Ink);d.Ask.TextWrapping=TextWrapping.Wrap;d.Ask.TextTrimming=TextTrimming.None;d.Ask.Margin=Theme.NoteGap;
         d.Reply=Ui.TextField("Your answer for this desk",500);d.Reply.Margin=Theme.NoteGap;
         d.Reply.KeyDown+=(o,e)=>{if(e.Key==Key.Enter){e.Handled=true;DeskAnswer(d);}};
-        d.Actions=new StackPanel{Orientation=Orientation.Horizontal,Margin=Theme.NoteGap};
-        s.Children.Add(d.Title);s.Children.Add(d.Facts);s.Children.Add(text);s.Children.Add(d.Ask);s.Children.Add(d.Reply);s.Children.Add(d.Actions);
-        Grid.SetColumn(s,1);g.Children.Add(frame);g.Children.Add(s);
-        d.Row=Ui.Card(g);d.Shape=null;
+        d.Actions=new WrapPanel{Margin=Theme.NoteGap};
+        s.Children.Add(frame);s.Children.Add(d.Title);s.Children.Add(d.Facts);s.Children.Add(text);s.Children.Add(d.Ask);s.Children.Add(d.Reply);s.Children.Add(d.Actions);
+        s.Margin=Theme.GlyphGap;
+        d.Row=Ui.Card(s);d.Shape=null;
         DeskShow(d);
         return d.Row;
     }
@@ -1198,6 +1237,12 @@ partial class Desktop {
                 rows[1].SequenceEqual(new[]{"Initech","12 USD a month","yes, for 3 users","https://initech.example/pricing","",DeskFinished}) &&
                 rows[2].SequenceEqual(new[]{"Hooli","","","","The desk's browser closed.",DeskFailed}),"the results table is not the ended desks, read by name");
             DeskExpect(deskSave.IsEnabled && deskDeck.IsEnabled && deskPlan.Visibility!=Visibility.Visible,"results cannot be saved while desks work, or a plan can be started");
+            // The table in the window: a header and 5 desks, each with an item, 2 facts and a source.
+            var shownCells=deskGrid.Children.OfType<Border>().Select(b=>((TextBlock)b.Child).Text).ToList();
+            DeskExpect(deskGrid.IsVisible && shownCells.Count==6*4 && shownCells.Take(4).SequenceEqual(new[]{"Item","Price","free plan","Source"}) &&
+                shownCells.Skip(4).Take(2).SequenceEqual(new[]{"Acme",DeskWorking}) && shownCells.Skip(12).Take(4).SequenceEqual(new[]{"Initech","12 USD a month","yes, for 3 users","https://initech.example/pricing"}) &&
+                shownCells[17]==DeskFailed+". The desk's browser closed." && deskForm.Visibility!=Visibility.Visible && deskDoing.IsVisible,
+                "the window's table is not the desks and what they reported: "+String.Join(" | ",shownCells));
             // The two files, written and opened again.
             string folder=Path.Combine(Path.GetTempPath(),"desk-files-"+Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(folder);
