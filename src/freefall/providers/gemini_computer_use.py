@@ -463,8 +463,9 @@ class GeminiComputerUseProvider:
         if not self._key:
             raise ProviderError("no Gemini API key (set GEMINI_API_KEY)")
 
-        width = images[-1].width if images else self.default_width
-        height = images[-1].height if images else self.default_height
+        screen_frame = next((img for img in reversed(images) if not img.label), images[-1] if images else None)
+        width = screen_frame.width if screen_frame is not None else self.default_width
+        height = screen_frame.height if screen_frame is not None else self.default_height
         url = f"{self.base_url}/models/{self.model}:streamGenerateContent?alt=sse"
         headers = {"x-goog-api-key": self._key, "content-type": "application/json"}
 
