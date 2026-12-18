@@ -247,6 +247,11 @@ partial class Desktop {
         Restore();Back();
         if(new Profile().McpAllowed)throw new Exception("Local MCP is on by default");
         if(mcpCard!=null && mcpCard.Visibility==Visibility.Visible && !cfg.McpAllowed)throw new Exception("The MCP control shows while it is off");
+        if(DesktopPreview){
+            if(mcpCommand!=null || mcpToggle!=null || mcpCard!=null || McpOpen)
+                throw new Exception("Preview exposed a local client connection");
+            return;
+        }
         if(!mcpCommand.Text.EndsWith("--mcp") || !mcpCommand.IsReadOnly)throw new Exception("The MCP command is wrong or editable");
         // Off, or the demo, or no app: nothing starts.
         McpConnect();
