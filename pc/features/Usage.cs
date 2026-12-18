@@ -53,8 +53,8 @@ partial class Desktop {
             p.UsageRequests=UsageLimitValue(usageRequestsBox.Text);
             p.UsageMinutes=UsageLimitValue(usageMinutesBox.Text);
         },delegate{
-            if(UsageLimitValue(usageRequestsBox.Text)<0 || UsageLimitValue(usageRequestsBox.Text)>10000)return "Choose from 1 to 10,000 model requests, or leave it empty.";
-            if(UsageLimitValue(usageMinutesBox.Text)<0 || UsageLimitValue(usageMinutesBox.Text)>600)return "Choose from 1 to 600 minutes, or leave it empty.";
+            if(UsageLimitValue(usageRequestsBox.Text)<0 || UsageLimitValue(usageRequestsBox.Text)>10000)return SettingProblem(usageRequestsBox,"Choose from 1 to 10,000 model requests, or leave it empty.");
+            if(UsageLimitValue(usageMinutesBox.Text)<0 || UsageLimitValue(usageMinutesBox.Text)>600)return SettingProblem(usageMinutesBox,"Choose from 1 to 600 minutes, or leave it empty.");
             return null;
         });
         AddDashboardCard(520,delegate{return UsageCard();});

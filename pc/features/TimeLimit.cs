@@ -41,7 +41,7 @@ partial class Desktop {
             return panel;
         },delegate(Profile p){timeLimitBox.SelectedIndex=Math.Max(0,Array.IndexOf(TimeChoices,p.TimeLimit));},
         delegate(Profile p){p.TimeLimit=TimeChoices[Math.Max(0,timeLimitBox.SelectedIndex)];},
-        delegate{return timeLimitBox.SelectedIndex>=0 && timeLimitBox.SelectedIndex<TimeChoices.Length?null:"Choose a time limit per task.";});
+        delegate{return timeLimitBox.SelectedIndex>=0 && timeLimitBox.SelectedIndex<TimeChoices.Length?null:SettingProblem(timeLimitBox,"Choose a time limit per task.");});
         AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){request["time_limit"]=plan.Live?0:TimeLimitMinutes()*60;});
         AddApprovalLine(TimeApprovalLine);
         timeCard=BuildTime(out timeFacts,out timeFigure,out timeMore);

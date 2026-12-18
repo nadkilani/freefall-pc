@@ -111,10 +111,11 @@ partial class Desktop {
     }
     void LoadSettings(Profile p){foreach(var s in sections.OrderBy(x=>x.Order))if(s.Load!=null)s.Load(p);}
     string ValidateSettings(){
+        invalidSetting=null;invalidGroup=null;
         foreach(var s in sections.OrderBy(x=>x.Order)){
             string problem=s.Validate==null?null:s.Validate();
             if(!String.IsNullOrEmpty(problem)){
-                ClearSettingsSearch();Prefs.UpdateLayout();JumpSettings(s,false);return problem;
+                invalidGroup=s;return problem;
             }
         }
         return null;

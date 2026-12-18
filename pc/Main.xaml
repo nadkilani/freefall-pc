@@ -293,13 +293,16 @@
      <StackPanel Name="Sections"/>
     </StackPanel>
    </ScrollViewer>
-   <DockPanel Grid.Row="2" Margin="{DynamicResource ActionsRow}">
+   <StackPanel Grid.Row="2">
+    <TextBlock Name="SettingsProblem" Visibility="Collapsed" Margin="{DynamicResource NoteGap}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" AutomationProperties.LiveSetting="Assertive"/>
+    <DockPanel Margin="{DynamicResource ActionsRow}">
     <Button Name="SettingsTop" Content="Back to top" HorizontalAlignment="Left"/>
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
      <Button Name="Cancel" Content="Cancel" Margin="{DynamicResource After}"/>
      <Button Name="Save" Content="Save settings"/>
     </StackPanel>
-   </DockPanel>
+    </DockPanel>
+   </StackPanel>
   </Grid>
  </Grid>
 </Window>
