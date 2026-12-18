@@ -22,7 +22,7 @@ static class ProjectTimeline {
                 var v=vault.Load(path);
                 var index=ProjectEvidence.Read(v,stop);
                 var hits=words==""?index.Lines.Take(4).ToArray():index.Search(words).Take(6).ToArray();
-                if(words!="" && hits.Length==0 && index.Skipped.Count==0 &&
+                if(words!="" && hits.Length==0 && index.Skipped.Count==0 && index.Partial.Count==0 &&
                     v.Root.IndexOf(words,StringComparison.OrdinalIgnoreCase)<0)continue;
                 rows.Add(new Entry{Path=path,Root=v.Root,Available=true,Details=index.Coverage()+"\r\n"+
                     (hits.Length==0?"No matching passage.":String.Join("\r\n\r\n",hits.Select(h=>h.Citation+"\r\n"+h.Text)))});

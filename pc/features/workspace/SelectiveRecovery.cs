@@ -35,10 +35,12 @@ partial class Desktop {
             File.WriteAllText(Path.Combine(home,"two.md"),"old");
             var old=ProjectVault.ReadFolder(home,stop);
             File.WriteAllText(file,"after");File.WriteAllText(Path.Combine(home,"two.md"),"keep");
-            var copy=SelectedRecovery.Prepare(old,ProjectVault.ReadFolder(home,stop),new[]{"one.md"});
+            var picked=new[]{"one.md"};
+            using(var grow=File.OpenWrite(file))grow.SetLength(34000000);
+            var copy=SelectedRecovery.Prepare(old,ProjectVault.Remaining(home,stop,picked),picked);
             var output=SelectedRecovery.Write(copy,home,stop);
             if(File.ReadAllText(Path.Combine(output,"one.md"))!="before" ||
-               File.ReadAllText(Path.Combine(output,"two.md"))!="keep" || File.ReadAllText(file)!="after")
+               File.ReadAllText(Path.Combine(output,"two.md"))!="keep" || new FileInfo(file).Length!=34000000)
                 throw new Exception("Selective restore");
         }finally{Directory.Delete(home,true);}
         return Task.FromResult(0);
@@ -71,7 +73,7 @@ partial class Desktop {
                 var target=Choose("Choose where to save a new unencrypted copy.");
                 if(target==null)return;
                 Run(stop=>{
-                    var disk=combined?ProjectVault.ReadFolder(saved.Root,stop):new ProjectVault.Version();
+                    var disk=combined?ProjectVault.Remaining(saved.Root,stop,names):new ProjectVault.Version();
                     var copy=SelectedRecovery.Prepare(saved,disk,names);
                     var output=SelectedRecovery.Write(copy,target,stop);
                     return ()=>Report(output+"\r\n\r\nEarlier versions\r\n"+String.Join("\r\n",names),
