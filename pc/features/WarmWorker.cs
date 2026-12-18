@@ -26,9 +26,9 @@ partial class Desktop {
         if(!testing)win.Dispatcher.BeginInvoke(new Action(WarmSoon),DispatcherPriority.ApplicationIdle);
     }
     static bool NeedsSpare(int vendor,bool ready){
-        return vendor==7 || ready;
+        return vendor>0 || ready;
     }
-    // A local task and Live share the same one-shot worker.
+    // Every configured vendor (cloud, local or Live) shares the same one-shot warm worker.
     void WarmSoon(){
         if(testing || closing)return;
         if(!NeedsSpare(cfg.Vendor,LiveReady)){DropSpare();return;}
@@ -54,7 +54,7 @@ partial class Desktop {
         p.Dispose();
     }
     System.Threading.Tasks.Task Check_WarmWorker(){
-        if(!NeedsSpare(7,false) || !NeedsSpare(3,true) || !NeedsSpare(0,true) || NeedsSpare(0,false) || NeedsSpare(3,false))
+        if(!NeedsSpare(7,false) || !NeedsSpare(3,true) || !NeedsSpare(0,true) || !NeedsSpare(1,false) || !NeedsSpare(3,false) || NeedsSpare(0,false))
             throw new Exception("Unexpected preloading policy");
         return System.Threading.Tasks.Task.FromResult(0);
     }
