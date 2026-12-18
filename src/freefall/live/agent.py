@@ -224,7 +224,8 @@ ACT_SCROLLED = (
 # Slips in how the Live models write a line, each seen in the scorecard runs
 # (23 of 960 tries had a line refused for one of them, the model then sent
 # it again about a second later, and 2 of the 23 tries ended wrong):
-#   click #1"            a stray quote or bracket after the number
+#   click #1"            a stray quote, bracket or stop after the number
+#                        (also `click #1;`, `click #1&nbsp;`, `click #1”`)
 #   click #1"Export as PDF"   the element's own name glued to its number
 #   click #1, type "hello"    two steps on one line
 #   wait @"France" 10,        a comma left at the end
@@ -233,7 +234,7 @@ ACT_SCROLLED = (
 # Each is read as the step it plainly is. Text between quotes is never touched.
 _STEP_WORDS = "|".join(sorted(set(VERBS) | set(VERB_ALIASES), key=len, reverse=True))
 _STEP_START = re.compile(rf"\s*(?:{_STEP_WORDS})\b", re.I)
-_NUMBER_THEN_JUNK = re.compile(r"""^(\s*[A-Za-z_]+\s+#\d+)\s*[\\"'}\])]+\s*$""")
+_NUMBER_THEN_JUNK = re.compile(r"""^(\s*[A-Za-z_]+\s+#\d+)\s*(?:&nbsp;|[\\"'`}\]);,.\u201c\u201d\u2018\u2019\s])+$""")
 _NUMBER_THEN_NAME = re.compile(r"""^(\s*[A-Za-z_]+\s+#(\d+))\s*\\?"+([^"\\]+)\\?"+\s*$""")
 _BARE_SHORTCUT = re.compile(
     r"^\s*(?:(?:ctrl|control|alt|shift|win|windows|cmd|command|meta)\s*\+\s*)+[A-Za-z0-9]+\s*$", re.I
@@ -462,7 +463,10 @@ RAW_TOLERANCE_PX = 16
 WAIT_FOR_DEFAULT_S = 30.0
 WAIT_FOR_MAX_S = 120.0
 WAIT_FOR_POLL_S = AX_POLL_S  # the elements are read again at least this often
-_WAIT_WORD = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?wait\s+(?=[@#])", re.I)
+# `wait "France" 30`, the @ left out (gemini-live-1, after the line before it
+# had run), is read as `wait @"France" 30`.
+_WAIT_WORD = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?wait\s+(?=[@#\"'\u201c])", re.I)
+_WAIT_ANY = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?wait\b", re.I)
 _WAIT_SECONDS = re.compile(r"(\d{1,6}(?:\.\d+)?)\s*(?:s|secs?|seconds?)?", re.I)
 WAIT_FOR_USAGE = 'wait for a target as wait @"OK" 30 or wait #12 30 (the seconds are optional)'
 
@@ -485,8 +489,15 @@ def wait_for_line(line: str) -> WaitFor | str | None:
     be read. None for every other line, `wait 300` included."""
     m = _WAIT_WORD.match(str(line))
     if m is None:
+        if _WAIT_ANY.match(str(line)) and isinstance(p := parse_line(str(line)), Rejected):
+            # Not a wait for a target and not one the client can run
+            # (`wait France 30`): refused before the act's first line, not
+            # after the lines before it have run.
+            return f"bad line {line!r}: {p.reason}; {WAIT_FOR_USAGE}"
         return None
     text = str(line).rstrip().rstrip("`").rstrip()
+    if text[m.end() : m.end() + 1] in ('"', "'", "\u201c"):
+        text = text[: m.end()] + "@" + text[m.end() :].replace("\u201c", '"').replace("\u201d", '"')
     t = TARGET.match(text, m.end())
     if t is None:
         return f"bad line {line!r}: {WAIT_FOR_USAGE}"

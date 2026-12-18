@@ -106,11 +106,28 @@ def test_the_line_is_read_and_a_bare_number_is_the_old_wait():
     assert wait_for_line('wait @"OK" 900').seconds == live_agent.WAIT_FOR_MAX_S == 120
     for bad in ('wait @"OK" soon', "wait @930,633", "wait @t1"):
         assert "bad line" in wait_for_line(bad)
+    # The @ left out, as gemini-live-1 wrote it in a form batch.
+    assert wait_for_line('wait "France" 30') == WaitFor("France", None, 30.0)
+    assert wait_for_line("wait 'France'") == WaitFor("France", None, live_agent.WAIT_FOR_DEFAULT_S)
+    assert wait_for_line("wait \u201cFrance\u201d 5") == WaitFor("France", None, 5.0)
+    # A wait the client cannot run either is refused before the act starts.
+    for bad in ("wait France 30", "wait 2s", "Wait for the dialog", "wait"):
+        assert "bad line" in wait_for_line(bad) and "wait @" in wait_for_line(bad)
+    assert wait_for_line("waiting room") is None
 
 
 def test_a_bad_wait_line_stops_the_act_before_anything_runs():
     a, _, act = agent([NAME])
     out = asyncio.run(a.tool_act(['click @"Name"', 'wait @"OK" later', 'click @"OK"']))
+    assert out["ok"] is False and "bad line" in out["error"] and out["done"] == []
+    assert act.await_count == 0
+
+
+def test_a_wait_the_client_cannot_run_stops_the_act_before_its_first_line():
+    # The form batch clicked Country, then failed on `wait "France" 30`
+    # with "wait needs MS", and the model never sent the rest.
+    a, _, act = agent([NAME])
+    out = asyncio.run(a.tool_act(['click @"Name"', "wait France 30", 'click @"OK"']))
     assert out["ok"] is False and "bad line" in out["error"] and out["done"] == []
     assert act.await_count == 0
 
