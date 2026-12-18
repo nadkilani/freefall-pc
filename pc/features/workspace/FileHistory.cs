@@ -28,7 +28,7 @@ sealed partial class Notebook {
             StringComparison.OrdinalIgnoreCase)).ToArray();
         for(int i=0;i<edits.Length;i++){
             if(edits[i].Identity!=selected.Identity ||
-                (i>0 && !edits[i-1].Before.SequenceEqual(edits[i].After)))return new FileEdit[0];
+                (i>0 && !edits[i-1].Before.SequenceEqual(edits[i].After)))return new[]{selected};
         }
         return edits;
     }

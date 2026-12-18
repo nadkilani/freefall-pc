@@ -31,7 +31,12 @@ partial class Desktop {
                    !book.FileHistory()[0].Before.SequenceEqual(bytes("four")))throw new Exception("Failed undo");
                 if(book.UndoSteps(steps[2]).Length!=0)throw new Exception("Used a stale checkpoint");
                 book.ForgetCheckpoint(book.FileHistory()[2],false);
-                if(book.UndoSteps(book.FileHistory().Last()).Length!=0)throw new Exception("Skipped a missing change");
+                var oldest=book.FileHistory().Last();
+                var fallback=book.UndoSteps(oldest);
+                if(fallback.Length!=1 || fallback[0]!=oldest)throw new Exception("Skipped a missing change");
+                File.WriteAllBytes(file,bytes("two"));
+                book.WriteChecked(file,id,fallback[0].After,fallback[0].Before);
+                if(!LocalText.Read(file).SequenceEqual(original))throw new Exception("Exact restore failed after a gap");
             }
         }finally{
             foreach(var name in new[]{"sample.txt","workspace.dat","workspace.dat.lock"})
