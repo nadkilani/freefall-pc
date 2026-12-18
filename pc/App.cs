@@ -359,6 +359,8 @@ partial class Desktop {
         TryFirst.Content=OfflineStart?"Run the demo":Quoted(ExampleTask(true));
         TryFirst.ToolTip=OfflineStart?"Run a sample task on a simulated screen, with no key":"Put this in the task field";
         TrySecond.Content=OfflineStart?"Use another service":Quoted(ExampleTask(false));
+        TryRow.Orientation=OfflineStart?Orientation.Horizontal:Orientation.Vertical;
+        TrySecond.Margin=OfflineStart?Theme.BeforeWide:Theme.NoBorder;
         TrySecond.ToolTip=OfflineStart?"Choose OpenAI, Anthropic, a local model or another service in Settings":"Put this in the task field";
         // The footer: the Live or model service, the mode, the scope. The demo has no mode or scope to choose.
         Provider.Content=LiveReady?LiveName:Current;

@@ -261,8 +261,11 @@
    <!-- Before anything happened: two example requests. After: the activity. -->
    <StackPanel Grid.Row="5" Name="TryBlock" Margin="{DynamicResource TryGap}">
     <TextBlock Name="ExamplesTitle" Text="More options" FontSize="{DynamicResource SizeSmall}" FontWeight="Medium" Foreground="{DynamicResource InkSoft}" Margin="{DynamicResource TryLabelGap}"/>
-    <Button Name="TryFirst" HorizontalAlignment="Left"/>
-    <Button Name="TrySecond" HorizontalAlignment="Left"/>
+    <!-- Stacked for example requests; side by side on the first screen with no key, where the key field takes the height. -->
+    <StackPanel Name="TryRow">
+     <Button Name="TryFirst" HorizontalAlignment="Left"/>
+     <Button Name="TrySecond" HorizontalAlignment="Left"/>
+    </StackPanel>
    </StackPanel>
    <ScrollViewer Grid.Row="5" Name="Scroll" VerticalScrollBarVisibility="Auto" Margin="{DynamicResource FeedGap}" Visibility="Collapsed"><StackPanel Name="Feed"/></ScrollViewer>
    <!-- After a task: one quiet row of links under the activity (the timings and Save report come from TaskReport.cs). -->
