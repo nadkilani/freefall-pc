@@ -47,6 +47,8 @@ sealed partial class VisitPreview {
         var ask=requests.Children.OfType<Button>().Single();
         press(ask);
         if(Selected!=4 || stage!=Stage.Source)throw new Exception("Applied a stale reply");
+        if(trial.Report!="")throw new Exception("Unexpected timing collection");
+        press(beginTrial);
         stale=false;
         Interpret(question);press(ask);
         if(share.Value!=50 || !report.Text.Contains(2080.ToString("N0")))throw new Exception("Lost the model preview");
@@ -68,6 +70,11 @@ sealed partial class VisitPreview {
         press(actions.Item2);
         BudgetWorkbook.CheckJourneyFile(path,data,null);
         press(undo);
+        press(endTrial);
+        if(!log.Text.Contains("Correct") || !log.Text.Contains("SourceRejected") || !log.Text.Contains("UndoVerified") ||
+            log.Text.Contains(data.Name(5)) || log.Text.Contains(question))throw new Exception("Incorrect timing record");
+        press(clearTrial);
+        if(log.Text!="" || trial.Running)throw new Exception("Retained timings");
         if(stage!=Stage.Source || data.Rows()!=snapshot || caption.Text!="")throw new Exception("Source was changed");
     }
 }

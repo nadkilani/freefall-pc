@@ -201,3 +201,20 @@ providers, assistive technology, room privacy and interruption timings
 all require separate checks. The one-minute display is local. The arrival
 model is fictional. Device pairing, audience sensing and the long-term
 hardware concepts in the study remain research.
+
+### Optional correction timings
+
+After obtaining study consent, expand **Optional timing** on the chart
+and choose **Start timing**. Repeat the scenario, correction, export and
+undo. Choose **Stop timing**. The event list contains elapsed milliseconds
+from Start and fixed event names. It stops at 256 entries. **Clear timings**
+or closing the chart discards the in-memory record. **Save timings** is
+a separate choice to create a new unencrypted text file on a local drive.
+
+For a single correction, subtract the time at `Correct` from the time at
+`FileVerified`. The interval begins when the chart switches from a scenario
+to an explanation. It includes human review and destination selection.
+`Accept` only puts the caption on the local preview. `SourceRejected`
+means the current data could not be confirmed. `UndoVerified` means the
+saved caption was removed and the file checked again. Keep unsuccessful
+trials in the results. Measure speech onset and audio stop separately.

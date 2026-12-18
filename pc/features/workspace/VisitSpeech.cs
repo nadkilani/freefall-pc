@@ -18,6 +18,7 @@ sealed partial class VisitPreview {
     Button applyRequest;
 
     public void AddRequests(Window page){
+        AddTiming(page);
         var line=new DockPanel();
         applyRequest=Ui.Secondary("Try","Try the typed request on this chart",delegate{Interpret(phrase.Text);});
         foreach(var b in new[]{microphone,applyRequest}){
