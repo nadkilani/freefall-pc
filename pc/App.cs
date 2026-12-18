@@ -178,7 +178,8 @@ partial class Desktop {
             if(e.Key==System.Windows.Input.Key.Escape) {
                 var choice=System.Windows.Input.Keyboard.FocusedElement as ComboBox;
                 if(choice!=null && choice.IsDropDownOpen){choice.IsDropDownOpen=false;e.Handled=true;return;}
-                if(Prefs.IsVisible) Back(); ClearMark(); Silence();
+                if(Prefs.IsVisible){e.Handled=true;if(!ClearSettingsSearch())ReturnHome();return;}
+                ClearMark(); Silence();
             }
         };
         ModeMenu.Click += delegate { ChooseMode(ModeMenu); };

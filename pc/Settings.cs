@@ -13,6 +13,7 @@ partial class Desktop {
     TextBox Model, Instructions;
     PasswordBox Secret;
     TextBlock Privacy;
+    FrameworkElement modelField,keyField;
     CheckBox Speak, Marks, Startup;
 
     void CoreSettings(){
@@ -22,7 +23,9 @@ partial class Desktop {
             Model=Ui.TextField("Model name",160);
             Secret=Ui.SecretField("Key",1024);
             Privacy=Ui.Note("");
-            return Ui.Rows(Ui.Field("Model service",Vendor),Ui.Field("Model name",Model),Ui.Field("Key",Secret,Privacy));
+            modelField=Ui.Field("Model name",Model);
+            keyField=Ui.Field("Key",Secret);
+            return Ui.Rows(Ui.Field("Model service",Vendor),modelField,keyField,Privacy);
         },delegate(Profile p){
             Vendor.SelectedIndex=p.Vendor; SelectVendor();
         },delegate(Profile p){
@@ -82,6 +85,7 @@ partial class Desktop {
         int v=Vendor.SelectedIndex; if(v<0)return;
         Model.Text=cfg.Models[v]; Secret.Password=cfg.Keys[v]??"";
         Model.IsEnabled=v!=0 && v!=7; Secret.IsEnabled=TakesKey(v);
+        modelField.Visibility=Show(Model.IsEnabled);keyField.Visibility=Show(Secret.IsEnabled);
         Privacy.Text=VendorNote(v);
     }
     void Store(){

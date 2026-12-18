@@ -272,12 +272,26 @@
   </Grid>
   <Grid Grid.Row="1" Margin="{DynamicResource PageGap}" Visibility="{Binding ElementName=Prefs,Path=Visibility}">
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-   <DockPanel Margin="{DynamicResource Below}">
+   <Grid Margin="{DynamicResource Below}">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
     <TextBlock Text="Settings" VerticalAlignment="Center" FontFamily="{DynamicResource FontDisplay}" FontSize="{DynamicResource SizeSayLarge}" FontWeight="SemiBold"/>
-    <Button Name="SectionPicker" HorizontalAlignment="Right" AutomationProperties.Name="Jump to a settings section" ToolTip="Jump to a section (Ctrl+F)"/>
-   </DockPanel>
+    <Grid Grid.Column="1" Margin="{DynamicResource Between}" MaxWidth="{DynamicResource CardWidth}" HorizontalAlignment="Stretch">
+     <TextBox Name="SettingsQuery" MaxLength="100" AutomationProperties.Name="Search settings" ToolTip="Search settings (Ctrl + F)"/>
+     <TextBlock Name="SettingsPlaceholder" Text="Search settings" IsHitTestVisible="False" Margin="{DynamicResource MenuItemPad}" VerticalAlignment="Center" Foreground="{DynamicResource InkFaint}"/>
+    </Grid>
+    <Grid Grid.Column="2" Width="{DynamicResource SettingsNavWidth}">
+     <Button Name="SectionPicker" HorizontalAlignment="Stretch" AutomationProperties.Name="Jump to a settings section" ToolTip="Jump to a section"/>
+     <DockPanel Name="SearchSummary" Visibility="Collapsed">
+      <Button Name="ClearSettingsQuery" DockPanel.Dock="Right" Content="Clear" AutomationProperties.Name="Clear settings search" ToolTip="Clear search (Esc)"/>
+      <TextBlock Name="SettingsMatches" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource InkSoft}" AutomationProperties.LiveSetting="Polite"/>
+     </DockPanel>
+    </Grid>
+   </Grid>
    <ScrollViewer Name="Prefs" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" CanContentScroll="False" PanningMode="VerticalOnly">
-    <StackPanel Name="Sections" MaxWidth="{DynamicResource PageWidth}" HorizontalAlignment="Left" Margin="{DynamicResource After}"/>
+    <StackPanel MaxWidth="{DynamicResource PageWidth}" Margin="{DynamicResource After}">
+     <TextBlock Name="NoSettings" Text="Try a shorter word or clear the search to see all settings." Visibility="Collapsed" TextWrapping="Wrap" Margin="{DynamicResource Above}" Foreground="{DynamicResource InkSoft}"/>
+     <StackPanel Name="Sections"/>
+    </StackPanel>
    </ScrollViewer>
    <DockPanel Grid.Row="2" Margin="{DynamicResource ActionsRow}">
     <Button Name="SettingsTop" Content="Back to top" HorizontalAlignment="Left"/>

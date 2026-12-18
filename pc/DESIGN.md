@@ -287,6 +287,11 @@ default grey scroll bars and check boxes; square fields beside rounded menus; sh
 hints in four places; "Simulated screen" and "Offline demo" each shown twice; a label
 that reads as a field name ("Vision model ID").
 
+**17 December 2026. Settings search.** The header keeps the search field in place when a
+match count replaces the section menu. Offline demo and Local commands hide fields they
+cannot use. A wheel notch eases to its destination in 120 ms. Fine wheel input follows
+each delta directly. Escape clears search first and preserves activity on exit.
+
 ## 10. Not verified
 
 Nobody has looked at this on a physical Windows 11 PC. Snapshots come from a Windows

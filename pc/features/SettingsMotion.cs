@@ -11,13 +11,20 @@ partial class Desktop {
     readonly Stopwatch glide=new Stopwatch();
     double scrollFrom,scrollGoal,scrollDuration;
     string currentSection;
+    bool pendingWheel;
+    readonly TextBlock sectionCaption=Ui.Text("",Theme.BodyStrong,Token.Ink);
 
     void Init_SettingsMotion(){
+        InitSettingsSearch();
         Ui.Role(SectionPicker,Ui.RoleSecondary);
+        var label=new DockPanel();
+        var arrow=Ui.Text("▾",Theme.Small,Token.InkSoft);arrow.Margin=Theme.Before;
+        DockPanel.SetDock(arrow,Dock.Right);label.Children.Add(arrow);label.Children.Add(sectionCaption);
+        SectionPicker.HorizontalContentAlignment=HorizontalAlignment.Stretch;SectionPicker.Content=label;
         Ui.Role(SettingsTop,Ui.RolePlain);
-        SettingsTop.Click+=delegate{ScrollSettings(0,180);};
+        SettingsTop.Click+=delegate{ScrollSettings(0,Theme.Motion.TotalMilliseconds);};
         SectionPicker.Click+=delegate{SectionMenu();};
-        Prefs.ScrollChanged+=(s,e)=>{if(e.OriginalSource==Prefs)RefreshSection();};
+        Prefs.ScrollChanged+=(s,e)=>{if(e.OriginalSource==Prefs){pendingWheel=false;RefreshSection();}};
         Prefs.IsVisibleChanged+=delegate{StopSettingsMotion();if(Prefs.IsVisible)RefreshSection();};
         Prefs.PreviewMouseDown+=delegate{StopSettingsMotion();};
         Prefs.PreviewTouchDown+=delegate{StopSettingsMotion();};
@@ -33,7 +40,7 @@ partial class Desktop {
                 openNote.Visibility=Visibility.Visible;
                 return;
             }
-            if(e.Key==Key.F)SectionMenu();
+            if(e.Key==Key.F){SettingsQuery.Focus();SettingsQuery.SelectAll();}
             else Store();
         };
         win.Loaded+=delegate{if(openRecorder!=null)openRecorder.LostKeyboardFocus+=delegate{ShowOpenChoice();};};
@@ -51,15 +58,18 @@ partial class Desktop {
     }
     void JumpSettings(SettingsSection s,bool animate){
         if(s.View==null || !s.View.IsVisible)return;
-        ScrollSettings(s.View.TranslatePoint(new Point(),Sections).Y,animate?185:0);
+        ScrollSettings(s.View.TranslatePoint(new Point(),(UIElement)Prefs.Content).Y,animate?Theme.Motion.TotalMilliseconds:0);
     }
     void RefreshSection(){
         var current=sections.Where(s=>!String.IsNullOrEmpty(s.Title) && s.View!=null && s.View.IsVisible)
             .OrderBy(s=>s.Order).LastOrDefault(s=>s.View.TranslatePoint(new Point(),Sections).Y<=Prefs.VerticalOffset+1 ||
                 (Prefs.ScrollableHeight>0 && Prefs.VerticalOffset>=Prefs.ScrollableHeight-1));
         currentSection=current==null?"Sections":current.Title;
-        string label=currentSection+"   ▾";
-        if(!Object.Equals(SectionPicker.Content,label))SectionPicker.Content=label;
+        if(sectionCaption.Text!=currentSection){
+            sectionCaption.Text=currentSection;
+            SectionPicker.ToolTip=currentSection+"   ·   Jump to a section";
+            System.Windows.Automation.AutomationProperties.SetName(SectionPicker,"Jump to a section. Current section is "+currentSection);
+        }
         SettingsTop.Visibility=Prefs.VerticalOffset>1?Visibility.Visible:Visibility.Hidden;
     }
     void SettingsWheel(object sender,MouseWheelEventArgs e){
@@ -78,8 +88,10 @@ partial class Desktop {
         double step=-e.Delta/120d*pixels;
         // Accumulate successive wheel ticks. A reversal brakes immediately.
         double remaining=scrollGoal-Prefs.VerticalOffset;
-        double start=glide.IsRunning && step*remaining>0?scrollGoal:Prefs.VerticalOffset;
-        ScrollSettings(start+step,Math.Abs(e.Delta)<120?55:135);
+        double start=(glide.IsRunning || pendingWheel) && step*remaining>0?scrollGoal:Prefs.VerticalOffset;
+        // Precision touchpads already produce a sequence of small, eased deltas.
+        ScrollSettings(start+step,Math.Abs(e.Delta)<120?0:Theme.Motion.TotalMilliseconds);
+        pendingWheel=!glide.IsRunning && scrollGoal!=Prefs.VerticalOffset;
     }
     void ScrollSettings(double offset,double ms){
         StopSettingsMotion();
@@ -99,6 +111,7 @@ partial class Desktop {
         if(t>=1)StopSettingsMotion();
     }
     void StopSettingsMotion(){
+        pendingWheel=false;
         if(!glide.IsRunning)return;
         CompositionTarget.Rendering-=GlideFrame;
         glide.Reset();
@@ -108,6 +121,13 @@ partial class Desktop {
         await Settle();
         try{
             if(!Prefs.IsVisible || !Save.IsVisible || !SectionPicker.IsVisible)throw new Exception("Settings layout");
+            if(SystemParameters.WheelScrollLines!=0){
+                for(int i=0;i<4;i++)SettingsWheel(Prefs,new MouseWheelEventArgs(Mouse.PrimaryDevice,0,-30){RoutedEvent=Mouse.PreviewMouseWheelEvent});
+                if(glide.IsRunning)throw new Exception("Precision wheel triggered a second animation");
+                await Settle();
+                double pixels=Math.Min(Prefs.ViewportHeight*.9,SystemParameters.WheelScrollLines<0?Double.MaxValue:SystemParameters.WheelScrollLines*22.0);
+                if(Math.Abs(Prefs.VerticalOffset-pixels)>2)throw new Exception("Precision wheel lost deltas");
+            }
             ScrollSettings(Prefs.ScrollableHeight+1,0);
             await Settle();
             if(Prefs.ScrollableHeight-Prefs.VerticalOffset>1 || !Save.IsVisible)throw new Exception("Settings end");
