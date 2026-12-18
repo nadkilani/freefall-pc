@@ -12,6 +12,7 @@ ELEMENTS = {
     4: {"role": "button", "title": "Settings", "x": 180, "y": 50, "w": 80, "h": 28},
     5: {"role": "button", "title": "Submit", "enabled": False, "x": 10, "y": 90, "w": 80, "h": 28},
     6: {"role": "AXStaticText", "title": "Welcome", "x": 10, "y": 130, "w": 120, "h": 24},
+    7: {"role": "field", "title": "Search", "x": 10, "y": 160, "w": 160, "h": 28},
 }
 
 
@@ -38,6 +39,7 @@ def test_refuses_ambiguous_match_unless_role_hint_disambiguates():
 def test_ignores_disabled_non_actionable_tasky_and_pointer_phrases():
     assert instant.match_element("click Submit", ELEMENTS) is None  # disabled
     assert instant.match_element("click Welcome", ELEMENTS) is None  # static text
+    assert instant.match_element("click Search", ELEMENTS) is None  # text field (not pressable in Background)
     assert instant.match_element("click Export and save to Desktop", ELEMENTS) is None  # multi-step
     assert instant.match_element("click here", ELEMENTS) is None  # pointer click
     assert instant.match_element("click Nonexistent", ELEMENTS) is None

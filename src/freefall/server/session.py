@@ -1110,6 +1110,8 @@ class Session:
             if (
                 intent is None
                 and (mode or self.mode) != "guide"
+                and self.private_capture
+                and "elements" in self.capabilities
                 and self.elements is not None
                 and self.elements.latest is not None
             ):
@@ -1357,6 +1359,7 @@ class Session:
                 frame = self.ring.newest() or await self.ring.wait_first()
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
+                pinned_table = None
                 if intent.kind == "click_element":
                     table = (
                         await self.elements.wait_for(frame.seq, frame.width, frame.height)
@@ -1369,10 +1372,11 @@ class Session:
                     if n is None:
                         raise instant.InstantError(f"Could not find a single visible control named “{intent.text}”.")
                     lines = [f"press #{n}"]
+                    pinned_table = table
                 else:
                     lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 await self.publish_tasks()
-                await b.raw(lines)
+                await b.raw(lines, table=pinned_table)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
             self.tasks.note("instant: " + "; ".join(b.confirmed), t.id)
             if failed or len(b.timings) < len(lines):

@@ -411,25 +411,27 @@ _CLICK_ELEMENT = re.compile(
 _CLICK_POINTER_WORDS = frozenset({"here", "there", "it", "that", "this"})
 
 
+_CLICKABLE_ELEMENT_ROLES = frozenset().union(*_ELEMENT_ROLE_HINTS.values())
+
+
 def resolve_element(label: str, role_hint: str, elements: dict[int, dict] | None) -> int | None:
-    """Return the unique actionable enabled element id `#N` matching `label`, else None."""
+    """Return the unique pressable enabled element id `#N` matching `label`, else None."""
     if not elements or not label:
         return None
     from .commands import element_name
-    from .elements import ACTIONABLE
 
     want = " ".join(label.split()).lower()
     if not want:
         return None
-    allowed_roles = _ELEMENT_ROLE_HINTS.get(" ".join(role_hint.split()).lower()) if role_hint else None
+    allowed_roles = _ELEMENT_ROLE_HINTS.get(" ".join(role_hint.split()).lower()) if role_hint else _CLICKABLE_ELEMENT_ROLES
+    if allowed_roles is None:
+        return None
     hits: list[int] = []
     for n, el in elements.items():
         if not isinstance(el, dict) or el.get("enabled") is False:
             continue
         role = el.get("role")
-        if role not in ACTIONABLE:
-            continue
-        if allowed_roles is not None and role not in allowed_roles:
+        if role not in allowed_roles:
             continue
         names = {
             " ".join(str(v).split()).lower()
