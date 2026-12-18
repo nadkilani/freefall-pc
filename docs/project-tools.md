@@ -11,3 +11,9 @@ Your Windows account protects the saved contents and paths. Keep up to 12 snapsh
 Select a snapshot and enter words or a phrase. **Find evidence** ranks up to 30 matching passages using phrase matches and term frequency across the project. Results include relative paths and line, paragraph, slide or worksheet row numbers. **Use as draft** brings the report into the editor for review.
 
 The in-memory search reads saved content only. Excel values can be raw numbers or cached results. Hidden sheets and rows are omitted from search, but visible rows may include hidden columns. Search does not open Office, calculate formulas, load external relationships or run macros. Unsupported content, oversized XML parts, password-protected files and other unreadable entries can leave gaps. Check the coverage message.
+
+## Check Excel
+
+**Check Excel** scans visible worksheet rows in XLSX files in the selected snapshot. It reports stored Excel errors, broken references, repeated rows, interrupted formula patterns and simple vertical SUM ranges that omit the preceding numeric cell. Some flags may be intentional. Direct dependents are examples from simple same-sheet formulas.
+
+Use the filename, sheet and cell address to inspect the original. Jump Master does not write to Excel or recalculate formulas. Save a fresh snapshot after making corrections. Only the first 500 findings are collected and the report shows up to 80.
