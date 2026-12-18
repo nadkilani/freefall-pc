@@ -1948,11 +1948,44 @@ def case_explorer_out_of_view(case, temp):
         case.save(text)
         report_out_of_view(case, text, "File Explorer")
         far_click(case, text, lambda nm: "jm-file-" in nm, lambda name: lambda t: in_view(t, name))
-        # Its list makes rows only when scrolled to: a click by name looks
-        # for the row there (the whole name, then a part of one).
+    finally:
+        closed = win().close(in_title)
+        gone = window_gone(in_title, 5)
+        case.step("closed", gone, detail=f"WM_CLOSE to {closed} window(s); gone={gone}")
+
+
+def shell_alive(case, step, before):
+    """Whether File Explorer's processes are the ones from `before`: a new
+    or missing explorer.exe after a lookup means the lookup took it down."""
+    now = pids("explorer.exe")
+    case.step(step, bool(before) and before <= now, detail=f"explorer.exe before={sorted(before)} now={sorted(now)}; "
+              + front_window())
+    return now
+
+
+def case_explorer_lookup(case, temp):
+    """A click by name on a file far below the fold, which File Explorer has
+    not made (its list makes rows only when scrolled to): the whole name,
+    then a part of one. Run on its own at the very end of the Windows checks
+    (`--item-lookup`): on the test machine the second lookup left Explorer
+    not answering and with no window in front, and a check that ran after
+    it could not capture its window."""
+    files = [f"jm-file-{i:03d}.txt" for i in range(EXPLORER_MANY)]
+    folder = make_folder(temp, "jm-explorer-lookup", files)
+    in_title = lambda t: folder.name.casefold() in t.casefold()  # noqa: E731
+    first = Path(files[0]).stem
+    try:
+        opened = case.act("open", [f"open {q(folder)}"])
+        text = case.seen("files_listed", lambda t: first in t, opened, timeout=20, show=lambda t: describe_list(t, 3))
+        if text is None:
+            return
+        shell = shell_alive(case, "shell_before", pids("explorer.exe"))
         named_click(case, "named_click", files[140], files[140])
+        shell_alive(case, "shell_after_named", shell)
         # Far above where the first one scrolled to, so it is not on screen.
         named_click(case, "partial_name_click", "file 075", files[75])
+        time.sleep(3)
+        shell_alive(case, "shell_after_partial", shell)
     finally:
         closed = win().close(in_title)
         gone = window_gone(in_title, 5)
@@ -2025,7 +2058,7 @@ def save_client_log(report, worker, lists_dir=LISTS_DIR, wait_s=2.0, name="clien
                f"stale: " + " / ".join(hits[:5]), limit=600)
 
 
-def main(total_s=TOTAL_S, out_of_view_s=OUT_OF_VIEW_S):
+def main(total_s=TOTAL_S, out_of_view_s=OUT_OF_VIEW_S, item_lookup=False):
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(errors="backslashreplace")
@@ -2059,6 +2092,18 @@ def main(total_s=TOTAL_S, out_of_view_s=OUT_OF_VIEW_S):
         workers.append(Worker(env=env))
         return workers[-1]
 
+    if item_lookup:
+        # Only the lookup by name, with the switch on, for the end of the run.
+        try:
+            env = dict(os.environ, **{OUT_OF_VIEW_ENV: "1"})
+            only = [("explorer_lookup", lambda case: case_explorer_lookup(case, temp))]
+            save_client_log(report, run_cases(only, report, lambda: make_worker(env), started + out_of_view_s),
+                            name="client-log-lookup")
+        finally:
+            timer.cancel()
+            kill_started()
+            report.finish()
+        return
     try:
         worker = run_cases(cases, report, make_worker, started + total_s)
         save_client_log(report, worker)
@@ -2081,7 +2126,7 @@ if __name__ == "__main__":
         worker_main(json.loads(sys.argv[2]) if len(sys.argv) > 2 else {})
     else:
         try:
-            main()
+            main(item_lookup="--item-lookup" in sys.argv[1:])
         except BaseException as exc:  # noqa: BLE001 - it reports, it never fails a build
             print("Live apps test FAILED to run:", type(exc).__name__, exc, flush=True)
         sys.exit(0)

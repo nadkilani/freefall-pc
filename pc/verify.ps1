@@ -120,3 +120,9 @@ foreach ($flavor in 'admin','portable'){
         }
     }
 }
+# Last of all, because it has left File Explorer not answering on the test machine: with screen
+# lists out of view switched on, a click by name on a file that Explorer's list has not made
+# yet. It reports (RESULT lines, lists in shots\lists) and never fails the build.
+if($Fixture -and $runtime) {
+    try { & $runtime -I -B -u pc/live_apps_test.py --item-lookup } catch { Write-Host "::warning title=item lookup::$($_.Exception.Message)" }
+}
