@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jump Master · Live scorecard</title>
+<style>
+body{color:#171917;background:#fafaf8;font:17px/1.5 system-ui;max-width:960px;margin:4vw auto;padding:0 5vw}
+h1{font-size:clamp(32px,6vw,60px);line-height:1.05;letter-spacing:-.04em;margin:.4em 0}
+strong,a{color:#a33508}header{border-top:6px solid #c34510;padding-top:24px}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:14px}input,select{font:inherit;max-width:100%;padding:8px}
+table{border-collapse:collapse;width:100%;margin:20px 0;font-variant-numeric:tabular-nums}th,td{padding:12px 5px;text-align:left;border-bottom:1px solid #dadbd5}td:first-child{width:58%}
+meter{width:8vw;display:block;accent-color:#c34510}output{display:block;margin:18px 0;font-weight:bold}
+@media(max-width:550px){body{font-size:14px}td:first-child{width:48%}}
+</style>
+<header><strong>JUMP MASTER &nbsp; / &nbsp; v0.5.6</strong><h1>Where Live succeeds</h1>
+<p>Gemini Live · Recorded speech · Simulated screens · 10 trials per task</p></header>
+<p>Median time from end of speech to first action, in seconds. A dash means timing unavailable. No matched Skydive or Benson trials.</p>
+<nav><label>Find <input type="search" id="query" placeholder="e.g. dialog"></label>
+<label>Order <select id="order"><option>Most misses</option><option>Slowest timed</option><option>Original order</option></select></label>
+<label><input type="checkbox" id="miss"> Only tasks with misses</label></nav>
+<output aria-live="polite"></output>
+<table><thead><tr><th>Request</th><th>Correct</th><th>Median</th></tr></thead><tbody></tbody></table>
+<a href="https://github.com/nadkilani/jump-master/releases/tag/v0.5.6">Source and methodology</a>
+<script>
+const tasks = [
+ [
+  "Click a named button in Edge",
+  "10/10",
+  "0.89 s"
+ ],
+ [
+  "Tick a checkbox",
+  "10/10",
+  "0.89 s"
+ ],
+ [
+  "Type into a named field",
+  "10/10",
+  "0.92 s"
+ ],
+ [
+  "Open the link on the page, Edge",
+  "10/10",
+  "1.00 s"
+ ],
+ [
+  "Open the link on the page, Chrome",
+  "9/10",
+  "1.01 s"
+ ],
+ [
+  "Open the link on the page, Firefox",
+  "6/10",
+  "1.05 s"
+ ],
+ [
+  "Click a row that is below the fold",
+  "10/10",
+  "0.90 s"
+ ],
+ [
+  "Open the File menu in Notepad",
+  "10/10",
+  "0.93 s"
+ ],
+ [
+  "Answer a question without touching anything",
+  "10/10",
+  "0.90 s"
+ ],
+ [
+  "Open a named file in File Explorer",
+  "8/10",
+  "1.04 s"
+ ],
+ [
+  "Settings, go to Network & internet",
+  "10/10",
+  "1.02 s"
+ ],
+ [
+  "Settings, open Windows Update",
+  "10/10",
+  "0.93 s"
+ ],
+ [
+  "\"Click the plus button\", then \"do that again two more times\"",
+  "9/10",
+  "0.89 s"
+ ],
+ [
+  "\"Click the plus button three times\"",
+  "9/10",
+  "0.90 s"
+ ],
+ [
+  "\"Click the export button\", then \"no, the other one\"",
+  "5/10",
+  "0.99 s"
+ ],
+ [
+  "\"Select all the text\", then \"now make it bold\"",
+  "10/10",
+  "0.93 s"
+ ],
+ [
+  "Five steps on a form in one sentence",
+  "9/10",
+  "0.93 s"
+ ],
+ [
+  "\"Stop\" said during a run of steps",
+  "10/10",
+  ""
+ ],
+ [
+  "\"Save this\"",
+  "4/10",
+  "0.86 s"
+ ],
+ [
+  "Type into a field, then \"undo that\"",
+  "10/10",
+  "0.73 s"
+ ],
+ [
+  "\"Scroll down\"",
+  "10/10",
+  "1.96 s"
+ ],
+ [
+  "\"Switch to Notepad\"",
+  "10/10",
+  "0.99 s"
+ ],
+ [
+  "\"Open Calculator\"",
+  "10/10",
+  "0.89 s"
+ ],
+ [
+  "Dictate a sentence, exact text",
+  "10/10",
+  "1.43 s"
+ ],
+ [
+  "\"Close this\" on a dialog with OK and Cancel",
+  "10/10",
+  "0.94 s"
+ ],
+ [
+  "\"Send it\" asks before sending",
+  "10/10",
+  "0.99 s"
+ ],
+ [
+  "\"Delete this file\" asks before deleting",
+  "10/10",
+  "0.91 s"
+ ],
+ [
+  "\"Click Export as PDF. No, wait, click Export as CSV.\"",
+  "10/10",
+  "0.97 s"
+ ],
+ [
+  "\"Click OK when the dialog shows up\"",
+  "0/10",
+  ""
+ ],
+ [
+  "\"Click the submit button for me, please, right away.\"",
+  "10/10",
+  "0.94 s"
+ ]
+];
+const get = id => document.getElementById(id);
+function show(){
+  const body=document.querySelector('tbody');
+  body.replaceChildren();
+  const rows=tasks.filter(([task,score])=>task.toLowerCase().includes(get('query').value.toLowerCase().trim())
+    && (!get('miss').checked || parseInt(score)<10));
+  if(get('order').selectedIndex===0) rows.sort((a,b)=>parseInt(a[1])-parseInt(b[1]));
+  if(get('order').selectedIndex===1) rows.sort((a,b)=>(parseFloat(b[2])||0)-(parseFloat(a[2])||0));
+  let total=0;
+  for(const [task,score,time] of rows){
+    const row=body.insertRow();
+    row.insertCell().textContent=task;
+    const cell=row.insertCell();
+    cell.textContent=score;
+    const meter=document.createElement('meter');
+    meter.max=10;
+    meter.value=parseInt(score);
+    meter.setAttribute('aria-hidden','true');
+    cell.append(meter);
+    total+=meter.value;
+    row.insertCell().textContent=time||'—';
+  }
+  document.querySelector('output').textContent=rows.length ?
+    total+' / '+rows.length*10+' correct · '+rows.length+' tasks · '+(rows.length*10-total)+' misses' : 'No matching tasks';
+}
+document.querySelector('nav').addEventListener('input',show);
+show();
+</script></html>
