@@ -153,23 +153,34 @@ class Activity:
         event = json.loads(msg)
         out, changed = await run_hooks(hooks.registry().brain_messages, self.ctx, event)
         for item in out:
-            if (self.ctx.request.get("avoid_toolbar") and item.get("type") == "computer.commands"):
-                from .features.toolbar import clear
-                points = [at for cmd in (item.get("data") or {}).get("cmds", ())
-                          if isinstance(cmd, dict) and (at := self.screen_point(cmd)) is not None]
-                if points and not await clear(self.ctx, points):
-                    if not self.ctx.stopping:
-                        self.ctx.emit("error", "The toolbar could not move clear. Move it and try again.")
-                        self.ctx.stop()
-                    return
+            if not await self.toolbar_ready(item):
+                return
             self.cursor(item)
             await self.ws.send(json.dumps(item) if changed else msg)
             self.project(item)
 
     async def deliver(self, msg):
         """A brain-to-client message from a feature: sent as is and projected."""
+        event = json.loads(msg)
+        if not await self.toolbar_ready(event):
+            return
         await self.ws.send(msg)
-        self.project(json.loads(msg))
+        self.project(event)
+
+    async def toolbar_ready(self, event):
+        if not self.ctx.request.get("avoid_toolbar") or event.get("type") != "computer.commands":
+            return True
+        from .features.toolbar import clear
+        points = [at for cmd in (event.get("data") or {}).get("cmds", ())
+                  if isinstance(cmd, dict) and (at := self.screen_point(cmd)) is not None]
+        if self.ctx.stopping:
+            return False
+        if not points or await clear(self.ctx, points):
+            return True
+        if not self.ctx.stopping:
+            self.ctx.emit("error", "The toolbar could not move clear. Move it and try again.")
+            self.ctx.stop()
+        return False
 
     def screen_point(self, cmd):
         """A command's target in physical screen pixels, as the client will use
