@@ -1264,6 +1264,8 @@ class LiveAgent:
             self._turn_calls = getattr(self, "_turn_calls", 0) + 1
             self._called_inputs, self._called_t = getattr(self, "user_inputs", 0), s.clock.now()
             self._answered_inputs = self._called_inputs
+            self._call_turn_ended = False
+            self._new_request_after_call = False
             if ev.call_id and (ev.call_id in self._tool_tasks or ev.call_id in self._answered):
                 # The same call again (a reconnect that resends it): never a
                 # second click. A running call answers when it finishes.
@@ -1314,6 +1316,8 @@ class LiveAgent:
                 now = s.clock.now()
                 if not self._utterance_open or now - self._last_heard_t > self.UTTERANCE_GAP_S:
                     self.user_inputs += 1
+                    if getattr(self, "_call_turn_ended", False):
+                        self._new_request_after_call = True
                 self._utterance_open = not ev.final
                 self._last_heard_t = now
                 if resolve.LIVE_SILENT_NOTE and getattr(self, "_silent_noted", -1) != self.user_inputs:
@@ -1355,6 +1359,8 @@ class LiveAgent:
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active:
                 self.user_inputs += 1
+                if getattr(self, "_call_turn_ended", False):
+                    self._new_request_after_call = True
                 self._utterance_open = True
                 self._last_heard_t = s.clock.now()
                 self.user_text = ""
@@ -1388,9 +1394,13 @@ class LiveAgent:
                 # then speaks "Sure, clicking that now." as a turn of its
                 # own: 100 of 102 notes went out after the act had run, and
                 # the model then pressed Send on a dictated message. A call
-                # for this request, or any call a moment ago, means it acted.
+                # for this request, or any call a moment ago before a new
+                # request after turn_complete, means it acted.
                 and getattr(self, "_called_inputs", -1) != self.user_inputs
-                and s.clock.now() - getattr(self, "_called_t", -NUDGE_QUIET_S) >= NUDGE_QUIET_S
+                and (
+                    getattr(self, "_new_request_after_call", False)
+                    or s.clock.now() - getattr(self, "_called_t", -NUDGE_QUIET_S) >= NUDGE_QUIET_S
+                )
                 and not self.heard_stop
                 and not self._tool_tasks
                 and getattr(self, "_nudged_at", -1) != self.user_inputs
@@ -1402,6 +1412,8 @@ class LiveAgent:
                 self.nudges = getattr(self, "nudges", 0) + 1
                 self.trace.append({"t": round(s.clock.now(), 3), "nudged": said[-120:]})
                 await self.backend.send_text(NUDGE)
+            if getattr(self, "_called_inputs", -1) >= 0:
+                self._call_turn_ended = True
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)
         elif ev.kind == "error":
@@ -1571,6 +1583,8 @@ class LiveAgent:
         """A typed request: a user turn for the model. Its time is where the
         request's timings start."""
         self.user_inputs += 1
+        if getattr(self, "_call_turn_ended", False):
+            self._new_request_after_call = True
         self._utterance_open = False
         self._typed_t = self.s.clock.now()
         await self.backend.send_text(text)
