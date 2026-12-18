@@ -98,7 +98,7 @@ partial class Desktop {
             SettingsQuery.Text="unique private test string";await Settle();
             if(sections.Any(s=>s.View.IsVisible) || !SettingsMatches.IsVisible || !Save.IsVisible)
                 throw new Exception("Search exposed a field value or hid the footer");
-            SettingsQuery.Text="api key";await Settle();
+            SettingsQuery.Text="key service";await Settle();
             if(!Vendor.IsVisible)throw new Exception("Service search words");
             SettingsQuery.Text="MIC voice";await Settle();
             if(!sections.Any(s=>s.Title=="Live voice" && s.View.IsVisible) || Model.IsVisible)
