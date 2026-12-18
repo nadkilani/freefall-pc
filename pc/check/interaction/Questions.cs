@@ -10,7 +10,9 @@ static partial class Program {
         Expect(t.Resolve("keep 25%",1,out row,out percent,out intent)==null && t.Scenario(row,percent)==1890);
         Expect(t.Resolve("Wait, keep the numbers. Just explain the spike.",1,out row,out percent,out intent)==null &&
             intent==ChartCommand.Intent.Explain && t.Caption(row).Contains("+840") && t.Caption(row).Contains("+760"));
-        foreach(var s in new[]{"keep 101%","remove school visits","remove returns from Fri","explain Saturday and save","explain Sunday"})
+        var cities=new CountTable(text.Replace("Saturday","Washington, D.C."));
+        Expect(cities.Resolve("explain Washington, D.C.",0,out row,out percent,out intent)==null && row==1);
+        foreach(var s in new[]{"remove  school visits","remove school, visits","keep 101%","remove school visits","remove returns from Fri","explain Saturday and save","explain Sunday"})
             Expect(t.Resolve(s,1,out row,out percent,out intent)!=null);
         Expect(t.Resolve("keep half",-1,out row,out percent,out intent)==CountTable.Pick);
         Expect(t.SameAs(new CountTable(text)) && !t.SameAs(new CountTable(text.Replace("760","759"))));

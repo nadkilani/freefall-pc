@@ -74,9 +74,13 @@ sealed class CountTable {
     public const string Pick="Choose a row on the chart or name it in your question.";
     public string Resolve(string words,int current,out int target,out int percent,out ChartCommand.Intent intent){
         target=current;percent=0;
-        string q=words.Trim().TrimEnd('?','.', '!');
+        string q=words.Trim();
+        // Preserve a terminal period that belongs to an exact label.
+        if(q.Length>0 && "?.!".IndexOf(q[q.Length-1])>=0 &&
+           !keys.Concat(new[]{Part}).Any(label=>q.EndsWith(" "+label,StringComparison.OrdinalIgnoreCase)))
+            q=q.Substring(0,q.Length-1);
         intent=ChartCommand.Parse(q);
-        if(intent==ChartCommand.Intent.Remove && Match.Equals(q,"remove school visits") && !Match.Equals(Part,"school visits"))intent=ChartCommand.Intent.Unknown;
+        if(intent==ChartCommand.Intent.Remove && !Match.Equals(q,"remove the included count"))intent=ChartCommand.Intent.Unknown;
         if(intent==ChartCommand.Intent.Share)percent=50;
         if(intent==ChartCommand.Intent.Unknown){
             var keep=Regex.Match(q,@"\Akeep ([0-9]{1,3})%\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
