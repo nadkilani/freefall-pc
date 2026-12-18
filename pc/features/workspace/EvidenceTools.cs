@@ -12,9 +12,12 @@ partial class Desktop {
         var v=new ProjectVault.Version();
         v.Files.Add("launch.md",System.Text.Encoding.UTF8.GetBytes("Schedule\nBudget approved in Austin\nFollow up Friday"));
         v.Files.Add("invalid.xlsx",new byte[]{0,12});
+        v.Files.Add("huge.csv",System.Text.Encoding.UTF8.GetBytes(String.Concat(Enumerable.Repeat("x\n",50001))));
+        v.Files.Add("notes.md",System.Text.Encoding.UTF8.GetBytes(new string('a',920)+" downstream"));
         var index=ProjectEvidence.Read(v,CancellationToken.None);
         var match=index.Search("budget Austin").Single();
-        if(match.Place!="Line 2" || index.Skipped.Count!=1 || index.Search("denied").Length!=0)
+        if(match.Place!="Line 2" || index.Skipped.Count!=2 || index.Search("denied").Length!=0 ||
+            index.Search("downstream").Single().Place!="Line 1")
             throw new Exception("Evidence citations");
         return Task.FromResult(0);
     }
