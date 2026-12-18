@@ -521,7 +521,11 @@ partial class Desktop {
     // Stop: ends hands-free listening, discards a paused task, or stops the running one.
     void Stop(){
         CloseWatch();
-        if(chartCancel!=null){chartCancel.Cancel();Status.Text="Stopping Excel copy…";return;}
+        if(chartCancel!=null){
+            chartCancel.Cancel();
+            if(live)Disconnect("");
+            Status.Text="Stopping Excel copy…";return;
+        }
         if(live){Disconnect("");return;}
         if(liveOn)CloseLive();   // Live: the microphone closes and what it kept goes at once (features/Live.cs)
         paused=false;
