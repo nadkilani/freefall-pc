@@ -298,8 +298,13 @@ def warm_up():
     # provider credentials before loading any optional feature.
     scrub_environment()
     hooks.load_features()
+    import httpx  # noqa: F401
+    from PIL import Image  # noqa: F401
     import freefall.brain.loop  # noqa: F401
+    import freefall.elements  # noqa: F401
+    import freefall.instant  # noqa: F401
     import freefall.providers  # noqa: F401
+    import freefall.safety.gate  # noqa: F401
     import freefall.server.session  # noqa: F401
     from .features import live
     live.preload()
@@ -311,6 +316,7 @@ def main(warm=False):
     holds no key, no microphone and no screen until the request comes, and
     exits at once without a word if the app closes stdin first."""
     code = 1
+    loop = None
     try:
         if sys.platform == "win32":
             job_guard().Detach()  # held until the process has exited (job_guard)
@@ -329,11 +335,40 @@ def main(warm=False):
             # An anonymous pipe stays open until the desktop app exits. Later
             # lines are control messages; end of input means the UI is gone.
             control = ControlChannel(stdin, parent_gone).start()
-        code = asyncio.run(run(request, control))
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        while True:
+            keep_alive = False
+            if isinstance(request, dict) and "keep_alive" in request:
+                ka = request.pop("keep_alive")
+                keep_alive = ka is True and control is not None
+            try:
+                code = loop.run_until_complete(run(request, control))
+            finally:
+                scrub_environment()
+            if not keep_alive or code != 0:
+                break
+            control.accept_next()
+            report("worker_ready", "", code=code)
+            next_line = control.next_request()
+            if not next_line or not next_line.strip():
+                code = 0
+                break
+            _start["warm"] = True
+            _start["read"] = time.perf_counter()
+            request = json.loads(next_line.decode("utf-8-sig"))
     except (KeyError, ValueError) as exc:
         report("error", str(exc))
     except TimeoutError:
         report("error", "The task timed out.")
     except Exception as exc:
         report("error", "Could not start the task (" + type(exc).__name__ + "). Check the installed files.")
+    finally:
+        if loop is not None:
+            try:
+                from freefall.providers._http import aclose_all
+                loop.run_until_complete(aclose_all())
+            except Exception:
+                pass
+            loop.close()
     sys.exit(code)
