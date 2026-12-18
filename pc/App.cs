@@ -174,7 +174,11 @@ partial class Desktop {
             if(e.Key==System.Windows.Input.Key.Enter && System.Windows.Input.Keyboard.Modifiers==System.Windows.Input.ModifierKeys.Control && !Busy && Home.IsVisible){
                 e.Handled=true; await Run();
             }
-            if(e.Key==System.Windows.Input.Key.Escape) { if(Prefs.IsVisible) Back(); ClearMark(); Silence(); }
+            if(e.Key==System.Windows.Input.Key.Escape) {
+                var choice=System.Windows.Input.Keyboard.FocusedElement as ComboBox;
+                if(choice!=null && choice.IsDropDownOpen){choice.IsDropDownOpen=false;e.Handled=true;return;}
+                if(Prefs.IsVisible) Back(); ClearMark(); Silence();
+            }
         };
         ModeMenu.Click += delegate { ChooseMode(ModeMenu); };
         AppMenu.Click += delegate { ChooseTarget(AppMenu); };

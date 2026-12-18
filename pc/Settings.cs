@@ -62,6 +62,9 @@ partial class Desktop {
         EndVoice(); Silence();
         Home.Visibility=Visibility.Collapsed; Prefs.Visibility=Visibility.Visible;
         LoadSettings(cfg);
+        StopSettingsMotion();
+        Prefs.ScrollToTop();
+        RefreshSection();
         Provider.IsEnabled=false;
     }
     void SelectVendor(){

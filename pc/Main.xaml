@@ -149,7 +149,13 @@
    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ScrollBar">
     <Track x:Name="PART_Track" IsDirectionReversed="True">
      <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.DecreaseRepeatButton>
-     <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb"><Border Background="{DynamicResource InkFaint}" CornerRadius="{DynamicResource RadiusControl}" Margin="{DynamicResource ScrollThumb}"/></ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
+     <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType="Thumb">
+      <Border Background="Transparent"><Border x:Name="Grip" Background="{DynamicResource InkFaint}" CornerRadius="{DynamicResource RadiusControl}" Margin="{DynamicResource ScrollThumb}"/></Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource Ink}"/></Trigger>
+       <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource Signal}"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
      <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Focusable="False"><RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template></RepeatButton></Track.IncreaseRepeatButton>
     </Track>
    </ControlTemplate></Setter.Value></Setter>
@@ -263,20 +269,22 @@
     </Grid>
    </Border>
   </Grid>
-  <ScrollViewer Grid.Row="1" Name="Prefs" Margin="{DynamicResource PageGap}" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
-   <!-- One column at most PageWidth wide, on the left edge like the home screen (a StackPanel
-        with MaxWidth would centre itself and sit 8 px in from the heading above it). -->
-   <Grid><Grid.ColumnDefinitions><ColumnDefinition MaxWidth="{DynamicResource PageWidth}"/></Grid.ColumnDefinitions>
-   <StackPanel>
-    <TextBlock Text="Settings" FontFamily="{DynamicResource FontDisplay}" FontSize="{DynamicResource SizeSayLarge}" FontWeight="SemiBold" Margin="{DynamicResource BelowLarge}"/>
-    <!-- Every setting is a section registered in code (AddSettingsSection). -->
-    <StackPanel Name="Sections"/>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="{DynamicResource ActionsRow}">
+  <Grid Grid.Row="1" Margin="{DynamicResource PageGap}" Visibility="{Binding ElementName=Prefs,Path=Visibility}">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+   <DockPanel Margin="{DynamicResource Below}">
+    <TextBlock Text="Settings" VerticalAlignment="Center" FontFamily="{DynamicResource FontDisplay}" FontSize="{DynamicResource SizeSayLarge}" FontWeight="SemiBold"/>
+    <Button Name="SectionPicker" HorizontalAlignment="Right" AutomationProperties.Name="Jump to a settings section" ToolTip="Jump to a section (Ctrl+F)"/>
+   </DockPanel>
+   <ScrollViewer Name="Prefs" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" CanContentScroll="False" PanningMode="VerticalOnly">
+    <StackPanel Name="Sections" MaxWidth="{DynamicResource PageWidth}" HorizontalAlignment="Left" Margin="{DynamicResource After}"/>
+   </ScrollViewer>
+   <DockPanel Grid.Row="2" Margin="{DynamicResource ActionsRow}">
+    <Button Name="SettingsTop" Content="Back to top" HorizontalAlignment="Left"/>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
      <Button Name="Cancel" Content="Cancel" Margin="{DynamicResource After}"/>
      <Button Name="Save" Content="Save settings"/>
     </StackPanel>
-   </StackPanel>
-   </Grid>
-  </ScrollViewer>
+   </DockPanel>
+  </Grid>
  </Grid>
 </Window>
