@@ -42,9 +42,10 @@ static class FirstKeyRules {
         if(!allowed)return "Windows blocks desktop apps from the microphone. Turn on microphone access for desktop apps in Windows Settings, under privacy, then unmute.";
         return "The microphone is off. "+why;
     }
-    // The key is real: the model answered, or Google knows the key and is limiting it for now.
+    // The key is real: the model answered, or Google knows the key and is limiting it for now,
+    // or Google knows the key and not the model name saved for typed tasks (Live has its own model).
     public static bool Accepts(SetupResult r){
-        return r!=null && (r.State=="ready" || (r.State=="problem" && r.Reason=="quota"));
+        return r!=null && (r.State=="ready" || (r.State=="problem" && (r.Reason=="quota" || r.Reason=="model")));
     }
     // What the first screen says under the field after a check that did not accept the key.
     public static string Problem(SetupResult r){
