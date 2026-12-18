@@ -8,6 +8,7 @@ static partial class Program {
         CheckReport();
         CheckArrivals();
         CheckBudget();
+        CheckSelection();
         Expect(ChartCommand.Parse("Wait. Keep them, just explain the spike.")==ChartCommand.Intent.Explain);
         Expect(ChartCommand.Parse("KEEP half")==ChartCommand.Intent.Half);
         Expect(ChartCommand.Parse("stop")==ChartCommand.Intent.Discard);

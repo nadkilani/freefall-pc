@@ -553,6 +553,12 @@ partial class Desktop {
         abortPlaybook=true;
         if(lessonWindow!=null)lessonWindow.Close();
         CloseWatch();
+        if(budgetCancel!=null){
+            budgetCancel.Cancel();
+            if(consentWindow!=null)consentWindow.Close();
+            if(budgetWindow!=null)budgetWindow.Close();
+            Status.Text="Stopped";return;
+        }
         if(chartCancel!=null){
             chartCancel.Cancel();
             if(live)Disconnect("");
@@ -632,6 +638,10 @@ partial class Desktop {
             string problem;
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
             if(!String.IsNullOrEmpty(problem)){Add("Issue",problem);return;}
+        }
+        if(vendor==7 && !liveRun && !reviewPointer && String.Equals(plan.Task,"preview budget",StringComparison.OrdinalIgnoreCase)){
+            if(mcpTaskId>0 || resume || inSession || routedLocal || Demo){Add("Issue","Start the budget preview directly with Local commands.");return;}
+            await ExcelBudget(plan);return;
         }
         if(vendor==7 && !liveRun && !reviewPointer && ExcelChartWords(plan.Task??"")){
             if(mcpTaskId>0 || resume){Add("Issue","Start the Excel copy directly from Jump Master.");return;}

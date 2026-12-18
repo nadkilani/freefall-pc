@@ -11,6 +11,7 @@
     <Compile Include="../../features/workspace/ArrivalModel.cs" />
     <Compile Include="../../features/workspace/ChartCommand.cs" />
     <Compile Include="../../features/workspace/BudgetPlan.cs" />
+    <Compile Include="../../features/workspace/BudgetSelection.cs" />
     <Compile Include="../../features/workspace/VisitWeek.cs" />
   </ItemGroup>
 </Project>

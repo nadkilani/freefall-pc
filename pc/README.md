@@ -472,3 +472,14 @@ The two bars show the original and proposed amounts. Percentages always refer to
 the original amount. Undo steps back, Reset returns to the source and Esc closes
 the preview. **Review draft** shows both versions before you apply the change.
 Only the draft changes. Ctrl + Z reverses it. Saving the note is a separate step.
+
+To try the same preview directly from desktop Excel, select a single rectangle
+of label and amount cells. Use visible, unmerged rows with plain values. In
+Jump Master, choose **Local commands**, select Excel in Guide, Background or
+Drive and run **preview budget**. Check the workbook, sheet and range before
+choosing **Read selection**. Jump Master reads the selection coordinates first
+and asks before reading cell values, including rows outside the viewport.
+
+The preview is a snapshot. Later changes in Excel do not appear in it.
+**Review changes** lists just the affected rows and total. Close the preview
+to discard it. This command never writes to the source workbook.
