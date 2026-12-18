@@ -396,3 +396,50 @@ def test_voice_going_on_that_is_not_talking_again_holds_no_reply():
 
     t0 = asyncio.run(run())
     assert len(heard) == 1 and heard[0][0] - t0 < 0.05
+
+
+def test_a_held_reply_never_plays_after_stop():
+    # The stop button and the Live `task stop` tool run Session.stop, which
+    # calls cancel_tools: a reply held for the pause must not start after it.
+    a, heard = speaking(silence_ms=400)
+
+    async def run():
+        talk = asyncio.create_task(mic(a, (VOICE, 1.0), (QUIET, 1.5)))
+        await asyncio.sleep(1.0 + 0.4)
+        await reply(a)
+        a.cancel_tools()
+        await talk
+
+    asyncio.run(run())
+    assert heard == [] and a._voice_gate is None
+
+
+def test_held_voice_that_fails_to_send_is_not_played_late_before_the_next_reply():
+    a, heard = speaking(silence_ms=400)
+    later = b"\2\0" * 2400
+    failing = True
+
+    async def emit_media(_kind, pcm):
+        if failing:
+            raise ConnectionError("the app is gone")
+        heard.append((a.s.clock.now(), pcm))
+
+    a.s.emit_media = emit_media
+
+    async def run():
+        nonlocal failing
+        talk = asyncio.create_task(mic(a, (VOICE, 0.6), (QUIET, 1.0)))
+        await asyncio.sleep(0.6 + 0.4)
+        await reply(a)  # held, then sending it fails
+        await talk
+        assert heard == [] and a.voice_held == 1
+        failing = False
+        talk = asyncio.create_task(mic(a, (VOICE, 0.6), (QUIET, 1.0)))
+        await asyncio.sleep(0.6 + 0.4)
+        for _ in range(4):  # the next reply, held for its own pause
+            await a._on_event(LiveEvent("audio_out", audio=later))
+        await talk
+
+    asyncio.run(run())
+    assert [pcm for _, pcm in heard] == [later] * 4
+    assert any("ConnectionError" in e for e in a.metrics.errors)
