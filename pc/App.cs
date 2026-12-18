@@ -249,11 +249,12 @@ partial class Desktop {
     void TryRequest(string text){
         if(Busy || paused)return;
         Prompt.Focus();
-        if(Prompt.Text==text)return;
+        if(Prompt.Text==text){Prompt.Select(text.Length,0);return;}
         // Treat the example as one editable replacement, including in the undo stack.
         Prompt.BeginChange();
-        try{Prompt.SelectAll();Prompt.SelectedText=text;Prompt.Select(Prompt.Text.Length,0);}
+        try{Prompt.SelectAll();Prompt.SelectedText=text;}
         finally{Prompt.EndChange();}
+        Prompt.Select(Prompt.Text.Length,0);
     }
     bool OfflineStart{get{return Demo && !LiveReady && !liveOn && !livePending;}}
     async Task RunDemo(){

@@ -130,11 +130,12 @@ partial class Desktop {
             if(!LiveReady && GoText.Text!="Set up Live")throw new Exception("Live setup label");
             if(ExampleTask(true)!="List controls" || ExampleTask(false)!="Find controls save")
                 throw new Exception("Local examples");
-            Prompt.Text="Keep my draft";
+            Prompt.Text="Draft";
             TryRequest(ExampleTask(true));
             if(Prompt.Text!="List controls" || Busy || !Prompt.CanUndo)throw new Exception("Example was not editable");
+            if(Prompt.CaretIndex!=Prompt.Text.Length || Prompt.SelectionLength!=0)throw new Exception("Example insertion point");
             Prompt.Undo();
-            if(Prompt.Text!="Keep my draft")throw new Exception("Example lost the draft");
+            if(Prompt.Text!="Draft")throw new Exception("Example lost the draft");
             Prompt.Clear();
             cfg.Vendor=3;Back();
             if(practiceButton.Visibility==Visibility.Visible)throw new Exception("Practice appeared for a hosted service");
