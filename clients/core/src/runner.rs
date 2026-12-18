@@ -1444,7 +1444,11 @@ mod tests {
         let url = "ws://127.0.0.1:9222/devtools/browser/abc";
         let a = parse_args(&s(&["--mode", "background", "--desk", url, "--open"])).unwrap();
         assert_eq!(a.desk.as_deref(), Some(url));
-        assert_eq!(a.private.as_deref(), Some("desk"), "the session knows the browser as its one app");
+        assert_eq!(
+            a.private.as_deref(),
+            Some("desk"),
+            "the session knows the browser as its one app"
+        );
         assert!(a.open, "a desk goes to pages with open lines");
         assert_eq!(parse_args(&s(&["--fake"])).unwrap().desk, None);
         for mode in ["drive", "guide", "dry-run"] {
@@ -1463,7 +1467,10 @@ mod tests {
             args.extend(s(extra));
             assert!(parse_args(&args).is_err(), "{extra:?}");
         }
-        assert!(parse_args(&s(&["--mode", "background", "--desk", "--open"])).is_err(), "a flag is never an address");
+        assert!(
+            parse_args(&s(&["--mode", "background", "--desk", "--open"])).is_err(),
+            "a flag is never an address"
+        );
     }
 
     #[test]
