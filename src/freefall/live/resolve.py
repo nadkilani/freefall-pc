@@ -276,14 +276,26 @@ ITEM_ROLES = {"row", "cell", "AXRow", "AXCell"}
 def weak_row(target: str, c: dict) -> bool:
     """Whether `c`, the best match for `target`, is a list row that lacks
     some of the target's words: the row meant may be one the list has
-    scrolled away (looked for by name, LIST_OUT_OF_VIEW). Never for a
-    button or a field, and never with an ordinal ("the second row")."""
-    if c.get("role") not in ITEM_ROLES:
-        return False
+    scrolled away (looked for by name, LIST_OUT_OF_VIEW). Also a field
+    matched by part of its value (a row's cell). Never for a button or a
+    field matched by its name, and never with an ordinal ("the second row")."""
     content, _, ordinal = _target_words(target)
     if ordinal is not None or not content:
         return False
-    return score_candidate(content, None, {"role": "row", "title": element_name(c)}) < 1.0
+    name = element_name(c)
+    if c.get("role") in ITEM_ROLES:
+        return score_candidate(content, None, {"role": "row", "title": name}) < 1.0
+    # A row's cell listed as a field: File Explorer's details view gives
+    # `field "Name" = "jm-file-140.txt"` for each row. "file 075" matched
+    # the first of those on its one shared word, and the click landed on
+    # the column header above it. Weak when the words were found in the
+    # value, not the name, and not all of them.
+    value = c.get("value")
+    if not isinstance(value, str) or not value or value == name:
+        return False
+    by_name = score_candidate(content, None, {"role": "row", "title": name})
+    by_value = score_candidate(content, None, {"role": "row", "title": value})
+    return by_name < by_value < 1.0
 
 
 def _same_name(a: str, b: str) -> bool:

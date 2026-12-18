@@ -284,6 +284,12 @@ def test_only_a_list_row_missing_some_words_is_a_weak_match():
     assert not weak_row("jm-file-001.txt", row)
     assert not weak_row("the second row", row)
     assert not weak_row("blue Save button", el("button", "Save", 0, 0))
+    # File Explorer's details view: each row's name is a field's value.
+    cell = el("field", "Name", 270, 171, value="jm-file-140.txt")
+    assert weak_row("file 075", cell)  # one shared word: another file's cell
+    assert not weak_row("file 140", cell) and not weak_row("jm-file-140.txt", cell)
+    assert not weak_row("Name", cell) and not weak_row("Name field", cell)
+    assert not weak_row("cheap flights", el("field", "Search", 0, 0, value="cheap flights to rome"))
 
 
 # ---------------------------------------------------------------- the wire
