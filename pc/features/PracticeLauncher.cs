@@ -21,7 +21,7 @@ partial class Desktop {
     void Init_PracticeLauncher(){
         practiceButton=Ui.Plain("Open practice window","Try Local commands on a sample window. No task starts on its own.",
             async delegate{await PreparePractice(ConfirmLocalPractice);});
-        DockPanel.SetDock(practiceButton,Dock.Right);
+        Grid.SetColumn(practiceButton,2);
         Options.Children.Add(practiceButton);
         ShowPracticeButton();
         HomeReset+=ShowPracticeButton;
@@ -166,6 +166,13 @@ partial class Desktop {
                     if(cfg.Vendor!=7 || practiceWindow==null || Scope.SelectedIndex<1 || mode!=1 || Prompt.Text!="Show me Add star" ||
                        !identities[Scope.SelectedIndex].StartsWith(practiceWindow.Id+"-") || Busy)
                         throw new Exception("Wrong practice target, task or mode.");
+                    win.Width=win.MinWidth;await Settle();
+                    // At minimum width the status must still fit beside or below the target.
+                    var label=new TextBlock{Text=Status.Text,FontFamily=Status.FontFamily,FontSize=Status.FontSize};
+                    label.Measure(new Size(Double.PositiveInfinity,Double.PositiveInfinity));
+                    if(Status.Text!=IdleStatus || Status.ActualWidth+1<label.DesiredSize.Width ||
+                       Status.TranslatePoint(new Point(Status.ActualWidth,Status.ActualHeight),Home).X>Home.ActualWidth+1)
+                        throw new Exception("Sharing status clipped by the practice target.");
                     Snapshot("practice-launcher");
                     Prompt.Clear();
                     var first=practiceWindow;

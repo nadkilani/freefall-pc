@@ -235,7 +235,6 @@ partial class Desktop {
         SendTask.Padding=Theme.NoBorder;SendTask.MinWidth=SendTask.MinHeight=0;SendTask.Width=SendTask.Height=Theme.SendSize;
         Prompt.Resources["RadiusControl"]=Theme.RadiusSurface;
         ModeMenu.ToolTip="Choose how Jump Master helps";
-        AppMenu.ToolTip="Choose the app to share or press Ctrl + K to find one";
         MuteLive.ToolTip="Mute or unmute the microphone";
         TryFirst.ToolTip=TrySecond.ToolTip="Put this in the task field";
     }
@@ -407,6 +406,8 @@ partial class Desktop {
         ShowExamplesTitle();
         var item=Scope.SelectedItem==null?"Choose app":Scope.SelectedItem.ToString().Replace("   ·   "," · ");
         AppMenu.Content=item;
+        AppMenu.ToolTip=item+Environment.NewLine+"Choose the app to share or press Ctrl + K to find one";
+        System.Windows.Automation.AutomationProperties.SetName(AppMenu,item);
     }
     // The scope list: the whole desktop first, then each display (with more than one), then
     // the open apps. The last choice is remembered; an app that has closed falls back to the
