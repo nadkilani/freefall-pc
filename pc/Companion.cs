@@ -262,6 +262,7 @@ partial class Desktop {
         if(bubble==null)CreateCompanion();
         PositionBar();bubble.Show();SetWindowDisplayAffinity(new WindowInteropHelper(bubble).Handle,Demo?0u:0x11u);win.Hide();bubble.Activate();Expand(true);
         WarmSoon();   // Live from here starts on a worker that has loaded (features/WarmWorker.cs)
+        if(cfg.OfflineSpeech && speechHelper==null)PrepareDictation();
     }
     // Hiding the companion keeps a hands-free session going; Esc, End and Stop end it.
     void HideCompanion(){
