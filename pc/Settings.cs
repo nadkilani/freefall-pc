@@ -32,7 +32,7 @@ partial class Desktop {
             int v=Vendor.SelectedIndex;
             p.Vendor=v; p.Models[v]=Model.Text.Trim(); p.Keys[v]=Secret.Password.Trim();
         },delegate{
-            return Vendor.SelectedIndex!=0 && String.IsNullOrWhiteSpace(Model.Text)?"Enter the model name.":null;
+            return Vendor.SelectedIndex!=0 && String.IsNullOrWhiteSpace(Model.Text)?SettingProblem(Model,"Enter the model name."):null;
         });
         if(!DesktopPreview)AddSettingsSection("Shortcut to talk",200,delegate{
             return Shortcut=Ui.Choice("Shortcut to talk",new[]{"Ctrl + Alt + Space","Ctrl + Alt + V","Ctrl + Alt + F","Microphone button only"});
@@ -90,8 +90,7 @@ partial class Desktop {
     }
     void Store(){
         try{
-            string problem=ValidateSettings();
-            if(problem!=null)throw new Exception(problem);
+            if(!ReadyToStore())return;
             var next=json.Deserialize<Profile>(json.Serialize(cfg));
             SaveSettings(next);
             Directory.CreateDirectory(Folder);

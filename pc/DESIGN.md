@@ -292,6 +292,10 @@ match count replaces the section menu. Offline demo and Local commands hide fiel
 cannot use. A wheel notch eases to its destination in 120 ms. Fine wheel input follows
 each delta directly. Escape clears search first and preserves activity on exit.
 
+**17 December 2026. Fixing a setting.** Save checks every section, including hidden
+results. An invalid value brings its field or section back into view. The correction
+appears above the action row until the section changes. Keep all other edits in place.
+
 ## 10. Not verified
 
 Nobody has looked at this on a physical Windows 11 PC. Snapshots come from a Windows

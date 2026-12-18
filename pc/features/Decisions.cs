@@ -76,13 +76,13 @@ partial class Desktop {
             p.CheckerModel=checkerModel.Text.Trim();
             p.PointerServer=pointerServer.Text.Trim();
         },delegate{
-            if(CheckerId!="local" && CheckerId!="decisions" && String.IsNullOrWhiteSpace(checkerModel.Text))return "Enter the model for step checks.";
+            if(CheckerId!="local" && CheckerId!="decisions" && String.IsNullOrWhiteSpace(checkerModel.Text))return SettingProblem(checkerModel,"Enter the model for step checks.");
             string url=pointerServer.Text.Trim();
             if(url=="")return null;
             Uri u;
             if(!Uri.TryCreate(url,UriKind.Absolute,out u) || (u.Scheme!="wss" && u.Scheme!="ws") || u.UserInfo!="" || u.Query!="")
-                return "Enter the pointer server as wss://host/ws, or ws://127.0.0.1:port/ws on this PC.";
-            if(u.Scheme=="ws" && !u.IsLoopback)return "Use wss:// for a pointer server on another computer.";
+                return SettingProblem(pointerServer,"Enter the pointer server as wss://host/ws, or ws://127.0.0.1:port/ws on this PC.");
+            if(u.Scheme=="ws" && !u.IsLoopback)return SettingProblem(pointerServer,"Use wss:// for a pointer server on another computer.");
             return null;
         });
         AddRunCheck(delegate(RunPlan plan){
