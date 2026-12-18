@@ -80,3 +80,101 @@ def test_the_summary_says_unknown_not_zero():
              {"frame": 1, "clocks": {"obs": 99, "net": 9, "inf": 9, "line": 9, "disp": 9, "app": 40}},
              {"frame": 2, "clocks": {"obs": 20}}]
     assert summary(steps) == {"screen_ms": 15, "model_ms": 10, "app_ms": 40}
+
+
+LIVE_TRACE = [
+    {"t": 1.0, "vad": "start"},
+    {"t": 2.1, "screen_list": 40, "chars": 900, "diff": False},
+    {"t": 5.071, "user": "Open SENTINEL-heard settings"},
+    {"t": 5.9, "ms": 28, "tool": "act", "args": {"lines": ["click #8", 'type "SENTINEL-typed"']},
+     "result": {"ok": True, "done": ["click 950 147 (ok)"]}, "meant": {"#8": "button 'SENTINEL-label'"}},
+    {"t": 6.2, "ms": 0, "tool": "act", "args": {"lines": ["click #18"]},
+     "result": {"ok": False, "done": [], "error": "#18 (row 'SENTINEL-gone') is no longer on screen"}},
+    {"t": 7.195, "agent": "Got it, SENTINEL-said."},
+    {"t": 7.3, "nudged": "Got it, SENTINEL-said."},
+    {"t": 8.0, "repeat_skipped": ["click #8"]},
+    {"t": 9.0, "wait_timed_out": "SENTINEL-wait", "s": 8},
+    {"t": 9.5, "spoken_stop": True},
+    {"t": 9.9, "something_new": 1},
+]
+
+
+def live_ctx(trace):
+    from types import SimpleNamespace
+    return SimpleNamespace(state={"live": {"agent": SimpleNamespace(trace=trace, timings=lambda: {"lines": []})}},
+                           request={"mode": "background", "vendor": "gemini", "model": "gemini-live-1"})
+
+
+def test_a_live_session_is_listed_in_order_without_its_words():
+    from freefall_pc.features.task_report import live_session, render
+    plain = "\n".join(live_session(live_ctx(LIVE_TRACE), False))
+    assert "SENTINEL" not in plain
+    # Verbs, numbers and outcomes stay: enough to see a failed call and a note.
+    assert "     5.1 s  Heard: (text left out)" in plain
+    assert "Call act | ok | 28 ms" in plain and "click #8" in plain and "type (text left out)" in plain
+    assert "Call act | failed | 0 ms" in plain and "problem: #18 " in plain
+    assert "Note to the model: it agreed and sent no call." in plain
+    assert "Repeat skipped: click #8" in plain and "Gave up waiting after 8 s" in plain and "Spoken stop" in plain
+    assert "Event: something_new" in plain
+    # What the voice detector and the screen lists did is not in it.
+    assert "vad" not in plain and "screen_list" not in plain
+    order = [plain.index(x) for x in ("Heard:", "Call act | ok", "Call act | failed", "Said:", "Note to the model")]
+    assert order == sorted(order)
+    report = render(live_ctx(LIVE_TRACE), "done", False)
+    assert "Live session, in order (seconds from the start of Live)\n     5.1 s  Heard: " in report and "SENTINEL" not in report
+
+
+def test_the_detailed_live_session_has_the_words_and_what_each_number_meant():
+    from freefall_pc.features.task_report import live_session
+    full = "\n".join(live_session(live_ctx(LIVE_TRACE), True))
+    assert "Heard: Open SENTINEL-heard settings" in full and "Said: Got it, SENTINEL-said." in full
+    assert 'type "SENTINEL-typed"' in full
+    assert "#8 was button 'SENTINEL-label'" in full and "did: click 950 147 (ok)" in full
+    assert "problem: #18 (row 'SENTINEL-gone') is no longer on screen" in full
+    assert "for: SENTINEL-wait" in full
+
+
+def test_a_live_session_outside_live_or_with_a_broken_trace_never_fails_the_report():
+    from types import SimpleNamespace
+    from freefall_pc.features.task_report import MAX_LIVE_LINES, live_session
+    assert live_session(SimpleNamespace(state={}), False) is None
+    odd = [None, "text", {"t": "soon", "user": 5}, {"tool": "act", "args": "click", "result": None}, {"t": True, "agent": None}]
+    lines = live_session(live_ctx(odd), True)
+    assert any("Heard: 5" in x for x in lines) and any("Call act | ok" in x for x in lines)
+    many = live_session(live_ctx([{"t": i, "user": "x"} for i in range(MAX_LIVE_LINES + 7)]), False)
+    assert many[-1] == "7 more events not listed" and len(many) == MAX_LIVE_LINES + 1
+
+
+def test_a_live_session_where_nothing_finished_still_gets_a_report():
+    from freefall_pc.features import task_report
+    sent = []
+    ctx = live_ctx([{"t": 3.0, "user": "Open settings"}, {"t": 6.0, "agent": "Got it."}])
+    ctx.emit = lambda kind, text, **kw: sent.append((kind, kw))
+    ctx.state["task_report"] = {"started": 0.0, "wall": 0.0, "steps": [], "by_id": {}, "errors": [], "ended": None}
+    task_report.live_off(ctx, {"data": {"on": False}})
+    assert [k for k, _ in sent] == ["task_report"]
+    assert "Heard: Open settings" in sent[0][1]["detailed"] and "Open settings" not in sent[0][1]["report"]
+    # Live that never heard anything has nothing to report.
+    quiet = live_ctx([{"t": 1.0, "vad": "start"}])
+    quiet.emit = lambda kind, text, **kw: sent.append((kind, kw))
+    task_report.live_off(quiet, {"data": {"on": False}})
+    assert len(sent) == 1
+
+
+def test_ending_live_is_a_stop_and_the_report_still_goes_out():
+    from freefall_pc.features import task_report
+    sent = []
+    ctx = live_ctx([{"t": 3.0, "user": "Open settings"}])
+    ctx.emit = lambda kind, text, **kw: sent.append((kind, kw))
+    ctx.state["task_report"] = {"started": 0.0, "wall": 0.0, "steps": [], "by_id": {}, "errors": [], "ended": None}
+    task_report.end(ctx, "stopped")
+    assert [k for k, _ in sent] == ["task_report"] and sent[0][1]["live"] is True
+    assert "Outcome: ended" in sent[0][1]["report"]
+    # Once: Live turning off afterwards does not send a second one.
+    task_report.live_off(ctx, {"data": {"on": False}})
+    assert len(sent) == 1
+    # A stopped task that is not Live still gets none.
+    from types import SimpleNamespace
+    plain = SimpleNamespace(state={}, request={"mode": "background"}, emit=lambda *a, **k: sent.append("task"))
+    task_report.end(plain, "stopped")
+    assert len(sent) == 1

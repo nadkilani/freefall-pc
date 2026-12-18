@@ -160,6 +160,25 @@ def test_what_an_act_changed_is_listed_without_the_gap_once():
     asyncio.run(run())
 
 
+def test_the_trace_says_what_each_number_in_an_act_meant():
+    """For the session report only: the model's reply is unchanged."""
+    from freefall.live.base import LiveEvent
+
+    screen = [SEND, CANCEL]
+    a, _, _ = agent(screen)
+
+    async def run():
+        assert await a.refresh_list() is True
+        await a._tool(LiveEvent("tool_call", name="act", call_id="c1", args={"lines": ["click #1", "click #9"]}))
+        await a._tool(LiveEvent("tool_call", name="find", call_id="c2", args={"target": "#1"}))
+
+    asyncio.run(run())
+    act, find = [e for e in a.trace if "tool" in e]
+    # #9 was never listed, so it has no entry; a call that is not an act has none at all.
+    assert list(act["meant"]) == ["#1"] and act["meant"]["#1"] == a.resolver.screen.entry(1).describe()
+    assert "meant" not in find
+
+
 def test_when_idle_the_client_is_not_asked_again():
     screen = [SEND]
     a, calls, _ = agent(screen)
