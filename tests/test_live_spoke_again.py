@@ -20,6 +20,7 @@ from freefall.capture.ring import FrameRing
 from freefall.clock import SessionClock
 from freefall.live import agent as live_agent
 from freefall.live.agent import ACT_DONE, SPOKE_AGAIN, LiveAgent
+from freefall.live.base import LiveEvent
 from freefall.live.fake import FakeLiveBackend
 from freefall.live.gemini import GeminiLiveBackend
 from freefall.types import Frame
@@ -259,3 +260,134 @@ def test_gemini_live_keeps_the_silence_it_was_told_and_the_floor_follows_it():
     # Quick 0.6 s, Balanced 0.7 s; 700 and Patient wait that long already.
     assert [round(floor(ms), 3) for ms in (300, 400, 700, 1200)] == [0.6, 0.7, 0.7, 0.7]
     assert floor(None) == 0
+
+
+# The agent's voice waits for the same quiet as an act (the voice note under
+# SETTLE_MAX_S): a reply begun inside a pause talks over the rest of the
+# request, and with speakers the app holds the microphone while it plays.
+REPLY = b"\1\0" * 2400  # 0.05 s of the agent's voice at 24 kHz
+
+
+def speaking(silence_ms=400, duplex=False):
+    a, act = agent(silence_ms=silence_ms, duplex=duplex)
+    a.speak = True
+    heard = []
+
+    async def emit_media(_kind, pcm):
+        heard.append((a.s.clock.now(), pcm))
+
+    a.s.emit_media = emit_media
+    return a, heard
+
+
+async def reply(a, chunks=4):
+    for _ in range(chunks):
+        await a._on_event(LiveEvent("audio_out", audio=REPLY))
+        await asyncio.sleep(0.01)
+
+
+def test_a_reply_inside_the_pause_waits_for_the_quiet_then_plays_whole_and_in_order():
+    a, heard = speaking(silence_ms=400)
+
+    async def run():
+        talk = asyncio.create_task(mic(a, (VOICE, 1.0), (QUIET, 1.5)))
+        await asyncio.sleep(1.0 + 0.4)
+        t0 = a.s.clock.now()
+        await reply(a)
+        assert heard == []
+        await talk
+        return t0
+
+    t0 = asyncio.run(run())
+    assert [pcm for _, pcm in heard] == [REPLY] * 4
+    first = heard[0][0] - t0
+    assert 0.15 <= first < 0.5, f"played after 0.7 s of quiet ({first:.2f} s after it came)"
+    assert a.voice_held == 1 and a.voice_dropped == 0 and a.playing_until > t0
+
+
+def test_a_held_reply_is_dropped_when_the_service_hears_the_user_again():
+    for drop in (LiveEvent("activity", active=True), LiveEvent("interrupted")):
+        a, heard = speaking(silence_ms=400)
+
+        async def run(a, drop):
+            talk = asyncio.create_task(mic(a, (VOICE, 1.0), (QUIET, 0.6), (VOICE, 0.8), (QUIET, 1.0)))
+            await asyncio.sleep(1.0 + 0.45)
+            await reply(a)
+            await asyncio.sleep(0.4)  # the user is talking again
+            await a._on_event(drop)
+            await talk
+
+        asyncio.run(run(a, drop))
+        assert heard == [] and a.voice_dropped == 1, drop.kind
+        assert any("voice_dropped" in e for e in a.trace)
+
+
+def test_voice_heard_here_makes_a_held_reply_wait_but_never_loses_it():
+    # A cough the service does not take for a turn: the reply plays after it.
+    a, heard = speaking(silence_ms=400)
+
+    async def run():
+        talk = asyncio.create_task(mic(a, (VOICE, 1.0), (QUIET, 0.6), (VOICE, 0.4), (QUIET, 1.5)))
+        await asyncio.sleep(1.0 + 0.45)
+        await reply(a)
+        await talk
+        return a.s.clock.now()
+
+    asyncio.run(run())
+    assert len(heard) == 4 and a.voice_dropped == 0
+    # not before 0.7 s of quiet after the second run of voice (it ends 2.0 s in)
+    assert heard[0][0] >= a._voice_run_t + 0.4 + 0.6
+
+
+def test_no_wait_for_a_reply_after_long_quiet_one_already_playing_or_a_model_that_decides_turns():
+    cases = {
+        "quiet for 0.8 s": (speaking(400), 0.8, False),
+        "silence not known": (speaking(None), 0.4, False),
+        "model decides turns": (speaking(400, duplex=True), 0.4, False),
+        "a reply already playing": (speaking(400), 0.4, True),
+    }
+    for name, ((a, heard), quiet, playing) in cases.items():
+
+        async def run(a, quiet, playing):
+            talk = asyncio.create_task(mic(a, (VOICE, 0.6), (QUIET, 1.2)))
+            await asyncio.sleep(0.6 + quiet)
+            if playing:
+                a.playing_until = a.s.clock.now() + 1.0
+            t0 = a.s.clock.now()
+            await reply(a, chunks=1)
+            await talk
+            return t0
+
+        t0 = asyncio.run(run(a, quiet, playing))
+        assert len(heard) == 1 and heard[0][0] - t0 < 0.05 and a.voice_held == 0, name
+
+
+def test_a_reply_that_comes_while_the_user_talks_again_waits_until_they_stop():
+    a, heard = speaking(silence_ms=400)
+
+    async def run():
+        talk = asyncio.create_task(mic(a, (VOICE, 1.0), (QUIET, 0.6), (VOICE, 0.8), (QUIET, 1.2)))
+        await asyncio.sleep(1.0 + 0.6 + 0.3)  # 0.3 s into the second half
+        await reply(a, chunks=1)
+        await talk
+
+    asyncio.run(run())
+    assert len(heard) == 1 and heard[0][0] >= a.last_voice_t + 0.6
+
+
+def test_voice_going_on_that_is_not_talking_again_holds_no_reply():
+    # Voice heard just now, with no words before a pause (steady noise, or a
+    # request the service ended early): no reason to wait.
+    a, heard = speaking(silence_ms=400)
+
+    async def run():
+        talk = asyncio.create_task(mic(a, (VOICE, 0.6), (QUIET, 0.4), (VOICE, 2.0)))
+        await asyncio.sleep(0.6 + 0.4 + 0.5)
+        a._voice_before_t = -1e9  # nothing said before this run of voice
+        t0 = a.s.clock.now()
+        await reply(a, chunks=1)
+        await talk
+        return t0
+
+    t0 = asyncio.run(run())
+    assert len(heard) == 1 and heard[0][0] - t0 < 0.05

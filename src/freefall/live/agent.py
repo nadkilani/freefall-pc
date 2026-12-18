@@ -348,6 +348,12 @@ SPOKE_AGAIN_MAX_S = 10.0
 # quarter mark (0.79 s) were the same.
 SETTLE_EXTRA_S = 0.3
 SETTLE_MAX_S = 0.7
+# The agent's voice waits for the same quiet before it starts: a reply begun
+# inside a pause talks over the rest of the request, and with speakers the app
+# holds the microphone while the reply plays (it learns the reply's level from
+# its first 0.3 s, so words said then cannot break in), so the rest is lost.
+# Held voice is dropped when the service hears the user again (it then answers
+# the whole request), and played as soon as the quiet is long enough.
 
 TOOLS = [
     ToolSpec(
@@ -934,6 +940,10 @@ class LiveAgent:
         known = isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms > 0
         self.settle_s = min(ms / 1000 + SETTLE_EXTRA_S, SETTLE_MAX_S) if known and not self.duplex else 0.0
         self.settled = 0  # acts that waited for that quiet and then ran
+        self.voice_held = 0  # replies whose voice waited for that quiet
+        self.voice_dropped = 0  # held replies dropped: the user was talking again
+        self._held_voice: list[bytes] = []
+        self._voice_gate: asyncio.Task | None = None  # see _release_voice
         self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
         self._barged: set[str] = set()  # call ids cancelled by a barge-in
         self._stop_check: asyncio.Task | None = None  # see _stop_if_still
@@ -976,6 +986,7 @@ class LiveAgent:
 
     async def close(self) -> None:
         self.closed = True
+        self._drop_voice()
         self.cancel_tools()
         # A provider disconnect initiates shutdown from the event loop task itself.
         others = [t for t in self.loops if t is not asyncio.current_task()]
@@ -1372,13 +1383,18 @@ class LiveAgent:
             await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=False)
         elif ev.kind == "audio_out":
             if self.speak and not self.heard_stop:
-                now = s.clock.now()
-                self.playing_until = max(now, self.playing_until) + len(ev.audio) / 2 / OUT_RATE
-                await s.emit_media(3, ev.audio)
+                gate = self._voice_gate
+                if (gate is not None and not gate.done()) or self._voice_waits(s.clock.now()):
+                    self._held_voice.append(ev.audio)
+                    if gate is None or gate.done():
+                        self._voice_gate = asyncio.create_task(self._release_voice())
+                else:
+                    await self._play(ev.audio)
         elif ev.kind == "activity":
             self.metrics.speech_events.append((s.clock.now(), ev.active))
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active:
+                self._drop_voice(talking=True)
                 self.user_inputs += 1
                 self._utterance_open = True
                 self._last_heard_t = s.clock.now()
@@ -1393,6 +1409,7 @@ class LiveAgent:
             await s.emit("live.activity", who="user", active=ev.active)
         elif ev.kind == "interrupted":
             # Discard the partial reply before either turn_complete or the next reply arrives.
+            self._drop_voice(talking=True)
             self.agent_text = ""
             self._turn_calls = 0
             self.playing_until = NOT_PLAYING
@@ -1464,6 +1481,7 @@ class LiveAgent:
         voice, and refuse its tool calls until the user speaks again."""
         s = self.s
         self.heard_stop = True
+        self._drop_voice()
         self.playing_until = NOT_PLAYING
         self.agent_text = ""
         self.trace.append({"t": round(s.clock.now(), 3), "spoken_stop": True})
@@ -2206,6 +2224,59 @@ class LiveAgent:
             self._last_resolved = ()
             self.trace.append({"t": now, "undo": True, "line": line, "status": status})
             return {"ok": True, "line": line, "status": status, "remaining": self.acted_count}
+
+    async def _play(self, pcm: bytes) -> None:
+        now = self.s.clock.now()
+        self.playing_until = max(now, self.playing_until) + len(pcm) / 2 / OUT_RATE
+        await self.s.emit_media(3, pcm)
+
+    def _voice_waits(self, now: float) -> bool:
+        """A reply's voice would start inside a pause or over the user
+        talking again (see the voice note under SETTLE_MAX_S): nothing
+        playing, and the user's last words sooner than settle_s ago."""
+        quiet = now - self.last_voice_t
+        return (
+            not self.duplex
+            and now >= self.playing_until + PLAYBACK_SLACK_S
+            and quiet < self.settle_s
+            and (quiet >= VOICE_NOW_S or self._talking_again(now) is not False)
+        )
+
+    def _drop_voice(self, talking: bool = False) -> None:
+        """Forget the held voice: the user talked over it, or Live stopped."""
+        gate, self._voice_gate = getattr(self, "_voice_gate", None), None
+        if gate is not None and not gate.done() and gate is not asyncio.current_task():
+            gate.cancel()
+        if getattr(self, "_held_voice", None):
+            if talking:
+                self.voice_dropped += 1
+                self.trace.append({"t": round(self.s.clock.now(), 3), "voice_dropped": len(self._held_voice)})
+            self._held_voice = []
+
+    async def _release_voice(self) -> None:
+        """Play the held voice once the user has been quiet for settle_s. The
+        service drops it (interrupted, or the user's voice starting a new
+        turn: see _drop_voice); voice heard here only makes it wait, so a
+        cough cannot lose a reply."""
+        clock = self.s.clock
+        start = clock.now()
+        again = False
+        while True:
+            now = clock.now()
+            talking = self._talking_again(now)
+            again = again or talking is True
+            if now - self.last_voice_t >= self.settle_s or now - start >= SPOKE_AGAIN_MAX_S:
+                break
+            # Steady noise starts no new run: it holds the voice settle_s at most.
+            if now - start >= self.settle_s and not again and talking is False:
+                break
+            await asyncio.sleep(0.02)
+        self.voice_held += 1
+        self.trace.append({"t": round(clock.now(), 3), "voice_held_ms": round((clock.now() - start) * 1000)})
+        while self._held_voice and self.speak and not self.heard_stop:
+            await self._play(self._held_voice.pop(0))
+        self._held_voice = []
+        self._voice_gate = None
 
     def _talking_again(self, now: float) -> bool | None:
         """True when the user is talking again after a pause (see SPOKE_AGAIN),

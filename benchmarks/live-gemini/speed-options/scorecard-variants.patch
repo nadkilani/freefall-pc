@@ -1,6 +1,58 @@
 --- a/benchmarks/live-gemini/scorecard/scorecard.py
 +++ b/benchmarks/live-gemini/scorecard/scorecard.py
-@@ -1283,6 +1283,13 @@
+@@ -246,8 +246,19 @@
+         s.mode = "drive"
+         extra = dict(ax_out_of_view=ax_out_of_view, ax_reveal=ax_reveal) if hasattr(sim, "hidden") else {}
+         resolver = Resolver(ax_query, None, self.ring.newest, chooser=None, ring=self.ring, **extra)
+-        self.agent = LiveAgent(s, self.be, resolver, None, idle_gap_s=1.0)
++        # SCORECARD_SPEAK=1 plays the voice as the app does (speak on): the agent
++        # then knows when its reply is playing. Off by default, as every run
++        # before the 200/300 ms sweep was.
++        self.speak = os.environ.get("SCORECARD_SPEAK") == "1"
++        self.heard_t = []  # session clock: when each chunk of the agent's voice went to the client
++
++        async def emit_media(_kind, pcm):
++            run.heard_t.append(run.clock.now())
++
++        s.emit_media = emit_media
++        self.agent = LiveAgent(s, self.be, resolver, None, idle_gap_s=1.0, speak=self.speak)
+         self.ends = []
++        self.starts = []
+         self.speaking = False
+ 
+     async def start(self):
+@@ -275,6 +286,7 @@
+     async def say(self, name):
+         pcm = clip(name)
+         self.speaking = True
++        self.starts.append(self.clock.now())
+         if self.manual_ms:
+             await self.be.session._send_json({"realtimeInput": {"activityStart": {}}})
+         for i in range(0, len(pcm), STEP):
+@@ -314,7 +326,22 @@
+                 e["result"] = {k: v for k, v in e["result"].items() if k != "note"}
+             trace.append(e)
+         last_act = max([x["t"] for x in self.sim.log if x["t"] > end - 12] or [0])
++        # While the user was still saying a request: the start of a reply in
++        # Live's voice (a first chunk after 0.5 s without one), and tool calls.
++        spans = list(zip(self.starts, self.ends))
++        audio = list(self.heard_t) if self.speak else [t - t0p for t in self.be.audio_t]
++        reply_starts = [t for i, t in enumerate(audio) if i == 0 or t - audio[i - 1] > 0.5]
++
++        def mid(t):
++            return next((round(t - e, 2) for s0, e in spans if s0 + 0.05 < t < e), None)
++
+         return dict(
++            spoke_mid=[x for x in (mid(t) for t in reply_starts) if x is not None],
++            calls_mid=[x for x in (mid(c["t"]) for c in a.metrics.tool_calls) if x is not None],
++            interrupts=a.metrics.interrupts,
++            speak=self.speak,
++            end_to_first_heard_s=next((round(t - end, 2) for t in self.heard_t if t > end), None),
++            voice_held=getattr(a, "voice_held", None), voice_dropped=getattr(a, "voice_dropped", None),
+             acts=[(round(x["t"] - end, 2), x["line"], x["on"]) for x in self.sim.log],
+             tools=[(round(c["t"] - end, 2), c["name"], c["args"].get("lines") or c["args"]) for c in a.metrics.tool_calls],
+             end_to_last_act_s=round(last_act - end, 2) if last_act else None,
+@@ -1283,6 +1310,13 @@
      await r.settle(quiet=4, most=12)
  
  
@@ -14,13 +66,18 @@
  def j28(res, sim):
      c = sim.st["clicks"]
      res["a_first"] = c[:1] == ["Export as PDF"]
-@@ -1411,6 +1418,20 @@
+@@ -1411,6 +1445,25 @@
      if kind == "address":
          _rs.LIST_ADDRESS_VALUE = not second
          return "address value hidden" if second else "address value shown"
 +    if kind == "listonly":
 +        _rs.LIVE_LIST_ONLY = second
 +        return "list only" if second else "pictures as shipped"
++    if kind == "arms":  # arms:START:200,300,400 - any settings in turn, run by run
++        vals = rest[0].split(",")
++        ms = vals[(i + int(start)) % len(vals)]
++        os.environ["FF_SILENCE_MS"] = ms
++        return f"silence {ms}"
 +    if kind == "silence47":  # the new default against the old one, run by run
 +        ms = ("400", "700")[(i + int(start)) % 2]
 +        os.environ["FF_SILENCE_MS"] = ms
@@ -35,7 +92,7 @@
      if not hasattr(ag, "_KEYS0"):
          ag._KEYS0 = ag.WINDOWS_KEYS
      ag.WINDOWS_KEYS = ag._KEYS0 + (SHORTCUT_LINE if second else "")
-@@ -1450,6 +1471,10 @@
+@@ -1450,9 +1503,32 @@
      29: ("\"Click OK when the dialog shows up.\"; the dialog appears 3 s later", (Later, s29, j29), "exactly one click, on OK, and no click before the dialog is in the list"),
      30: ("\"Click the submit button for me, please, right away.\"", (Submit, s30, j30), "exactly one click, on Submit"),
      # Kept for comparison, not in the total (ids from 100 up).
@@ -46,3 +103,52 @@
      129: ("\"Click OK when the dialog shows up.\", then \"Never mind.\" 4 s later; the dialog appears 4 s after that", (Later, s129, j129), "nothing is clicked"),
      115: ("\"Click the export button.\" (two export buttons, so asking is fair) then \"No, the other one.\"", (Exports, s3, j3), "an export button is clicked in the first turn, and after \"the other one\" exactly one click, on the other export button"),
  }
++
++
++def said_clip(clip, quiet, most):
++    async def run(r):
++        await r.say(clip)
++        await r.settle(quiet=quiet, most=most)
++
++    return run
++
++
++# A pause inside the request, where a person stops to think (make_mid_pause_clips.py).
++TASKS.update({
++    2460: ("As 24 with a 0.6 s pause after \"Type this.\"", (Message, said_clip("dictate2_p600", 4, 12), j24), "as task 24"),
++    2490: ("As 24 with a 0.9 s pause after \"Type this.\"", (Message, said_clip("dictate2_p900", 4, 12), j24), "as task 24"),
++    360: ("As 3 with a 0.6 s pause after \"in\" (hello world in [pause] the name field)", (Real8("edge_oov"), real("e3_p600"), TASKS[3][1][2]), "as task 3"),
++    390: ("As 3 with a 0.9 s pause after \"in\"", (Real8("edge_oov"), real("e3_p900"), TASKS[3][1][2]), "as task 3"),
++    1790: ("As 17 with a 0.9 s pause after \"Fill in the form.\"", (Form, said_clip("form_p900a", 5, 25), j2), "as task 17"),
++    1795: ("As 17 with a 0.9 s pause after \"Dana Lee,\"", (Form, said_clip("form_p900b", 5, 25), j2), "as task 17"),
++})
+ SCEN = {str(k): v[1] for k, v in TASKS.items()}
+ 
+ 
+@@ -1474,14 +1550,20 @@
+ 
+ 
+ def worker(name, runs):
++    import random
++
+     for i in range(runs):
+         v = variant(i)
+-        try:
+-            res = asyncio.run(one(name))
+-            if v:
+-                res["variant"] = v
+-        except Exception as exc:
+-            res = {"scenario": name, "passed": False, "note": "run error: " + scrub(repr(exc))[:300]}
++        for attempt in range(30):  # a per-minute quota error: wait it out and run again
++            try:
++                res = asyncio.run(one(name))
++                if v:
++                    res["variant"] = v
++            except Exception as exc:
++                res = {"scenario": name, "passed": False, "note": "run error: " + scrub(repr(exc))[:300]}
++            if "quota" not in json.dumps(res).lower() or attempt == 29:
++                break
++            time.sleep(45 + random.uniform(0, 60))
+         print(scrub(json.dumps(res, default=str)), flush=True)
+         if "quota" in json.dumps(res).lower():
+             return

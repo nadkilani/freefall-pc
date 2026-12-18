@@ -250,6 +250,47 @@ Two changes after this pass, from two of those failures: a wait of a set time be
 
 The setting: Balanced (`LiveRules.cs`, index 1, the default) is 400 ms; Quick stays 300 and Patient 1200. The saved setting is the index, so whoever had Balanced now gets 400. `live_silence_ms` in `config.py` is 400.
 
+### Below 400 ms: what was done, and what is still to measure
+
+The remaining double actions are fixed (commit `7be5ccf`):
+
+- A model that wanders clicked `#8`, then `#18`, then `#8` again for one request, which undoes the first click. A single click on a place already clicked since the user last spoke is now a repeat; new words or an undo clear it.
+- Lines like `click #1"` or `click #12;` were refused. The junk after the number is now dropped and the click runs.
+
+Two gaps turned up while setting up the 200 and 300 ms passes. Both matter more the shorter the pause:
+
+- The scorecard never played Live's voice; the app does (`speak` on). The difference matters because the agent treats a reply that is already playing as the answer to the whole request: the quiet floor is skipped, and voice heard while the reply plays is taken for its echo. In the final 400/700 pass the voice came before the act in 42 of 334 single-request runs. In the app the quiet floor would not have applied to those 42; the scorecard applied it.
+- A reply that starts inside a pause talks over the rest of the request. With speakers, the app holds the microphone while a reply plays and learns the reply's level from its first 0.3 s. Words said in that window raise the bar they have to clear, so the rest of the request can be lost.
+
+The fix for both: the agent's voice now waits for the same quiet as an act (in `agent.py`, the voice note under `SETTLE_MAX_S`, with six tests in `tests/test_live_spoke_again.py`).
+
+- A reply that would start sooner than the floor after the user's last words is held, then played whole and in order once the quiet is long enough.
+- It is dropped when the service hears the user again: Gemini interrupts it, or the user's voice opens a new turn. The service then answers the whole request.
+- Voice heard only on our side, such as a cough, makes a held reply wait but cannot drop it.
+- Steady noise holds a reply for the floor at most.
+
+At 400 ms this costs nothing measurable: in 176 runs Live's first voice never came within 0.7 s of the end of the request (median 1.42 s). It only acts when the service ends a turn inside a pause.
+
+The scorecard now records, per run:
+
+- when Live's voice started and when a tool was called while the user was still speaking a clip (`spoke_mid`, `calls_mid`);
+- how often the user's voice cut Live off;
+- with `SCORECARD_SPEAK=1`, the voice played as the app plays it, and when the user would hear it.
+
+`scripts/mid_request.py` sums these per arm. Six new pause tasks put the pause inside the request, where a person stops to think, rather than before a correction (`scripts/make_mid_pause_clips.py`):
+
+- 2460 and 2490: 0.6 and 0.9 s after "Type this."
+- 360 and 390: 0.6 and 0.9 s after "Type hello world in"
+- 1790 and 1795: 0.9 s after "Fill in the form." and after "Dana Lee,"
+
+The 200/300/400 ms pass itself is not done. The key's Gemini quota ran out after about 30 runs: first six sessions at a time were refused, then three, then every session within seconds. The six runs that finished (`runs/sweep234-partial.jsonl`) are too few to read. The 0.45 and 0.6 s pauses were right at 200 and 300 ms, and the 0.9 s pause was wrong at all three settings, 1 run each.
+
+Still to run, once the quota allows:
+
+- every task plus the pause tasks at 200, 300 and 400 ms in turn, with the voice played and the new code;
+- the mid-request and per-arm summaries;
+- then the fixes those point to, and another pass.
+
 ## 3. A simple click with no model
 
 The idea: hear "click Send" on the PC and press the one matching control at once, before the model answers.
@@ -287,7 +328,8 @@ With the fix (`runs/fastpath-parakeet-padded.jsonl`): no transcript empty, media
 - `runs/ab-listonly.jsonl`, `runs/ab-silence.jsonl`: every run, with `variant`.
 - `runs/ab-silence3.jsonl`, `runs/ab-silence3-pause.jsonl`: the 400/500/700 ms passes.
 - `runs/ab-fixed47.jsonl` and `-extra` (first pass on the changes), `runs/ab-final47.jsonl` and `-extra` (final pass), `runs/final-default400.jsonl` (the code as committed, default setting).
+- `runs/sweep234-partial.jsonl`: the six runs of the 200/300/400 ms pass that finished before the quota ran out.
 - `runs/fastpath-parakeet.jsonl` (before the fix), `runs/fastpath-parakeet-padded.jsonl` (after), `runs/fastpath-whisper.jsonl`: one line per task: clips, what was heard, transcription ms, and the click and verdict where the matcher fired.
-- `scorecard-variants.patch`: the `listonly`, `silence`, `silence3` and `silence47` kinds for `SCORECARD_ALT` in `scorecard.py`, and tasks 2845, 2860, 2890 and 28120.
+- `scorecard-variants.patch`: the `listonly`, `silence`, `silence3`, `silence47` and `arms` kinds for `SCORECARD_ALT` in `scorecard.py` (`arms:0:200,300,400` takes the settings in turn); tasks 2845, 2860, 2890, 28120, 2460, 2490, 360, 390, 1790 and 1795; `SCORECARD_SPEAK=1`; the measures while the user is still talking; and a wait and retry when the service answers with a quota error.
 - `list-only.patch`: the switch tested in 1, on `2505c40`.
-- `scripts/ab_summary.py` (the tables above, `SCORECARD_DIR=<scorecard folder> python ab_summary.py runs/<file>`), `scripts/fastpath_eval.py` (`FREEFALL_SRC` picks the code under test), `scripts/make_pause_clips.py`, `scripts/loop_lag.py`, `scripts/fix_events.py` (what each change did per arm, and every wrong run).
+- `scripts/ab_summary.py` (the tables above, `SCORECARD_DIR=<scorecard folder> python ab_summary.py runs/<file>`), `scripts/fastpath_eval.py` (`FREEFALL_SRC` picks the code under test), `scripts/make_pause_clips.py`, `scripts/make_mid_pause_clips.py`, `scripts/loop_lag.py`, `scripts/fix_events.py` (what each change did per arm, and every wrong run), `scripts/mid_request.py` (voice and tool calls before the user finished, per arm).
