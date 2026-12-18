@@ -17,7 +17,14 @@ static class OfficeReport {
     const string Ns=" xmlns:a='http://schemas.openxmlformats.org/drawingml/2006/main' xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships' xmlns:p='http://schemas.openxmlformats.org/presentationml/2006/main'";
     const string Groups="<p:nvGrpSpPr><p:cNvPr id='1' name=''/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x='0' y='0'/><a:ext cx='0' cy='0'/><a:chOff x='0' y='0'/><a:chExt cx='0' cy='0'/></a:xfrm></p:grpSpPr>";
     const string Colors="<p:clrMap bg1='lt1' tx1='dk1' bg2='lt2' tx2='dk2' accent1='accent1' accent2='accent2' accent3='accent3' accent4='accent4' accent5='accent5' accent6='accent6' hlink='hlink' folHlink='folHlink'/>";
-    static string E(string text){return SecurityElement.Escape(XmlConvert.VerifyXmlChars(text));}
+    static string E(string text){
+        var clean=new StringBuilder(text.Length);
+        for(int i=0;i<text.Length;i++){
+            if(XmlConvert.IsXmlChar(text[i]))clean.Append(text[i]);
+            else if(Char.IsSurrogatePair(text,i)){clean.Append(text,i,2);i++;}
+        }
+        return SecurityElement.Escape(clean.ToString());
+    }
     static PackagePart Write(Package zip,string path,string type,string xml){
         var part=zip.CreatePart(new Uri("/"+path,UriKind.Relative),type,CompressionOption.Normal);
         using(var w=new StreamWriter(part.GetStream(FileMode.Create,FileAccess.Write),new UTF8Encoding(false)))w.Write(xml);
@@ -41,7 +48,8 @@ static class OfficeReport {
     }
     static string Paragraph(string text,int size,string ink,bool bold,bool keep){
         return "<w:p><w:pPr>"+(keep?"<w:keepNext/>":"")+"<w:spacing w:before='80' w:after='100'/></w:pPr><w:r><w:rPr><w:rFonts w:ascii='Segoe UI' w:hAnsi='Segoe UI'/>"+
-            (bold?"<w:b/>":"")+"<w:color w:val='"+ink+"'/><w:sz w:val='"+size+"'/></w:rPr><w:t>"+E(text)+"</w:t></w:r></w:p>";
+            (bold?"<w:b/>":"")+"<w:color w:val='"+ink+"'/><w:sz w:val='"+size+"'/></w:rPr><w:t xml:space='preserve'>"+
+            E(text).Replace("\r\n","\n").Replace('\r','\n').Replace("\n","</w:t><w:br/><w:t xml:space='preserve'>")+"</w:t></w:r></w:p>";
     }
     static void Word(Package zip,ProjectBrief brief){
         var body=new StringBuilder("<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'><w:body>");
