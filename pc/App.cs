@@ -521,6 +521,7 @@ partial class Desktop {
     // Stop: ends hands-free listening, discards a paused task, or stops the running one.
     void Stop(){
         CloseWatch();
+        if(chartCancel!=null){chartCancel.Cancel();Status.Text="Stopping Excel copy…";return;}
         if(live){Disconnect("");return;}
         if(liveOn)CloseLive();   // Live: the microphone closes and what it kept goes at once (features/Live.cs)
         paused=false;
@@ -591,12 +592,13 @@ partial class Desktop {
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
             if(!String.IsNullOrEmpty(problem)){Add("Issue",problem);return;}
         }
+        if(vendor==7 && !liveRun && !reviewPointer && ExcelChartWords(plan.Task??"")){
+            if(mcpTaskId>0 || resume){Add("Issue","Start the Excel copy directly from Jump Master.");return;}
+            await ExcelChart(plan);return;
+        }
         if(reviewPointer && guideActRun==null)return;
         task=liveRun?"":(plan.Task??"").Trim();
         if(task=="" && !liveRun){Prompt.Focus();return;}
-        if(vendor==7 && !resume && !liveRun && !reviewPointer && ExcelChartWords(task)){
-            await ExcelChart(plan);return;
-        }
         // Recent tasks and replies last while the app runs (Clear activity and New task clear them), as the original's memory does.
         string prior=vendor!=7?previous:"";
         if(resume){

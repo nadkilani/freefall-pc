@@ -9,6 +9,10 @@ using System.Threading.Tasks;
 // A local, explicitly confirmed Excel operation. The source is read once.
 // Excel objects stay on one STA thread and all writes target a new workbook.
 partial class Desktop {
+    CancellationTokenSource chartCancel;
+    void Init_ExcelChart(){
+        AppClosing+=delegate{if(chartCancel!=null)chartCancel.Cancel();};
+    }
     static bool ExcelChartWords(string task){
         return Regex.IsMatch(task.Trim(),@"\A(?:please )?sort (?:this|the) (?:spreadsheet|sheet|table|selection)(?: (?:descending|largest to smallest))?,? and (?:create|make|add) a (?:column )?chart[.!?]?\z",
             RegexOptions.CultureInvariant|RegexOptions.IgnoreCase);
@@ -29,7 +33,7 @@ partial class Desktop {
             Add("Request",plan.Task);
             Status.Text="Reading the Excel selection…";
             var result=new TaskCompletionSource<string>();
-            var cancel=new CancellationTokenSource();
+            var cancel=chartCancel=new CancellationTokenSource();
             var thread=new Thread(delegate(){
                 try{result.TrySetResult(ChartWorkbook(plan.Identity,cancel.Token));}
                 catch(Exception){result.TrySetResult("Excel couldn't finish. Close any open Excel dialogs and check for a new workbook before trying again.");}
@@ -40,12 +44,14 @@ partial class Desktop {
             if(await Task.WhenAny(result.Task,Task.Delay(12000))!=result.Task){
                 cancel.Cancel();
                 Add("Issue","Excel didn't respond. Check for an unfinished copy before trying again.");
+            }else if(cancel.IsCancellationRequested){
+                Add("Issue","Stopped. Check Excel for a partial copy. The source was left unchanged.");
             }else{
                 string message=await result.Task;
                 Add(message.StartsWith("Created ")? "Jump Master":"Issue",message);
             }
             Status.Text="Local commands";
-        }finally{reviewing=false;UpdateFloat();}
+        }finally{chartCancel=null;reviewing=false;UpdateFloat();}
     }
 
     static bool ExcelTarget(string identity){
@@ -99,16 +105,21 @@ partial class Desktop {
         dynamic table=sheet.Range["A1","B"+rows];
         sheet.Range["A1","A"+rows].NumberFormat="@";
         sheet.Range["B1"].NumberFormat="@";
+        token.ThrowIfCancellationRequested();
         table.Value2=data;
+        token.ThrowIfCancellationRequested();
         sheet.Range["A1","B1"].Font.Bold=true;
         table.Columns.AutoFit();
         token.ThrowIfCancellationRequested();
         dynamic chart=sheet.ChartObjects().Add((double)table.Width+25d,15d,515d,315d).Chart;
+        token.ThrowIfCancellationRequested();
         chart.ChartType=51;  // xlColumnClustered
         chart.SetSourceData(table,2);  // xlColumns
+        token.ThrowIfCancellationRequested();
         chart.HasLegend=false;
         chart.HasTitle=true;
         chart.ChartTitle.Text=(string)data[0,1];
+        token.ThrowIfCancellationRequested();
         if(rows<=26)chart.SeriesCollection(1).ApplyDataLabels();
         if(chart.SeriesCollection().Count!=1 || chart.SeriesCollection(1).Points().Count!=rows-1)
             return "Excel created a copy but the chart could not be verified. Check the workbook.";
