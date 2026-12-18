@@ -83,6 +83,8 @@ def reason_for(exc, key):
     if re.search(r"\b401\b|unauthori[sz]ed|unauthenticated|invalid[ _-]?(api[ _-]?)?key|incorrect[ _-]?(api[ _-]?)?key|"
                  r"api[ _]key[ _]not[ _]valid|api_key_invalid|access_token_type_unsupported|authentication", low):
         return "key"
+    if "only available through" in low:
+        return "model"
     if re.search(r"\b403\b|forbidden|permission", low):
         return "access"
     if re.search(r"\b404\b|not[ _]found|does not exist|no such model|model_not_found|unknown model", low):
@@ -105,8 +107,11 @@ def explain(exc, service, key):
         return f"{service} is not offered from this location. A VPN or a cloud address can cause this."
     if "free tier is not available" in low or "set up billing" in low:
         return f"{service} has no free use for this account. Set up billing with the service, then test again."
-    if re.search(r"\b401\b|unauthori[sz]ed|invalid[ _-]?(api[ _-]?)?key|incorrect[ _-]?(api[ _-]?)?key|authentication", low):
+    if re.search(r"\b401\b|unauthori[sz]ed|invalid[ _-]?(api[ _-]?)?key|incorrect[ _-]?(api[ _-]?)?key|"
+                 r"api[ _]key[ _]not[ _]valid|api_key_invalid|authentication", low):
         return f"{service} refused the key. Paste the key again in Settings, then test again."
+    if "only available through" in low:
+        return f"{service} serves this model for Live voice only. Choose another model for typed tasks in Settings."
     if re.search(r"\b403\b|forbidden|permission", low):
         return f"{service} refused this key for this model. Check the key's access, then test again."
     if re.search(r"\b404\b|not[ _]found|does not exist|no such model|model_not_found|unknown model", low):

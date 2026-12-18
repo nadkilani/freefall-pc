@@ -210,3 +210,16 @@ def test_the_answer_carries_the_reason(bridge, tmp_path):
     assert w.finish() == 0, w.events
     event = w.wait_kind("setup_ping")
     assert event["ok"] is False and event["reason"] == "key", event
+
+
+def test_google_words_for_an_old_key_and_a_live_only_model():
+    from freefall_pc.features import setup_check
+
+    # What Google answered on 18 December 2026: 400 for a made-up key of the old shape,
+    # and 400 for a Live model asked for plain text.
+    old = Refused("HTTP 400 from generativelanguage.googleapis.com: API key not valid. Please pass a valid API key. (400)")
+    assert setup_check.reason_for(old, KEY) == "key"
+    assert "refused the key" in setup_check.explain(old, "Google Gemini", KEY)
+    live = Refused("HTTP 400 from generativelanguage.googleapis.com: models/gemini-live-1 is only available through the Interactions API. (400)")
+    assert setup_check.reason_for(live, KEY) == "model"
+    assert "Live voice only" in setup_check.explain(live, "Google Gemini", KEY)
