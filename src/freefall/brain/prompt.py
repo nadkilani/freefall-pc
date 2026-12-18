@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from functools import lru_cache
 
 from ..commands import MAX_STROKE_POINTS, MAX_STROKES_PER_TURN
 from ..platforms import local_platform, resolve_platform
@@ -348,6 +349,24 @@ def system_prompt(
     marks Guide prompt, no drawing section and no element drawings.
     """
     platform = resolve_platform(platform)
+    return _system_prompt_cached(
+        space, pointer, elements, guide, platform, language, app_client, draw, draw_visible, draw_marks
+    )
+
+
+@lru_cache(maxsize=64)
+def _system_prompt_cached(
+    space: str,
+    pointer: bool,
+    elements: bool,
+    guide: bool,
+    platform: str,
+    language: str,
+    app_client: bool,
+    draw: bool,
+    draw_visible: bool,
+    draw_marks: bool,
+) -> str:
     prompt = guide_prompt(platform, draw, draw_marks) if guide else _platform_prompt(platform)
     if app_client and not guide and platform == "macos":
         prompt = prompt.replace(_MAC_SPOTLIGHT_LINE, _MAC_OPEN_LINES).replace(

@@ -48,6 +48,17 @@ def _timeout_for(base_url: str) -> httpx.Timeout:
     return DEFAULT_TIMEOUT
 
 
+_POOL_LIMITS = httpx.Limits(max_keepalive_connections=10, max_connections=20, keepalive_expiry=60.0)
+
+
+def _supports_http2(base_url: str) -> bool:
+    if not base_url or _is_loopback(httpx.URL(base_url).host) or not base_url.lower().startswith("https://"):
+        return False
+    import importlib.util
+
+    return importlib.util.find_spec("h2") is not None
+
+
 def client(base_url: str = "") -> httpx.AsyncClient:
     """One pooled client per base URL and event loop so TLS sessions are reused."""
     loop = asyncio.get_running_loop()
@@ -56,6 +67,8 @@ def client(base_url: str = "") -> httpx.AsyncClient:
         # Match doctor: a local model should not require NO_PROXY to be reachable.
         c = httpx.AsyncClient(
             timeout=_timeout_for(base_url),
+            limits=_POOL_LIMITS,
+            http2=_supports_http2(base_url),
             headers={"user-agent": USER_AGENT},
             trust_env=not _is_loopback(httpx.URL(base_url).host),
         )
