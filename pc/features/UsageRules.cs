@@ -44,6 +44,14 @@ class UsageMeter {
         RequestLimit=Math.Max(0,requestLimit);MinuteLimit=Math.Max(0,minuteLimit);UsdLimit=Math.Max(0m,usdLimit);
         RequestAllowance=RequestLimit;SecondAllowance=MinuteLimit*60.0;UsdAllowance=UsdLimit;
     }
+    // Apply new Settings limits to the active session without clearing accumulated usage.
+    public void UpdateLimits(int requestLimit,int minuteLimit,decimal usdLimit=0m){
+        int rl=Math.Max(0,requestLimit), ml=Math.Max(0,minuteLimit);
+        decimal ul=Math.Max(0m,usdLimit);
+        if(rl!=RequestLimit){RequestLimit=rl;RequestAllowance=rl;if(Paused=="requests" && (rl==0 || Requests<RequestAllowance))Paused=null;}
+        if(ml!=MinuteLimit){MinuteLimit=ml;SecondAllowance=ml*60.0;if(Paused=="time" && (ml==0 || ActiveSeconds<SecondAllowance))Paused=null;}
+        if(ul!=UsdLimit){UsdLimit=ul;UsdAllowance=ul;if(Paused=="cost" && (ul==0m || EstimatedUsd<UsdAllowance))Paused=null;}
+    }
     public bool Shown {get{return Requests>0 || ActiveSeconds>=1 || ListeningSeconds>=1 || Paused!=null;}}
     public bool Limited {get{return RequestLimit>0 || MinuteLimit>0 || UsdLimit>0m;}}
     public int Running {get{return Math.Max(0,Requests-Reported-Unreported);}}

@@ -131,6 +131,16 @@ static class Program {
         fallback.Paused="cost";
         Expect(fallback.PauseText()=="Paused at your estimated spend limit.",fallback.PauseText()??"null");
 
+        // UpdateLimits applies changed Settings caps without clearing accumulated spend.
+        var u=new UsageMeter(0,0);
+        u.Live("u-live",1000,200,5,0.20m);
+        u.UpdateLimits(0,0,0.20m);
+        Expect(u.EstimatedUsd==0.20m && u.Check()=="cost","new cap applies to accumulated spend");
+        u.UpdateLimits(0,0,0.50m);
+        Expect(u.Paused==null && u.UsdLeft==0.30m && u.Check()==null,"raising cap lifts cost pause");
+        u.UpdateLimits(0,0,0m);
+        Expect(!u.Limited && u.UsdLeft==-1m,"clearing cap removes limit");
+
         // Listening time and uncounted checks are said; time in use.
         var l=new UsageMeter(0,0);
         l.ListeningSeconds=192;l.ActiveSeconds=340;l.ChecksUncounted=true;

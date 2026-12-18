@@ -120,6 +120,11 @@ partial class Desktop {
         };
         ConversationCleared+=UsageReset;
         HomeReset+=UsageReset;
+        SettingsSaved+=delegate{
+            usage.UpdateLimits(cfg.UsageRequests,cfg.UsageMinutes,cfg.UsageUsd);
+            if(usage.Paused==null)ClearState("usage");
+            UsageShow();
+        };
         usageTick.Tick+=delegate{UsageMeasure();UsageShow();};
         usageTick.Start();
         UsageShow();
@@ -132,7 +137,7 @@ partial class Desktop {
         return Int32.TryParse(t,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out n) && n>0?n:-1;
     }
     static decimal UsageUsdLimitValue(string text){
-        var t=(text??"").Trim().Replace(",","");
+        var t=(text??"").Trim();
         if(t.StartsWith("$",StringComparison.Ordinal))t=t.Substring(1).Trim();
         if(t.Length==0)return 0m;
         decimal d;
