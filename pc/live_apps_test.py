@@ -1841,6 +1841,31 @@ def far_click(case, text, keep, seen):
     case.seen("far_click_seen", seen(name), r, timeout=15, show=lambda t: f"{name!r} in view; " + describe_list(t, 3))
 
 
+def lists_since(worker, index):
+    """One line for each list the worker saw from line `index` on: how many
+    lines it had, its tab and row lines in short, to read what a click did."""
+    out = []
+    lines = worker.out.lines() if getattr(worker, "out", None) else []
+    for line in lines[index:]:
+        if not ldt.kind(line, "test_list"):
+            continue
+        text = worker.list_text(line) or ""
+        rows = [x for x in text.splitlines() if x.startswith("#")]
+        named = [x[:40] for x in rows if " tab " in x or " row \"jm-file" in x]
+        out.append(f"list: {len(rows)} lines; " + "; ".join(named[:3] + named[-2:]))
+    return "\n".join(out) or "no list after the act"
+
+
+def front_window():
+    """The foreground window's title and place now, or why it is unknown."""
+    if sys.platform != "win32":
+        return "foreground: not Windows"
+    try:
+        return f"foreground: {win().foreground()!r}"
+    except Exception as exc:  # noqa: BLE001 - a note only
+        return f"foreground: {type(exc).__name__}: {exc}"
+
+
 def named_click(case, step, target, name):
     """`click @"target"` on a file far below the fold that File Explorer has
     not made (its list is virtualized, so nothing of it is out of view): the
@@ -1866,7 +1891,8 @@ def named_click(case, step, target, name):
     after = (got[2] if got is not None else case.worker.newest_list(case.start)) or ""
     try:
         case.lists_dir.mkdir(parents=True, exist_ok=True)
-        (case.lists_dir / f"{case.name}-{step}.txt").write_text(f"{target}\n{how}\n{after}", encoding="utf-8")
+        (case.lists_dir / f"{case.name}-{step}.txt").write_text(
+            f"{target}\n{how}\n{lists_since(case.worker, r['index'])}\n{front_window()}\n{after}", encoding="utf-8")
     except OSError:
         pass
     if got is not None:
@@ -1977,7 +2003,7 @@ def client_log_lines(items):
     return [line.split("freefall_pc: ", 1)[1] for _, line in items if "freefall_pc: client" in line]
 
 
-def save_client_log(report, worker, lists_dir=LISTS_DIR, wait_s=2.0):
+def save_client_log(report, worker, lists_dir=LISTS_DIR, wait_s=2.0, name="client-log"):
     """The client prints its log only when it ends (clients/core runner.rs),
     and the worker reads it then (worker.py, proc.communicate): save it once
     the worker stopped, untimed, to client-log.txt."""
@@ -1986,15 +2012,15 @@ def save_client_log(report, worker, lists_dir=LISTS_DIR, wait_s=2.0):
     time.sleep(wait_s)  # the worker's stderr is read to its end on a thread
     lines = client_log_lines(worker.err_items())
     hits = [x for x in lines if LOG_WORDS.search(x)]
-    path = lists_dir / "client-log.txt"
+    path = lists_dir / f"{name}.txt"
     try:
         lists_dir.mkdir(parents=True, exist_ok=True)
         path.write_text("The native client's log, printed when it ended (no times: the client does not stream it "
                         "while it runs):\n" + "\n".join(lines) + "\n", encoding="utf-8")
     except OSError as exc:
-        report.add("all", "client_log", False, detail=str(exc))
+        report.add("all", name.replace("-", "_"), False, detail=str(exc))
         return
-    report.add("all", "client_log", bool(lines),
+    report.add("all", name.replace("-", "_"), bool(lines),
                detail=f"{len(lines)} lines in {path}; {len(hits)} mention a timeout, not read, uia, budget or "
                f"stale: " + " / ".join(hits[:5]), limit=600)
 
@@ -2040,7 +2066,8 @@ def main(total_s=TOTAL_S, out_of_view_s=OUT_OF_VIEW_S):
         # The same apps with the switch on, for this worker only.
         env = dict(os.environ, **{OUT_OF_VIEW_ENV: "1", PAGE_MARK_ENV: "1"})
         oov = [(name, lambda case, fn=fn: fn(case, temp)) for name, fn in OUT_OF_VIEW_CASES]
-        run_cases(oov, report, lambda: make_worker(env), time.monotonic() + out_of_view_s)
+        save_client_log(report, run_cases(oov, report, lambda: make_worker(env), time.monotonic() + out_of_view_s),
+                        name="client-log-oov")
         compare_passes(report)
     finally:
         timer.cancel()
