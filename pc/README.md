@@ -1,6 +1,6 @@
 # Jump Master • 0.5.7 • Windows 11 x64
 
-This guide describes Jump Master 0.5.7, an unsigned release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer has used Live voice by hand with a Gemini key on one Windows 11 PC, and it worked well there. Nobody has tried Drive by hand on a real PC yet.
+This guide describes Jump Master 0.5.7, an unsigned release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer has used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there.
 
 Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
@@ -259,7 +259,7 @@ When you ask a task to take information from one app to another ("take the dates
 
 ## Limits
 
-Background never moves your real mouse pointer; Drive does, and has passed automated tests only. Live voice sends your microphone audio to the Live service while a session is on; hands-free requests and dictation send only the text Windows or the offline model makes of your speech. Full drawing tools and conversations that last between sessions are outside this build. Whether an app works depends on Windows screen capture, permissions, how well the app describes its controls to Windows, and your monitor layout. Password fields are found only where an app marks them. Turn on Run as administrator (Full access) only when you need Jump Master in apps that run as administrator. Drive, Live voice, Full access, hosted models, a physical microphone and monitors at different scaling have not been checked by hand for this version.
+Background never moves your real mouse pointer; Drive does. It has passed automated tests and has been used by hand on one PC. Live voice sends your microphone audio to the Live service while a session is on; hands-free requests and dictation send only the text Windows or the offline model makes of your speech. Full drawing tools and conversations that last between sessions are outside this build. Whether an app works depends on Windows screen capture, permissions, how well the app describes its controls to Windows, and your monitor layout. Password fields are found only where an app marks them. Turn on Run as administrator (Full access) only when you need Jump Master in apps that run as administrator. Drive, Live voice, Full access, hosted models, a physical microphone and monitors at different scaling have not been checked by hand for this version.
 
 ## Troubleshooting
 
