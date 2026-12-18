@@ -12,7 +12,7 @@ sealed partial class Notebook {
         public string Topic;
         public bool Tasks,Risks,Notes;
         public static Board Build(string prompt){
-            var m=Regex.Match(prompt.Trim(),@"^(?:(?:build |make |create )?(?:a )?(?:dashboard|board) for )?(.+?)(?: with ((?:(?:tasks|risks|notes|and| |,)+)))?$",
+            var m=Regex.Match(prompt.Trim().TrimEnd('.','!','?'),@"^(?:(?:build |make |create )?(?:a )?(?:dashboard|board) for )?(.+?)(?: with ((?:(?:tasks|risks|notes|and| |,)+)))?$",
                 RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
             string topic=m.Groups[1].Value.Trim(),parts=m.Groups[2].Value.ToLowerInvariant();
             if(topic=="" || topic.Length>100 || topic.Any(Char.IsControl))throw new ArgumentException();
@@ -27,7 +27,7 @@ sealed partial class Notebook {
             d.Boards.RemoveAll(b=>String.Equals(b.Topic,board.Topic,StringComparison.OrdinalIgnoreCase));
             if(!remove){
                 if(d.Boards.Count>=20 || !(board.Notes || board.Tasks || board.Risks))throw new ArgumentException();
-                d.Boards.Insert(0,board);
+                d.Boards.Insert(0,new Board{Topic=board.Topic,Tasks=board.Tasks,Risks=board.Risks,Notes=board.Notes});
             }
         },true);
     }
@@ -53,9 +53,10 @@ partial class Desktop {
         try{
             using(var store=new Notebook(home)){
                 var note=store.Save(null,"launch","[ ] call\nrisk pending");
-                var board=Notebook.Board.Build("make a board for launch with tasks and risks");
+                var board=Notebook.Board.Build("make a board for launch with tasks and risks.");
                 store.RememberBoard(board,false);
                 if(board.Notes || store.Tiles(board).Count()!=2)throw new Exception("Board filters");
+                board.Notes=true;
                 store.Save(note,"launch","[x] call\nrisk pending");
             }
             using(var store=new Notebook(home)){
