@@ -19,6 +19,7 @@ import re
 import time
 from collections import deque
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Awaitable, Callable
 
 from ..capture.ring import FrameRing
@@ -122,11 +123,24 @@ INTERACTIVE = (
 )
 
 
+_WORDS_RE = re.compile(r"[a-z0-9]+")
+
+
+@lru_cache(maxsize=2048)
+def _words_tuple(text: str) -> tuple[str, ...]:
+    return tuple(
+        w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w
+        for w in _WORDS_RE.findall(text.lower())
+    )
+
+
+@lru_cache(maxsize=2048)
+def _word_set(text: str) -> frozenset[str]:
+    return frozenset(_words_tuple(text))
+
+
 def words(text: str) -> list[str]:
-    out = []
-    for w in re.findall(r"[a-z0-9]+", text.lower()):
-        out.append(w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w)
-    return out
+    return list(_words_tuple(text))
 
 
 @dataclass
@@ -182,7 +196,9 @@ for _group in _SYNONYM_GROUPS:
 
 
 def score_candidate(target_words: list[str], roles: set[str] | None, c: dict, synonyms: bool = False) -> float:
-    cw = set(words(candidate_text(c)))
+    if c.get("w", 1) <= 0 or c.get("h", 1) <= 0:
+        return 0.0
+    cw = _word_set(candidate_text(c))
     if not target_words:
         s = 0.6 if roles else 0.0
     else:
@@ -200,8 +216,6 @@ def score_candidate(target_words: list[str], roles: set[str] | None, c: dict, sy
         s *= 0.8
     elif role not in INTERACTIVE:
         s *= 0.6
-    if c.get("w", 1) <= 0 or c.get("h", 1) <= 0:
-        s = 0.0
     return min(s, 1.0)
 
 
@@ -229,7 +243,7 @@ def match_ax(target: str, candidates: list[dict], threshold: float = 0.5) -> tup
         # themselves match nothing, so a direct name always wins, and only
         # for one clear candidate: two that fit as well are a question for
         # the chooser or the grounder, never a guess. No ordinals over them.
-        if ordinal is not None:
+        if ordinal is not None or not any(w in _SYNONYMS for w in content):
             return None
         alias = [(score_candidate(content, roles, c, synonyms=True), c) for c in candidates]
         alias = [(s, c) for s, c in alias if s >= threshold]
