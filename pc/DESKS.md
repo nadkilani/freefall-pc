@@ -73,7 +73,10 @@ boxes for you to read and change. No desk starts from a plan by itself.
   files; password fields blacked out in what the model receives; and the same gate and
   review as any Background task. The desk reads a page with a script of its own that the
   page's scripts cannot reach or change, and blacks out password fields on the picture
-  after it is taken, so a page cannot take the cover away. A page can still try to steer the model with its text. A desk has
+  after it is taken, so a page cannot take the cover away. The app and the desk's
+  task reach the browser through a port that answers only on this PC, with no password.
+  That keeps other computers out, not other accounts: someone else signed in to this PC
+  at the same time could drive a desk's browser while it runs. A page can still try to steer the model with its text. A desk has
   only its task, your custom instructions and the pages it opened to give away, which is
   why it starts signed out. If you sign in to a site during a takeover, the desk can act
   there as you until it closes.
