@@ -156,6 +156,13 @@ partial class Desktop {
             newLiveSpeaker=delegate{return new NullSpeaker();};
             OpenLive();
             if(!liveOn || liveWord!="Listening")throw new Exception("The Live look did not open Live");
+            if(Hotkey.Text!="Starting Live")throw new Exception("Missing Live startup feedback");
+            Dispatch(new Dictionary<string,object>{{"kind","live_timing"},{"stage","worker_ready"}});
+            if(Hotkey.Text!="Connecting to the screen")throw new Exception("Missing screen connection feedback");
+            Dispatch(new Dictionary<string,object>{{"kind","live_timing"},{"stage","client_connected"}});
+            if(Hotkey.Text!="Connecting to "+LiveName)throw new Exception("Missing provider connection feedback");
+            Dispatch(new Dictionary<string,object>{{"kind","live_timing"},{"stage","live_on"}});
+            if(ConnectionStep!="")throw new Exception("Stale connection feedback");
             Dispatch(new Dictionary<string,object>{{"kind","live_text"},{"role","user"},{"text","Open Notepad and write a shopping list"},{"final",true}});
             Dispatch(new Dictionary<string,object>{{"kind","live_text"},{"role","agent"},{"text","Opening Notepad."},{"final",true}});
             Add("Action","Opened Notepad");Add("Action","Typed \u201Cshopping list\u201D");

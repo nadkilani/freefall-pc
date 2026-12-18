@@ -314,6 +314,10 @@ Give longer labels room to wrap, separate speaker turns and show up to two lines
 turn. The tooltip keeps the full text. Review screenshots use the visible bounds
 so a shadow or a long scroll area cannot change the shape of the letters.
 
+**18 December 2026. Waiting for a connection.** Show the actual stage reported by Live. A pending
+key check has a Stop check button. Leaving setup stops the check and discards late
+answers so they cannot replace a settings edit.
+
 ## 10. Windows testing
 
 The development preview passed the desktop self-check and two-window practice check

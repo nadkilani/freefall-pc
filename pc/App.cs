@@ -158,6 +158,7 @@ partial class Desktop {
         Go.Click += delegate {
             if(liveOn || livePending)StartOrEndLive();
             else if(Busy || paused || taskLive || previewCancel!=null)Stop();
+            else if(keyChecking)CancelKeyCheck();
             else if(OfflineStart)OpenKeyPage();   // features/FirstKey.cs
             else StartOrEndLive();
         };
@@ -339,7 +340,7 @@ partial class Desktop {
         LiveMeter.Visibility=Show(liveOn && !liveMuted);
         ShowPracticeButton();
         Headline.Text=liveNow?liveWord:paused?"Paused":task?(OfflineStart?"Running demo":"Working"):
-            OfflineStart?"Add your Gemini key":"What do you want done?";
+            keyChecking?"Checking your key":OfflineStart?"Add your Gemini key":"What do you want done?";
         Hint.Text=Demo?"Typed tasks use a fixed example":cfg.Vendor==7?"Ctrl + L to list controls":"Or type it here";
         Said.Visibility=Show(liveNow && (SaidYou.Text.Length>0 || SaidReply.Text.Length>0));
         // With no key saved the key field takes the task field's place (features/FirstKey.cs), except while the demo runs.
@@ -353,8 +354,8 @@ partial class Desktop {
         // Before you start the buttons sit under the heading; during Live, under the activity.
         Grid.SetRow(StartRow,liveNow?6:2);
         StartRow.Margin=liveNow?Theme.LiveStartGap:Theme.StartGap;
-        GoText.Text=liveNow?"End":task?"Stop":OfflineStart?"Get a free key":LiveReady?"Start Live":"Set up Live";
-        Go.ToolTip=OfflineStart && !stop?"Open Google AI Studio in your browser":GoText.Text;
+        GoText.Text=liveNow?"End":task?"Stop":keyChecking?"Stop check":OfflineStart?"Get a free key":LiveReady?"Start Live":"Set up Live";
+        Go.ToolTip=OfflineStart && !stop && !keyChecking?"Open Google AI Studio in your browser":GoText.Text;
         GoGlyph.Visibility=Show(!stop && !OfflineStart);
         Go.Padding=stop?Theme.LargeTextPad:Theme.LargePad;
         Ui.Role(Go,stop?Ui.RoleLive:Ui.RolePrimary);
@@ -362,7 +363,7 @@ partial class Desktop {
         MuteLive.Visibility=Show(liveOn);
         MuteLive.Content=liveMuted?"Unmute":"Mute";NameMicButton(MuteLive);
         // One hint beside the button: the talk shortcut, why Live cannot start yet, or how to stop.
-        Hotkey.Text=liveNow?"Esc twice stops everything":task?"":OfflineStart?(keyAsked?"Copy the key, then come back":"Opens Google AI Studio"):LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
+        Hotkey.Text=liveNow?(ConnectionStep==""?"Esc twice stops everything":ConnectionStep):task || keyChecking?"":OfflineStart?(keyAsked?"Copy the key, then come back":"Opens Google AI Studio"):LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
         ShowExamplesTitle();
         TryFirst.Content=OfflineStart?"Run the demo":Quoted(ExampleTask(true));
         TryFirst.ToolTip=OfflineStart?"Run a sample task on a simulated screen, with no key":"Put this in the task field";

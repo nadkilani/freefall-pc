@@ -177,13 +177,14 @@ partial class Desktop {
         finally{setupBusy=false;modelTest.IsEnabled=setupRun.IsEnabled=true;}
     }
     // Run the worker with setup_ping and read its answer. The key goes to the worker only.
-    async Task<SetupResult> Ping(Dictionary<string,object> request,int timeoutMs=45000){
+    async Task<SetupResult> Ping(Dictionary<string,object> request,int timeoutMs=45000,System.Threading.CancellationToken cancel=default(System.Threading.CancellationToken)){
         var start=new ProcessStartInfo(Path.Combine(Root,"runtime","python.exe"),"-I -B bridge.py"){
             UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.Combine(Root,"runtime"),
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8};
         SetupResult found=null; string problem=null;
         try{
-            using(var p=Process.Start(start)){
+            using(var p=Process.Start(start))
+            using(cancel.Register(delegate{try{Kill(p);}catch(System.ComponentModel.Win32Exception){}})){
                 var errors=p.StandardError.ReadToEndAsync();
                 var bytes=Encoding.UTF8.GetBytes(json.Serialize(request)+"\n");
                 p.StandardInput.BaseStream.Write(bytes,0,bytes.Length);p.StandardInput.BaseStream.Flush();
