@@ -72,17 +72,20 @@ partial class Desktop {
     string keyTried="";           // the last text checked: the same text is not checked twice in a row
     int keyLength;                // the field's length before its last change (a paste arrives at once)
     // The check, the browser and the clipboard. The self-test swaps all three.
-    Func<string,Task<SetupResult>> keyCheck;
+    System.Threading.CancellationTokenSource keyAttempt;
+    Func<string,System.Threading.CancellationToken,Task<SetupResult>> keyCheck;
     Action<string> openLink=delegate(string url){Process.Start(new ProcessStartInfo(url){UseShellExecute=true}).Dispose();};
     Func<string> copiedText=delegate{return Clipboard.ContainsText()?Clipboard.GetText():"";};
 
-    const string KeyIdle="Stays on this PC";
+    const string KeyIdle="Google checks pasted keys";
     const string KeyComeBack="Sign in to Google, accept its terms and copy the key it shows. Jump Master reads a copied Gemini key when you come back.";
     const string KeyNoBrowser="Could not open the browser. Go to aistudio.google.com/apikey, copy the key and paste it here.";
     const string FreeUse="With no billing set up on the key, Google may use what it receives to improve its products, and people there may read it. With billing set up it does not.";
 
     void Init_FirstKey(){
-        keyCheck=delegate(string key){return Ping(KeyRequest(key),100000);};
+        keyCheck=delegate(string key,System.Threading.CancellationToken token){return Ping(KeyRequest(key),100000,token);};
+        KeyBlock.IsVisibleChanged+=delegate{if(!KeyBlock.IsVisible)CancelKeyCheck();};
+        AppClosing+=CancelKeyCheck;
         Ui.Role(KeyPaste,Ui.RolePlain);
         KeyPaste.ToolTip="Paste the key you copied";
         KeyBox.Resources["RadiusControl"]=Theme.RadiusSurface;
@@ -92,7 +95,11 @@ partial class Desktop {
             int before=keyLength;
             keyLength=KeyBox.Password.Length;
             KeyHint.Visibility=Show(keyLength==0);
-            if(keySetting || keyLength-before<=8)return;
+            if(keySetting)return;
+            if(keyLength-before<=8){
+                if(!keyChecking)SayKey(keyLength==0?KeyIdle:"Press Enter to check this key.",false);
+                return;
+            }
             // A whole key arriving at once is a paste: it is checked without another press.
             if(FirstKeyRules.LooksLikeKey(KeyBox.Password))CheckKey(KeyBox.Password);
             else if(FirstKeyRules.WorthChecking(KeyBox.Password))SayKey("Press Enter to check this key.",false);
@@ -165,23 +172,37 @@ partial class Desktop {
     }
     // Ask Google about the key: one short text request with it, tried again for a minute
     // while Google does not know the key yet. Nothing on screen is read or shared.
+    void CancelKeyCheck(){
+        var attempt=keyAttempt;
+        if(attempt==null)return;
+        keyAttempt=null;keyChecking=keyAsked=false;
+        attempt.Cancel();
+        KeyBox.IsEnabled=KeyPaste.IsEnabled=true;
+        SayKey("Check stopped. Press Enter to retry.",false);
+        if(closing)return;
+        ShowHome();
+        if(KeyBlock.IsVisible)KeyBox.Focus();
+    }
     async void CheckKey(string key){
         key=(key??"").Trim();
         if(keyChecking || key=="" || key==keyTried)return;
+        var attempt=keyAttempt=new System.Threading.CancellationTokenSource();
         keyChecking=true;keyTried=key;
+        ShowHome();
         KeyBox.IsEnabled=KeyPaste.IsEnabled=false;
-        SayKey("Checking the key with Google",false);
+        SayKey("Google checks the key without seeing your screen.",false);
         var slow=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromSeconds(8)};
         slow.Tick+=delegate{
             slow.Stop();
-            if(keyChecking)SayKey("Still checking. A key made a moment ago can take a minute to start working.",false);
+            if(keyAttempt==attempt)SayKey("Still checking. A key made a moment ago can take a minute to start working.",false);
         };
         slow.Start();
         SetupResult r=null;
-        try{r=await keyCheck(key);}
+        try{r=await keyCheck(key,attempt.Token);}
         catch(Exception e){r=SetupResult.NotChecked("The check could not run ("+e.GetType().Name+"). Paste the key again.");}
-        slow.Stop();
-        keyChecking=false;
+        finally{slow.Stop();attempt.Dispose();}
+        if(keyAttempt!=attempt)return;
+        keyAttempt=null;keyChecking=false;ShowHome();
         KeyBox.IsEnabled=KeyPaste.IsEnabled=true;
         if(FirstKeyRules.Accepts(r)){AcceptKey(key);return;}
         SayKey(FirstKeyRules.Problem(r),true);
@@ -197,8 +218,6 @@ partial class Desktop {
         keyAsked=false;keyTried="";
         KeyBox.Clear();
         SayKey(KeyIdle,false);
-        // Settings was opened while the check ran: it shows the saved key, and Home follows on Save or Cancel.
-        if(Prefs.IsVisible){LoadSettings(cfg);return;}
         Back();
         if(!testing){RegisterTalk();Raise(SettingsSaved);}
         if(saved)Status.Text="Key saved on this PC";
@@ -238,7 +257,7 @@ partial class Desktop {
             var asked=new List<string>();
             openLink=delegate(string url){opened=url;};
             copiedText=delegate{return copied;};
-            keyCheck=delegate(string key){asked.Add(key);return Task.FromResult(answers.Dequeue());};
+            keyCheck=delegate(string key,System.Threading.CancellationToken token){asked.Add(key);return Task.FromResult(answers.Dequeue());};
 
             OpenKeyPage();
             if(opened!=FirstKeyRules.KeyPage || !keyAsked || KeyStatus.Text!=KeyComeBack)throw new Exception("First key: the key page did not open");
@@ -257,6 +276,21 @@ partial class Desktop {
             TakeCopiedKey();
             if(asked.Count!=1)throw new Exception("First key: a refused key was checked twice");
 
+            // A late success must never save a key or reset new settings.
+            var normalCheck=keyCheck;
+            var late=new TaskCompletionSource<SetupResult>();
+            System.Threading.CancellationToken cancelledToken=default(System.Threading.CancellationToken);
+            keyCheck=delegate(string key,System.Threading.CancellationToken token){cancelledToken=token;return late.Task;};
+            PutKey("AIza"+new string('x',35));
+            if(GoText.Text!="Stop check" || KeyPaste.IsEnabled)throw new Exception("No way to stop pending check");
+            Edit();
+            Instructions.Text="unsaved sample";
+            late.SetResult(SetupResult.Ready("late"));
+            await Settle();
+            if(!cancelledToken.IsCancellationRequested || cfg.Keys[VendorGemini]!="" || Instructions.Text!="unsaved sample" || keyChecking)
+                throw new Exception("Late check changed settings");
+            ReturnHome();
+            keyCheck=normalCheck;
             // A key that works: saved, Gemini becomes the service, and Start Live is the button.
             string good="AQ.Ab8"+new string('c',40);
             copied=good;answers.Enqueue(SetupResult.Ready("Google Gemini answered in 0.4 s."));

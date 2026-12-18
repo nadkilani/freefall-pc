@@ -79,6 +79,16 @@ partial class Desktop {
     bool livePending;                         // from the press until the worker runs (or the start is given up)
     bool liveWorkerReady;                     // the worker takes audio (live_timing worker_ready)
     bool liveClientUp;                        // the native client connected: it watches Esc twice from now
+    bool liveConnected;
+    string ConnectionStep{
+        get{
+            if(!liveOn)return livePending?"Waiting for approval":"";
+            if(liveConnected || liveMuted || !String.IsNullOrWhiteSpace(liveHeard))return "";
+            if(!liveWorkerReady)return "Starting Live";
+            if(!liveClientUp)return "Connecting to the screen";
+            return "Connecting to "+LiveName;
+        }
+    }
     bool liveRunActive;                       // the running worker is a Live session (for the stuck-key guard)
     readonly EarlyAudio liveEarly=new EarlyAudio();
     long liveSeq;
@@ -322,7 +332,7 @@ partial class Desktop {
     // When a Live session ends or its start is given up, for any reason: the
     // microphone and the speaker close and what was kept goes.
     void CloseLive(){
-        liveOn=liveMuted=liveWorkerReady=liveClientUp=false;
+        liveOn=liveMuted=liveWorkerReady=liveClientUp=liveConnected=false;
         liveSharedView="";
         liveEsc.Stop();liveMeter.Stop();livePeak=0;
         liveEarly.Clear();
@@ -390,10 +400,14 @@ partial class Desktop {
     void LiveTiming(Dictionary<string,object> data){
         object stage;
         if(!data.TryGetValue("stage",out stage) || !(stage is string))return;
-        LiveStage((string)stage);
+        if(!liveOn)return;
         if((string)stage=="client_connected"){liveClientUp=true;liveEsc.Stop();}
-        if((string)stage!="worker_ready" || !liveOn || liveWorkerReady)return;
-        liveWorkerReady=true;
+        if((string)stage=="live_on" || (string)stage=="first_audio")liveConnected=true;
+        bool start=(string)stage=="worker_ready" && !liveWorkerReady;
+        if(start)liveWorkerReady=true;
+        LiveShow();
+        LiveStage((string)stage);
+        if(!start)return;
         if(liveMuted){liveEarly.Clear();SyncLiveMute();return;}
         foreach(var line in liveEarly.Drain(LivePcm.MaxChunkBytes))LiveAudioLine(line);
     }

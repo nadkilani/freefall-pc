@@ -189,10 +189,13 @@ partial class Desktop {
         bool voice=liveOn || livePending;
         workMeter.Visibility=Show(liveOn && !liveMuted);
         LiveMeterDraw(workMeter);
-        workState.Text=voice?liveWord:paused?"Paused":"Working";
+        workState.Text=voice?(liveOn?liveWord:"Starting"):paused?"Paused":"Working";
         string line=voice?liveHeard:currentTask;
         workLine.Text=String.IsNullOrWhiteSpace(line)?(voice?"Say what you want done":""):Quoted(LiveRules.Tail(line,WorkLineChars));
-        if(voice && liveMuted){
+        if(voice && ConnectionStep!=""){
+            line=ConnectionStep;
+            workLine.Text=line;
+        }else if(voice && liveMuted){
             line=liveSharedView.Length>0?"Still sharing "+liveSharedView:"Microphone off";
             workLine.Text=line;
         }
@@ -210,6 +213,7 @@ partial class Desktop {
         workEnd.Content=voice?"End":"Stop";
         System.Windows.Automation.AutomationProperties.SetName(workEnd,voice?"End live voice":"Stop task");
         workEnd.ToolTip=voice?"End live voice":"Stop task";
+        workType.Visibility=Show(!voice || liveOn);
         workType.ToolTip=voice?"Type instead":"Change the task";
         System.Windows.Automation.AutomationProperties.SetName(workType,voice?"Type instead":"Change the task");
     }
