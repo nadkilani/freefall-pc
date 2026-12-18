@@ -306,10 +306,9 @@ partial class Desktop {
                 if(!stepAccepted || abortPlaybook || paused || closing)break;
                 if(coach){
                     expectedStep=null;
-                    int choice=LessonPrompt(step,count,steps.Length);
+                    int choice=GuideLesson(steps,count);
                     if(choice<0 || abortPlaybook || paused || closing)break;
                     if(choice==0)continue;
-                    if(choice==2 && count>0){count--;continue;}
                 }
                 count++;
             }
