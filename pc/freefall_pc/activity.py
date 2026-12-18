@@ -183,12 +183,6 @@ class Activity:
         out, changed = await run_hooks(hooks.registry().brain_messages, self.ctx, event)
         for item in out:
             if not await self.dispatch_ready(item):
-                # Stop can also arrive during hooks or toolbar work. Remove
-                # only this unsent batch from the pending acknowledgements.
-                sent = self.ctx.state.get("correction", {}).get("sent", {})
-                for cmd in (item.get("data") or {}).get("cmds", ()):
-                    if isinstance(cmd, dict) and isinstance(cmd.get("cmd_id"), str):
-                        sent.pop(cmd["cmd_id"], None)
                 return
             self.cursor(item)
             await self.ws.send(json.dumps(item) if changed else msg)
@@ -211,9 +205,17 @@ class Activity:
         return not self.ctx.stopping
 
     async def dispatch_ready(self, event):
-        """Check both command routes after any asynchronous toolbar work."""
         if event.get("type") != "computer.commands":
             return True
+        if await self.batch_current(event):
+            return True
+        from .features.correction import withdrawn
+
+        withdrawn(self.ctx, event)
+        return False
+
+    async def batch_current(self, event):
+        """Check both command routes after any asynchronous toolbar work."""
         if self.ctx.stopping or not await self.toolbar_ready(event):
             return False
         if not await self.commands_enabled():
