@@ -53,12 +53,19 @@ partial class Desktop {
     bool SaveProfile(){
         if(testing)return true;
         string temp=FileName+"."+Guid.NewGuid().ToString("N");
+        string backup=temp+".previous";
         try{
             Directory.CreateDirectory(Folder);
             File.WriteAllBytes(temp,ProtectedData.Protect(Encoding.UTF8.GetBytes(json.Serialize(cfg)),null,DataProtectionScope.CurrentUser));
-            if(File.Exists(FileName))File.Replace(temp,FileName,null);else File.Move(temp,FileName);
+            if(File.Exists(FileName)){
+                File.Replace(temp,FileName,backup);
+                try{File.Delete(backup);}catch(IOException){}catch(UnauthorizedAccessException){}
+            }else File.Move(temp,FileName);
             return true;
-        }catch(Exception e){Add("Issue","Could not save settings. "+e.Message);return false;}
+        }catch(Exception e){
+            try{if(!File.Exists(FileName) && File.Exists(backup))File.Move(backup,FileName);}catch(Exception){}
+            Add("Issue","Could not save settings. "+e.Message);return false;
+        }
         finally{try{if(File.Exists(temp))File.Delete(temp);}catch(Exception){}}
     }
     void Edit(){
