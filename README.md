@@ -151,7 +151,7 @@ Your API keys and settings are stored encrypted on your PC. Jump Master keeps no
 
 - Live voice and Drive have been used by hand on one PC so far ([#65](https://github.com/nadkilani/jump-master/issues/65) lists what to try).
 - The installer is not signed. The update check is built and stays switched off until releases are signed ([#35](https://github.com/nadkilani/jump-master/issues/35)).
-- A pause of close to a second in the middle of a sentence can still make Gemini Live act on the first half. Setting **Pause before acting** to Patient covers that and adds about half a second to every request.
+- A pause of close to a second in the middle of a sentence can still make Gemini Live act on the first half. In our test at the default setting a 0.6-second pause was kept together in 12 of 12 tries, 0.9 seconds in 8 of 12 and 1.2 seconds in 1 of 12. Setting **Pause before acting** to Patient waits 1.2 seconds and adds about half a second to every request.
 - Live can wait for one thing to appear and then act on it ("click OK when the dialog shows up"), for 30 seconds by default and two minutes at most. It cannot yet watch for anything else, such as a download finishing or a page changing, and it does not start acting before you finish the sentence.
 - With speakers, Jump Master may not hear you while it is speaking. Headphones let you talk over it.
 - Speech and the built-in commands work in English only.

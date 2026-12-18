@@ -257,3 +257,33 @@ def test_the_catalog_is_pinned_and_each_spec_makes_a_recognizer():
 def test_language_follows_the_user(monkeypatch):
     monkeypatch.setenv("FREEFALL_SPEECH_LANGUAGE", "fr-FR")
     assert local_speech.language(("en", "de", "es", "fr")) == "fr"
+
+
+def test_parakeet_gets_at_least_three_seconds_and_other_models_get_what_was_said():
+    # Parakeet returns nothing for a short command sent alone (0 of 21 at 2.4 s
+    # in all, 21 of 21 at 2.5 s), so a one-second "Save this." is padded first.
+    np = pytest.importorskip("numpy")
+    heard = []
+
+    class Recognizer:
+        def recognize(self, wave, sample_rate, **options):
+            heard.append((len(wave), sample_rate, float(abs(wave[-100:]).max())))
+            return "Save this. "
+
+    def model(spec):
+        m = local_speech.Model.__new__(local_speech.Model)
+        m.np, m.spec, m.options, m.asr = np, spec, {}, Recognizer()
+        return m
+
+    one_second = np.full(16000, 1000, np.int16).tobytes()
+    assert model("parakeet:v3").transcribe(one_second, 16000) == "Save this."
+    assert model("parakeet:v3").transcribe(one_second + one_second[:16000], 24000) == "Save this."
+    assert model("whisper:small").transcribe(one_second, 16000) == "Save this."
+    four_seconds = one_second * 4
+    assert model("parakeet:v3").transcribe(four_seconds, 16000) == "Save this."
+    assert heard == [
+        (48000, 16000, 0.0),
+        (48000, 16000, 0.0),
+        (16000, 16000, 1000 / 32768),
+        (64000, 16000, 1000 / 32768),
+    ]

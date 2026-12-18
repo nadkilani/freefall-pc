@@ -1,10 +1,10 @@
-Jump Master 0.5.9 is an unsigned release for Windows 11 x64. Its main change is the first minute. With no key saved, the first screen has one button, **Get a free key**, which opens Google AI Studio in your browser. You copy the key there, come back, and Jump Master reads it, checks it with Google and turns the screen to **Start Live**.
+Jump Master 0.5.10 is an unsigned pre-release for Windows 11 x64, put out so that Live can be tried by hand with a record of what happened. After you end a Live session, **Save report** now appears under the activity. The report lists the session in order: what was heard, what was said, each action the model asked for and how it ended. Before this build, ending Live with **End** hid the report, so a Live session never offered one.
 
-Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The key check was run against Google on 18 December 2026: a real key was accepted in 1.5 seconds and made-up keys were refused in under 0.1 seconds. The new first screen was checked by the app's own self-test on the Windows test machine, with a stand-in for the browser and the clipboard. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Use this build on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The report's contents are covered by tests. The **Save report** link after a real Live session has not been tried by hand yet. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Use this build on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
 
-### How this build scored
+### How the last scored build did
 
-Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right, 0.5.7 got 295 and 0.5.8 got 296. This one got 291. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
+Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right, 0.5.7 got 295 and 0.5.8 got 296. Version 0.5.9 got 291. This build, 0.5.10, has not been scored: the test key reached Google's daily limit on 18 December 2026 before a pass could run. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
 
 | Request | Right | Time |
 |---|---|---|
@@ -39,7 +39,7 @@ Every release is scored on the same 30 short spoken requests, ten tries each, ag
 | "Click OK when the dialog shows up" | 10/10 | 3.04 s |
 | "Click the submit button for me, please, right away." | 10/10 | 0.97 s |
 
-The table was taken on the commit `e872aaa`. Two things in Live changed after it. The note for a silent turn, described below, is off in the release, and it was not sent in any of these 300 tries. Small slips in how the model writes a step are now tidied before the step runs, and that change has its own tests and no pass of this table yet. In "click OK when the dialog shows up" the dialog appears 3 seconds after the request, and the click came 0.03 seconds after it was listed.
+The table was taken on the commit `e872aaa`. Three things in Live changed after it. The note for a silent turn, described below, is off in the release, and it was not sent in any of these 300 tries. Small slips in how the model writes a step are now tidied before the step runs, and that change has its own tests and no pass of this table yet. The assistant's name in the model's instructions is now Jump Master, also without a pass yet. In "click OK when the dialog shows up" the dialog appears 3 seconds after the request, and the click came 0.03 seconds after it was listed.
 
 The three passes since 0.5.8 came to 291, 290 and 291, which is 5 below 0.5.8. Three of those 5 are one request, the first in the list below.
 
@@ -58,6 +58,35 @@ What the passes turned up about silent turns:
 - The same note was tried on speech meant for someone else in the room. It went out in 20 of 20 tries and Live then spoke in 19 of them. With the note off Live stayed quiet in 20 of 20. A reply to every remark in the room is worse than one silent turn in a hundred, so the note is off in this release.
 
 The driver, the recordings and every run are in [`benchmarks/live-gemini/scorecard`](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) on the `bench/live` branch.
+
+### New since 0.5.9
+
+Live:
+
+- The report after a Live session lists the session in order, with the seconds from the start: what was heard and said, each action the model asked for, whether it worked and how long it took, the notes the app sent the model, waits and spoken stops. A session where nothing got done has a report too.
+- By default the report has no words in it, only verbs, numbers and outcomes. Tick **Include the task, spoken and typed text, key names and labels** and it also has the words and what each numbered element on screen was, for example `#8 was button "Windows Update"`. Nothing is written until you pick a place and save, and nothing is uploaded.
+- **Save report** is offered after **End**. It was hidden before, because End counts as a stop and a stopped task has no report.
+- When a key reaches its usage limit, the message says to wait a minute and start again, and that a key with billing set up has higher limits.
+- While Live is muted, both windows say the microphone is off and what is still shared. The Mute button keeps its width when it changes to Unmute.
+- While Live starts, the hint under the main button names the stage it is at: starting, connecting to the screen, connecting to the service.
+- A long Live turn wraps on the home screen, and its tooltip shows all of it.
+
+The first screen and the companion:
+
+- A key check that is taking long can be stopped with **Stop check**. Opening Settings during a check cancels it. The line under the key field reads "Google checks pasted keys".
+- In the companion, Enter and Ctrl + Enter send and Shift + Enter starts a new line. An empty draft sends nothing.
+- A draft you have not sent stays where it is through a pause, and **Resume** continues the task that was paused.
+- Resuming a paused task after choosing a different app asks **Resume here** first.
+- A pasted key from another service switches the service to match.
+- The worker for typed tasks stays ready between tasks, so the next one starts sooner.
+
+Workspace, all early:
+
+- **Ask** in the header opens a window that answers a question about pasted or sample rows without a key.
+- Select rows in a Workspace note and ask about them to get a chart you can adjust.
+- With a chart or a range selected in Excel, a "What if" preview reads the selection once, after asking, and can save a copy as a new workbook. It can show a temporary mark on the Excel chart.
+- Select a passage in Notepad, Word or WordPad and ask for a wording change to see the two versions side by side.
+- A question about a time in two cities gets a two-city time strip, and can save a calendar file.
 
 ### New since 0.5.8
 

@@ -14,7 +14,7 @@ sealed class BudgetPlan {
     readonly string[] source,labels;
     readonly decimal[] original,current;
     readonly Stack<Change> history=new Stack<Change>();
-    struct Change {public int Index; public decimal Amount;}
+    struct Change {public int Index; public decimal Amount; public decimal[] Group;}
     public int Count {get{return current.Length;}}
     public int Selected {get;private set;}
     public decimal Total {get{return current.Sum();}}
@@ -47,6 +47,14 @@ sealed class BudgetPlan {
         }
         current=(decimal[])original.Clone();
     }
+    public bool CanPreview(string request){
+        // Percentages use original amounts. Totals and splits use current
+        // amounts. Keep both and a separate undo history for the dry run.
+        var copy=new BudgetPlan(String.Join("\n",source));
+        current.CopyTo(copy.current,0);
+        copy.Select(Selected);
+        return Accepts(request) && copy.TryRequest(request)==null;
+    }
     static bool Money(string s,out decimal value){
         value=0;
         return Regex.IsMatch(s,@"\A[0-9]{1,11}(?:\.[0-9]{1,2})?\z") &&
@@ -61,12 +69,15 @@ sealed class BudgetPlan {
             throw new ArgumentOutOfRangeException();
         Selected=i;
         if(current[i]==amount)return;
-        if(!continuing || history.Count==0 || history.Peek().Index!=i)history.Push(new Change{Index=i,Amount=current[i]});
+        if(!continuing || history.Count==0 || history.Peek().Index!=i || history.Peek().Group!=null)
+            history.Push(new Change{Index=i,Amount=current[i]});
         current[i]=amount;
     }
     public void Undo(){
         if(!CanUndo)return;
-        var edit=history.Pop();Selected=edit.Index;current[Selected]=edit.Amount;
+        var edit=history.Pop();Selected=edit.Index;
+        if(edit.Group!=null)edit.Group.CopyTo(current,0);
+        else current[Selected]=edit.Amount;
     }
     public void Reset(){
         original.CopyTo(current,0);history.Clear();
@@ -78,20 +89,68 @@ sealed class BudgetPlan {
 
     static Match Request(string request){
         return Regex.Match(request.Trim(),
-            @"\A(?:what if (?:we )?)?(?:(cut|raise) (.+) by ([0-9]{1,3})%|set (.+) to ([0-9.]+)|total ([0-9.]+))\??\z",
+            @"\A(?:what if (?:we )?)?(?:(cut|raise) (.+) by ([0-9]{1,3})%|set (.+) to ([0-9.]+)|total ([0-9.]+)|get to ([0-9.]+) without changing (.+))\??\z",
             RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     }
     public static bool Accepts(string request){
         return request.Length<=180 && Request(request).Success;
     }
+    // Allocate the remaining cents in proportion to the current preview.
+    // Both factors have at most 13 digits. Decimal holds their product exactly.
+    string Distribute(decimal target,string name,out string note){
+        note=null;
+        int keep=-1;
+        for(int i=0;i<Count;i++){
+            if(!String.Equals(labels[i],name,StringComparison.OrdinalIgnoreCase) &&
+               !String.Equals(labels[i]+"?",name,StringComparison.OrdinalIgnoreCase))continue;
+            if(keep>=0)return "Two names match. Try the exact row name without a final question mark.";
+            keep=i;
+        }
+        if(keep<0)return "Use the exact name of the row to keep unchanged.";
+        if(target==Total){note="The preview already has that total.";return null;}
+        decimal available=(target-current[keep])*100,weight=(Total-current[keep])*100;
+        if(available<0)return "The amount you want to keep exceeds that total.";
+        if(weight==0)return "All other rows are zero. Set an amount on another row first.";
+
+        var next=(decimal[])current.Clone();
+        var remainders=new decimal[Count];
+        decimal left=available;
+        for(int i=0;i<Count;i++){
+            if(i==keep)continue;
+            decimal product=available*(current[i]*100);
+            remainders[i]=product%weight;
+            decimal cents=(product-remainders[i])/weight;
+            left-=cents;
+            next[i]=cents/100;
+        }
+        // Largest remainders first. Stable ordering breaks ties by source row.
+        foreach(int i in Enumerable.Range(0,Count).Where(i=>remainders[i]>0)
+            .OrderByDescending(i=>remainders[i]).Take((int)left))next[i]+=0.01m;
+        if(next.Any(n=>n>Maximum))return "That split would exceed the row limit. Try a smaller total.";
+        if(next.Sum()!=target)return "Could not reach that total. The preview is unchanged.";
+        history.Push(new Change{Index=Selected,Group=(decimal[])current.Clone()});
+        next.CopyTo(current,0);
+        note=labels[keep]+" stayed at "+Number(current[keep])+". The other rows share the rest in proportion to their previous amounts, rounded to cents.";
+        return null;
+    }
+
     // All-or-nothing. Never guess between labels or silently cap impossible totals.
     public string TryRequest(string request){
+        string note;
+        return TryRequest(request,out note);
+    }
+    public string TryRequest(string request,out string note){
+        note=null;
         const string help="Try “cut travel by 10%”, “set travel to 500” or “total 2800” with the row to adjust selected.";
         if(request.Length>180)return help;
         var match=Request(request);
         if(!match.Success)return help;
         var g=match.Groups;
         int index=Selected;decimal amount;
+        if(g[7].Success){
+            if(!Money(g[7].Value,out amount))return help;
+            return Distribute(amount,g[8].Value.Trim(),out note);
+        }
         if(g[6].Success){
             if(!Money(g[6].Value,out amount))return help;
             amount-=Total-current[index];

@@ -15,6 +15,7 @@ the screen; its function calls become Freefall line commands.
 from __future__ import annotations
 
 import asyncio
+from asyncio import to_thread  # bound once: tests swap this module's asyncio for a clock
 import json
 import re
 import statistics
@@ -224,7 +225,8 @@ ACT_SCROLLED = (
 # Slips in how the Live models write a line, each seen in the scorecard runs
 # (23 of 960 tries had a line refused for one of them, the model then sent
 # it again about a second later, and 2 of the 23 tries ended wrong):
-#   click #1"            a stray quote or bracket after the number
+#   click #1"            a stray quote, bracket or stop after the number
+#                        (also `click #1;`, `click #1&nbsp;`, `click #1”`)
 #   click #1"Export as PDF"   the element's own name glued to its number
 #   click #1, type "hello"    two steps on one line
 #   wait @"France" 10,        a comma left at the end
@@ -233,7 +235,9 @@ ACT_SCROLLED = (
 # Each is read as the step it plainly is. Text between quotes is never touched.
 _STEP_WORDS = "|".join(sorted(set(VERBS) | set(VERB_ALIASES), key=len, reverse=True))
 _STEP_START = re.compile(rf"\s*(?:{_STEP_WORDS})\b", re.I)
-_NUMBER_THEN_JUNK = re.compile(r"""^(\s*[A-Za-z_]+\s+#\d+)\s*[\\"'}\])]+\s*$""")
+# The junk takes spaces itself: no \s* before it, or a long run of spaces
+# is split every way before the match fails (seconds on the event loop).
+_NUMBER_THEN_JUNK = re.compile(r"""^(\s*[A-Za-z_]+\s+#\d+)(?:&nbsp;|[\\"'`}\]);,.\u201c\u201d\u2018\u2019\s])+$""")
 _NUMBER_THEN_NAME = re.compile(r"""^(\s*[A-Za-z_]+\s+#(\d+))\s*\\?"+([^"\\]+)\\?"+\s*$""")
 _BARE_SHORTCUT = re.compile(
     r"^\s*(?:(?:ctrl|control|alt|shift|win|windows|cmd|command|meta)\s*\+\s*)+[A-Za-z0-9]+\s*$", re.I
@@ -326,6 +330,31 @@ def agrees_without_acting(reply: str) -> bool:
 
 
 _CLICK_LINE = re.compile(r"^(click|double)\s+-?\d+\s+-?\d+\s*$")
+
+
+def _target_name(found: list[Found | None]) -> str:
+    """The element name of a single-target pointer line, or empty string."""
+    if len(found) != 1 or found[0] is None:
+        return ""
+    rn = role_and_name(found[0].label)
+    return rn[1].strip() if rn is not None else ""
+
+
+def same_named_target(a: str, b: str) -> bool:
+    """Whether two element names refer to the same named control: identical
+    words, or one (at least two words) is a leading prefix of the other.
+    Settings lists both `button "Windows Update Last checked: 3 days ago"`
+    and `row "Windows Update"`."""
+    wa = re.findall(r"[a-z0-9]+", a.casefold())
+    wb = re.findall(r"[a-z0-9]+", b.casefold())
+    if not wa or not wb:
+        return False
+    if wa == wb:
+        return True
+    short, long = (wa, wb) if len(wa) <= len(wb) else (wb, wa)
+    return len(short) >= 2 and long[: len(short)] == short
+
+
 _SCROLL_BY = re.compile(r"\s*(-?\d+)\s+(-?\d+)\s*`*\s*$")
 
 
@@ -357,6 +386,11 @@ _NAV_LINE = re.compile(
 # The lines that bring another part of a page into view. After an act made only
 # of these the result carries the new screen list.
 _SCROLL_LINE = re.compile(r"^(scroll\b.*|press (page ?up|page ?down|pgup|pgdn|home|end))$")
+# A line of an act key (act_key) that enters text.
+_TEXT_LINE = re.compile(r"^type\b")
+# A wait of a set time: it changes nothing on screen, so it is not an act the
+# repeat check compares with (`click #18`, `wait 1`, `click #18` clicked twice).
+_PLAIN_WAIT = re.compile(r"^(wait|sleep)\s+\d+(\.\d+)?$")
 # A trailing word the model adds or drops between two wordings of one target
 # (click @"Send" and click @"Send button").
 _TARGET_TAIL = re.compile(r"\s+(button|link|field|icon|tab|box|menu|item)$")
@@ -367,6 +401,43 @@ PLAYBACK_SLACK_S = 1.0
 NOT_PLAYING = float("-inf")
 BARGED_IN = "stopped: the user started talking over you"
 HEARD_STOP = "refused: the user said stop; nothing runs until they ask again"
+SPOKE_AGAIN = (
+    "not run: the user started talking again before this ran, so they had not finished."
+    " Act once on everything they said, the earlier words included."
+)
+# An act that arrives while the user is talking again after a pause is not run.
+# With a short end-of-speech silence the service ends the turn at a pause inside
+# a sentence: "Click Export as PDF. [0.6 s] Wait, click Export as CSV." got its
+# PDF click 0.65 s into the second half at 400 ms, in 7 of 8 tries. A run of
+# voice starts after VOICE_GAP_S of quiet; the act is held when earlier words
+# came before that pause (the request itself, still arriving, is not talking
+# again), the voice is still going (heard within VOICE_NOW_S), has lasted
+# VOICE_MIN_RUN_S (a key click is one loud chunk) and started within
+# SPOKE_AGAIN_WITHIN_S of now and of the earlier words, so steady noise above
+# the threshold, which never starts a new run, holds nothing. The model is told
+# once the user stops (at most SPOKE_AGAIN_MAX_S): answering while they talk
+# would start a reply over them.
+VOICE_GAP_S = 0.25
+VOICE_NOW_S = 0.3
+VOICE_MIN_RUN_S = 0.15
+SPOKE_AGAIN_WITHIN_S = 5.0
+SPOKE_AGAIN_MAX_S = 10.0
+# An act that comes before any reply audio and sooner after the user's last
+# words than the service's end-of-speech silence plus SETTLE_EXTRA_S (at most
+# SETTLE_MAX_S, the old default, which longer settings wait anyway) first waits
+# out that much quiet, so a pause that short is not the end of the request
+# either. At 400 ms Gemini ended the turn inside a 0.6 s pause and its PDF click
+# came before the second half began in 2 of 12 tries; 17 of 148 first acts came
+# under 0.7 s, and with each of them waited to 0.7 s the median (0.92 s) and the
+# quarter mark (0.79 s) were the same.
+SETTLE_EXTRA_S = 0.3
+SETTLE_MAX_S = 0.7
+# The agent's voice waits for the same quiet before it starts: a reply begun
+# inside a pause talks over the rest of the request, and with speakers the app
+# holds the microphone while the reply plays (it learns the reply's level from
+# its first 0.3 s, so words said then cannot break in), so the rest is lost.
+# Held voice is dropped when the service hears the user again (it then answers
+# the whole request), and played as soon as the quiet is long enough.
 
 TOOLS = [
     ToolSpec(
@@ -462,7 +533,10 @@ RAW_TOLERANCE_PX = 16
 WAIT_FOR_DEFAULT_S = 30.0
 WAIT_FOR_MAX_S = 120.0
 WAIT_FOR_POLL_S = AX_POLL_S  # the elements are read again at least this often
-_WAIT_WORD = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?wait\s+(?=[@#])", re.I)
+# `wait "France" 30`, the @ left out (gemini-live-1, after the line before it
+# had run), is read as `wait @"France" 30`.
+_WAIT_WORD = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?wait\s+(?=[@#\"'\u201c])", re.I)
+_WAIT_ANY = re.compile(r"^\s*(?:[-*•>]+\s*|\d+[.)]\s+|`+)?wait\b", re.I)
 _WAIT_SECONDS = re.compile(r"(\d{1,6}(?:\.\d+)?)\s*(?:s|secs?|seconds?)?", re.I)
 WAIT_FOR_USAGE = 'wait for a target as wait @"OK" 30 or wait #12 30 (the seconds are optional)'
 
@@ -485,8 +559,15 @@ def wait_for_line(line: str) -> WaitFor | str | None:
     be read. None for every other line, `wait 300` included."""
     m = _WAIT_WORD.match(str(line))
     if m is None:
+        if _WAIT_ANY.match(str(line)) and isinstance(p := parse_line(str(line)), Rejected):
+            # Not a wait for a target and not one the client can run
+            # (`wait France 30`): refused before the act's first line, not
+            # after the lines before it have run.
+            return f"bad line {line!r}: {p.reason}; {WAIT_FOR_USAGE}"
         return None
     text = str(line).rstrip().rstrip("`").rstrip()
+    if text[m.end() : m.end() + 1] in ('"', "'", "\u201c"):
+        text = text[: m.end()] + "@" + text[m.end() :].replace("\u201c", '"').replace("\u201d", '"')
     t = TARGET.match(text, m.end())
     if t is None:
         return f"bad line {line!r}: {WAIT_FOR_USAGE}"
@@ -671,24 +752,46 @@ def voiced(pcm: bytes, threshold: float = 0.01) -> bool:
     return math.sqrt(sum(x * x for x in a[::4]) / len(a[::4])) / 32768 > threshold
 
 
+DIFF_THUMB_W = 160  # frames are compared as gray thumbnails this wide
+
+
+def frame_thumb(img: Image.Image) -> Image.Image:
+    """The gray thumbnail `diff_box` compares. A frame's thumbnail is the
+    same every time, so the frame loop keeps the last sent one instead of
+    building it again from the full image for every new frame."""
+    h = max(1, round(img.height * DIFF_THUMB_W / img.width))
+    return img.convert("L").resize((DIFF_THUMB_W, h))
+
+
+def diff_thumbs(
+    prev: Image.Image | None,
+    prev_size: tuple[int, int] | None,
+    cur: Image.Image,
+    cur_size: tuple[int, int],
+    threshold: int = 24,
+) -> tuple[float, tuple[int, int, int, int] | None]:
+    """`diff_box` on thumbnails made by `frame_thumb`, with the full frame sizes."""
+    width, height = cur_size
+    if prev is None or prev_size != cur_size:
+        return 1.0, (0, 0, width, height)
+    w, h = cur.size
+    d = ImageChops.difference(prev, cur).point(lambda v: 255 if v > threshold else 0)
+    box = d.getbbox()
+    if box is None:
+        return 0.0, None
+    sx, sy = width / w, height / h
+    full = (int(box[0] * sx), int(box[1] * sy), int(box[2] * sx) + 1, int(box[3] * sy) + 1)
+    frac = (box[2] - box[0]) * (box[3] - box[1]) / (w * h)
+    return frac, full
+
+
 def diff_box(
     prev: Image.Image | None, cur: Image.Image, threshold: int = 24
 ) -> tuple[float, tuple[int, int, int, int] | None]:
     """(changed fraction 0..1, bounding box in `cur` pixels) between frames."""
     if prev is None or prev.size != cur.size:
         return 1.0, (0, 0, cur.width, cur.height)
-    w = 160
-    h = max(1, round(cur.height * w / cur.width))
-    a = prev.convert("L").resize((w, h))
-    b = cur.convert("L").resize((w, h))
-    d = ImageChops.difference(a, b).point(lambda v: 255 if v > threshold else 0)
-    box = d.getbbox()
-    if box is None:
-        return 0.0, None
-    sx, sy = cur.width / w, cur.height / h
-    full = (int(box[0] * sx), int(box[1] * sy), int(box[2] * sx) + 1, int(box[3] * sy) + 1)
-    frac = (box[2] - box[0]) * (box[3] - box[1]) / (w * h)
-    return frac, full
+    return diff_thumbs(frame_thumb(prev), prev.size, frame_thumb(cur), cur.size, threshold)
 
 
 QUEUED_AFTER_DENY = "skipped: an earlier action was denied, so this one did not run"
@@ -851,6 +954,8 @@ class LiveAgent:
         # when it asked for it (live.start speak: true); transcripts always do.
         self.speak = speak
         self.last_voice_t = -1e9
+        self._voice_run_t = -1e9  # when the current run of voice began (VOICE_GAP_S)
+        self._voice_before_t = -1e9  # when the voice before that run's pause ended
         self.last_tool_t = -1e9
         self.trace: list[dict[str, Any]] = []
         self.metrics = LiveMetrics()
@@ -879,6 +984,9 @@ class LiveAgent:
         self._last_act: tuple[tuple[str, ...], int, int, float] | None = None
         # The lines of the last act that ran, as the client got them.
         self._last_resolved: tuple[str, ...] = ()
+        # (verb, element name) of the last single-click act, when the screen
+        # did not change after it.
+        self._last_click_target: tuple[str, str] | None = None
         self._lists_at_act = 0
         # Batches of two or more lines that ran since the person last spoke,
         # by key, with when: after a tool result the model sometimes replays
@@ -887,6 +995,7 @@ class LiveAgent:
         self._turn_acts_inputs = 0
         self.repeats_skipped = 0
         self.stale_retries = 0
+        self.spoke_again = 0  # acts not run: the user was talking again (SPOKE_AGAIN)
         # Out-of-view entries scrolled into view, and reveals that failed.
         self.reveals = 0
         self.reveals_failed = 0
@@ -918,6 +1027,16 @@ class LiveAgent:
         # Full-duplex models (gemini-live-duplex-1) send no `interrupted` and
         # cancel no tool calls: the agent does both when the user talks.
         self.duplex = getattr(backend, "full_duplex", False) is True
+        # The quiet an act waits for after the user's last words (SETTLE_EXTRA_S):
+        # none when the model decides turns itself or the silence is not known.
+        ms = getattr(backend, "silence_ms", None)
+        known = isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms > 0
+        self.settle_s = min(ms / 1000 + SETTLE_EXTRA_S, SETTLE_MAX_S) if known and not self.duplex else 0.0
+        self.settled = 0  # acts that waited for that quiet and then ran
+        self.voice_held = 0  # replies whose voice waited for that quiet
+        self.voice_dropped = 0  # held replies dropped: the user was talking again
+        self._held_voice: list[bytes] = []
+        self._voice_gate: asyncio.Task | None = None  # see _release_voice
         self.playing_until = NOT_PLAYING  # session clock: estimated end of the voice sent
         self._barged: set[str] = set()  # call ids cancelled by a barge-in
         self._stop_check: asyncio.Task | None = None  # see _stop_if_still
@@ -963,6 +1082,7 @@ class LiveAgent:
 
     async def close(self) -> None:
         self.closed = True
+        self._drop_voice()
         check = getattr(self, "_silent_check", None)
         if check is not None and not check.done():
             check.cancel()
@@ -978,7 +1098,9 @@ class LiveAgent:
         """Cancel the running tool calls and return them, so a caller can wait
         until they have let go of the session. The calling task is left
         alone: `task stop` is itself a tool and has to finish Session.stop
-        and send its reply."""
+        and send its reply. A reply held for the user's pause is dropped too
+        (see _release_voice): it would start after the stop."""
+        self._drop_voice()
         caller = asyncio.current_task()
         cancelled = [t for t in list(self.tasks) if t is not caller and not t.done()]
         for t in cancelled:
@@ -1020,7 +1142,10 @@ class LiveAgent:
                 return
             self.metrics.audio_s += len(pcm) / 2 / 24000
             if voiced(pcm):
-                self.last_voice_t = self.s.clock.now()
+                now = self.s.clock.now()
+                if now - self.last_voice_t > VOICE_GAP_S:
+                    self._voice_before_t, self._voice_run_t = self.last_voice_t, now
+                self.last_voice_t = now
             try:
                 await self.backend.send_audio(pcm, 24000)
             except asyncio.CancelledError:
@@ -1075,9 +1200,28 @@ class LiveAgent:
         except _SendsFailed:
             await self._end_failed("frame")
 
+    def _examine(self, f: Frame, prev, prev_size):
+        """Decode `f` and compare it with the last sent frame's thumbnail:
+        (thumbnail, size, changed fraction, box, crop or None), or None when
+        it does not decode. Runs on a worker thread: on a 1440p screen this
+        took about 50 ms per frame on the event loop, where it held up tool
+        calls and audio arriving at the same moment."""
+        try:
+            with Image.open(BytesIO(f.jpeg)) as im:
+                img = im.convert("RGB")
+        except Exception:
+            return None
+        thumb = frame_thumb(img)
+        frac, box = diff_thumbs(prev, prev_size, thumb, img.size)
+        crop = None
+        if box is not None and self.backend.prefers_crops and prev is not None and frac < self.crop_below:
+            crop = self._crop(f, img, box)
+        return thumb, img.size, frac, box, crop
+
     async def _frame_loop(self) -> None:
         ring = self.s.ring
-        last_seq, last_sent, prev = 0, -1e9, None
+        # The last sent frame, as the thumbnail it is compared by, and its size.
+        last_seq, last_sent, prev, prev_size = 0, -1e9, None, None
         while True:
             f = await ring.wait_for(lambda f, after=last_seq: f.seq > after, timeout=5)
             if f is None:
@@ -1098,24 +1242,27 @@ class LiveAgent:
             if self.frame_held(f):
                 self.metrics.frames_skipped += 1
                 continue
-            try:
-                with Image.open(BytesIO(f.jpeg)) as im:
-                    img = im.convert("RGB")
-            except Exception:
+            seen = await to_thread(self._examine, f, prev, prev_size)
+            if seen is None:
                 continue
-            frac, box = diff_box(prev, img)
+            thumb, size, frac, box, crop = seen
             if box is None:
                 self.metrics.frames_skipped += 1
                 continue
+            # A hold can start while the frame was examined: checked again,
+            # so a frame from before it is never sent.
+            if self.frame_held(f):
+                self.metrics.frames_skipped += 1
+                continue
             send, note = f, ""
-            if self.backend.prefers_crops and prev is not None and frac < self.crop_below:
-                send, note = self._crop(f, img, box)
+            if crop is not None:
+                send, note = crop
                 self.metrics.crops_sent += 1
             if await self._send_frame(send, note):
                 self.frames_out += 1
                 self.metrics.frames_sent += 1
                 last_sent = time.monotonic()
-                prev = img
+                prev, prev_size = thumb, size
                 self._list_wake.set()  # the elements may have changed with it
 
     # ------------------------------------------------------------ screen list
@@ -1264,6 +1411,8 @@ class LiveAgent:
             self._turn_calls = getattr(self, "_turn_calls", 0) + 1
             self._called_inputs, self._called_t = getattr(self, "user_inputs", 0), s.clock.now()
             self._answered_inputs = self._called_inputs
+            self._call_turn_ended = False
+            self._new_request_after_call = False
             if ev.call_id and (ev.call_id in self._tool_tasks or ev.call_id in self._answered):
                 # The same call again (a reconnect that resends it): never a
                 # second click. A running call answers when it finishes.
@@ -1314,6 +1463,8 @@ class LiveAgent:
                 now = s.clock.now()
                 if not self._utterance_open or now - self._last_heard_t > self.UTTERANCE_GAP_S:
                     self.user_inputs += 1
+                    if getattr(self, "_call_turn_ended", False):
+                        self._new_request_after_call = True
                 self._utterance_open = not ev.final
                 self._last_heard_t = now
                 if resolve.LIVE_SILENT_NOTE and getattr(self, "_silent_noted", -1) != self.user_inputs:
@@ -1347,14 +1498,21 @@ class LiveAgent:
         elif ev.kind == "audio_out":
             self._answered_inputs = self.user_inputs
             if self.speak and not self.heard_stop:
-                now = s.clock.now()
-                self.playing_until = max(now, self.playing_until) + len(ev.audio) / 2 / OUT_RATE
-                await s.emit_media(3, ev.audio)
+                gate = self._voice_gate
+                if (gate is not None and not gate.done()) or self._voice_waits(s.clock.now()):
+                    self._held_voice.append(ev.audio)
+                    if gate is None or gate.done():
+                        self._voice_gate = asyncio.create_task(self._release_voice())
+                else:
+                    await self._play(ev.audio)
         elif ev.kind == "activity":
             self.metrics.speech_events.append((s.clock.now(), ev.active))
             self.trace.append({"t": round(s.clock.now(), 3), "vad": "start" if ev.active else "end"})
             if ev.active:
+                self._drop_voice(talking=True)
                 self.user_inputs += 1
+                if getattr(self, "_call_turn_ended", False):
+                    self._new_request_after_call = True
                 self._utterance_open = True
                 self._last_heard_t = s.clock.now()
                 self.user_text = ""
@@ -1368,6 +1526,7 @@ class LiveAgent:
             await s.emit("live.activity", who="user", active=ev.active)
         elif ev.kind == "interrupted":
             # Discard the partial reply before either turn_complete or the next reply arrives.
+            self._drop_voice(talking=True)
             self.agent_text = ""
             self._turn_calls = 0
             self.playing_until = NOT_PLAYING
@@ -1388,9 +1547,13 @@ class LiveAgent:
                 # then speaks "Sure, clicking that now." as a turn of its
                 # own: 100 of 102 notes went out after the act had run, and
                 # the model then pressed Send on a dictated message. A call
-                # for this request, or any call a moment ago, means it acted.
+                # for this request, or any call a moment ago before a new
+                # request after turn_complete, means it acted.
                 and getattr(self, "_called_inputs", -1) != self.user_inputs
-                and s.clock.now() - getattr(self, "_called_t", -NUDGE_QUIET_S) >= NUDGE_QUIET_S
+                and (
+                    getattr(self, "_new_request_after_call", False)
+                    or s.clock.now() - getattr(self, "_called_t", -NUDGE_QUIET_S) >= NUDGE_QUIET_S
+                )
                 and not self.heard_stop
                 and not self._tool_tasks
                 and getattr(self, "_nudged_at", -1) != self.user_inputs
@@ -1402,6 +1565,8 @@ class LiveAgent:
                 self.nudges = getattr(self, "nudges", 0) + 1
                 self.trace.append({"t": round(s.clock.now(), 3), "nudged": said[-120:]})
                 await self.backend.send_text(NUDGE)
+            if getattr(self, "_called_inputs", -1) >= 0:
+                self._call_turn_ended = True
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)
         elif ev.kind == "error":
@@ -1462,6 +1627,7 @@ class LiveAgent:
         voice, and refuse its tool calls until the user speaks again."""
         s = self.s
         self.heard_stop = True
+        self._drop_voice()
         self.playing_until = NOT_PLAYING
         self.agent_text = ""
         self.trace.append({"t": round(s.clock.now(), 3), "spoken_stop": True})
@@ -1571,6 +1737,8 @@ class LiveAgent:
         """A typed request: a user turn for the model. Its time is where the
         request's timings start."""
         self.user_inputs += 1
+        if getattr(self, "_call_turn_ended", False):
+            self._new_request_after_call = True
         self._utterance_open = False
         self._typed_t = self.s.clock.now()
         await self.backend.send_text(text)
@@ -1928,6 +2096,7 @@ class LiveAgent:
         wait) are never changed: their text is what the user wants typed.
         `reveal` (an act): a click or double click on an element out of view
         scrolls it into view first."""
+        self._resolved_targets: list[Found | None] = []
         m_verb = _VERB.match(line)
         verb = VERB_ALIASES.get(m_verb.group(1).lower(), m_verb.group(1).lower()) if m_verb else ""
         resolved = line
@@ -1940,6 +2109,7 @@ class LiveAgent:
                 only_at=target_at if verb == "point" else None,
                 # point "instruction" is text for the pointer lane, never a target
                 bare=verb in POINTER,
+                found=self._resolved_targets,
                 reveal=reveal and verb in REVEAL_VERBS,
                 # What a scroll is aimed at is there already: no wait for
                 # it to appear (1.5 s before the page key otherwise).
@@ -1997,6 +2167,15 @@ class LiveAgent:
         queued = _DENIALS_AT_QUEUE.get()
         return self.denials if queued is None else queued
 
+    def _within_window(self, seen: dict, same_input: bool) -> dict:
+        """The entries of `seen` (what ran -> when) since the user last spoke
+        and within the repeat window. After the window the same step is a new
+        one, as it is for a whole batch."""
+        if not same_input:
+            return {}
+        now = self.s.clock.now()
+        return {k: t for k, t in seen.items() if now - t < self.REPEAT_WINDOW_S}
+
     def _lists_sent(self) -> int:
         return getattr(getattr(self, "metrics", None), "lists_sent", 0)
 
@@ -2029,11 +2208,26 @@ class LiveAgent:
         bad = next((w for w in waits if isinstance(w, str)), None)
         if bad is not None:
             return {"ok": False, "done": done, "error": bad}
+        if await self._spoke_again():
+            self.spoke_again += 1
+            self.trace.append({"t": round(self.s.clock.now(), 3), "spoke_again": list(batch)})
+            return {"ok": False, "done": done, "error": SPOKE_AGAIN}
         async with self.act_lock:
             if self.denials != denials:
                 return {"ok": False, "done": done, "error": QUEUED_AFTER_DENY}
             last = self._last_act
             nav = all(_NAV_LINE.match(line) for line in key)
+            lines = {k for k in key if not _PLAIN_WAIT.match(k)}
+            # Every line that ran, and every place clicked, since the user last
+            # spoke and within the repeat window.
+            same_input = last is not None and last[2] == self.user_inputs
+            if getattr(self, "_turn_acts_inputs", -1) != self.user_inputs:
+                self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
+            ran_since_input = {
+                k for act in self._within_window(self._turn_acts, same_input) for k in act if not _PLAIN_WAIT.match(k)
+            }
+            clicked_recent = self._within_window(getattr(self, "_clicked", {}), same_input)
+            clicked_since_input = set(clicked_recent)
             if (
                 # An act that waits for its target is left to the rule for
                 # batches further down: a lone wait may be asked for again.
@@ -2041,8 +2235,29 @@ class LiveAgent:
                 and last is not None
                 # The same act, or the same lines a different number of times:
                 # one model pressed a button 12 times by sending "click #12"
-                # once and twice in turn, each form passing as a new act.
-                and (last[0] == key or (not nav and set(last[0]) == set(key)))
+                # once and twice in turn, each form passing as a new act. Or
+                # an act that types and holds only lines that already ran since
+                # the user last spoke: after `click #1, type "Dear team..."`
+                # the model sent the type line alone and the dictation was
+                # typed twice, and a form sent in two parts and then whole was
+                # typed twice. Lines from earlier acts count only when the act
+                # brings its own clicks or keys: text alone after a tab or a
+                # click goes into another field (`type "5"`, `press tab`,
+                # `type "5"` fills two). A key such as Tab pressed again
+                # between other acts is a step, not a repeat. A wait of a set
+                # time in between changes nothing.
+                and lines
+                and (
+                    last[0] == key
+                    or (not nav and lines == {k for k in last[0] if not _PLAIN_WAIT.match(k)})
+                    or (
+                        any(_TEXT_LINE.match(k) for k in lines)
+                        and (
+                            lines <= set(last[0])
+                            or (not all(_TEXT_LINE.match(k) for k in lines) and lines <= ran_since_input)
+                        )
+                    )
+                )
                 and last[2] == self.user_inputs
                 # One rule: within the window. After it the same act runs
                 # again, also when no new frame went out (the person waits
@@ -2060,13 +2275,12 @@ class LiveAgent:
             # spoke, also when another act came in between (A, B, then A and B
             # again) and also when it waits for its target (the wait is met at
             # once the second time, and the click lands twice).
-            if getattr(self, "_turn_acts_inputs", -1) != self.user_inputs:
-                self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
             earlier = self._turn_acts.get(key)
             if len(key) >= 2 and not nav and earlier is not None and self.s.clock.now() - earlier < self.REPEAT_WINDOW_S:
                 self._turn_acts[key] = self.s.clock.now()
                 return await self._repeated(batch)
-            self._last_act = None
+            if lines:
+                self._last_act = None
             # One turn for the whole batch: a typed request, an instant
             # command or a delegated task cannot start between two lines
             # (while the next target is looked up) and act in the middle.
@@ -2084,6 +2298,7 @@ class LiveAgent:
                 frame_before = self.s.ring.newest()
                 seq_before = frame_before.seq if frame_before is not None else -1
                 ran: list[str] = []
+                last_click_target: tuple[str, str] | None = None
                 for i, line in enumerate(batch):
                     if waits[i] is not None:
                         # Never sent to the client: the act waits here until
@@ -2097,24 +2312,46 @@ class LiveAgent:
                         continue
                     for attempt in range(STALE_RETRIES + 1):
                         before = self.s.ring.newest()
+                        self._resolved_targets = []
                         resolved, err = await self._resolve_line(line.strip(), **reveal)
                         if err:
                             return {"ok": False, "done": done, "error": err}
+                        click_m = _CLICK_LINE.match(resolved)
+                        cur_target = (click_m.group(1), _target_name(self._resolved_targets)) if click_m else None
+                        prev_target = getattr(self, "_last_click_target", None)
+                        same_name = (
+                            cur_target is not None
+                            and prev_target is not None
+                            and cur_target[0] == prev_target[0]
+                            and self._lists_sent() == getattr(self, "_lists_at_act", 0)
+                            and same_named_target(prev_target[1], cur_target[1])
+                        )
                         if (
-                            # One click sent again under another spelling:
-                            # `double #"beta-notes"` and then `double #36`
-                            # opened the same file twice in 2 of 10 tries.
-                            # The texts differ, the place and the verb do not.
+                            # One click sent again under another spelling
+                            # (`double #"beta-notes"` then `double #36`), or on
+                            # a second control with the same name while the
+                            # screen has not changed yet (Settings lists two
+                            # "Windows Update" entries). Also a place clicked
+                            # earlier since the user last spoke: `click #8`,
+                            # `click #18`, `click #8` clicked Windows Update
+                            # twice, and `click #21`, `press pagedown`, `click
+                            # #21` opened a link twice.
                             len(batch) == 1
                             and attempt == 0
                             and last is not None
-                            and _CLICK_LINE.match(resolved)
-                            and getattr(self, "_last_resolved", ()) == (resolved,)
+                            and click_m is not None
+                            and (
+                                getattr(self, "_last_resolved", ()) == (resolved,)
+                                or same_name
+                                or resolved in clicked_since_input
+                            )
                             and last[2] == self.user_inputs
                             and self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S
                         ):
                             self._last_act = (last[0], last[1], last[2], self.s.clock.now())
                             return await self._repeated(batch)
+                        if len(batch) == 1 and cur_target is not None and cur_target[1]:
+                            last_click_target = cur_target
                         act_frame = self.s.ring.newest()
                         if act_frame is not None:
                             seq_before = act_frame.seq
@@ -2189,12 +2426,15 @@ class LiveAgent:
                 elif after is not None and not after.changed and any(_CLICK_LINE.match(r_line) for r_line in ran):
                     post_changed = False
             self._lists_at_act = self._lists_sent()
-            self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
-            if len(key) >= 2 and not nav:
+            if lines:
+                ran_t = self.s.clock.now()
+                self._clicked = {**clicked_recent, **dict.fromkeys((r for r in ran if _CLICK_LINE.match(r)), ran_t)}
+                self._last_act = (key, self.frames_out, self.user_inputs, ran_t)
                 if getattr(self, "_turn_acts_inputs", -1) != self.user_inputs:
                     self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
-                self._turn_acts[key] = self.s.clock.now()
+                self._turn_acts[key] = ran_t
             self._last_resolved = tuple(ran)
+            self._last_click_target = None if post_diff is not None else last_click_target
             self._count_undoable(ran)
         if scrolled and not planned and self.resolver is not None and self.resolver.screen.last_text:
             # The list itself, in the result: the model reads a tool result
@@ -2263,8 +2503,113 @@ class LiveAgent:
             # then a new one, never skipped as a repeat of the undone one.
             self._last_act = None
             self._last_resolved = ()
+            self._last_click_target = None
             self.trace.append({"t": now, "undo": True, "line": line, "status": status})
             return {"ok": True, "line": line, "status": status, "remaining": self.acted_count}
+
+    async def _play(self, pcm: bytes) -> None:
+        now = self.s.clock.now()
+        self.playing_until = max(now, self.playing_until) + len(pcm) / 2 / OUT_RATE
+        await self.s.emit_media(3, pcm)
+
+    def _voice_waits(self, now: float) -> bool:
+        """A reply's voice would start inside a pause or over the user
+        talking again (see the voice note under SETTLE_MAX_S): nothing
+        playing, and the user's last words sooner than settle_s ago."""
+        quiet = now - self.last_voice_t
+        return (
+            not self.duplex
+            and now >= self.playing_until + PLAYBACK_SLACK_S
+            and quiet < self.settle_s
+            and (quiet >= VOICE_NOW_S or self._talking_again(now) is not False)
+        )
+
+    def _drop_voice(self, talking: bool = False) -> None:
+        """Forget the held voice: the user talked over it, or Live stopped."""
+        gate, self._voice_gate = getattr(self, "_voice_gate", None), None
+        if gate is not None and not gate.done() and gate is not asyncio.current_task():
+            gate.cancel()
+        if getattr(self, "_held_voice", None):
+            if talking:
+                self.voice_dropped += 1
+                self.trace.append({"t": round(self.s.clock.now(), 3), "voice_dropped": len(self._held_voice)})
+            self._held_voice = []
+
+    async def _release_voice(self) -> None:
+        """Play the held voice once the user has been quiet for settle_s. The
+        service drops it (interrupted, or the user's voice starting a new
+        turn: see _drop_voice); voice heard here only makes it wait, so a
+        cough cannot lose a reply."""
+        clock = self.s.clock
+        start = clock.now()
+        again = False
+        while True:
+            now = clock.now()
+            talking = self._talking_again(now)
+            again = again or talking is True
+            if now - self.last_voice_t >= self.settle_s or now - start >= SPOKE_AGAIN_MAX_S:
+                break
+            # Steady noise starts no new run: it holds the voice settle_s at most.
+            if now - start >= self.settle_s and not again and talking is False:
+                break
+            await asyncio.sleep(0.02)
+        self.voice_held += 1
+        self.trace.append({"t": round(clock.now(), 3), "voice_held_ms": round((clock.now() - start) * 1000)})
+        try:
+            while self._held_voice and self.speak and not self.heard_stop:
+                await self._play(self._held_voice.pop(0))
+        except Exception as exc:
+            # The app did not take the voice: the rest would play late, before
+            # the next reply.
+            self.metrics.errors.append(f"held voice: {type(exc).__name__}: {exc}"[:200])
+        finally:
+            if self._voice_gate is asyncio.current_task():
+                self._held_voice = []
+                self._voice_gate = None
+
+    def _talking_again(self, now: float) -> bool | None:
+        """True when the user is talking again after a pause (see SPOKE_AGAIN),
+        None while that voice is too new to tell a word from a click, else False."""
+        voice, run = getattr(self, "last_voice_t", -1e9), getattr(self, "_voice_run_t", -1e9)
+        if (
+            run - getattr(self, "_voice_before_t", -1e9) >= SPOKE_AGAIN_WITHIN_S
+            or now - voice >= VOICE_NOW_S
+            or now - run >= SPOKE_AGAIN_WITHIN_S
+            # The agent's own voice, heard back through the speakers, is not
+            # the user: a run that began while it played holds nothing.
+            or run < getattr(self, "playing_until", NOT_PLAYING) + PLAYBACK_SLACK_S
+        ):
+            return False
+        return True if voice - run >= VOICE_MIN_RUN_S else None
+
+    async def _spoke_again(self) -> bool:
+        """The user is talking again after a pause as this act arrives (see
+        SPOKE_AGAIN): wait until they stop, then True. An act that comes before
+        any reply audio within settle_s of their last words first waits out
+        that quiet (SETTLE_EXTRA_S). False otherwise. Never on a model that
+        decides turns itself, which may act while the user talks."""
+        if getattr(self, "duplex", False):
+            return False
+        clock = self.s.clock
+        start = clock.now()
+        quiet = start - getattr(self, "last_voice_t", -1e9)
+        until = start
+        # Quiet now (not voice still going, which may be steady noise) and
+        # nothing said back yet: the model answered inside a pause.
+        if VOICE_NOW_S <= quiet < getattr(self, "settle_s", 0.0) and start >= (
+            getattr(self, "playing_until", NOT_PLAYING) + PLAYBACK_SLACK_S
+        ):
+            until = start + self.settle_s - quiet
+        while (again := self._talking_again(clock.now())) is not True:
+            if (again is False and clock.now() >= until) or clock.now() - start >= SPOKE_AGAIN_MAX_S:
+                if until > start:
+                    self.settled = getattr(self, "settled", 0) + 1
+                    self.trace.append({"t": round(clock.now(), 3), "settled_ms": round((clock.now() - start) * 1000)})
+                return False
+            await asyncio.sleep(0.02)
+        while clock.now() - self.last_voice_t < VOICE_NOW_S and clock.now() - start < SPOKE_AGAIN_MAX_S:
+            await asyncio.sleep(0.05)
+        return True
 
     async def _repeated(self, batch) -> dict:
         """The same act again within REPEAT_WINDOW_S of its success, with no

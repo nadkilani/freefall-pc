@@ -1,6 +1,6 @@
-# Jump Master • 0.5.9 • Windows 11 x64
+# Jump Master • 0.5.10 • Windows 11 x64
 
-This guide describes Jump Master 0.5.9, an unsigned release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there.
+This guide describes Jump Master 0.5.10, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there.
 
 Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
@@ -92,6 +92,8 @@ After you stop a Background or Drive task, the main window and expanded companio
 For an unchanged request in a single app, **Edit in dry run** puts the request back in the empty task box and switches to Dry run. Nothing runs until you submit it. Check the app and remove any steps already completed. Starting another task, changing apps, saving settings or clearing activity discards the offer.
 
 After a task finishes or fails, the home screen shows how long it took on one line: screen to model, model to first step, and app response ("not known" when nothing measured it). **Save report** shows the report first, then saves one text file where you choose. It lists the steps, problems, mode, model service, model name, versions and the timing of each step. By default it leaves out the task, typed text, key names, labels and window titles; tick the box to include the task and the steps in full. Screenshots are never in it. Nothing is written until you save, and nothing is uploaded. A stopped task has no report.
+
+A Live session has a report too, offered after **End**. It lists the session in order, with the seconds from the start: what was heard and said, each action the model asked for, whether it worked, the notes the app sent the model, waits and spoken stops. By default the words are left out. With the box ticked it has what was heard and said, the steps in full and what each numbered element on screen was.
 
 ## When Jump Master asks a question
 
@@ -220,7 +222,7 @@ With OpenAI Realtime, choose **Let OpenAI judge when I finish speaking** to use 
 
 Starting **Live** uses your Live voice service even when **Local commands** is selected. It shares microphone audio and the chosen screen or app with that service, and the sharing notice names that service before the microphone starts. Local commands without Live stay offline.
 
-Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays. **Pause before acting** sets how long you can pause before the model answers: Quick (300 ms), Balanced (700 ms, the default) or Patient (1200 ms). A longer pause lets you stop mid-sentence without Live acting on half a request. In our test with Gemini Live a short request took about 0.15 seconds longer at Balanced than at Quick (0.96 against 0.80 seconds, ten tries each), and Patient added about half a second. Gemini full duplex decides turns itself and ignores it.
+Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays. **Pause before acting** sets how long you can pause before the model answers: Quick (300 ms), Balanced (400 ms, the default) or Patient (1200 ms). A longer pause lets you stop mid-sentence without Live acting on half a request. If you start talking again before Live has acted, it waits until you stop and then acts once on everything you said, and an action that comes within 0.7 seconds of your last word (0.6 at Quick) first waits for that much quiet. In our test with Gemini Live, Balanced acted at a median 0.91 seconds after a short request against 0.98 at the old 700 ms (180 tries each, 175 and 176 right), and a 0.6-second pause in the middle of a sentence was kept together in 12 of 12 tries. Patient adds about half a second. Gemini full duplex decides turns itself and ignores it.
 
 Click **Live** on the home screen or in the companion, or press the talk shortcut once a Live key is set. It uses the mode and scope you chose, like a task. The first time for each service and kind of scope, Jump Master says what is shared and with whom, and remembers your answer. You can speak at once: the companion says **Listening** as soon as the microphone is open, and what you say while the session connects is kept on this PC and sent first when it is up (the last 15 seconds). With a Live key saved, Jump Master keeps the next worker loaded so Live starts sooner; it shares nothing and holds no microphone until you start Live. A session has no time limit. **Mute** stops sending your voice; **End**, Stop or Esc twice ends the session. Live voice is the only feature that sends your voice to a model.
 
@@ -296,7 +298,7 @@ Background never moves your real mouse pointer; Drive does. It has passed automa
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
 | Live voice does not hear you while it speaks | With speakers, the microphone is not sent while a reply plays | Wear headphones and turn on **Headphones: talk over the reply** in Settings, or wait until the reply ends |
-| Live voice acts before you finish a sentence | A pause mid-sentence counted as the end of your request | In Settings, **Live voice**, set **Pause before acting** to Balanced or Patient |
+| Live voice acts before you finish a sentence | A pause of close to a second mid-sentence counted as the end of your request | In Settings, **Live voice**, set **Pause before acting** to Patient |
 | Jump Master cannot click inside a window | The app runs as administrator, or it is minimized | Restore a minimized window first. For apps that run as administrator, see [Full access](#full-access) |
 | An app is missing from the app list | Windows Terminal and Store apps drawn in a shared frame (Calculator, Settings) cannot be chosen | Use **Whole desktop** with Drive |
 | Ctrl + Space does not open the companion | Another program owns that shortcut | The tray menu shows the shortcut in use. Choose another in Settings, **Shortcut to open the companion** |
@@ -468,6 +470,13 @@ Use a decimal point and omit currency signs and thousands separators.
 
 Type **cut travel by 10%** or **set travel to 500** using the exact row name.
 Select a row and try **total 2800** to reach a target by changing that row alone.
+To spread the change, try **Get to 2700 without changing rent**. This keeps
+the current rent for that request and divides the rest in proportion to the
+other amounts in the preview. With the sample, travel becomes 450, supplies
+300 and software 150. Zero rows stay at zero. The largest fractional cents
+receive the spare pennies, with ties going to earlier rows. Undo reverses
+the whole split in one step.
+
 The two bars show the original and proposed amounts. Percentages always refer to
 the original amount. Undo steps back, Reset returns to the source and Esc closes
 the preview. **Review draft** shows both versions before you apply the change.
@@ -499,6 +508,63 @@ display clears the figures. A cleared window cannot restart. If using a call,
 share only that window and stop sharing before closing it. Jump Master does
 not start a call, share a screen or detect who is watching.
 
+### Fit a selection on one page
+
+In **Ask on this PC**, choose **Fit this on one page** with a selection or
+up to 8,000 pasted characters. With neither, try the sample. Move the line
+spacing control. The preview keeps the text at 12 points and uses US Letter
+paper. If it overflows, check the start of page two and adjust the spacing
+or shorten the source. Saving stays disabled until the whole text fits.
+
+**Save one page** writes a new unencrypted image PDF using the exact image
+you reviewed. The copy preserves the layout, loses selectable text and
+omits the original formatting. No printer or document editor is used.
+
+### Dictate a question or interrupt a reply
+
+Choose **Dictate** in Ask or **Ask in your words**. Windows English speech
+recognition listens for one question for up to 12 seconds. A recognized
+phrase replaces the draft. Check it before pressing **Try** or **Ask model**.
+Dictation alone cannot send a request or approve a change. Typing, switching
+apps, **Stop** or Esc cancels the microphone. Dictating while waiting for a
+model stops that request first. A late reply cannot replace the new draft.
+
+### Ask in your words
+
+**Try** still runs the built-in previews without a model. For other questions,
+set up Ollama or LM Studio on this PC and select a local model in Settings.
+Choose **Ask in your words** from Ask, a chart or a budget. Check the service
+and expand the material before choosing **Ask model**. Each request sends
+the displayed snapshot, your question and up to four previous turns from
+this dialog to that loopback service. Check its retention and forwarding
+settings first. No desktop capture, model key or background task goes along.
+
+You can ask a follow-up or clarify a reference. For example, ask how Saturday
+would look without school visits, open the proposed preview, then ask how
+Friday compares. The current chart row, slider or draft goes with the chart.
+A budget includes both columns of amounts. A model reply is unverified text.
+Only a recognized suggestion offers **Preview**. The app calculates the
+result locally. The model cannot accept a caption, write a file or send input.
+**Stop** cancels the local worker and ignores any late reply. Closing the
+dialog drops its conversation. The local service may continue processing.
+
+### Point to text in another app
+
+Open **Ask on this PC**. Choose **Point to a selection**, switch to the
+other app, select text and point inside the selection. Press **Ctrl + Alt + J**
+within 30 seconds to read it once. Check the app and the imported text before
+asking. **Clear source** releases it. The shortcut exists only while armed.
+
+This works with a visible text selection exposed through Windows UI Automation,
+including plain paragraphs and tab-separated rows. It reads up to 8,000
+characters. Hidden apps, password controls and selections without a matching
+visible rectangle are refused. Paste the rows yourself if the app cannot
+provide them. Use the Excel tool below for a native chart.
+
+The preview uses a snapshot. Keep that selection in place. Before writing a
+new copy, Ask checks the window, control, location and text again. A change
+or a failed check blocks the save. Ask never types into the source app.
+
 ### Ask about selected work
 
 In Workspace, select complete tab-separated rows or leave the draft unselected
@@ -506,15 +572,40 @@ to use the whole note. Choose **Ask selection**. The question determines which
 controls appear. **Cut travel by 10%** opens the budget comparison. For counts,
 paste [this example](../research/interaction/question.tsv) including its headings.
 Try **What if Saturday had no school visits?** The ring identifies the source.
-Try **keep half** or **keep 25%**, then **Wait, keep the numbers. Just explain
-the spike.** The slider disappears. The proposed caption uses the original
-values and compares the previous row. Cancel the proposal with Esc.
+Try **keep half** or **keep 25%**. Type **What about Sunday?** to try that
+same percentage on Sunday. Type or say **previous row** to return to Saturday,
+then **Wait, keep the numbers. Just explain the spike.** The slider disappears.
+The proposed caption uses the original values and compares the previous row.
+**Next row** now proposes a caption for Sunday. Esc discards the proposal.
+Speech uses fixed phrases. Type row names exactly as they appear in the table.
+
+To compare two specific rows, type **Compare Saturday with Thursday**. In the
+sample, Saturday had 970 more visits. School visits account for 600 of the
+difference and other visits for 370. The figures describe the original
+counts. The table cannot tell us what caused the change. **What about Sunday?** keeps
+Thursday for comparison. **Compare with Monday** changes the comparison row.
+The proposed caption names both rows. **Explain this** returns to the usual
+comparison with the preceding row.
+
+Before **Add caption**, choose **Shorten** or say **make it shorter** to
+keep just the two labels and signed differences. **Show details** restores
+the original figures. If you move to another row, the differences update.
+The format you approve carries through to the saved copy.
+
+**Present chart** opens a blank window after **Add caption**. By default a
+selection chart shows its heading, the caption and only the named labels
+and totals. Check **Include all** to also show every other label and total
+once. The seven-day Visit chart continues to show all seven days. Position
+the blank window before **Show for one minute**. If someone joins, press Esc
+or **Hide now**. Moving the window clears a live chart or budget. This is
+a manual privacy control. The app cannot see who is present and starts no
+screen sharing.
 
 You can use your own headings. Select 2 to 31 uniquely labelled rows under
 three distinct headings. The second column is the total and the third counts
 a subset of it. Use whole numbers. Try **what if west had no returns?** for
 a table of region, orders and returns. Click another point or use the row
-list to redirect the question. When peaks tie, choose one explicitly.
+list to start a fresh question. When peaks tie, choose one explicitly.
 
 **From Excel.** In **Local commands** choose Excel and Guide. Select the three
 columns with headers, or select an embedded Excel line or clustered column

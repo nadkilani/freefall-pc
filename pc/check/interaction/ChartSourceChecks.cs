@@ -30,6 +30,7 @@ static partial class Program {
             data[1,2]=bad;
             try{ChartSource.Counts(data,data,3);Expect(false);}catch(FormatException){}
         }
+        Expect(ChartSource.Question("Compare Saturday with Thursday?") && ChartSource.Question("compare with Friday"));
         Expect(ChartSource.Question("What if Saturday had no school visits?") && !ChartSource.Question("delete all rows"));
     }
 }

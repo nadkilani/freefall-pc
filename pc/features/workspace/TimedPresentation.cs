@@ -36,6 +36,8 @@ abstract class TimedPresentation {
             if(elapsed.IsRunning)Clear();else window.Close();
         };
         window.Deactivated+=delegate{Clear();};
+        // Moving a live window could reveal it on a different display.
+        window.LocationChanged+=delegate{Clear();};
         window.Closing+=(s,e)=>{
             if(!elapsed.IsRunning)return;
             e.Cancel=true;

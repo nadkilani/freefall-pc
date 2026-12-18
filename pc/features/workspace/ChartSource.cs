@@ -67,7 +67,7 @@ static class ChartSource {
     }
     public static bool Question(string text){
         return text.Length<=180 && Regex.IsMatch(text,
-            @"\A(?:what if .+ had no .+|what would .+ look like without .+|why did .+ jump|explain .+|remove .+ from .+|keep half|keep [0-9]{1,3}%)[.?!]?\z",
+            @"\A(?:compare (?:.+ )?with .+|what if .+ had no .+|what would .+ look like without .+|why did .+ jump|explain .+|remove .+ from .+|keep half|keep [0-9]{1,3}%)[.?!]?\z",
             RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     }
 }

@@ -56,14 +56,14 @@ Neutrals plus one signal. Two palettes with the same token names.
 
 | Token | Dark | Light | Used for |
 |---|---|---|---|
-| `Ground` | `#111210` | `#FAFAF7` | Window background |
-| `Raised` | `#191A18` | `#FFFFFF` | The task field, menus, the companion |
-| `Line` | `#2B2D29` | `#DDDED7` | Hairlines, field borders, row rules |
-| `Ink` | `#ECEDE8` | `#171814` | Text, icons, the filled button |
-| `InkSoft` | `#A4A79F` | `#5B5E56` | Secondary text, labels |
-| `InkFaint` | `#8A8D84` | `#6F7269` | Placeholder, disabled |
-| `Signal` | `#FF9F1A` | `#C2410C` | Live: sharing or acting. Nothing else |
-| `OnSignal` | `#111210` | `#FFFFFF` | Text on a signal fill |
+| `Ground` | `#0D0F12` | `#F5F5F0` | Window background |
+| `Raised` | `#16191F` | `#FFFFFF` | The task field, secondary keys, menus, the companion |
+| `Line` | `#262C35` | `#DADAD0` | Hairlines, field borders, row rules |
+| `Ink` | `#F1F3F6` | `#121417` | Text, icons, the filled button |
+| `InkSoft` | `#9AA3B0` | `#525962` | Secondary text, labels, quiet nav |
+| `InkFaint` | `#858F9D` | `#606873` | Placeholder, disabled |
+| `Signal` | `#FF9F10` | `#C2410C` | Live: sharing or acting. Nothing else |
+| `OnSignal` | `#0D0F12` | `#FFFFFF` | Text on a signal fill |
 
 - The filled button is `Ink` on `Ground` reversed (ink fill, ground text). It is not
   coloured. While a task is live the one filled button is Stop, in `Signal`.
@@ -88,8 +88,9 @@ Two weights: regular and semibold. No italics, no all caps, no letter spacing tr
 ### Space, shape, motion
 
 - Spacing: 4, 8, 12, 16, 24, 32. Label to field 8. Row to row 12. Section to section 32.
-- Radius: 4 on controls, 8 on the window-level surfaces (the task field, the companion,
-  menus). Nothing with a radius sits inside something with a radius.
+- Radius: 6 on controls, 10 on the window-level surfaces (the task field, large buttons,
+  the companion, menus), 14 on the floating Live/Drive working bar. Nothing with a radius
+  sits inside something with a radius.
 - Borders: 1 px `Line`. One shadow: the soft one under the companion bar (`Theme.BarShadow`).
 - Motion: 120 ms for state changes, none for decoration. Nothing loops except the live
   indicator, which is a steady dot, not a pulse. Windows "show animations" off means none.
@@ -214,7 +215,25 @@ new snapshot from the Windows runner and reading it cold.
 
 ## 9. Decisions
 
+**18 December 2026. Paper preview.** The print image uses dark text on
+white paper in both palettes so the reviewed page matches the exported
+image. Adjust line spacing while keeping the 12-point type size fixed.
+The first page remains visible when text spills over. Save stays disabled.
+
 Newest first. Each entry: what was recommended, what was picked, what was rejected and why.
+
+**18 December 2026. Flight Deck identity.** Rebuilt Look A from a plain checklist form into
+an independent desktop-instrument identity informed by five UI benchmarks (Teenage Engineering,
+Linear, Things 3, Raycast, and Braun / Dieter Rams) while keeping every rule in sections 1–5:
+machined Cockpit Slate dark neutrals (`#0D0F12` / `#16191F` / `#262C35`) and Instrument Chalk
+light neutrals (`#F5F5F0` / `#FFFFFF` / `#DADAD0`) with Aviation Signal Amber (`#FF9F10` /
+`#C2410C`), all passing WCAG 4.5:1; unified geometric radii (6 / 10 / 14); tactile `Raised`
+fills on secondary buttons (`Ui.RoleSecondary`); hairline architectural dividers framing the
+top navigation bar, the Live dialogue block above the step log, the Settings sticky header and
+footer, the Approval dialog footer, and the Companion telemetry strip; quieter `InkSoft` top
+navigation links so the Jump Master mark and Display headline lead; a properly proportioned
+32 px Send control in the idle Companion bar; and a semibold state word in the 58 px Live
+working bar.
 
 **17 December 2026. The home screen is a product you talk to.** Nad looked at the app and
 said it looks ugly: Live, the headline feature, was a four-letter link; two thirds of the
