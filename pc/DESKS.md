@@ -1,7 +1,7 @@
 # Desks
 
 Several tasks at once, each in a browser of its own, while you keep your screen, pointer
-and keyboard. Open it from **Desks** on the home screen or from the tray.
+and keyboard. Open it from **Desks** on the home screen (there once a model is chosen) or from the tray.
 
 ## The first ten minutes
 

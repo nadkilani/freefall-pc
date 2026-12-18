@@ -68,7 +68,7 @@ partial class Desktop {
     string[] deskCols=new string[0];   // the facts the desks of the last start report
     string deskTopic="";               // and their task, for the files' first lines
     ComboBox deskCount, deskMinutes;
-    Button deskStart, deskPlan, deskStopAll, deskSave, deskDeck, deskCopy, deskNew, deskClear;
+    Button deskButton, deskStart, deskPlan, deskStopAll, deskSave, deskDeck, deskCopy, deskNew, deskClear;
     bool deskEditing;      // results are in, and the person asked for the boxes again
     string deskOutFolder;  // where results are saved; the self-test names its own
     StackPanel deskTry;    // the ready-made examples, while the list is empty
@@ -83,7 +83,10 @@ partial class Desktop {
 
     void Init_Desks(){
         deskFolder=Path.Combine(Folder,"desks");
-        var open=Ui.Plain("Desks","Open desks",OpenDesks);open.Margin=Theme.After;
+        // On the home screen once a model is chosen: desks cannot start without one, and the
+        // first screen (App.cs ShowHome) is for the key alone. The tray item is always there.
+        var open=deskButton=Ui.Plain("Desks","Open desks",OpenDesks);open.Margin=Theme.After;
+        open.Visibility=Show(!OfflineStart);
         var bar=WorkspaceButton.Parent as Panel;
         if(bar!=null)bar.Children.Insert(bar.Children.IndexOf(WorkspaceButton),open);
         AddTrayItem("Open desks",delegate{Restore();OpenDesks();});
@@ -1265,6 +1268,10 @@ partial class Desktop {
             DeskExpect(File.Exists(Path.Combine(Root,"runtime","python.exe")),"the runtime is missing, so a desk's task cannot be checked");
             await DeskCheckChain();
         }
+
+        // The home screen offers desks once a model is chosen, and never on the first screen, which is for the key.
+        ShowHome();
+        DeskExpect((deskButton.Visibility==Visibility.Visible)==!OfflineStart,"the home screen offers desks before a model is chosen, or does not offer them after");
 
         // The window: nothing running, then desks in every state.
         var kept=desks.ToArray();
