@@ -253,7 +253,7 @@ static class Theme {
         SectionTail=new Thickness(0,0,0,S4-S3/2);
     public const double ControlHeight=36, PromptHeight=72, AreaHeight=72, MenuMax=270, CheckSize=16, ScrollWidth=S2+S1/2,
         DotSize=8, RowLabelWidth=88, FeedMinHeight=148, PageWidth=630, CompanionWidth=480, ReplyMax=104, DraftMax=104, TaskMax=96,
-        DialogWidth=460, MarkRing=28, MarkStroke=1.5, MarkLabelMax=220, MarkWidth=340, MarkHeight=96,
+        SettingsNavWidth=208, DialogWidth=460, MarkRing=28, MarkStroke=1.5, MarkLabelMax=220, MarkWidth=340, MarkHeight=96,
         ReviewWidth=398, ReviewMax=210,
         StepBadge=20, MarkEdge=1, MarkOutset=4, MarkPad=32, CardWidth=320, CardMaxHeight=280, PracticeWidth=560, PracticeHeight=320,
         // The home screen and the Live meter (the 17 December mock-up).

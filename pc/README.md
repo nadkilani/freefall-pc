@@ -38,6 +38,12 @@ With the offline demo selected and no Live key, choose **Run the demo first** fo
 5. Start with **Dry run** and a request like “Find the Name field and show me the steps to fill it.” Read the sharing dialog before you approve it. A real session can send screen images, the text of the app's controls and your request to the provider you chose, even in Dry run. Keep sensitive windows closed. Password fields are blacked out in every screen image and their values are left out of the text, but only in apps that mark them as password fields. Other secrets on screen can still be sent (see Hidden apps and password fields).
 6. Move on to Guide or Background when you are ready. **Guide** explains and points, and never types or clicks. **Background** can type and press controls in the one app you selected without moving your mouse, and it asks for permission for each task. **Drive** uses your real mouse pointer and keyboard, on the whole desktop or in one app (see Drive). When a step needs your approval, a review window appears beside the app. It shows the step, where it goes (recipient, address or path, when Jump Master can tell) and the visible fields, never password values. If the app is minimized or not on the main screen, the review appears by Jump Master's own window instead and says so. Check the step and the fields against the app, then choose Allow once, Decline or Stop task. A changed screen or an expired review needs a fresh request. Test in documents you can throw away. The safety gate cannot guarantee that every model action is safe.
 
+## Find a setting
+
+In Settings, press **Ctrl + F** and try “mic”, “pointer marks” or “budget”. Jump Master searches section names and related words on this PC. The search skips text you entered, including keys, instructions and notes.
+
+Press **Enter** or **Down** to reach the first matching control. **Esc** clears a search and takes you back to your previous position. With search clear, **Esc** has the same effect as **Cancel**. **Ctrl + S** saves all settings, including changes outside the search results.
+
 ## Models and services
 
 - **Choose a model** lists suggested IDs marked not checked. For OpenRouter and Vercel AI Gateway it can also load the provider's public model list, only when you ask. That request sends no key, task or screen, and the list is saved with its date for offline use. A model is marked tested with Jump Master only after someone has run a task with it. No model has that mark in this build.

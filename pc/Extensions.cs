@@ -113,7 +113,9 @@ partial class Desktop {
     string ValidateSettings(){
         foreach(var s in sections.OrderBy(x=>x.Order)){
             string problem=s.Validate==null?null:s.Validate();
-            if(!String.IsNullOrEmpty(problem)){JumpSettings(s,false);return problem;}
+            if(!String.IsNullOrEmpty(problem)){
+                ClearSettingsSearch();Prefs.UpdateLayout();JumpSettings(s,false);return problem;
+            }
         }
         return null;
     }
