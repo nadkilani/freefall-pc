@@ -34,7 +34,7 @@ partial class Desktop {
     // The demo can offer a switch. Never offer a network provider the sample.
     void ShowPracticeButton(){
         if(practiceButton==null)return;
-        practiceButton.Visibility=Show(Demo || cfg.Vendor==7);
+        practiceButton.Visibility=Show(!liveOn && !livePending && (Demo || cfg.Vendor==7));
         string label=Demo?"Try real controls":"Open practice window";
         practiceButton.Content=label;
         System.Windows.Automation.AutomationProperties.SetName(practiceButton,label);

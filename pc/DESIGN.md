@@ -305,6 +305,10 @@ task replaces the draft as one undoable edit. It never sends a task.
 Shift + Enter adds a line. Empty submissions leave a running task alone. The reply
 opens the activity by keyboard or click.
 
+**18 December 2026. Live voice.** Mute clears the meter immediately. Keep the shared view in
+the status and show the action the next press will take. The last request returns
+when the microphone reopens.
+
 ## 10. Windows testing
 
 The development preview passed the desktop self-check and two-window practice check

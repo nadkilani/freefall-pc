@@ -175,6 +175,14 @@ partial class Desktop {
             await Settle();
             if(!workBar.IsVisible || barBody.IsVisible || workState.Text!="Listening")throw new Exception("Live: the companion does not show its working bar");
             Look("companion-live",bubble,CompanionWords,false,new FrameworkElement[]{workEnd,workMeter});
+            ToggleLiveMute();await Settle();
+            if(workState.Text!="Muted" || workMeter.IsVisible || workLine.Text!="Still sharing screen" ||
+               !Status.Text.Contains("Mic off") || Headline.Text!="Muted" || (string)workHold.Content!="Unmute")
+                throw new Exception("Muting must update both windows before the next meter tick");
+            Snapshot(Theme.Look+"-"+Theme.Current.Name+"-companion-muted",bubble);
+            ToggleLiveMute();await Settle();
+            if(workState.Text!="Listening" || !workMeter.IsVisible || !Status.Text.Contains("your voice") ||
+               !workLine.Text.Contains("shopping list"))throw new Exception("Unmuting did not restore the conversation");
             SetBarAside(false);
             Restore();
         }finally{

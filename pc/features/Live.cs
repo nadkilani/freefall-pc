@@ -323,6 +323,7 @@ partial class Desktop {
     // microphone and the speaker close and what was kept goes.
     void CloseLive(){
         liveOn=liveMuted=liveWorkerReady=liveClientUp=false;
+        liveSharedView="";
         liveEsc.Stop();liveMeter.Stop();livePeak=0;
         liveEarly.Clear();
         CloseLiveMic();
@@ -468,7 +469,17 @@ partial class Desktop {
     }
 
     // ---- what the person sees
+    string liveSharedView="";
+    string LiveWordNow(){
+        return LiveRules.LiveWord(liveMic!=null && liveMic.Open,liveMuted,liveVoice!=null && liveVoice.Playing,
+            DateTime.UtcNow-liveStepAt<Theme.WorkingFor);
+    }
     void LiveShow(){
+        if(liveOn){
+            liveWord=LiveWordNow();
+            if(liveSharedView.Length>0)Status.Text=LiveShareLabel();
+            LiveMeterDraw(LiveMeter);LiveMeterDraw(workMeter);
+        }
         ShowHome();
         if(liveOn)SetState("live",LiveRules.MicState(liveMic!=null && liveMic.Open,liveMuted),StateBusy+50);
         else ClearState("live");
@@ -476,8 +487,11 @@ partial class Desktop {
     }
     // The status line during Live: what is shared, in words ("Sharing your voice and screen").
     string LiveSharing(int index,string app){
-        string what=!ScreenAt(index)?app:index<=0?"screen":ShareWords(index,3);
-        return "Sharing your voice and "+what;
+        liveSharedView=!ScreenAt(index)?app:index<=0?"screen":ShareWords(index,3);
+        return LiveShareLabel();
+    }
+    string LiveShareLabel(){
+        return liveMuted?"Mic off. Still sharing "+liveSharedView:"Sharing your voice and "+liveSharedView;
     }
 
     // ---- the level meter and the state word
@@ -510,8 +524,7 @@ partial class Desktop {
         LiveRules.Push(liveLevels,liveMuted?0:LiveRules.MeterFraction(livePeak));
         livePeak=0;
         LiveMeterDraw(LiveMeter);LiveMeterDraw(workMeter);
-        string word=LiveRules.LiveWord(liveMic!=null && liveMic.Open,liveMuted,liveVoice!=null && liveVoice.Playing,
-            DateTime.UtcNow-liveStepAt<Theme.WorkingFor);
+        string word=LiveWordNow();
         if(word==liveWord)return;
         liveWord=word;
         ShowHome();UpdateFloat();
@@ -523,6 +536,12 @@ partial class Desktop {
         liveBar.Visibility=Show(liveOn || (!Busy && !paused && speech==null));
         liveMuteBar.Visibility=Show(liveOn);
         liveMuteBar.Content=liveMuted?"Unmute":"Mute";
+        NameMicButton(liveMuteBar);
+    }
+    void NameMicButton(Button button){
+        string action=liveMuted?"Unmute microphone":"Mute microphone";
+        System.Windows.Automation.AutomationProperties.SetName(button,action);
+        button.ToolTip=action;
     }
 
     // ---- out of the way of the app being driven

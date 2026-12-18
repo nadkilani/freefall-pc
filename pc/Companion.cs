@@ -187,20 +187,29 @@ partial class Desktop {
         card.CornerRadius=work?Theme.RadiusBar:Theme.RadiusSurface;
         if(!work)return;
         bool voice=liveOn || livePending;
-        workMeter.Visibility=Show(liveOn);
+        workMeter.Visibility=Show(liveOn && !liveMuted);
         LiveMeterDraw(workMeter);
         workState.Text=voice?liveWord:paused?"Paused":"Working";
         string line=voice?liveHeard:currentTask;
         workLine.Text=String.IsNullOrWhiteSpace(line)?(voice?"Say what you want done":""):Quoted(LiveRules.Tail(line,WorkLineChars));
+        if(voice && liveMuted){
+            line=liveSharedView.Length>0?"Still sharing "+liveSharedView:"Microphone off";
+            workLine.Text=line;
+        }
         workLine.ToolTip=String.IsNullOrWhiteSpace(line)?null:line;
         workLine.Visibility=Show(workLine.Text.Length>0);
         workSep.Visibility=workLine.Visibility;
         workHold.Content=voice?(liveMuted?"Unmute":"Mute"):paused?"Resume":"Pause";
         workHold.Visibility=voice?Show(liveOn):PauseTask.Visibility;
         workHold.IsEnabled=voice || PauseTask.IsEnabled;
-        System.Windows.Automation.AutomationProperties.SetName(workHold,voice?"Mute or unmute the microphone":"Pause or resume task");
+        if(voice)NameMicButton(workHold);
+        else{
+            workHold.ToolTip=paused?"Resume task":"Pause task";
+            System.Windows.Automation.AutomationProperties.SetName(workHold,(string)workHold.ToolTip);
+        }
         workEnd.Content=voice?"End":"Stop";
         System.Windows.Automation.AutomationProperties.SetName(workEnd,voice?"End live voice":"Stop task");
+        workEnd.ToolTip=voice?"End live voice":"Stop task";
         workType.ToolTip=voice?"Type instead":"Change the task";
         System.Windows.Automation.AutomationProperties.SetName(workType,voice?"Type instead":"Change the task");
     }
