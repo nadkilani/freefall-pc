@@ -1,0 +1,1103 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+using Path = System.IO.Path;
+
+// Desks: several tasks at once, each in a browser of its own, while the person keeps
+// their screen, pointer and keyboard.
+//
+// A desk is one task. The app starts a headless Microsoft Edge with a new profile
+// folder (features/DeskBrowser.cs), starts a worker of its own for the task with the
+// request field `desk` (freefall_pc/features/desk.py), and the worker's native client
+// binds the task to that browser (`--desk`, clients/windows/src/desk.rs). So a desk is
+// a Background task bound to one thing: the safety gate, the review of risky steps, the
+// time limit and Stop are the worker's own, unchanged.
+//
+// The window shows every desk as a row: a live picture, what it is doing, and its
+// result. "Take over" stops the desk's task, keeps its browser and gives the person the
+// page (their clicks and keys go to it through the app's own connection); "Hand back"
+// starts a new task on the same page that is told what already ran. The results of all
+// desks are one table: saved as a CSV file or copied for a spreadsheet.
+//
+// A desk is not a second computer and not a security boundary: its pages run on this PC,
+// in the person's Windows account. What keeps it apart is a new profile (signed out,
+// deleted when the desk closes), no downloads, no apps or folders, and the gate.
+partial class Desktop {
+    public partial class Profile { public int DeskCount=3, DeskMinutes=10; }
+
+    const string DeskWaiting="Waiting", DeskStarting="Starting its browser", DeskWorking="Working", DeskPausing="Stopping its task",
+        DeskYours="Paused for you", DeskFinished="Finished", DeskStopped="Stopped", DeskFailed="Problem";
+    const string DeskUncheckedWords="The model's report, not checked";
+    const int DeskStartSeconds=120, DeskPictureQuality=50, DeskPageQuality=70, DeskDoneMost=200;
+
+    class Desk {
+        public int Number, Steps, Run;
+        public string Line, Task, State=DeskWaiting, Step="", Result="", Said="", Problem="", Shape;
+        public DeskBrowser Browser; public DeskLink Link; public Process Worker;
+        public bool Stopping, Halted, Taken, Finished, CanAddTime, Unchecked;
+        public readonly List<string> Done=new List<string>();
+        public readonly Stopwatch Clock=new Stopwatch();
+        public string ReviewId, ReviewText, QuestionId, QuestionText;
+        public byte[] Frame;
+        // The row, and the window that shows the desk at full size while the person has it.
+        public FrameworkElement Row; public Image Picture, Page; public TextBlock Title, Facts, Text, Ask; public StackPanel Actions; public TextBox Reply;
+        public Window Takeover; public TextBox AddressBox; public TextBlock TakeFacts;
+        public bool Active {get{return State==DeskStarting || State==DeskWorking || State==DeskPausing || State==DeskYours;}}
+        public bool Ended {get{return State==DeskFinished || State==DeskStopped || State==DeskFailed;}}
+        public string Outcome {get{return !String.IsNullOrEmpty(Result)?Result:Said;}}
+    }
+
+    readonly List<Desk> desks=new List<Desk>();
+    readonly SemaphoreSlim deskGate=new SemaphoreSlim(1,1);   // browsers start one after another
+    readonly DispatcherTimer deskTick=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
+    Window deskWindow;
+    TextBox deskTask, deskLines;
+    ComboBox deskCount, deskMinutes;
+    Button deskStart, deskStopAll, deskSave, deskCopy, deskClear;
+    TextBlock deskFacts, deskEmpty, deskClosing, deskHomeFacts;
+    FrameworkElement deskProblem, deskHome;
+    StackPanel deskRows, deskProblemHost;
+    string deskFolder, deskExe, deskModel, deskKey;
+    int deskNumber, deskLimit=1, deskSeconds=600, deskVendor;
+
+    void Init_Desks(){
+        deskFolder=Path.Combine(Folder,"desks");
+        var open=Ui.Plain("Desks","Open desks",OpenDesks);open.Margin=Theme.After;
+        var bar=WorkspaceButton.Parent as Panel;
+        if(bar!=null)bar.Children.Insert(bar.Children.IndexOf(WorkspaceButton),open);
+        AddTrayItem("Open desks",delegate{Restore();OpenDesks();});
+        // While desks work, the home screen says so: what a model receives is never out of sight.
+        deskHomeFacts=Ui.FactLine("");
+        var row=new DockPanel();
+        var show=Ui.Plain("Show desks","Show desks",OpenDesks);DockPanel.SetDock(show,Dock.Right);
+        row.Children.Add(show);row.Children.Add(deskHomeFacts);
+        deskHome=Ui.Card(row);deskHome.Visibility=Visibility.Collapsed;
+        AddDashboardCard(490,delegate{return deskHome;});
+        AppClosing+=delegate{DesksClose();};
+        deskTick.Tick+=delegate{foreach(var d in desks)if(d.Active)DeskFacts(d);};
+        // Profiles a run left behind when it ended without closing its desks.
+        if(!testing)Task.Run(delegate{DeskBrowser.Sweep(deskFolder);});
+    }
+
+    // ---- the window
+    void DeskStyle(Window view){
+        Ui.Paint(view,Window.BackgroundProperty,Token.Ground);Ui.Paint(view,Window.ForegroundProperty,Token.Ink);
+        view.SetResourceReference(Window.FontFamilyProperty,"FontSans");view.FontSize=Theme.SizeBody;
+        view.SourceInitialized+=delegate{Chrome(view);};
+    }
+    void OpenDesks(){
+        if(deskWindow!=null){
+            if(deskWindow.WindowState==WindowState.Minimized)deskWindow.WindowState=WindowState.Normal;
+            deskWindow.Activate();
+            return;
+        }
+        var view=deskWindow=new Window{Title="Desks",Width=Theme.DeskWidth,Height=Math.Min(Theme.DeskHeight,SystemParameters.WorkArea.Height),
+            MinWidth=Theme.PageWidth,MinHeight=Theme.DialogWidth,WindowStartupLocation=WindowStartupLocation.CenterScreen,UseLayoutRounding=true};
+        DeskStyle(view);
+        view.Content=DeskView();
+        // Closing the window stops every desk (the note under the buttons says so); results stay for the next time it opens.
+        view.Closing+=delegate{DesksStopAll(null);};
+        view.Closed+=delegate{
+            deskWindow=null;
+            foreach(var d in desks){d.Row=null;d.Picture=null;d.Shape=null;}
+        };
+        foreach(var d in desks)deskRows.Children.Add(DeskRow(d));
+        DesksShow();
+        view.Show();
+    }
+    static void DeskDock(DockPanel pane,FrameworkElement e,Thickness gap){
+        e.Margin=gap;DockPanel.SetDock(e,Dock.Top);pane.Children.Add(e);
+    }
+    FrameworkElement DeskView(){
+        var pane=new DockPanel{Margin=Theme.WindowPad};
+        DeskDock(pane,Ui.Text("Desks",Theme.SayLarge,Token.Ink),Theme.NoBorder);
+        deskFacts=Ui.FactLine("");
+        DeskDock(pane,deskFacts,Theme.NoteGap);
+
+        deskTask=Ui.TextArea("What each desk should do",DeskRules.TaskChars);
+        DeskDock(pane,Ui.Field("What each desk should do",deskTask),Theme.Above);
+        deskLines=Ui.TextArea("What to do it for, one desk for each line",DeskRules.MostLines*(DeskRules.LineChars+2));
+        DeskDock(pane,Ui.Field("What to do it for, one desk for each line",deskLines,Ui.Note("Leave this empty to give the task to 1 desk.")),Theme.Above);
+
+        deskCount=Ui.Choice("Desks at once",Enumerable.Range(1,DeskRules.MostAtOnce).Select(n=>n.ToString()));
+        deskCount.SelectedIndex=Math.Max(0,Math.Min(DeskRules.MostAtOnce,cfg.DeskCount)-1);
+        deskMinutes=Ui.Choice("Time for each desk",DeskRules.Minutes.Select(m=>m+" minutes"));
+        deskMinutes.SelectedIndex=Math.Max(0,Array.IndexOf(DeskRules.Minutes,cfg.DeskMinutes));
+        var choices=new Grid();
+        choices.ColumnDefinitions.Add(new ColumnDefinition());choices.ColumnDefinitions.Add(new ColumnDefinition());
+        var first=Ui.Field("Desks at once",deskCount);first.Margin=Theme.After;
+        var second=Ui.Field("Time for each desk",deskMinutes);second.Margin=Theme.Before;
+        Grid.SetColumn(second,1);choices.Children.Add(first);choices.Children.Add(second);
+        DeskDock(pane,choices,Theme.Above);
+
+        deskStart=Ui.Primary("Start desks","Start desks",DesksStart);deskStart.Margin=Theme.After;
+        deskStopAll=Ui.Role(Ui.Secondary("Stop all desks","Stop all desks",delegate{DesksStopAll(null);}),Ui.RoleLive);deskStopAll.Margin=Theme.After;
+        deskSave=Ui.Secondary("Save results","Save the results as a CSV file",DesksSave);deskSave.Margin=Theme.After;
+        deskCopy=Ui.Plain("Copy results","Copy the results as a table",DesksCopy);
+        deskClear=Ui.Plain("Clear list","Remove the desks that ended",DesksClear);
+        var actions=new StackPanel{Orientation=Orientation.Horizontal};
+        foreach(var b in new[]{deskStart,deskStopAll,deskSave,deskCopy,deskClear})actions.Children.Add(b);
+        DeskDock(pane,actions,Theme.Above);
+        deskClosing=Ui.Note("Closing this window stops every desk. Minimise it to keep them working.");
+        DeskDock(pane,deskClosing,Theme.NoteGap);
+        deskProblemHost=new StackPanel();
+        DeskDock(pane,deskProblemHost,Theme.NoteGap);
+
+        deskRows=new StackPanel();
+        // The empty list says what desks are for.
+        deskEmpty=Ui.Note("Each desk works in a browser of its own, so you keep your screen, pointer and keyboard. "+
+            "You watch every desk here, can take over any of them, and get what they found as one table.");
+        var list=new StackPanel();
+        list.Children.Add(deskEmpty);list.Children.Add(deskRows);
+        pane.Children.Add(new ScrollViewer{Content=list,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=Theme.Above});
+        return pane;
+    }
+    // A problem with the start, said in words on a ruled row. null clears it.
+    void DeskSay(string problem){
+        if(deskProblemHost==null)return;
+        deskProblemHost.Children.Clear();
+        deskProblem=null;
+        if(String.IsNullOrEmpty(problem))return;
+        deskProblem=Ui.Row("Problem",problem);
+        deskProblemHost.Children.Add(deskProblem);
+    }
+    void DesksShow(){
+        int active=desks.Count(d=>d.Active), waiting=desks.Count(d=>d.State==DeskWaiting);
+        bool busy=active+waiting>0;
+        if(busy && !deskTick.IsEnabled)deskTick.Start();
+        if(!busy)deskTick.Stop();
+        if(deskHome!=null){
+            deskHome.Visibility=Show(busy);
+            deskHomeFacts.Text=Ui.Facts(DeskCountWords(active)+" working",waiting>0?waiting+" waiting":"",Names[deskVendor]+" receives their pages");
+        }
+        if(busy)SetState("desks",DeskCountWords(active+waiting)+" working",StateAttention+1);else ClearState("desks");
+        if(deskWindow==null)return;
+        int v=cfg.Vendor;
+        deskFacts.Text=Ui.Facts(v==0 || v==7?"No model chosen":Names[v]+" "+RunModel(v),"Each desk is a browser of its own, signed out","A desk never sees your screen");
+        deskStart.Visibility=Show(!busy);
+        deskStopAll.Visibility=Show(busy);
+        deskClosing.Visibility=Show(busy);
+        bool results=desks.Any(d=>d.Ended);
+        deskSave.IsEnabled=deskCopy.IsEnabled=results;
+        deskClear.Visibility=Show(!busy && desks.Count>0);
+        deskTask.IsEnabled=deskLines.IsEnabled=deskCount.IsEnabled=deskMinutes.IsEnabled=!busy;
+        deskEmpty.Visibility=Show(desks.Count==0);
+    }
+    static string DeskCountWords(int n){return n==1?"1 desk":n+" desks";}
+
+    // ---- one desk's row
+    FrameworkElement DeskRow(Desk d){
+        var g=new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition{Width=GridLength.Auto});
+        g.ColumnDefinitions.Add(new ColumnDefinition());
+        d.Picture=new Image{Stretch=Stretch.Uniform};
+        var frame=new Border{Width=Theme.DeskPictureWidth,Height=Theme.DeskPictureHeight,BorderThickness=Theme.Hairline,Child=d.Picture,
+            Margin=Theme.GlyphGap,VerticalAlignment=VerticalAlignment.Top};
+        Ui.Paint(frame,Border.BorderBrushProperty,Token.Line);Ui.Paint(frame,Border.BackgroundProperty,Token.Raised);
+        if(d.Frame!=null)d.Picture.Source=DeskImage(d.Frame);
+        var s=new StackPanel();
+        d.Title=Ui.Text("",Theme.BodyStrong,Token.Ink);
+        d.Facts=Ui.FactLine("");d.Facts.Margin=Theme.TryLabelGap;
+        d.Text=Ui.Text("",Theme.Body,Token.Ink);d.Text.TextWrapping=TextWrapping.Wrap;d.Text.TextTrimming=TextTrimming.None;
+        d.Text.VerticalAlignment=VerticalAlignment.Top;
+        var text=new ScrollViewer{Content=d.Text,MaxHeight=Theme.ReviewMax,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Margin=Theme.NoteGap};
+        d.Ask=Ui.Text("",Theme.BodyStrong,Token.Ink);d.Ask.TextWrapping=TextWrapping.Wrap;d.Ask.TextTrimming=TextTrimming.None;d.Ask.Margin=Theme.NoteGap;
+        d.Reply=Ui.TextField("Your answer for this desk",500);d.Reply.Margin=Theme.NoteGap;
+        d.Reply.KeyDown+=(o,e)=>{if(e.Key==Key.Enter){e.Handled=true;DeskAnswer(d);}};
+        d.Actions=new StackPanel{Orientation=Orientation.Horizontal,Margin=Theme.NoteGap};
+        s.Children.Add(d.Title);s.Children.Add(d.Facts);s.Children.Add(text);s.Children.Add(d.Ask);s.Children.Add(d.Reply);s.Children.Add(d.Actions);
+        Grid.SetColumn(s,1);g.Children.Add(frame);g.Children.Add(s);
+        d.Row=Ui.Card(g);d.Shape=null;
+        DeskShow(d);
+        return d.Row;
+    }
+    static ImageSource DeskImage(byte[] jpeg){
+        try{
+            var image=new BitmapImage();
+            image.BeginInit();image.CacheOption=BitmapCacheOption.OnLoad;image.StreamSource=new MemoryStream(jpeg);image.EndInit();
+            image.Freeze();
+            return image;
+        }catch(NotSupportedException){return null;}
+        catch(IOException){return null;}
+        catch(ArgumentException){return null;}
+    }
+    void DeskFacts(Desk d){
+        if(d.Facts==null)return;
+        string steps=d.Steps==0?"":d.Steps==1?"1 step":d.Steps+" steps";
+        d.Facts.Text=Ui.Facts(d.State,d.State==DeskWaiting?"":DeskRules.Clock(d.Clock.Elapsed.TotalSeconds),steps,
+            d.State==DeskFinished && d.Unchecked?DeskUncheckedWords:"");
+        if(d.TakeFacts!=null)d.TakeFacts.Text=Ui.Facts("Desk "+d.Number,d.State,d.State==DeskYours?"Click and type in the page":"",
+            d.Link!=null && !String.IsNullOrEmpty(d.Link.LastDialog)?"The page asked: "+DeskShort(d.Link.LastDialog,80)+" It was answered no":"");
+    }
+    static string DeskShort(string text,int most){
+        text=String.Join(" ",(text??"").Split((char[])null,StringSplitOptions.RemoveEmptyEntries));
+        return text.Length<=most?text:text.Substring(0,most).TrimEnd()+" (cut)";
+    }
+    // Bring a desk's row up to date. The buttons are rebuilt only when what they offer changes,
+    // so a step arriving never takes a button from under the pointer.
+    void DeskShow(Desk d){
+        if(d.Row==null)return;
+        d.Title.Text=String.IsNullOrEmpty(d.Line)?"Desk "+d.Number:Ui.Facts("Desk "+d.Number,d.Line);
+        DeskFacts(d);
+        bool ended=d.Ended;
+        string body=ended?d.Outcome:d.Step;
+        if(d.State==DeskFailed || (d.State==DeskStopped && d.Problem!=""))body=String.IsNullOrEmpty(body)?d.Problem:d.Problem+"\n\n"+body;
+        d.Text.Text=body??"";
+        Ui.Paint(d.Text,TextBlock.ForegroundProperty,ended?Token.Ink:Token.InkSoft);
+        bool review=d.ReviewId!=null && d.State==DeskWorking, question=d.QuestionId!=null && d.State==DeskWorking;
+        d.Ask.Text=review?"Asks first: "+d.ReviewText:question?d.QuestionText:"";
+        d.Ask.Visibility=Show(review || question);
+        d.Reply.Visibility=Show(question);
+        string shape=d.State+(review?" review":"")+(question?" question":"")+(d.CanAddTime?" time":"");
+        if(shape==d.Shape)return;
+        d.Shape=shape;
+        d.Actions.Children.Clear();
+        Action<Button> add=b=>{b.Margin=Theme.After;d.Actions.Children.Add(b);};
+        if(review){
+            add(Ui.Secondary("Allow once","Allow this step once",delegate{DeskDecide(d,true);}));
+            add(Ui.Secondary("Decline","Decline this step",delegate{DeskDecide(d,false);}));
+        }
+        if(question)add(Ui.Secondary("Send answer","Send your answer to this desk",delegate{DeskAnswer(d);}));
+        if(d.State==DeskWorking){
+            if(d.CanAddTime)add(Ui.Secondary("Add time","Give this desk its time again",delegate{d.CanAddTime=false;DeskSend(d,"time_continue",null);DeskShow(d);}));
+            add(Ui.Secondary("Take over","Stop this desk's task and use its page yourself",delegate{DeskTakeOver(d);}));
+        }
+        if(d.State==DeskYours){
+            add(Ui.Secondary("Show page","Show this desk's page",delegate{DeskOpenTakeover(d);}));
+            add(Ui.Secondary("Hand back","Let the desk go on with its task from this page",delegate{DeskHandBack(d);}));
+        }
+        if(d.Active)add(Ui.Plain(d.State==DeskYours?"Close desk":"Stop","Stop this desk and close its browser",delegate{DeskStop(d);}));
+        if(d.State==DeskWaiting)add(Ui.Plain("Remove","Remove this desk from the list",delegate{DeskRemove(d);}));
+        if(d.State==DeskStopped || d.State==DeskFailed)add(Ui.Plain("Run again","Start this desk's task again",delegate{DeskAgain(d);}));
+        d.Actions.Visibility=Show(d.Actions.Children.Count>0);
+    }
+
+    // ---- starting
+    // Why desks cannot start now, or null.
+    string DeskReady(){
+        int v=cfg.Vendor;
+        if(v==0 || v==7)return "Desks need a model. Choose one in Settings.";
+        if(NeedsKey(v) && String.IsNullOrWhiteSpace(RunKey(v)))return "Add a key for "+Names[v]+" in Settings.";
+        if(v==VendorCustom && AddressFor(v)=="")return "Enter the server address in Settings.";
+        if(CheckerSpec(cfg)!=null){
+            int c=VendorIndex(CheckerVendor(cfg));
+            if(NeedsKey(c) && c!=v && String.IsNullOrWhiteSpace(cfg.Keys[c]))return "Add a key for "+Names[c]+" in Settings, or choose the offline check for steps.";
+        }
+        if(DeskBrowser.Find()==null)return "Desks need Microsoft Edge or Chrome, and neither was found on this PC.";
+        UsageMeasure();
+        if(usage.Check()!=null)return usage.PauseText()+" Allow more on the home screen, then start the desks.";
+        return null;
+    }
+    // What the person agrees to before desks start: who receives what, and what a desk is.
+    string DeskDisclosure(int count){
+        int v=cfg.Vendor;
+        string message=Names[v]+" receives each task and what its desk shows: the pages the desk opens, as pictures and as lists of their controls. "+
+            "It does not receive your screen or anything from your other apps."+
+            "\n\nA desk is a browser of its own on this PC, in your Windows account, signed out. It forgets everything when it closes. "+
+            "It is not a separate computer: the pages a desk opens run on this PC."+
+            "\n\nA desk clicks and types on its pages without asking. A step that sends, deletes, pays or types into a password field asks first in the desk's row and waits 45 seconds for you. "+
+            "A desk cannot download files or open your apps or folders."+
+            "\n\nUse may cost money"+(count>1?": "+count+" desks make about "+count+" times the model requests of 1.":".");
+        string spec=CheckerSpec(cfg);
+        if(spec!=null){
+            int c=VendorIndex(CheckerVendor(cfg));
+            message+="\n\n"+(c==VendorOllama || c==VendorLmStudio?"A model on this PC checks each step.":
+                (cfg.Checker=="decisions"?"OpenAI Decisions":Names[c])+" ("+VendorHosts[c]+") also receives each task and pictures of its desk, to check each step.");
+        }
+        if(!String.IsNullOrEmpty(cfg.Instructions))message+="\n\nAlso sent: your custom instructions.";
+        return message;
+    }
+    void DesksStart(){
+        if(desks.Any(d=>d.Active || d.State==DeskWaiting))return;
+        string task=deskTask.Text.Trim();
+        var lines=DeskRules.Lines(deskLines.Text);
+        string problem=DeskRules.Problem(task,lines)??DeskReady();
+        DeskSay(problem);
+        if(problem!=null)return;
+        int v=cfg.Vendor, count=Math.Max(1,lines.Length), minutes=DeskRules.Minutes[Math.Max(0,deskMinutes.SelectedIndex)];
+        int atOnce=Math.Min(deskCount.SelectedIndex+1,count);
+        Button accept;
+        var review=Approval(task,Ui.Facts(DeskCountWords(count),atOnce<count?atOnce+" at once":"",minutes+" minutes each",Names[v]+" "+RunModel(v)),
+            DeskDisclosure(count),"Start "+DeskCountWords(count),out accept);
+        review.Owner=deskWindow;review.WindowStartupLocation=WindowStartupLocation.CenterOwner;
+        if(review.ShowDialog()!=true)return;
+        if(cfg.DeskCount!=deskCount.SelectedIndex+1 || cfg.DeskMinutes!=minutes){cfg.DeskCount=deskCount.SelectedIndex+1;cfg.DeskMinutes=minutes;SaveProfile();}
+        DesksBegin(task,lines,atOnce,minutes*60);
+    }
+    // The approved start: one desk per line, the first ones now and the rest as desks end.
+    void DesksBegin(string task,string[] lines,int atOnce,int seconds){
+        deskVendor=cfg.Vendor;deskModel=RunModel(deskVendor);deskKey=RunKey(deskVendor);
+        deskExe=DeskBrowser.Find();deskLimit=Math.Max(1,Math.Min(DeskRules.MostAtOnce,atOnce));deskSeconds=seconds;
+        foreach(var line in lines.Length==0?new[]{""}:lines){
+            var d=new Desk{Number=++deskNumber,Line=line,Task=DeskRules.TaskFor(task,line)};
+            desks.Add(d);
+            if(deskRows!=null)deskRows.Children.Add(DeskRow(d));
+        }
+        DesksPump();
+    }
+    // Start waiting desks while there is room.
+    void DesksPump(){
+        if(!closing){
+            while(desks.Count(d=>d.Active)<deskLimit){
+                var next=desks.FirstOrDefault(d=>d.State==DeskWaiting);
+                if(next==null)break;
+                next.State=DeskStarting;
+                var ignored=DeskRun(next);
+            }
+        }
+        DesksShow();
+    }
+    async Task DeskRun(Desk d){
+        d.Clock.Restart();d.Stopping=d.Halted=d.Finished=d.Unchecked=false;d.Problem=d.Step=d.Result=d.Said="";d.Steps=0;d.Done.Clear();
+        DeskShow(d);
+        try{
+            await deskGate.WaitAsync();
+            try{
+                if(d.Stopping){DeskEnd(d,DeskStopped,null);return;}
+                d.Browser=await DeskBrowser.Start(deskExe,deskFolder,DeskStartSeconds);
+                if(d.Stopping){DeskEnd(d,DeskStopped,null);return;}
+                d.Link=await DeskLink.Connect(d.Browser.Endpoint);
+                DeskWatch(d);
+                await d.Link.Watch((int)Theme.DeskPictureWidth*2,DeskPictureQuality,3);
+            }finally{deskGate.Release();}
+            if(d.Stopping){DeskEnd(d,DeskStopped,null);return;}
+            await DeskWork(d,"");
+        }catch(Exception e){
+            DeskEnd(d,d.Stopping?DeskStopped:DeskFailed,d.Stopping?null:e.Message);
+        }
+    }
+    // The desk's pictures, and what to do when its browser goes away on its own.
+    void DeskWatch(Desk d){
+        var link=d.Link;
+        link.Frame+=bytes=>{
+            if(d.Link!=link)return;
+            d.Frame=bytes;
+            var image=DeskImage(bytes);
+            if(image==null)return;
+            if(d.Picture!=null)d.Picture.Source=image;
+            if(d.Page!=null)d.Page.Source=image;
+        };
+        link.Changed+=delegate{
+            if(d.Link!=link)return;
+            if(d.AddressBox!=null && !d.AddressBox.IsKeyboardFocused)d.AddressBox.Text=link.Address=="about:blank"?"":link.Address;
+            DeskFacts(d);
+        };
+        link.Closed+=delegate{
+            if(d.Link!=link || !d.Active)return;
+            // A working desk's client reports the loss itself; a desk the person holds has nobody else to.
+            if(d.Worker==null)DeskEnd(d,DeskFailed,"The desk's browser closed.");
+        };
+    }
+
+    // ---- the desk's worker: one task, as App.cs runs the main one
+    Dictionary<string,object> DeskRequest(Desk d,string context){
+        var fields=new Dictionary<string,object>{{"vendor",Vendors[deskVendor]},{"model",deskModel},{"key",deskKey},
+            {"task",d.Task},{"context",context},{"instructions",cfg.Instructions},{"desktop",true},{"mode","background"},{"app",""},
+            {"identity",""},{"approved",true},{"time_limit",deskSeconds},
+            {"desk",new Dictionary<string,object>{{"endpoint",d.Browser.Endpoint}}}};
+        // Of what the features add to a task's request, a desk takes the model's address,
+        // the step check and the usage limit. The rest is about an app or the screen.
+        var plan=new RunPlan{Task=d.Task,Scope="Desk "+d.Number,App="",Identity="",Mode=2,Vendor=deskVendor};
+        var extra=new Dictionary<string,object>();
+        foreach(var fill in requestHooks)fill(plan,extra);
+        foreach(var name in new[]{"base_url","key_for","decider","decider_key","model_speed","usage_budget"})
+            if(extra.ContainsKey(name))fields[name]=extra[name];
+        return fields;
+    }
+    static bool DeskSend(Desk d,string op,Dictionary<string,object> fields){
+        var w=d.Worker;
+        if(w==null)return false;
+        var msg=new Dictionary<string,object>{{"op",op}};
+        if(fields!=null)foreach(var f in fields)msg[f.Key]=f.Value;
+        try{
+            var bytes=Encoding.UTF8.GetBytes(new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(msg)+"\n");
+            w.StandardInput.BaseStream.Write(bytes,0,bytes.Length);w.StandardInput.BaseStream.Flush();
+            return true;
+        }catch(IOException){return false;}
+        catch(InvalidOperationException){return false;}
+    }
+    // Ask the worker to stop; end it if it is still there 1.5 s later (App.cs StopWorker).
+    void DeskStopWorker(Desk d){
+        var w=d.Worker;
+        if(w==null)return;
+        if(closing || !DeskSend(d,"stop",null)){Kill(w);return;}
+        var timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(1500)};
+        timer.Tick+=delegate{timer.Stop();if(d.Worker==w)Kill(w);};
+        timer.Start();
+    }
+    async Task DeskWork(Desk d,string context){
+        d.State=DeskWorking;d.Stopping=d.Halted=d.Finished=false;d.Problem="";d.Run++;
+        d.Link.AnswersDialogs=false;d.Link.LastDialog=null;
+        string request=json.Serialize(DeskRequest(d,context));
+        int code=-1;
+        workspaceCalls++;UsageMeasure();   // a working desk is time in use (features/Usage.cs)
+        try{
+            using(var w=d.Worker=Process.Start(WorkerStart(false))){
+                DeskShow(d);DesksShow();
+                var errors=w.StandardError.ReadToEndAsync();
+                var bytes=Encoding.UTF8.GetBytes(request+"\n");
+                w.StandardInput.BaseStream.Write(bytes,0,bytes.Length);w.StandardInput.BaseStream.Flush();
+                string line;
+                while((line=await w.StandardOutput.ReadLineAsync())!=null){
+                    Dictionary<string,object> data;
+                    try{data=json.Deserialize<Dictionary<string,object>>(line);}catch(ArgumentException){continue;}catch(InvalidOperationException){continue;}
+                    if(data!=null)DeskEvent(d,data);
+                }
+                await errors;w.WaitForExit();code=w.ExitCode;
+            }
+        }catch(Exception e){
+            if(!d.Stopping && !d.Taken && d.Problem=="")d.Problem=e.Message;
+        }finally{
+            d.Worker=null;workspaceCalls--;UsageMeasure();UsageShow();
+        }
+        d.ReviewId=d.QuestionId=null;d.CanAddTime=false;
+        if(d.Taken && d.Link!=null && d.Link.Open && !closing){
+            // The person has the desk: its browser stays, and the page's own dialogs are answered for them.
+            d.State=DeskYours;d.Link.AnswersDialogs=true;
+            DeskShow(d);DesksShow();
+            return;
+        }
+        if(d.Stopping || d.Taken)DeskEnd(d,DeskStopped,null);
+        else if(d.Halted)DeskEnd(d,DeskStopped,d.Problem!=""?d.Problem:null);
+        else if(d.Problem!="" || !d.Finished || code!=0)DeskEnd(d,DeskFailed,d.Problem!=""?d.Problem:"The desk's task ended early. Check that the runtime folder is intact, then run it again.");
+        else DeskEnd(d,DeskFinished,null);
+    }
+    static string DeskWord(Dictionary<string,object> data,string key){
+        object v;
+        return data.TryGetValue(key,out v)?v as string:null;
+    }
+    void DeskEvent(Desk d,Dictionary<string,object> data){
+        string kind=DeskWord(data,"kind"), text=DeskWord(data,"text")??"";
+        switch(kind){
+            case "step": d.Steps++;d.Step=text;break;
+            case "completed": if(d.Done.Count<DeskDoneMost)d.Done.Add(text);break;
+            case "summary": d.Result=text;break;
+            case "reply": d.Said=text;break;
+            case "error": d.Problem=text.Contains("stale_target")?"The page changed under a step. Run this desk again.":text;break;
+            case "done": d.Finished=true;break;
+            case "task_report":
+                // The model said it was done and nothing checked that: the row and the table say so.
+                object flag;
+                d.Unchecked=data.TryGetValue("result_unchecked",out flag) && flag is bool && (bool)flag;
+                break;
+            case "stopped": d.Halted=true;break;
+            case "review": d.ReviewId=DeskWord(data,"id");d.ReviewText=DeskShort(text,600);if(d.ReviewId!=null)DeskAlert();break;
+            case "dismiss": if(DeskWord(data,"id")==d.ReviewId)d.ReviewId=null;break;
+            case "question": d.QuestionId=DeskWord(data,"id");d.QuestionText=DeskShort(text,600);if(d.QuestionId!=null)DeskAlert();break;
+            case "question_end": d.QuestionId=null;break;
+            case "time_left":
+                string state=DeskWord(data,"state");
+                object more;
+                d.CanAddTime=(state=="warning" || state=="holding") && data.TryGetValue("can_continue",out more) && more is bool && (bool)more;
+                if(state=="ended" && text!="")d.Problem=text;
+                break;
+            case "usage": DeskUsage(d,data);break;
+            case "usage_limit": d.Problem="Stopped at your usage limit.";break;
+            default: return;
+        }
+        DeskShow(d);
+    }
+    // A desk waits for the person: the window's taskbar button says so without taking the keyboard.
+    void DeskAlert(){
+        if(deskWindow==null || deskWindow.IsActive)return;
+        deskWindow.TaskbarItemInfo=deskWindow.TaskbarItemInfo??new System.Windows.Shell.TaskbarItemInfo();
+        deskWindow.TaskbarItemInfo.ProgressState=System.Windows.Shell.TaskbarItemProgressState.Paused;
+        deskWindow.TaskbarItemInfo.ProgressValue=1;
+        EventHandler seen=null;
+        seen=delegate{
+            if(deskWindow!=null){deskWindow.Activated-=seen;deskWindow.TaskbarItemInfo.ProgressState=System.Windows.Shell.TaskbarItemProgressState.None;}
+        };
+        deskWindow.Activated+=seen;
+    }
+    // A desk's model requests count toward the session's usage and its limit, as every task's do.
+    void DeskUsage(Desk d,Dictionary<string,object> data){
+        string call=DeskWord(data,"call"), phase=DeskWord(data,"phase");
+        if(call==null)return;
+        call="desk "+d.Number+"."+d.Run+" "+call;
+        if(phase=="start")usage.Start(call,(int)Math.Min(1000,UsageInt(data,"images")??0));
+        else if(phase=="end")usage.End(call,UsageInt(data,"input_tokens"),UsageInt(data,"output_tokens"),UsageMeter.Lite(deskVendor,deskModel));
+        if(data.ContainsKey("checks_uncounted"))usage.ChecksUncounted=true;
+        UsageMeasure();
+        if(usage.Check()!=null){
+            DesksStopAll("Stopped at your usage limit. Allow more on the home screen, then run it again.");
+            UsagePause(true);
+        }else UsageShow();
+    }
+    void DeskDecide(Desk d,bool allow){
+        string id=d.ReviewId;
+        d.ReviewId=null;
+        if(id!=null)DeskSend(d,"review",new Dictionary<string,object>{{"id",id},{"approve",allow}});
+        DeskShow(d);
+    }
+    void DeskAnswer(Desk d){
+        string id=d.QuestionId, text=d.Reply==null?"":d.Reply.Text.Trim();
+        if(id==null || text=="")return;
+        if(DeskSend(d,"answer",new Dictionary<string,object>{{"id",id},{"text",text}})){d.QuestionId=null;d.Reply.Clear();}
+        DeskShow(d);
+    }
+
+    // ---- stopping and ending
+    void DeskStop(Desk d){
+        if(d.State==DeskWaiting){d.State=DeskStopped;DeskShow(d);DesksShow();return;}
+        if(!d.Active)return;
+        d.Stopping=true;d.Taken=false;
+        if(d.Worker!=null)DeskStopWorker(d);
+        else if(d.State==DeskYours)DeskEnd(d,DeskStopped,null);
+        // A desk that is still starting ends when its browser is up (DeskRun).
+    }
+    void DesksStopAll(string why){
+        foreach(var d in desks.ToArray()){
+            if(d.State==DeskWaiting){d.State=DeskStopped;if(why!=null)d.Problem=why;DeskShow(d);}
+            else if(d.Active){
+                if(why!=null && d.Problem=="")d.Problem=why;
+                DeskStop(d);
+            }
+        }
+        DesksShow();
+    }
+    // The app is closing: nothing waits, every worker and browser ends now.
+    void DesksClose(){
+        foreach(var d in desks.ToArray()){
+            d.Stopping=true;
+            var w=d.Worker;
+            if(w!=null)Kill(w);
+            if(d.Link!=null){d.Link.Close();d.Link=null;}
+            if(d.Browser!=null){d.Browser.Close();d.Browser=null;}
+        }
+        if(deskWindow!=null)deskWindow.Close();
+    }
+    void DeskEnd(Desk d,string state,string problem){
+        d.State=state;d.Taken=false;d.Clock.Stop();
+        d.ReviewId=d.QuestionId=null;d.CanAddTime=false;
+        if(problem!=null)d.Problem=problem;
+        var take=d.Takeover;
+        if(take!=null){d.Takeover=null;d.Page=null;d.AddressBox=null;d.TakeFacts=null;take.Close();}
+        var link=d.Link;d.Link=null;
+        if(link!=null)link.Close();
+        var browser=d.Browser;d.Browser=null;
+        if(browser!=null)browser.Close();
+        DeskShow(d);
+        DesksPump();
+    }
+    void DeskRemove(Desk d){
+        if(d.State!=DeskWaiting)return;
+        desks.Remove(d);
+        if(deskRows!=null && d.Row!=null)deskRows.Children.Remove(d.Row);
+        DesksShow();
+    }
+    void DeskAgain(Desk d){
+        if(d.State!=DeskStopped && d.State!=DeskFailed)return;
+        string problem=DeskReady();
+        DeskSay(problem);
+        if(problem!=null)return;
+        d.State=DeskWaiting;d.Problem=d.Step=d.Result=d.Said="";d.Steps=0;d.Frame=null;d.Clock.Reset();
+        if(d.Picture!=null)d.Picture.Source=null;
+        DeskShow(d);
+        DesksPump();
+    }
+    void DesksClear(){
+        if(desks.Any(d=>d.Active || d.State==DeskWaiting))return;
+        desks.Clear();
+        if(deskRows!=null)deskRows.Children.Clear();
+        DeskSay(null);
+        DesksShow();
+    }
+
+    // ---- the results of every desk as one table
+    List<string[]> DeskTable(){
+        var rows=new List<string[]>{new[]{"Desk","For","Outcome","Result"}};
+        foreach(var d in desks.Where(x=>x.Ended))
+            rows.Add(new[]{d.Number.ToString(),d.Line,d.State==DeskFinished && d.Unchecked?d.State+". "+DeskUncheckedWords:d.State,
+                d.State==DeskFinished || d.Problem==""?d.Outcome:(d.Problem+" "+d.Outcome).Trim()});
+        return rows;
+    }
+    void DesksSave(){
+        var pick=new Microsoft.Win32.SaveFileDialog{Title="Save results",Filter="CSV file|*.csv",FileName="desk results.csv",AddExtension=true,OverwritePrompt=true};
+        if(pick.ShowDialog(deskWindow)!=true)return;
+        try{
+            // With a byte order mark, so a spreadsheet reads the file as UTF-8.
+            File.WriteAllText(pick.FileName,DeskRules.Csv(DeskTable()),new UTF8Encoding(true));
+            DeskSay(null);
+        }catch(IOException e){DeskSay("The results were not saved. "+e.Message);}
+        catch(UnauthorizedAccessException e){DeskSay("The results were not saved. "+e.Message);}
+    }
+    void DesksCopy(){
+        try{Clipboard.SetText(DeskRules.Tabbed(DeskTable()));DeskSay(null);}
+        catch(System.Runtime.InteropServices.ExternalException){DeskSay("The clipboard is in use by another app. Copy the results again.");}
+    }
+
+    // ---- take over, and hand back
+    void DeskTakeOver(Desk d){
+        if(d.State!=DeskWorking || d.Link==null || !d.Link.Open)return;
+        d.Taken=true;d.State=DeskPausing;
+        DeskStopWorker(d);
+        DeskShow(d);
+        DeskOpenTakeover(d);
+    }
+    static int DeskModifiers(){
+        var m=Keyboard.Modifiers;
+        return ((m&ModifierKeys.Alt)!=0?1:0)|((m&ModifierKeys.Control)!=0?2:0)|((m&ModifierKeys.Windows)!=0?4:0)|((m&ModifierKeys.Shift)!=0?8:0);
+    }
+    static int DeskButtons(MouseEventArgs e){
+        return (e.LeftButton==MouseButtonState.Pressed?1:0)|(e.RightButton==MouseButtonState.Pressed?2:0)|(e.MiddleButton==MouseButtonState.Pressed?4:0);
+    }
+    static string DeskButton(MouseButton b){return b==MouseButton.Left?"left":b==MouseButton.Right?"right":b==MouseButton.Middle?"middle":"none";}
+    // The desk at full size. The person's clicks and keys in the picture go to the desk's
+    // page, and only once the desk's own task has stopped.
+    void DeskOpenTakeover(Desk d){
+        if(d.Takeover!=null){d.Takeover.Activate();return;}
+        if(d.Link==null || !d.Link.Open)return;
+        var view=d.Takeover=new Window{Title="Desk "+d.Number,Width=Math.Min(Theme.TakeoverWidth,SystemParameters.WorkArea.Width),
+            Height=Math.Min(Theme.TakeoverHeight,SystemParameters.WorkArea.Height),MinWidth=Theme.PageWidth,MinHeight=Theme.DialogWidth,
+            WindowStartupLocation=WindowStartupLocation.CenterScreen,UseLayoutRounding=true};
+        DeskStyle(view);
+        var pane=new DockPanel{Margin=Theme.WindowPad};
+        var bar=new DockPanel();
+        var back=Ui.Plain("Back","Go back one page",delegate{DeskBack(d);});back.Margin=Theme.After;
+        DockPanel.SetDock(back,Dock.Left);bar.Children.Add(back);
+        var close=Ui.Secondary("Close desk","Stop this desk and close its browser",delegate{DeskStop(d);});
+        DockPanel.SetDock(close,Dock.Right);bar.Children.Add(close);
+        var hand=Ui.Primary("Hand back","Let the desk go on with its task from this page",delegate{DeskHandBack(d);});hand.Margin=Theme.Between;
+        DockPanel.SetDock(hand,Dock.Right);bar.Children.Add(hand);
+        var go=Ui.Secondary("Open","Open this address in the desk",delegate{DeskGo(d);});go.Margin=Theme.Before;
+        DockPanel.SetDock(go,Dock.Right);bar.Children.Add(go);
+        d.AddressBox=Ui.TextField("Address or search",2000);
+        d.AddressBox.Text=d.Link.Address=="about:blank"?"":d.Link.Address;
+        d.AddressBox.KeyDown+=(o,e)=>{if(e.Key==Key.Enter){e.Handled=true;DeskGo(d);}};
+        bar.Children.Add(d.AddressBox);
+        DeskDock(pane,bar,Theme.NoBorder);
+        d.TakeFacts=Ui.FactLine("");
+        DeskDock(pane,d.TakeFacts,Theme.NoteGap);
+
+        d.Page=new Image{Stretch=Stretch.Uniform};
+        if(d.Frame!=null)d.Page.Source=DeskImage(d.Frame);
+        var surface=new Border{Child=d.Page,Focusable=true,Background=Brushes.Transparent,BorderThickness=Theme.Hairline,Margin=Theme.Above};
+        Ui.Paint(surface,Border.BorderBrushProperty,Token.Line);
+        System.Windows.Automation.AutomationProperties.SetName(surface,"The desk's page");
+        pane.Children.Add(surface);
+        view.Content=pane;
+
+        var moved=Stopwatch.StartNew();
+        int clicks=1;
+        // The pointer's place on the page. While a button is held (the pointer is captured) a place
+        // outside the picture counts as its edge, so a drag that leaves the picture still ends.
+        Func<MouseEventArgs,Point?> at=e=>{
+            if(d.State!=DeskYours || d.Link==null || d.Page==null)return null;
+            var p=e.GetPosition(d.Page);
+            double x,y,w=d.Page.ActualWidth,h=d.Page.ActualHeight;
+            if(surface.IsMouseCaptured){p.X=Math.Max(0,Math.Min(w,p.X));p.Y=Math.Max(0,Math.Min(h,p.Y));}
+            return DeskRules.PagePoint(p.X,p.Y,w,h,out x,out y)?new Point(x,y):(Point?)null;
+        };
+        surface.MouseDown+=(o,e)=>{
+            surface.Focus();
+            var p=at(e);
+            if(p==null)return;
+            surface.CaptureMouse();
+            clicks=e.ClickCount;
+            d.Link.Mouse("mousePressed",p.Value.X,p.Value.Y,DeskButton(e.ChangedButton),DeskButtons(e),clicks,DeskModifiers());
+            e.Handled=true;
+        };
+        surface.MouseUp+=(o,e)=>{
+            var p=at(e);
+            surface.ReleaseMouseCapture();
+            if(p==null)return;
+            d.Link.Mouse("mouseReleased",p.Value.X,p.Value.Y,DeskButton(e.ChangedButton),DeskButtons(e),clicks,DeskModifiers());
+            e.Handled=true;
+        };
+        surface.MouseMove+=(o,e)=>{
+            if(moved.ElapsedMilliseconds<30)return;
+            var p=at(e);
+            if(p==null)return;
+            moved.Restart();
+            d.Link.Mouse("mouseMoved",p.Value.X,p.Value.Y,"none",DeskButtons(e),0,DeskModifiers());
+        };
+        surface.MouseWheel+=(o,e)=>{
+            var p=at(e);
+            if(p==null)return;
+            d.Link.Wheel(p.Value.X,p.Value.Y,-e.Delta,DeskModifiers());
+            e.Handled=true;
+        };
+        surface.PreviewKeyDown+=(o,e)=>{
+            if(d.State!=DeskYours || d.Link==null)return;
+            int vk=KeyInterop.VirtualKeyFromKey(e.Key==Key.System?e.SystemKey:e.Key), mods=DeskModifiers();
+            string key,code,text;
+            if((mods&2)!=0 && (mods&1)==0){
+                if(vk==86){
+                    string pasted="";
+                    try{pasted=Clipboard.ContainsText()?Clipboard.GetText():"";}catch(System.Runtime.InteropServices.ExternalException){}
+                    d.Link.Type(pasted);e.Handled=true;return;
+                }
+                if(vk==67){e.Handled=true;var ignored=DeskCopySelection(d);return;}
+                string command=DeskRules.Command(vk);
+                if(command!=null){
+                    d.Link.Key(true,vk,Char.ToLowerInvariant((char)vk).ToString(),"Key"+(char)vk,null,mods,command);
+                    d.Link.Key(false,vk,Char.ToLowerInvariant((char)vk).ToString(),"Key"+(char)vk,null,mods,null);
+                    e.Handled=true;return;
+                }
+            }
+            if(vk==37 && mods==1){DeskBack(d);e.Handled=true;return;}
+            if(!DeskRules.Key(vk,out key,out code,out text))return;
+            d.Link.Key(true,vk,key,code,(mods&3)==0?text:null,mods,null);
+            e.Handled=true;
+        };
+        surface.PreviewKeyUp+=(o,e)=>{
+            if(d.State!=DeskYours || d.Link==null)return;
+            int vk=KeyInterop.VirtualKeyFromKey(e.Key==Key.System?e.SystemKey:e.Key);
+            string key,code,text;
+            if(!DeskRules.Key(vk,out key,out code,out text))return;
+            d.Link.Key(false,vk,key,code,null,DeskModifiers(),null);
+            e.Handled=true;
+        };
+        surface.PreviewTextInput+=(o,e)=>{
+            if(d.State!=DeskYours || d.Link==null)return;
+            string typed=new String((e.Text??"").Where(c=>!Char.IsControl(c)).ToArray());
+            if(typed.Length>0){d.Link.Type(typed);e.Handled=true;}
+        };
+        view.Closed+=delegate{
+            if(d.Takeover!=view)return;
+            d.Takeover=null;d.Page=null;d.AddressBox=null;d.TakeFacts=null;
+            // Back to small pictures. The desk stays paused for the person until they hand it back or close it.
+            if(d.Link!=null && d.Link.Open)DeskLater(d.Link.Watch((int)Theme.DeskPictureWidth*2,DeskPictureQuality,3));
+        };
+        DeskFacts(d);
+        DeskLater(d.Link.Watch(DeskRules.ViewWidth,DeskPageQuality,1));
+        view.Show();
+        surface.Focus();
+    }
+    static void DeskLater(Task work){
+        work.ContinueWith(t=>{var ignored=t.Exception;},TaskContinuationOptions.OnlyOnFaulted);
+    }
+    void DeskGo(Desk d){
+        if(d.State!=DeskYours || d.Link==null || d.AddressBox==null)return;
+        string url=DeskRules.Address(d.AddressBox.Text);
+        if(url!=null)DeskLater(d.Link.Go(url));
+    }
+    void DeskBack(Desk d){
+        if(d.State==DeskYours && d.Link!=null)DeskLater(d.Link.Read("history.back()"));
+    }
+    async Task DeskCopySelection(Desk d){
+        try{
+            string text=await d.Link.Read("String(window.getSelection())");
+            if(text.Length>0)Clipboard.SetText(text);
+        }catch(InvalidOperationException){}
+        catch(TimeoutException){}
+        catch(System.Runtime.InteropServices.ExternalException){}
+    }
+    // Hand the desk back: a new task on the same browser, told that the page may have changed and what already ran.
+    void DeskHandBack(Desk d){
+        if(d.State!=DeskYours || d.Link==null || !d.Link.Open)return;
+        d.Taken=false;
+        var take=d.Takeover;
+        if(take!=null)take.Close();
+        string context="The person took over this desk and may have changed the page. Look at the page as it is now before you act. "+
+            "Keep what they changed. Do not repeat steps that already ran. Steps that ran: "+String.Join("; ",d.Done);
+        context=context.Substring(0,Math.Min(ContextChars,context.Length));
+        var ignored=DeskResume(d,context);
+    }
+    async Task DeskResume(Desk d,string context){
+        try{await DeskWork(d,context);}
+        catch(Exception e){DeskEnd(d,DeskFailed,e.Message);}
+    }
+
+    // ---- self-test
+    static void DeskExpect(bool ok,string what){if(!ok)throw new Exception("Desks: "+what);}
+    static async Task<bool> DeskUntil(Func<bool> done,int ms){
+        var clock=Stopwatch.StartNew();
+        while(!done()){
+            if(clock.ElapsedMilliseconds>ms)return false;
+            await Task.Delay(50);
+        }
+        return true;
+    }
+    static async Task<bool> DeskUntilReads(DeskLink link,string expression,string want,int ms){
+        var clock=Stopwatch.StartNew();
+        while(true){
+            try{if(await link.Read(expression)==want)return true;}
+            catch(InvalidOperationException){}
+            if(clock.ElapsedMilliseconds>ms)return false;
+            await Task.Delay(100);
+        }
+    }
+    const string DeskCheckPage="data:text/html,<title>Desk check</title><body style='margin:0;background:%23fff'>"+
+        "<button id=b style='position:fixed;left:100px;top:100px;width:200px;height:60px' onclick='n.textContent=+n.textContent+1'>Count</button>"+
+        "<input id=f style='position:fixed;left:100px;top:200px;width:300px;height:40px' onkeydown=\"if(event.key=='Enter')e.textContent='entered'\">"+
+        "<p id=n style='position:fixed;left:400px;top:100px'>0</p><p id=e style='position:fixed;left:400px;top:200px'>waiting</p>"+
+        "<p id=s style='position:fixed;left:0;top:300px'></p><script>s.textContent=innerWidth+'x'+innerHeight</script>";
+    // For the self-test's whole-chain run: one server on 127.0.0.1 that is the model service
+    // (OpenAI Chat Completions, streamed: one scripted line per request, the last one repeats)
+    // and the page the desk visits (a button that reports its click).
+    sealed class DeskCheckServer:IDisposable {
+        readonly System.Net.Sockets.TcpListener listener=new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback,0);
+        readonly List<string> hits=new List<string>();
+        string[] plan=new string[0];
+        int turn;
+        public readonly string Url;
+        public DeskCheckServer(){
+            listener.Start();
+            Url="http://127.0.0.1:"+((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
+            Task.Run(delegate{
+                try{
+                    while(true){
+                        var client=listener.AcceptTcpClient();
+                        Task.Run(delegate{try{using(client)Serve(client);}catch(IOException){}catch(InvalidOperationException){}});
+                    }
+                }catch(System.Net.Sockets.SocketException){}
+                catch(ObjectDisposedException){}
+                catch(InvalidOperationException){}
+            });
+        }
+        public void Plan(params string[] lines){lock(hits){plan=lines.Select(l=>l.Replace("PAGE",Url+"/page")).ToArray();turn=0;}}
+        public int Hits(string path){lock(hits)return hits.Count(h=>h==path);}
+        public int Asked {get{lock(hits)return turn;}}
+        void Serve(System.Net.Sockets.TcpClient client){
+            var stream=client.GetStream();
+            stream.ReadTimeout=10000;
+            var head=new List<byte>();
+            while(head.Count<4 || !(head[head.Count-4]==13 && head[head.Count-3]==10 && head[head.Count-2]==13 && head[head.Count-1]==10)){
+                int b=stream.ReadByte();
+                if(b<0 || head.Count>65536)return;
+                head.Add((byte)b);
+            }
+            var lines=Encoding.ASCII.GetString(head.ToArray()).Split(new[]{"\r\n"},StringSplitOptions.RemoveEmptyEntries);
+            var first=lines[0].Split(' ');
+            int length=0;
+            foreach(var l in lines.Skip(1))
+                if(l.StartsWith("content-length:",StringComparison.OrdinalIgnoreCase))Int32.TryParse(l.Substring(15).Trim(),out length);
+            var body=new byte[Math.Min(length,8<<20)];
+            for(int got=0;got<body.Length;){
+                int n=stream.Read(body,got,body.Length-got);
+                if(n<=0)return;
+                got+=n;
+            }
+            string type="text/html", text="";
+            if(first[0]=="POST"){
+                string line;
+                lock(hits){line=plan.Length==0?"done \"nothing to do\"":plan[Math.Min(turn,plan.Length-1)];turn++;}
+                var say=new System.Web.Script.Serialization.JavaScriptSerializer();
+                type="text/event-stream";
+                text="data: "+say.Serialize(new Dictionary<string,object>{{"choices",new[]{new Dictionary<string,object>{{"delta",new Dictionary<string,object>{{"content",line+"\n"}}},{"finish_reason",null}}}}})+"\n\n"+
+                    "data: "+say.Serialize(new Dictionary<string,object>{{"choices",new[]{new Dictionary<string,object>{{"delta",new Dictionary<string,object>()},{"finish_reason","stop"}}}}})+"\n\n"+
+                    "data: [DONE]\n\n";
+            }else{
+                string path=first.Length>1?first[1]:"";
+                lock(hits)hits.Add(path);
+                if(path=="/page")text="<title>Desk check</title><body style='margin:0'><button style='position:fixed;left:100px;top:100px;width:200px;height:60px' "+
+                    "onclick=\"fetch('/clicked');this.textContent='Counted'\">Count</button>";
+            }
+            var data=Encoding.UTF8.GetBytes(text);
+            const string eol="\r\n";
+            var reply=Encoding.ASCII.GetBytes("HTTP/1.1 200 OK"+eol+"Content-Type: "+type+eol+"Content-Length: "+data.Length+eol+"Connection: close"+eol+eol);
+            stream.Write(reply,0,reply.Length);stream.Write(data,0,data.Length);stream.Flush();
+        }
+        public void Dispose(){listener.Stop();}
+    }
+    // The whole chain on this PC, with a scripted model: the app starts a desk, the desk's worker
+    // binds to the desk's browser, opens a page and clicks, and the result comes back. Then a
+    // desk that would never end: take over, click as the person, hand back, stop.
+    async Task DeskCheckChain(){
+        int vendor=cfg.Vendor;
+        string address=cfg.Addresses[VendorCustom], model=cfg.Models[VendorCustom], key=cfg.Keys[VendorCustom];
+        var kept=desks.ToArray();
+        desks.Clear();
+        System.Runtime.ExceptionServices.ExceptionDispatchInfo failure=null;
+        using(var server=new DeskCheckServer()){
+            try{
+                cfg.Vendor=VendorCustom;cfg.Addresses[VendorCustom]=server.Url+"/v1";cfg.Models[VendorCustom]="m";cfg.Keys[VendorCustom]="";
+                DeskExpect(DeskReady()==null,"desks are not ready with a model server and a browser: "+DeskReady());
+                var clock=Stopwatch.StartNew();
+                server.Plan("open \"PAGE\"","click 200 130","done \"counted to 1\"");
+                DesksBegin("Count once",new string[0],1,300);
+                var first=desks[0];
+                DeskExpect(await DeskUntil(()=>first.Ended,180000),"a desk did not end: "+first.State+", "+first.Steps+" steps, "+first.Step);
+                DeskExpect(first.State==DeskFinished,"a desk did not finish: "+first.State+": "+first.Problem);
+                DeskExpect(server.Hits("/clicked")==1,"the desk's click did not reach its page: "+server.Hits("/clicked"));
+                DeskExpect(first.Result.Contains("counted to 1"),"the desk's result is not the model's answer: "+first.Result);
+                DeskExpect(first.Unchecked && DeskTable()[1][2]==DeskFinished+". "+DeskUncheckedWords,"a result nothing checked is not marked as the model's report");
+                DeskExpect(first.Frame!=null && DeskImage(first.Frame)!=null,"the desk left no picture");
+                DeskExpect(first.Browser==null && first.Link==null && first.Worker==null,"a finished desk kept its browser");
+                DeskExpect(usage.Requests>0,"the desk's model requests were not counted");
+                long finished=clock.ElapsedMilliseconds;
+
+                server.Plan("open \"PAGE\"","wait 2000");
+                DesksBegin("Wait there",new string[0],1,300);
+                var second=desks[1];
+                DeskExpect(await DeskUntil(()=>second.State==DeskWorking && second.Steps>=2,120000),"the second desk did not get to work: "+second.State+" "+second.Problem);
+                DeskTakeOver(second);
+                DeskExpect(await DeskUntil(()=>second.State==DeskYours,20000),"taking over did not stop the desk's task: "+second.State);
+                DeskExpect(second.Takeover!=null && second.Browser!=null && second.Browser.Running && second.Worker==null,"a desk that was taken over lost its browser");
+                // The person's click goes to the page through the app's own link, now that no task runs.
+                second.Link.Mouse("mousePressed",200,130,"left",1,1,0);second.Link.Mouse("mouseReleased",200,130,"left",0,1,0);
+                DeskExpect(await DeskUntil(()=>server.Hits("/clicked")==2,10000),"the person's click did not reach the desk's page");
+                int asked=server.Asked, run=second.Run;
+                DeskHandBack(second);
+                DeskExpect(await DeskUntil(()=>second.State==DeskWorking && second.Run==run+1 && server.Asked>asked,120000),"handing back did not start the desk's task again: "+second.State+" "+second.Problem);
+                DeskExpect(second.Takeover==null,"handing back left the desk's page open in its window");
+                var browser=second.Browser;
+                DeskStop(second);
+                DeskExpect(await DeskUntil(()=>second.Ended,20000) && second.State==DeskStopped,"Stop did not stop the desk: "+second.State);
+                DeskExpect(await Task.Run(()=>browser.WaitForExit(15000)),"a stopped desk's browser is still running");
+                CheckLog("desks: a scripted task finished on a desk in "+finished+" ms; take over, hand back and Stop passed");
+            }catch(Exception e){failure=System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(e);}
+            // Whatever happened, nothing is left running and the settings are the person's again.
+            foreach(var d in desks.ToArray())if(d.Active || d.State==DeskWaiting)DeskStop(d);
+            await DeskUntil(()=>!desks.Any(d=>d.Active),20000);
+            cfg.Vendor=vendor;cfg.Addresses[VendorCustom]=address;cfg.Models[VendorCustom]=model;cfg.Keys[VendorCustom]=key;
+            desks.Clear();desks.AddRange(kept);
+            DesksShow();
+        }
+        if(failure!=null)failure.Throw();
+    }
+    async Task Check_Desks(){
+        // The rules.
+        DeskExpect(DeskRules.Lines(" Acme \r\n\r\nGlobex\n").SequenceEqual(new[]{"Acme","Globex"}),"lines are not read one per desk");
+        DeskExpect(DeskRules.TaskFor(" Find the price ","Acme")=="Find the price\n\nDo this for: Acme" && DeskRules.TaskFor("Find it","")=="Find it","a desk's task is not the task and its line");
+        DeskExpect(DeskRules.Problem("",new string[0])!=null && DeskRules.Problem("Find it",new string[0])==null &&
+            DeskRules.Problem("Find it",Enumerable.Repeat("x",DeskRules.MostLines+1).ToArray())!=null,"the start is not checked");
+        DeskExpect(DeskRules.Endpoint("9222\n/devtools/browser/0a1b-2c3d\n")=="ws://127.0.0.1:9222/devtools/browser/0a1b-2c3d","the browser's address is not read from its port file");
+        foreach(var bad in new[]{"","9222","0\n/devtools/browser/a","70000\n/devtools/browser/a","9222\n/devtools/page/a","9222\n/devtools/browser/a/b","9222\n@evil.example/devtools/browser/a"})
+            DeskExpect(DeskRules.Endpoint(bad)==null,"a port file that is not a browser's was accepted: "+bad);
+        foreach(var bad in new[]{"ws://localhost:9222/devtools/browser/a","ws://127.0.0.1:9222/devtools/browser/a\n","wss://127.0.0.1:9222/devtools/browser/a","ws://127.0.0.1:9222/devtools/browser/a?x"})
+            DeskExpect(!DeskRules.EndpointOk(bad),"an address that is not a browser on this PC was accepted: "+bad);
+        DeskExpect(DeskRules.Address("example.com/a")=="https://example.com/a" && DeskRules.Address("http://example.com")=="http://example.com/" &&
+            DeskRules.Address("price of tea")=="https://duckduckgo.com/?q=price%20of%20tea" && DeskRules.Address("file:///c:/x").StartsWith("https://duckduckgo.com/?q=") &&
+            DeskRules.Address(" ")==null,"a typed address is not read as a web address or a search");
+        string key,code,text;
+        DeskExpect(DeskRules.Key(13,out key,out code,out text) && key=="Enter" && text=="\r" && DeskRules.Key(37,out key,out code,out text) && key=="ArrowLeft" && text==null &&
+            !DeskRules.Key(65,out key,out code,out text),"keys are not named for the page");
+        double px,py;
+        DeskExpect(DeskRules.PagePoint(320,200,640,400,out px,out py) && px==640 && py==400 && !DeskRules.PagePoint(700,10,640,400,out px,out py),"a point in the picture is not the same point on the page");
+        DeskExpect(DeskRules.Clock(75.9)=="1:15","the time is not minutes and seconds");
+        var table=new List<string[]>{new[]{"Desk","Result"},new[]{"1","=SUM(1,2)"},new[]{"2","said \"hi\"\nthen left"}};
+        DeskExpect(DeskRules.Csv(table)=="\"Desk\",\"Result\"\r\n\"1\",\"'=SUM(1,2)\"\r\n\"2\",\"said \"\"hi\"\"\nthen left\"\r\n","the results are not a safe CSV table");
+        DeskExpect(DeskRules.Tabbed(table)=="Desk\tResult\r\n1\t'=SUM(1,2)\r\n2\tsaid \"hi\" then left","the results do not paste as a table");
+        DeskExpect(DeskRules.ProfileName(Guid.NewGuid().ToString("N")) && !DeskRules.ProfileName("..") && !DeskRules.ProfileName("Default"),"a profile folder is not told from any other folder");
+        DeskExpect(!DeskBrowser.Remove(Path.Combine(Path.GetTempPath(),"not-a-desk")),"a folder that is not a desk's profile would be deleted");
+
+        // A desk's request: bound to its browser, in Background, with nothing of an app or the screen.
+        int savedVendor=cfg.Vendor;
+        var probe=new Desk{Number=7,Task="Find it",Browser=new DeskBrowser{Endpoint="ws://127.0.0.1:9222/devtools/browser/abc"}};
+        deskVendor=3;deskModel="m";deskKey="k";deskSeconds=600;
+        var fields=DeskRequest(probe,"");
+        DeskExpect((string)fields["mode"]=="background" && (string)fields["app"]=="" && (string)fields["identity"]=="" && (int)fields["time_limit"]==600 &&
+            (string)((Dictionary<string,object>)fields["desk"])["endpoint"]==probe.Browser.Endpoint,"a desk's request is not bound to its browser");
+        foreach(var never in new[]{"display","exclude_apps","open_allowed","marks","pace","live","screenshot","routine","handoff","guide_act","app_notes","video_search","avoid_toolbar"})
+            DeskExpect(!fields.ContainsKey(never),"a desk's request carries "+never);
+        deskVendor=savedVendor;
+
+        // A real browser, when this PC has one. The Windows runner must (FREEFALL_DESK_E2E).
+        byte[] picture=null;
+        string exe=DeskBrowser.Find();
+        bool must=Environment.GetEnvironmentVariable("FREEFALL_DESK_E2E")=="1";
+        if(exe==null){
+            DeskExpect(!must,"no Microsoft Edge or Chrome was found");
+            CheckLog("desks: no browser on this PC, so the browser was not checked");
+        }else{
+            string folder=Path.Combine(Path.GetTempPath(),"jump-master-desk-check");
+            var clock=Stopwatch.StartNew();
+            var browser=await DeskBrowser.Start(exe,folder,DeskStartSeconds);
+            DeskLink link=null;
+            try{
+                long ready=clock.ElapsedMilliseconds;
+                string profile=browser.Profile;
+                link=await DeskLink.Connect(browser.Endpoint);
+                int frames=0;
+                link.Frame+=bytes=>{frames++;picture=bytes;};
+                await link.Watch((int)Theme.DeskPictureWidth*2,DeskPictureQuality,1);
+                await link.Go(DeskCheckPage);
+                DeskExpect(await DeskUntilReads(link,"document.title","Desk check",15000),"the browser did not open a page");
+                DeskExpect(await link.Read("s.textContent")==DeskRules.ViewWidth+"x"+DeskRules.ViewHeight,"the page is not "+DeskRules.ViewWidth+" by "+DeskRules.ViewHeight+": "+await link.Read("s.textContent"));
+                // The person's click and keys, as a takeover sends them.
+                link.Mouse("mousePressed",200,130,"left",1,1,0);link.Mouse("mouseReleased",200,130,"left",0,1,0);
+                DeskExpect(await DeskUntilReads(link,"n.textContent","1",5000),"a click in the picture did not reach the page");
+                link.Mouse("mousePressed",150,220,"left",1,1,0);link.Mouse("mouseReleased",150,220,"left",0,1,0);
+                link.Type("Ada");
+                DeskExpect(await DeskUntilReads(link,"f.value","Ada",5000),"typed text did not reach the page");
+                link.Key(true,13,"Enter","Enter","\r",0,null);link.Key(false,13,"Enter","Enter",null,0,null);
+                DeskExpect(await DeskUntilReads(link,"e.textContent","entered",5000),"a key did not reach the page");
+                link.Key(true,65,"a","KeyA",null,2,"selectAll");link.Key(false,65,"a","KeyA",null,2,null);
+                DeskExpect(await DeskUntilReads(link,"String(f.selectionEnd-f.selectionStart)","3",5000),"select all did not reach the page");
+                // The live picture: frames arrive as the page changes, and one can be asked for.
+                bool streamed=await DeskUntil(()=>frames>0,5000);
+                var still=await link.Picture(0.375,DeskPictureQuality);
+                DeskExpect(still.Length>100 && still[0]==0xFF && still[1]==0xD8,"the desk gave no picture");
+                if(picture==null)picture=still;
+                DeskExpect(DeskImage(picture)!=null,"the desk's picture is not an image");
+                // A page that asks a question is answered no while the person has the desk.
+                link.AnswersDialogs=true;
+                DeskLater(link.Read("n.textContent=confirm('Leave?')?'yes':'no'"));
+                DeskExpect(await DeskUntilReads(link,"n.textContent","no",8000) && link.LastDialog=="Leave?","a page's question was not answered no");
+                // A new tab: the link follows it, as the worker's client does.
+                await link.Call("Target.createTarget",DeskLink.Args("url","data:text/html,<title>Second tab</title>"),false);
+                DeskExpect(await DeskUntilReads(link,"document.title","Second tab",8000),"the link did not follow a new tab");
+                CheckLog("desks: "+Path.GetFileName(exe)+" ready in "+ready+" ms, "+(streamed?frames+" stream pictures":"no stream picture, one asked for")+", held by Windows: "+(browser.Held?"yes":"no"));
+                link.Close();link=null;
+                // Closing ends the browser and deletes its profile.
+                browser.Close();
+                DeskExpect(await DeskUntil(()=>!Directory.Exists(profile),15000),"a closed desk's profile was not deleted");
+            }finally{
+                if(link!=null)link.Close();
+                browser.Close();
+            }
+            // Jump Master going away for any reason takes its browsers with it.
+            var orphan=await DeskBrowser.Start(exe,folder,DeskStartSeconds);
+            try{
+                if(orphan.Held){
+                    orphan.Abandon();
+                    DeskExpect(await Task.Run(()=>orphan.WaitForExit(15000)),"a desk's browser outlives Jump Master");
+                }else DeskExpect(!must,"Windows did not hold the desk's browser for Jump Master");
+            }finally{orphan.Close();}
+        }
+
+        if(exe!=null && must){
+            DeskExpect(File.Exists(Path.Combine(Root,"runtime","python.exe")),"the runtime is missing, so a desk's task cannot be checked");
+            await DeskCheckChain();
+        }
+
+        // The window: nothing running, then desks in every state.
+        var kept=desks.ToArray();
+        desks.Clear();
+        OpenDesks();
+        try{
+            deskWindow.UpdateLayout();
+            Look("desks",deskWindow,0,true);
+            deskTask.Text="Find the price of the cheapest paid plan";deskLines.Text="Acme\nGlobex\nInitech";
+            deskVendor=3;deskLimit=2;
+            var working=new Desk{Number=1,Line="Acme",Task="t",State=DeskWorking,Step="click 412 318",Steps=6,Frame=picture,ReviewId="r",ReviewText="Press the button that sends the contact form"};
+            var yours=new Desk{Number=2,Line="Globex",Task="t",State=DeskYours,Steps=3,Frame=picture};
+            var done=new Desk{Number=3,Line="Initech",Task="t",State=DeskFinished,Steps=9,Frame=picture,Result="The cheapest paid plan is 12 USD a month, from the pricing page."};
+            var failed=new Desk{Number=4,Line="Hooli",Task="t",State=DeskFailed,Problem="The desk's browser closed."};
+            var waiting=new Desk{Number=5,Line="Umbrella",Task="t"};
+            foreach(var d in new[]{working,yours,done,failed,waiting}){desks.Add(d);deskRows.Children.Add(DeskRow(d));}
+            DesksShow();
+            deskWindow.UpdateLayout();
+            Look("desks-working",deskWindow,0,false,new FrameworkElement[]{deskStopAll});
+            DeskExpect(deskStart.Visibility!=Visibility.Visible && deskStopAll.IsVisible && deskHome.Visibility==Visibility.Visible,"working desks do not show Stop all desks and the line on the home screen");
+            DeskExpect(working.Actions.Children.OfType<Button>().Select(b=>(string)b.Content).SequenceEqual(new[]{"Allow once","Decline","Take over","Stop"}),"a working desk that asks first does not offer its four buttons");
+            DeskExpect(yours.Actions.Children.OfType<Button>().Select(b=>(string)b.Content).SequenceEqual(new[]{"Show page","Hand back","Close desk"}),"a desk the person holds does not offer its three buttons");
+            DeskExpect(done.Text.Text.StartsWith("The cheapest") && failed.Text.Text=="The desk's browser closed.","an ended desk does not show its result or its problem");
+            var rows=DeskTable();
+            DeskExpect(rows.Count==3 && rows[1][1]=="Initech" && rows[1][2]==DeskFinished && rows[2][3]=="The desk's browser closed.","the results table is not the ended desks");
+            // Stop all: waiting desks never start, and nothing is left working.
+            working.State=DeskStopped;yours.State=DeskStopped;working.ReviewId=null;
+            DesksStopAll(null);
+            DeskExpect(waiting.State==DeskStopped && !desks.Any(d=>d.Active) && deskStart.IsVisible && deskHome.Visibility!=Visibility.Visible,"Stop all desks left a desk waiting or working");
+        }finally{
+            desks.Clear();
+            if(deskWindow!=null)deskWindow.Close();
+            deskVendor=savedVendor;
+            desks.AddRange(kept);
+            DesksShow();
+        }
+    }
+}

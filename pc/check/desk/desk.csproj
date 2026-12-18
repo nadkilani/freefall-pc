@@ -1,0 +1,25 @@
+<!-- The parts of a desk that are not interface (pc/features/DeskBrowser.cs: the rules,
+     the browser, the app's link to it) run on any OS: the same C# 5 source the app
+     compiles, built for .NET 8 with the scripted cases in Program.cs. Json.cs stands in
+     for the .NET Framework serializer the app uses. pc/tests/test_desk_link.py builds
+     and runs it, against a real browser when there is one. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>5</LangVersion>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <AssemblyName>DeskLinkCheck</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Run on whatever .NET the machine has, 8 or newer. -->
+    <RollForward>Major</RollForward>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(MSBuildThisFileDirectory)../../features/DeskBrowser.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Json.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Program.cs" />
+  </ItemGroup>
+</Project>

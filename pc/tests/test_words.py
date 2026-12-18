@@ -44,6 +44,8 @@ PROPER = {
     "Local", "Add",
     # The app the home screen's first example request names (App.cs TryOne)
     "Notepad",
+    # The browsers a desk can run in (features/Desks.cs)
+    "Microsoft", "Edge", "Chrome",
 }
 BANNED = re.compile(r"\b(?:ai-powered|smart|magic|seamless(?:ly)?|insights?|supercharge|unlock)\b", re.I)
 # One word per thing (DESIGN.md section 4): the words on the left of its table, not these.

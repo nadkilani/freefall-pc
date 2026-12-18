@@ -13,7 +13,8 @@ function Test-App($dir,$what){
     $exe=@(Get-ChildItem $dir -Recurse -Filter JumpMaster.exe)
     if($exe.Count -ne 1){throw "Missing $what executable"}
     $process=Start-Process -FilePath $exe[0].FullName -WorkingDirectory $dir -ArgumentList '--check' -WindowStyle Hidden -PassThru
-    if(!$process.WaitForExit(120000)){$process.Kill();throw "$what app test timed out"}
+    # Five minutes: with FREEFALL_DESK_E2E the self-test also runs two scripted tasks on desks (features/Desks.cs).
+    if(!$process.WaitForExit(300000)){$process.Kill();throw "$what app test timed out"}
     if($process.ExitCode){throw "$what smoke test failed"}
     Write-Host "Passed $what desktop + demo, images in $dir"
 }
