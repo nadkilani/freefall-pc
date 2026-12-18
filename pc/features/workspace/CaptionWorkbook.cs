@@ -119,8 +119,9 @@ sealed class CaptionCopy {
     public bool Undo(){return Undo(null);}
     bool Undo(Action beforeInstall){
         if(Recovery!=null)throw new IOException();
-        string suffix="."+Guid.NewGuid().ToString("N");
-        string stage=path+suffix+".new",backup=path+suffix+".original";
+        if((File.GetAttributes(path) & (FileAttributes.ReadOnly|FileAttributes.ReparsePoint))!=0)return false;
+        string folder=Path.GetDirectoryName(Path.GetFullPath(path));
+        string stage=Path.Combine(folder,Path.GetRandomFileName()),backup=Path.Combine(folder,Path.GetRandomFileName());
         bool created=false;
         try{
             using(var original=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete)){
@@ -133,7 +134,7 @@ sealed class CaptionCopy {
                 Recovery=backup;
             }
             using(var held=new FileStream(backup,FileMode.Open,FileAccess.Read,FileShare.Delete)){
-                if(!Matches(held,withCaption))return false;
+                if(!Matches(held,withCaption) || (File.GetAttributes(backup) & FileAttributes.ReadOnly)!=0)return false;
                 if(beforeInstall!=null)beforeInstall();
                 using(var next=new FileStream(stage,FileMode.Open,FileAccess.Read,FileShare.Delete)){
                     if(!Matches(next,withoutCaption))throw new IOException();
@@ -161,6 +162,11 @@ sealed class CaptionCopy {
         copy.Save(CancellationToken.None);
         try{
             try{copy.Save(CancellationToken.None);throw new Exception("Replaced an existing copy");}catch(IOException){}
+            var attributes=File.GetAttributes(path);
+            try{
+                File.SetAttributes(path,attributes|FileAttributes.ReadOnly);
+                if(copy.Undo())throw new Exception("Replaced a read-only workbook");
+            }finally{File.SetAttributes(path,attributes);}
             try{copy.Undo(delegate{throw new IOException();});}catch(IOException){}
             if(copy.Recovery!=null || !File.ReadAllBytes(path).SequenceEqual(copy.withCaption))
                 throw new Exception("Lost original after interrupted undo");
