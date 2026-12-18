@@ -605,6 +605,7 @@ class Brain:
         # Repeated-step guard: the action lines of this turn and of the last
         # turn that acted, and how many turns in a row repeated them.
         self._turn_actions: list[str] = []
+        self._turn_click_px: tuple[int, int] | None = None
         self._prev_actions: list[str] = []
         self._repeat_streak = 0
         self.replans_skipped = 0  # stale-plan checks the element table answered without a frame upload
@@ -1894,6 +1895,36 @@ class Brain:
             if chain:
                 self.feedback.append(f"AX at inspect {box} center: " + " < ".join(e.label() for e in chain[:3]))
 
+    def _auto_zoom_miss(self, x: int, y: int, size: int = 240) -> bool:
+        """Attach a zoomed crop around a coordinate click that produced no visible screen change."""
+        frame = self.ring.newest()
+        if frame is None or not frame.jpeg or self.extra_images:
+            return False
+        half = max(32, size // 2)
+        left, top = max(0, x - half), max(0, y - half)
+        right, bottom = min(frame.width, x + half), min(frame.height, y + half)
+        if right <= left or bottom <= top:
+            return False
+        box = (left, top, right, bottom)
+        try:
+            from io import BytesIO
+
+            from PIL import Image
+
+            img = Image.open(BytesIO(frame.jpeg))
+            crop = img.crop(box)
+            scale = min(4.0, 640 / max(crop.width, crop.height, 1))
+            if scale > 1:
+                crop = crop.resize((int(crop.width * scale), int(crop.height * scale)))
+            buf = BytesIO()
+            crop.convert("RGB").save(buf, "JPEG", quality=80)
+            self.extra_images.append(
+                Frame(jpeg=buf.getvalue(), width=crop.width, height=crop.height, t=frame.t, label=f"missed click zoom {box}")
+            )
+            return True
+        except Exception:
+            return False
+
     # -------------------------------------------------------------- app watch
     async def _watch_app_response(self, timing: ActionTiming) -> None:
         if timing.dispatched_t is None:
@@ -2058,6 +2089,8 @@ class Brain:
                     continue  # the lines left in the queue are skipped as interrupted
                 if cmd.verb in MUTATING and timing.extra.get("verdict") != "deny":
                     self._turn_mutated = True
+                    if cmd.verb in ("click", "double") and "x" in cmd.args and "y" in cmd.args:
+                        self._turn_click_px = (int(cmd.args["x"]), int(cmd.args["y"]))
                 if (
                     not self.cfg.dry_run
                     and cmd.verb in MUTATING
@@ -2359,6 +2392,25 @@ class Brain:
                 "the task. Do something different, or say what is blocking you. The same actions again will be "
                 "skipped."
             )
+        elif (
+            self._repeat_streak == 0
+            and not moved
+            and changes0 is not None
+            and not self.cfg.dry_run
+            and not self.cfg.guide
+            and self._turn_mutated
+        ):
+            zoomed = self._auto_zoom_miss(*self._turn_click_px) if self._turn_click_px is not None else False
+            if zoomed:
+                self.feedback.append(
+                    "Your last action (" + "; ".join(acts) + ") did not visibly change the screen. "
+                    "A zoomed crop around the click is attached; verify the exact target before retrying."
+                )
+            else:
+                self.feedback.append(
+                    "Your last action (" + "; ".join(acts) + ") did not visibly change the screen. "
+                    "Verify whether the target was missed, disabled, covered, or already in that state before retrying."
+                )
 
     async def _replan_watch(self, request_t: float) -> None:
         """Mid-stream stale-plan detection: an unexpected screen change (not
@@ -2720,6 +2772,7 @@ class Brain:
             self._stroke_capped = False
             self._turn_verbs = set()
             self._turn_actions, self._repeat_blocked = [], []
+            self._turn_click_px = None
             changes0 = getattr(self.ring, "changes", None)
             self._model_failed = False
             self._turn_commands = 0
