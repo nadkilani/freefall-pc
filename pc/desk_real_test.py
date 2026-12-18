@@ -55,13 +55,15 @@ def task_for(task, line, columns):
 def cells(answer, names):
     """An answer read by name, as DeskSheet.Cells reads it: a name where the asked form puts
     it (at the start, or after a separator), and anywhere else only when it is nowhere like that.
-    A name is never taken out of a longer name's heading, and no two names share any of the answer."""
+    A name is never taken out of the heading of a longer name that has no place of its own yet,
+    and no two names share any of the answer."""
     def loose(name):
         return r"(?<![A-Za-z0-9])(" + re.escape(name) + r" *:)"
 
     def within(m, name):
         return any(o.start(1) <= m.start(1) and o.end(1) >= m.end(1)
-                   for other in names if len(other) > len(name) for o in re.finditer(loose(other), answer, re.I))
+                   for other in names if len(other) > len(name) and not any(n == other for _, _, n in marks)
+                   for o in re.finditer(loose(other), answer, re.I))
 
     marks = []
     for asked in (True, False):

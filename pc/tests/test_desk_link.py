@@ -84,6 +84,9 @@ def test_the_real_model_check_runs_the_first_example_a_new_person_is_offered():
     assert real.cells("Currency: USD, US | Price: $10; Price: $12; Source: https://example.com",
                       ["Currency", "US | Price", "Price", "Source"]) == {
         "Currency": "USD", "US | Price": "$10", "Price": "$12", "Source": "https://example.com"}
+    assert real.cells("Currency: US | Price: $12; US | Price: $10; Source: https://example.com",
+                      ["Currency", "Price", "US | Price", "Source"]) == {
+        "Currency": "US", "Price": "$12", "US | Price": "$10", "Source": "https://example.com"}
 
 
 def test_the_real_model_check_never_runs_on_a_push():
