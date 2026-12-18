@@ -7,19 +7,25 @@ using System.Windows.Input;
 using Microsoft.Win32;
 
 partial class Desktop {
+    bool AlternateAskKey {get{return cfg.OpenChoice==3 && cfg.OpenModifiers==ModCtrl && cfg.OpenKey=='J';}}
+    void UpdateAskKey(){
+        AskLocal.ToolTip=AlternateAskKey?"Ask on this PC (Ctrl + Shift + J)":"Ask on this PC (Ctrl + J)";
+    }
     void Init_AskNow(){
         Ui.Role(AskLocal,Ui.RolePlain);
+        UpdateAskKey();SettingsSaved+=UpdateAskKey;
         AskLocal.Click+=delegate{OpenQuestions();};
         win.PreviewKeyDown+=QuestionKey;
     }
     void QuestionKey(object sender,KeyEventArgs e){
-        if(e.Key!=Key.J || Keyboard.Modifiers!=ModifierKeys.Control || (sender==win && !Home.IsVisible))return;
+        var modifiers=AlternateAskKey?ModifierKeys.Control|ModifierKeys.Shift:ModifierKeys.Control;
+        if(e.Key!=Key.J || Keyboard.Modifiers!=modifiers || (sender==win && !Home.IsVisible))return;
         e.Handled=true;
         if(!e.IsRepeat)OpenQuestions();
     }
     void OpenQuestions(){
         if(PracticeBusy() || sessionLocked || speechPending || liveOn || replacing || mcpTaskId>0){
-            if(!closing && !sessionLocked)Add("Issue","Finish the current task before opening a question.");
+            // A rejected shortcut must not replace the running task’s reply.
             return;
         }
         reviewing=true;

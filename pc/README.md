@@ -576,7 +576,8 @@ Singapore, Sydney, Mumbai and Dubai.
 ### Try the whole idea without setup
 
 Choose **Ask** on the home screen, or press **Ctrl + J** while the main window
-or companion has focus. It works without a provider key. Click a question or
+or companion has focus. If you already assigned Ctrl + J to summon the
+companion, use Ctrl + Shift + J for Ask. It works without a provider key. Click a question or
 type it. The question determines which controls appear. Try the Saturday
 question, then **keep half** and **wait, keep the numbers, just explain the
 spike**. Esc dismisses the current proposal and Esc again closes the answer.
