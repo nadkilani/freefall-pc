@@ -19,7 +19,7 @@ partial class Desktop {
                 string value;
                 if(!ValidInput(s.Input) || !answers.TryGetValue(s.Input,out value) ||
                     String.IsNullOrWhiteSpace(value) || value.Length>96 ||
-                    Regex.IsMatch(value,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[.!?]\s*\z"))
+                    Regex.IsMatch(value,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[^\S ]|[.!?]\s*\z"))
                     throw new ArgumentException("Enter one exact label without trailing punctuation for "+s.Input+".");
                 s.Label=value.Trim();
             }
@@ -31,7 +31,7 @@ partial class Desktop {
         var resolved=BindInputs(new[]{a,a},new Dictionary<string,string>{{"client","chosen"}});
         if(a.Label!="" || resolved.Any(s=>s.Label!="chosen" || s.Role!="button" || s.Slot!=1))
             throw new Exception("Input binding");
-        foreach(var bad in new[]{"","click\nnext","item.","a\u202Eb"}){
+        foreach(var bad in new[]{"","click\nnext","item.","a\u202Eb","a\u00a0b",new string('x',97)}){
             try{BindInputs(new[]{a},new Dictionary<string,string>{{"client",bad}});}
             catch(ArgumentException){continue;}
             throw new Exception("Invalid input accepted");
