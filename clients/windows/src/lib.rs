@@ -69,6 +69,16 @@ pub fn disclosure(a: &Args) -> String {
         ),
         None => format!("your full screen (display {display})"),
     };
+    if a.desk.is_some() {
+        // Nothing of the person's is shared or taken, so nothing is promised
+        // that only holds for their screen: no border, no Esc twice.
+        return format!(
+            "Jump Master is sharing {what} with the brain at {} until this run ends. \
+             Nothing is drawn on your screen, and your keyboard and pointer are never taken. \
+             Esc does not stop a desk: stop it in the Jump Master window, or close this terminal.",
+            a.brain
+        );
+    }
     format!(
         "Jump Master is sharing {what} with the brain at {} until this run ends. \
          Windows draws a yellow border around what is shared. Press Esc twice to stop everything. \
@@ -245,9 +255,20 @@ mod tests {
             .map(|s| s.to_string())
             .collect();
         let desk = disclosure(&runner::parse_args(&desk).unwrap());
-        assert!(desk.contains("only its own browser") && desk.contains("never your screen"), "{desk}");
+        assert!(
+            desk.contains("only its own browser") && desk.contains("never your screen"),
+            "{desk}"
+        );
+        assert!(
+            !desk.contains("Press Esc twice") && !desk.contains("yellow border"),
+            "a desk promises nothing that only holds for the screen: {desk}"
+        );
+        assert!(desk.contains("stop it in the Jump Master window"), "{desk}");
         let second = runner::parse_args(&["--display".to_string(), "2".to_string()]).unwrap();
-        assert!(disclosure(&second).contains("your full screen (display 2)"), "the chosen display is named");
+        assert!(
+            disclosure(&second).contains("your full screen (display 2)"),
+            "the chosen display is named"
+        );
     }
 
     #[test]
