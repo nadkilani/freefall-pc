@@ -14,7 +14,7 @@ static class BudgetWorkbook {
     const string Main="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     const string Content="application/vnd.openxmlformats-officedocument.spreadsheetml.";
     const string Book="<workbook xmlns='"+Main+"' xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships'>"+
-        "<sheets><sheet name='Budget' sheetId='1' r:id='rId1'/></sheets></workbook>";
+        "<bookViews><workbookView/></bookViews><sheets><sheet name='Budget' sheetId='1' r:id='rId1'/></sheets></workbook>";
     const string Styles="<styleSheet xmlns='"+Main+"'>"+
         "<fonts count='2'><font><sz val='11'/><name val='Calibri'/></font><font><b/><sz val='11'/><color rgb='FFFFFFFF'/><name val='Calibri'/></font></fonts>"+
         "<fills count='3'><fill><patternFill patternType='none'/></fill><fill><patternFill patternType='gray125'/></fill>"+
@@ -81,6 +81,13 @@ static class BudgetWorkbook {
             }
         }
     }
+    static XmlDocument ReadXml(PackagePart part){
+        var doc=new XmlDocument{XmlResolver=null};
+        using(var stream=part.GetStream())
+        using(var xml=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,MaxCharactersInDocument=100000}))
+            doc.Load(xml);
+        return doc;
+    }
     public static void Check(){
         var plan=new BudgetPlan("Fees & <tax>\t600\nTravel\t10.05\n_x0041_\t7");
         plan.Set(1,8.04m);
@@ -90,11 +97,14 @@ static class BudgetWorkbook {
             plan.Reset();
             try{SaveNew(path,plan);throw new Exception("Overwrote a workbook");}catch(IOException){}
             using(var package=Package.Open(path,FileMode.Open,FileAccess.Read)){
+                var book=package.GetPart(new Uri("/xl/workbook.xml",UriKind.Relative));
+                var header=ReadXml(book);
                 var part=package.GetPart(new Uri("/xl/worksheets/sheet1.xml",UriKind.Relative));
-                var doc=new XmlDocument{XmlResolver=null};
-                using(var stream=part.GetStream())
-                using(var xml=XmlReader.Create(stream,new XmlReaderSettings{DtdProcessing=DtdProcessing.Prohibit,MaxCharactersInDocument=100000}))
-                    doc.Load(xml);
+                var doc=ReadXml(part);
+                if(header.GetElementsByTagName("workbookView",Main).Count!=1 ||
+                   ((XmlElement)doc.GetElementsByTagName("sheetView",Main)[0]).GetAttribute("workbookViewId")!="0" ||
+                   ((XmlElement)doc.GetElementsByTagName("pane",Main)[0]).GetAttribute("state")!="frozen")
+                    throw new Exception("Missing frozen header");
                 var cells=doc.GetElementsByTagName("c",Main);
                 if(cells.Count!=20 || cells[4].InnerText!="Fees & <tax>" || cells[11].InnerText!="-2.01" ||
                    cells[12].InnerText!="_x005F_x0041_" || cells[18].InnerText!="615.04" ||
