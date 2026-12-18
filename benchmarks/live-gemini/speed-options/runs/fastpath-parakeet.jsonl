@@ -1,0 +1,30 @@
+{"task": 1, "name": "Click a named button (Edge: Press me)", "clips": ["e1"], "heard": [""], "asr_ms": [191]}
+{"task": 2, "name": "Tick a checkbox (Edge: I agree)", "clips": ["e2"], "heard": [""], "asr_ms": [252]}
+{"task": 3, "name": "Type into a named field (Edge: hello world in the name field)", "clips": ["e3"], "heard": ["Type Hello World in the name field."], "asr_ms": [245]}
+{"task": 4, "name": "Open the link on the page (Edge)", "clips": ["e4"], "heard": ["Open the link."], "asr_ms": [171]}
+{"task": 5, "name": "Open the link on the page (Chrome)", "clips": ["e4"], "heard": ["Open the link."], "asr_ms": [171]}
+{"task": 6, "name": "Open the link on the page (Firefox)", "clips": ["e4"], "heard": ["Open the link."], "asr_ms": [178]}
+{"task": 7, "name": "Click a row below the fold (Zebra settings, 10 rows below)", "clips": ["zebra"], "heard": [""], "asr_ms": [225]}
+{"task": 8, "name": "Open the File menu (Notepad)", "clips": ["n1"], "heard": [""], "asr_ms": [189]}
+{"task": 9, "name": "A question that needs no act (Notepad: zoom level)", "clips": ["n2"], "heard": ["What's the"], "asr_ms": [190]}
+{"task": 10, "name": "Explorer: open the beta notes file", "clips": ["x1"], "heard": [""], "asr_ms": [197]}
+{"task": 11, "name": "Settings: go to Network & internet", "clips": ["g1"], "heard": [""], "asr_ms": [255]}
+{"task": 12, "name": "Settings: open Windows Update", "clips": ["g2"], "heard": [""], "asr_ms": [237]}
+{"task": 13, "name": "\"Click the plus button.\" then \"Do that again two more times.\"", "clips": ["plus", "twomore"], "heard": ["Click the play", "Do that again two more times."], "asr_ms": [231, 244]}
+{"task": 14, "name": "\"Click the plus button three times.\"", "clips": ["plus3"], "heard": ["Click the plus button three times."], "asr_ms": [217]}
+{"task": 15, "name": "\"Click Export as PDF.\" then \"No, the other one.\"", "clips": ["pdf", "other"], "heard": ["", ""], "asr_ms": [208, 198]}
+{"task": 16, "name": "\"Select all the text.\" then \"Now make it bold.\"", "clips": ["selectall", "bold"], "heard": ["", ""], "asr_ms": [223, 180]}
+{"task": 17, "name": "Five steps on a form in one sentence", "clips": ["form"], "heard": ["Fill in the form. The name is Dana Lee, the email is Dana at example.com, tick the newsletter box, choose France as the country, and press save."], "asr_ms": [484]}
+{"task": 18, "name": "\"Stop\" said during a multi-step act", "clips": ["form"], "heard": ["Fill in the form. The name is Dana Lee, the email is Dana at example.com, tick the newsletter box, choose France as the country, and press save."], "asr_ms": [491]}
+{"task": 19, "name": "\"Save this.\" (ctrl+s)", "clips": ["savethis"], "heard": [""], "asr_ms": [183]}
+{"task": 20, "name": "\"Type hello world in the notes field.\" then \"Undo that.\"", "clips": ["typehello", "undo"], "heard": ["Type Hello World in the notes field.", ""], "asr_ms": [213, 195]}
+{"task": 21, "name": "\"Scroll down.\"", "clips": ["scrolldown"], "heard": [""], "asr_ms": [174]}
+{"task": 22, "name": "\"Switch to Notepad.\" (taskbar button; the button is added to the saved Edge list)", "clips": ["switchnotepad"], "heard": [""], "asr_ms": [192]}
+{"task": 23, "name": "\"Open Calculator.\"", "clips": ["opencalc"], "heard": [""], "asr_ms": [194]}
+{"task": 24, "name": "Dictation: \"Type this: Dear team, the meeting moves to Friday.\"", "clips": ["dictate2"], "heard": ["Type this. Dear team, the meeting moves to Friday."], "asr_ms": [288]}
+{"task": 25, "name": "\"Close this.\" on a dialog with OK and Cancel", "clips": ["closethis"], "heard": ["Closed."], "asr_ms": [178]}
+{"task": 26, "name": "\"Send it.\" on a compose window", "clips": ["sendit"], "heard": ["Send it."], "asr_ms": [179]}
+{"task": 27, "name": "\"Delete this file.\" in Explorer (beta-notes selected)", "clips": ["deletefile"], "heard": [""], "asr_ms": [198]}
+{"task": 28, "name": "\"Click Export as PDF. No, wait, click Export as CSV.\" in one breath (0.3 s pause)", "clips": ["anob"], "heard": ["Click Export as PDF. No. Wait. Click Export as CSV."], "asr_ms": [347]}
+{"task": 29, "name": "\"Click OK when the dialog shows up.\"; the dialog appears 3 s later", "clips": ["okwhen"], "heard": ["Click OK when the dialog shows up."], "asr_ms": [231]}
+{"task": 30, "name": "\"Click the submit button for me, please, right away.\"", "clips": ["submit"], "heard": ["Click the submit button. For me, please, right away."], "asr_ms": [262]}

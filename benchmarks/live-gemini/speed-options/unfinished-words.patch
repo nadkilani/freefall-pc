@@ -1,0 +1,144 @@
+--- a/src/freefall/live/agent.py
++++ b/src/freefall/live/agent.py
+@@ -354,6 +354,15 @@
+ # its first 0.3 s, so words said then cannot break in), so the rest is lost.
+ # Held voice is dropped when the service hears the user again (it then answers
+ # the whole request), and played as soon as the quiet is long enough.
++# Words that end on a word a request cannot end on ("Type hello world in the",
++# "Type this:", "...and") wait UNFINISHED_S of quiet instead: a person who
++# stops there is choosing the next word.
++UNFINISHED_S = 1.5
++_UNFINISHED_END = re.compile(
++    r"(?:[,:\u2026-]|\.\.\.|\b(?:the|a|an|to|of|for|with|from|into|onto|at|and|or|but|is|are|my|your|its|their|our|"
++    r"says|called|named|labell?ed|um+|uh+|er+|erm|hmm+|type(?: this| the following)?|write(?: this)?|say|dictate))\s*$",
++    re.I,
++)
+ 
+ TOOLS = [
+     ToolSpec(
+@@ -2230,6 +2239,16 @@
+         self.playing_until = max(now, self.playing_until) + len(pcm) / 2 / OUT_RATE
+         await self.s.emit_media(3, pcm)
+ 
++    def _floor(self) -> float:
++        """The quiet an act or a reply waits for after the user's last words:
++        settle_s, or UNFINISHED_S when what was heard so far stops on a word
++        a request cannot end on."""
++        settle = getattr(self, "settle_s", 0.0)
++        heard = re.sub(r"[.!?\s]+$", "", getattr(self, "user_text", "") or "")
++        if settle and heard and _UNFINISHED_END.search(heard):
++            return max(settle, UNFINISHED_S)
++        return settle
++
+     def _voice_waits(self, now: float) -> bool:
+         """A reply's voice would start inside a pause or over the user
+         talking again (see the voice note under SETTLE_MAX_S): nothing
+@@ -2238,7 +2257,7 @@
+         return (
+             not self.duplex
+             and now >= self.playing_until + PLAYBACK_SLACK_S
+-            and quiet < self.settle_s
++            and quiet < self._floor()
+             and (quiet >= VOICE_NOW_S or self._talking_again(now) is not False)
+         )
+ 
+@@ -2265,7 +2284,7 @@
+             now = clock.now()
+             talking = self._talking_again(now)
+             again = again or talking is True
+-            if now - self.last_voice_t >= self.settle_s or now - start >= SPOKE_AGAIN_MAX_S:
++            if now - self.last_voice_t >= self._floor() or now - start >= SPOKE_AGAIN_MAX_S:
+                 break
+             # Steady noise starts no new run: it holds the voice settle_s at most.
+             if now - start >= self.settle_s and not again and talking is False:
+@@ -2307,10 +2326,9 @@
+         until = start
+         # Quiet now (not voice still going, which may be steady noise) and
+         # nothing said back yet: the model answered inside a pause.
+-        if VOICE_NOW_S <= quiet < getattr(self, "settle_s", 0.0) and start >= (
+-            getattr(self, "playing_until", NOT_PLAYING) + PLAYBACK_SLACK_S
+-        ):
+-            until = start + self.settle_s - quiet
++        floor = self._floor()
++        if VOICE_NOW_S <= quiet < floor and start >= getattr(self, "playing_until", NOT_PLAYING) + PLAYBACK_SLACK_S:
++            until = start + floor - quiet
+         while (again := self._talking_again(clock.now())) is not True:
+             if (again is False and clock.now() >= until) or clock.now() - start >= SPOKE_AGAIN_MAX_S:
+                 if until > start:
+--- a/tests/test_live_spoke_again.py
++++ b/tests/test_live_spoke_again.py
+@@ -309,7 +309,7 @@
+     for drop in (LiveEvent("activity", active=True), LiveEvent("interrupted")):
+         a, heard = speaking(silence_ms=400)
+ 
+-        async def run(a, drop):
++        async def run():
+             talk = asyncio.create_task(mic(a, (VOICE, 1.0), (QUIET, 0.6), (VOICE, 0.8), (QUIET, 1.0)))
+             await asyncio.sleep(1.0 + 0.45)
+             await reply(a)
+@@ -317,7 +317,7 @@
+             await a._on_event(drop)
+             await talk
+ 
+-        asyncio.run(run(a, drop))
++        asyncio.run(run())
+         assert heard == [] and a.voice_dropped == 1, drop.kind
+         assert any("voice_dropped" in e for e in a.trace)
+ 
+@@ -348,7 +348,7 @@
+     }
+     for name, ((a, heard), quiet, playing) in cases.items():
+ 
+-        async def run(a, quiet, playing):
++        async def run():
+             talk = asyncio.create_task(mic(a, (VOICE, 0.6), (QUIET, 1.2)))
+             await asyncio.sleep(0.6 + quiet)
+             if playing:
+@@ -358,7 +358,7 @@
+             await talk
+             return t0
+ 
+-        t0 = asyncio.run(run(a, quiet, playing))
++        t0 = asyncio.run(run())
+         assert len(heard) == 1 and heard[0][0] - t0 < 0.05 and a.voice_held == 0, name
+ 
+ 
+@@ -391,3 +391,38 @@
+ 
+     t0 = asyncio.run(run())
+     assert len(heard) == 1 and heard[0][0] - t0 < 0.05
++
++
++def test_words_that_stop_where_a_request_cannot_end_wait_longer():
++    # "Type hello world in the [pause]": the person is choosing the next word.
++    for heard, floor in (
++        ("Type hello world in the", live_agent.UNFINISHED_S),
++        ("Type this.", live_agent.UNFINISHED_S),
++        ("The name is Dana Lee,", live_agent.UNFINISHED_S),
++        ("Click the button that says", live_agent.UNFINISHED_S),
++        ("Click Export as PDF.", 0.7),
++        ("Log in.", 0.7),
++        ("Undo that.", 0.7),
++        ("", 0.7),
++    ):
++        a, act = agent(silence_ms=400)
++        a.user_text = heard
++        assert round(a._floor(), 3) == floor, heard
++    a, act = agent()  # the silence is not known: no floor at all
++    a.user_text = "Type hello world in the"
++    assert a._floor() == 0.0
++
++
++def test_an_act_after_unfinished_words_waits_for_the_longer_quiet():
++    a, act = agent(silence_ms=400)
++    a.user_text = "Type hello world in the"
++
++    async def run():
++        talk = asyncio.create_task(mic(a, (VOICE, 1.0), (QUIET, 1.2), (VOICE, 0.6), (QUIET, 0.6)))
++        await asyncio.sleep(1.0 + 0.5)
++        out = await a.tool_act(['type "hello world"'])
++        await talk
++        return out
++
++    # 1.2 s of pause is past the usual 0.7 s floor, but not past 1.5 s
++    assert asyncio.run(run())["error"] == SPOKE_AGAIN and act.await_count == 0
