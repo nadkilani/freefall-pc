@@ -14,6 +14,12 @@ the file only when the person picks a place and saves it.
 A Live session (features/live.py) adds one plain line per request, verbs
 and seconds only: `Heard to click: 0.8 s (heard to decided 0.6 s, found
 0.01 s by list, clicked 0.2 s)`, and its report goes out when Live turns off.
+It also lists the session in order: heard, said, each tool call and how it
+ended, the notes the app sent the model, and waits. The default copy has no
+words, only verbs, numbers and outcomes. The detailed copy has what was
+heard and said, the lines in full and what each list number named
+(`#8 was button "Windows Update"`), which is what tells a wrong click from a
+wrong hearing.
 
 Timings: the brain's six clocks per step (`clock.report`, milliseconds, on
 time.perf_counter) and the worker's own step-to-result time, also on
@@ -28,6 +34,7 @@ from freefall_pc import hooks
 
 MAX_STEPS = 300
 MAX_ERRORS = 30
+MAX_LIVE_LINES = 600
 MODES = {"dry-run": "Dry run", "guide": "Guide", "background": "Background"}
 CLOCKS = (("obs", "screen to model"), ("net", "request"), ("inf", "model"), ("line", "line"),
           ("disp", "dispatch"), ("app", "app response"), ("fb", "feedback"))
@@ -160,6 +167,102 @@ def live_lines(ctx):
         return []
 
 
+def _live_call(e, detailed):
+    """One tool call of a Live session as report lines."""
+    args = e.get("args") if isinstance(e.get("args"), dict) else {}
+    result = e.get("result") if isinstance(e.get("result"), dict) else {}
+    name = str(e.get("tool"))[:40]
+    state = "ok" if result.get("ok", True) else "failed"
+    if result.get("repeated") is True:
+        state = "skipped as a repeat"
+    took = e.get("ms")
+    head = f"Call {name} | {state}" + (f" | {took} ms" if isinstance(took, (int, float)) else "")
+    out = []
+    lines = args.get("lines")
+    if name == "act" and lines:
+        for line in ([lines] if isinstance(lines, str) else list(lines))[:20]:
+            out.append("    " + (full_text(line) if detailed else safe_step(line)))
+    elif detailed and args:
+        out.append("    asked: " + full_text(", ".join(f"{k}={v}" for k, v in args.items())))
+    if result.get("error"):
+        out.append("    problem: " + (full_text(result["error"]) if detailed else safe_error(result["error"])))
+    if detailed:
+        for number, what in (e.get("meant") or {}).items():
+            out.append(f"    {number} was {full_text(what)}")
+        for done in (result.get("done") or [])[:20]:
+            out.append("    did: " + full_text(done))
+        for key in ("label", "via", "found", "answer"):
+            if result.get(key) not in (None, ""):
+                out.append(f"    {key}: " + full_text(result[key]))
+    return [head] + out
+
+
+def live_session(ctx, detailed):
+    """A Live session in order, from the agent's trace: what was heard and
+    said, each tool call with its result, the notes the app sent the model
+    and the waits. None outside Live. The default copy keeps verbs, numbers
+    and outcomes; the detailed copy has the words, the labels and what each
+    list number meant."""
+    agent = (ctx.state.get("live") or {}).get("agent")
+    if agent is None:
+        return None
+    try:
+        trace = [e for e in list(getattr(agent, "trace", ()) or ()) if isinstance(e, dict)]
+    except Exception:  # noqa: BLE001 - a report line is never a reason to fail the report
+        return []
+
+    def words(value):
+        return full_text(value) if detailed else LEFT_OUT
+
+    out, dropped = [], 0
+    for e in trace:
+        if "vad" in e or "screen_list" in e:
+            continue
+        if len(out) >= MAX_LIVE_LINES:
+            dropped += 1
+            continue
+        try:
+            if "user" in e:
+                body = ["Heard: " + words(e["user"])]
+            elif "agent" in e:
+                body = ["Said: " + words(e["agent"])]
+            elif "tool" in e:
+                body = _live_call(e, detailed)
+            elif "nudged" in e:
+                body = ["Note to the model: it agreed and sent no call. It had said: " + words(e["nudged"])]
+            elif "silent_note" in e:
+                body = ["Note to the model: no answer to what was heard: " + words(e["silent_note"])]
+            elif "repeat_skipped" in e:
+                body = ["Repeat skipped: " + "; ".join(full_text(x) if detailed else safe_step(x) for x in e["repeat_skipped"])]
+            elif "repeated_call" in e:
+                body = ["Same call sent twice: " + str(e["repeated_call"])[:40]]
+            elif "refused_after_stop" in e:
+                body = ["Call refused after a spoken stop: " + str(e["refused_after_stop"])[:40]]
+            elif "barge_in" in e:
+                body = ["The person spoke over the reply"]
+            elif "spoken_stop" in e:
+                body = ["Spoken stop"]
+            elif "scroll_as_keys" in e:
+                body = ["Scrolled with keys: " + full_text(e["scroll_as_keys"]) + (" (" + full_text(e.get("why", "")) + ")" if detailed else "")]
+            elif "waited_for" in e:
+                body = [f"Waited {e.get('s')} s for: " + words(e["waited_for"])]
+            elif "wait_timed_out" in e:
+                body = [f"Gave up waiting after {e.get('s')} s for: " + words(e["wait_timed_out"])]
+            elif "undo" in e:
+                body = ["Undo: " + ("ok" if e["undo"] else "failed")]
+            else:
+                body = ["Event: " + ", ".join(k for k in e if k not in ("t", "ms", "s"))[:80]]
+        except Exception:  # noqa: BLE001
+            continue
+        t = e.get("t")
+        stamp = f"{t:8.1f} s  " if isinstance(t, (int, float)) and not isinstance(t, bool) else " " * 12
+        out.append(stamp + body[0])
+        out += [" " * 12 + extra for extra in body[1:]]
+    if dropped:
+        out.append(f"{dropped} more events not listed")
+    return out
+
+
 def render(ctx, outcome, detailed):
     """The report as plain text. Same input, same text."""
     import freefall
@@ -189,6 +292,8 @@ def render(ctx, outcome, detailed):
     live = live_lines(ctx)
     if live is not None:
         out += ["", f"Live requests ({len(live)})"] + (live or ["none"])
+        session = live_session(ctx, detailed) or []
+        out += ["", "Live session, in order (seconds from the start of Live)"] + (session or ["none"])
     out += ["", f"Steps ({len(s['steps'])}" + (f", {s['more']} more not listed" if s.get("more") else "") + ")"]
     if not s["steps"]:
         out.append("none")
@@ -212,7 +317,8 @@ def emit(ctx, outcome):
     s["ended"] = time.perf_counter()
     sums = summary(s["steps"])
     ctx.emit("task_report", "", report=render(ctx, outcome, False), detailed=render(ctx, outcome, True),
-             steps=len(s["steps"]), result_unchecked=s.get("unchecked", False), **sums)
+             steps=len(s["steps"]), result_unchecked=s.get("unchecked", False),
+             live=live_lines(ctx) is not None, **sums)
 
 
 def result_unchecked(ctx, event):
@@ -238,15 +344,21 @@ def finished(ctx, event):
 @hooks.on_end
 def end(ctx, outcome):
     # A task that failed before the brain finished it still gets its report.
-    # A stopped task gets none: the UI ignores what follows a stop.
+    # A stopped task gets none: the UI ignores what follows a stop, except the
+    # report of a Live session (App.cs reads that one line after End).
     if outcome == "error":
         emit(ctx, "failed")
+    elif outcome == "stopped" and live_session(ctx, False):
+        # Ending Live is a stop, and it is the ordinary way a session ends.
+        emit(ctx, "ended")
 
 
 @hooks.on_brain_message("live.state")
 def live_off(ctx, event):
     # A Live session has no task.updated of its own: its report goes out when
     # Live turns off, before the worker's `done`.
-    if (event.get("data") or {}).get("on") is not True and live_lines(ctx):
+    # A session where nothing got done is the one most worth a report, so
+    # anything heard, said or called is enough, not only a finished request.
+    if (event.get("data") or {}).get("on") is not True and (live_lines(ctx) or live_session(ctx, False)):
         emit(ctx, "done")
     return None

@@ -1469,9 +1469,29 @@ class LiveAgent:
         await s.stop()
 
     # ------------------------------------------------------------------- tools
+    def _numbers_meant(self, ev: LiveEvent) -> dict[str, str]:
+        """For the session report: what each #N in an act call named when
+        the call arrived (`{"#8": "button 'Windows Update'"}`). Read before
+        the call runs, because a later list can give a number to something
+        else. The model never sees this."""
+        try:
+            lines = ev.args.get("lines") if ev.name == "act" and isinstance(ev.args, dict) else None
+            screen = getattr(self.resolver, "screen", None)
+            if not lines or screen is None:
+                return {}
+            out: dict[str, str] = {}
+            for n in re.findall(r"#(\d{1,5})", " ".join([lines] if isinstance(lines, str) else [str(x) for x in lines])):
+                entry = screen.entry(int(n))
+                if entry is not None and len(out) < 12:
+                    out["#" + n] = entry.describe()[:120] + (" (" + entry.side + ", out of view)" if entry.side else "")
+            return out
+        except Exception:  # noqa: BLE001 - a report detail is never a reason to fail a tool call
+            return {}
+
     async def _tool(self, ev: LiveEvent) -> None:
         t0 = self.s.clock.now()
         self.last_tool_t = t0
+        meant = self._numbers_meant(ev)
         handler = {
             "act": self.tool_act,
             "find": self.tool_find,
@@ -1511,9 +1531,10 @@ class LiveAgent:
         self.metrics.tool_calls.append(
             {"t": t0, "done_t": done, "name": ev.name, "args": ev.args, "ok": bool(result.get("ok", True))}
         )
-        self.trace.append(
-            {"t": round(t0, 3), "ms": round((done - t0) * 1000), "tool": ev.name, "args": ev.args, "result": result}
-        )
+        row = {"t": round(t0, 3), "ms": round((done - t0) * 1000), "tool": ev.name, "args": ev.args, "result": result}
+        if meant:
+            row["meant"] = meant
+        self.trace.append(row)
         await self._reply(ev, result)
 
     def _request_for(self, ev: LiveEvent) -> RequestTiming:

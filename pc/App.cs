@@ -776,12 +776,15 @@ partial class Desktop {
                 string line;
                 int readyCode=-1;
                 while((line=await w.StandardOutput.ReadLineAsync())!=null){
-                    if(cancelled || epoch!=runEpoch)continue;
+                    // After a stop nothing more is shown, with one exception: End is how a Live
+                    // session finishes, and its report arrives after it (features/TaskReport.cs).
+                    if(epoch!=runEpoch || (cancelled && !liveRun))continue;
                     // A line that is not one JSON object is skipped: ending this loop would leave the worker running with Stop gone.
                     Dictionary<string,object> data;
                     try{data=json.Deserialize<Dictionary<string,object>>(line);}catch(ArgumentException){continue;}catch(InvalidOperationException){continue;}
                     if(data==null)continue;
                     object kindObj;
+                    if(cancelled && !(data.TryGetValue("kind",out kindObj) && (kindObj as string)=="task_report"))continue;
                     if(keepAlive && data.TryGetValue("kind",out kindObj) && (kindObj as string)=="worker_ready"){
                         object codeObj;
                         readyCode=data.TryGetValue("code",out codeObj) && codeObj is int?(int)codeObj:0;
