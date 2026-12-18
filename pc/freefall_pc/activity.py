@@ -6,6 +6,7 @@ import json
 import re
 
 from freefall.providers import fake
+from freefall.commands import VERB_ALIASES, parse_line
 
 from . import events, hooks
 from .request import control_plan
@@ -14,6 +15,12 @@ from .discovery import LIMIT, PICKER_LIMIT
 _END = object()
 # Drive: the pointer verbs the UI's cursor follows (`cursor` lines).
 POINTER_VERBS = frozenset({"move", "click", "double", "drag", "scroll"})
+
+
+def pointer_verb(line):
+    word = re.match(r"\s*([a-zA-Z_]+)", line)
+    verb = word[1].lower() if word else ""
+    return VERB_ALIASES.get(verb, verb)
 
 
 class Activity:
@@ -25,6 +32,7 @@ class Activity:
         self.ctx = ctx
         self.ws = ws
         self.frames = {}
+        self.pointer_maps = {}
         # A step refused as stale_target: the screen changed, so no summary is shown.
         self.stale = False
         self.request = ws.request
@@ -135,8 +143,14 @@ class Activity:
                 self.stale = True
         if event.get("type") == "media.frame.meta":
             self.frames[data["seq"]] = data
-            # Match clients/core's KEEP_FRAMES for delayed pointer steps.
-            if len(self.frames) > 64:
+            # A 45 s review can outlive the client's normal 64-frame history.
+            # Preserve just geometry (no image, app name or control table).
+            if self.ctx.request.get("avoid_toolbar"):
+                self.pointer_maps[data["seq"]] = {k: data.get(k) for k in
+                                                   ("width", "height", "region", "display", "scale")}
+                if len(self.pointer_maps) > 2048:
+                    del self.pointer_maps[next(iter(self.pointer_maps))]
+            if len(self.frames) > 16:
                 del self.frames[next(iter(self.frames))]
 
     async def send(self, msg):
@@ -173,12 +187,11 @@ class Activity:
                 or event.get("type") != "computer.commands"):
             return True
         from .features.toolbar import clear
-        from freefall.commands import parse_line
         points = []
         for cmd in (event.get("data") or {}).get("cmds", ()):
             if not isinstance(cmd, dict) or not isinstance(cmd.get("line"), str):
                 continue
-            verb = cmd["line"].partition(" ")[0]
+            verb = pointer_verb(cmd["line"])
             if verb not in POINTER_VERBS:
                 continue
             points.append(self.screen_point(cmd))
@@ -203,6 +216,8 @@ class Activity:
         """A command's target in physical screen pixels, as the client will use
         it (frame pixel centre mapped into the frame's region), or None."""
         point, frame = cmd.get("target"), self.frames.get(cmd.get("frame_seq"))
+        if frame is None:
+            frame = self.pointer_maps.get(cmd.get("frame_seq"))
         if not isinstance(point, dict) or not isinstance(frame, dict):
             return None
         x, y = point.get("x"), point.get("y")
@@ -226,7 +241,7 @@ class Activity:
         for cmd in (event.get("data") or {}).get("cmds") or []:
             if not isinstance(cmd, dict) or not isinstance(cmd.get("line"), str):
                 continue
-            verb = cmd["line"].split(" ", 1)[0]
+            verb = pointer_verb(cmd["line"])
             if verb not in POINTER_VERBS:
                 continue
             at = self.screen_point(cmd)

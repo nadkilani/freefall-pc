@@ -234,12 +234,13 @@ def test_toolbar_checks_all_targets_before_delivery(emitted, cleared):
         ctx = make_ctx(DESKTOP | {"mode": "drive", "avoid_toolbar": True})
         ws = Socket()
         activity = Activity(ws, ctx)
-        for seq in range(1, 65):
+        for seq in range(1, 181):
             activity.observe_client({"type": "media.frame.meta", "data": {
                 "seq": seq, "width": 440, "height": 200, "region": [-500, 25, 440, 200]}})
         commands = [{"cmd_id": str(x), "line": "click 1 2", "frame_seq": 1,
                      "target": {"x": x, "y": 10}} for x in (20, 100)]
-        commands[1]["line"] = "drag 100 10 220 50"
+        commands[0]["line"] = "RightClick 20 10"
+        commands[1]["line"] = "Drag 100 10 220 50"
         msg = json.dumps({"type": "computer.commands", "data": {"cmds": commands}})
         send = asyncio.create_task(activity.send(msg))
         await asyncio.sleep(0)
