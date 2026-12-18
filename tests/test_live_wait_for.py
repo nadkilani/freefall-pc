@@ -284,24 +284,22 @@ def test_the_same_act_after_a_timeout_runs_again():
     assert second["ok"] is True and "repeated" not in second and sent(act) == ["click 640 412"]
 
 
-def test_an_act_that_waits_is_never_taken_for_a_repeat():
+def test_a_wait_and_click_that_already_ran_is_not_run_again_until_the_person_speaks():
+    # Seen on the real service, 1 of 30 tries: after the result of
+    # `wait @"OK" 30` + `click @"OK"` the model sent the same act again, the
+    # wait was met at once and OK was clicked twice, 0.3 s apart.
     a, _, act = agent([NAME, OK])
     lines = ['wait @"OK" 1', 'click @"OK"']
 
     async def run():
-        return await a.tool_act(lines), await a.tool_act(lines)
+        first, second = await a.tool_act(lines), await a.tool_act(lines)
+        await a._on_event(LiveEvent("transcript_in", text="and the next one too", final=True))
+        return first, second, await a.tool_act(lines)
 
-    first, second = asyncio.run(run())
-    assert first["ok"] is True and second["ok"] is True and "repeated" not in second
+    first, second, third = asyncio.run(run())
+    assert first["ok"] is True and second.get("repeated") is True
+    assert third["ok"] is True and "repeated" not in third
     assert sent(act) == ["click 640 412", "click 640 412"]
-    # Without the wait the same act is still a repeat.
-    a, _, act = agent([NAME, OK])
-
-    async def plain():
-        return await a.tool_act(['click @"OK"']), await a.tool_act(['click @"OK"'])
-
-    _, again = asyncio.run(plain())
-    assert again.get("repeated") is True and act.await_count == 1
 
 
 def test_the_request_is_named_by_what_it_does_after_the_wait():

@@ -818,6 +818,11 @@ class LiveAgent:
         # The lines of the last act that ran, as the client got them.
         self._last_resolved: tuple[str, ...] = ()
         self._lists_at_act = 0
+        # Batches of two or more lines that ran since the person last spoke,
+        # by key, with when: after a tool result the model sometimes replays
+        # its whole turn (form filled in twice; OK clicked twice, 0.3 s apart).
+        self._turn_acts: dict[tuple[str, ...], float] = {}
+        self._turn_acts_inputs = 0
         self.repeats_skipped = 0
         self.stale_retries = 0
         # Out-of-view entries scrolled into view, and reveals that failed.
@@ -1892,9 +1897,8 @@ class LiveAgent:
             last = self._last_act
             nav = all(_NAV_LINE.match(line) for line in key)
             if (
-                # An act that waits for its target is a new request each time:
-                # what it acts on is whatever appears next, so it is never
-                # taken for a repeat of an earlier one.
+                # An act that waits for its target is left to the rule for
+                # batches further down: a lone wait may be asked for again.
                 not any(waits)
                 and last is not None
                 # The same act, or the same lines a different number of times:
@@ -1913,6 +1917,16 @@ class LiveAgent:
             ):
                 if not nav:
                     self._last_act = (last[0], last[1], last[2], self.s.clock.now())
+                return await self._repeated(batch)
+            # A batch of several lines that already ran since the person last
+            # spoke, also when another act came in between (A, B, then A and B
+            # again) and also when it waits for its target (the wait is met at
+            # once the second time, and the click lands twice).
+            if getattr(self, "_turn_acts_inputs", -1) != self.user_inputs:
+                self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
+            earlier = self._turn_acts.get(key)
+            if len(key) >= 2 and not nav and earlier is not None and self.s.clock.now() - earlier < self.REPEAT_WINDOW_S:
+                self._turn_acts[key] = self.s.clock.now()
                 return await self._repeated(batch)
             self._last_act = None
             # One turn for the whole batch: a typed request, an instant
@@ -1997,6 +2011,10 @@ class LiveAgent:
                 self._nav_moved = self.resolver is not None and self.resolver.screen.last_text != shown
             self._lists_at_act = self._lists_sent()
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
+            if len(key) >= 2 and not nav:
+                if getattr(self, "_turn_acts_inputs", -1) != self.user_inputs:
+                    self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
+                self._turn_acts[key] = self.s.clock.now()
             self._last_resolved = tuple(ran)
             self._count_undoable(ran)
         planned = getattr(self.s, "mode", None) == "dry-run"
