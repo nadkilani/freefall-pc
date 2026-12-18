@@ -161,6 +161,7 @@ partial class Desktop {
                 }
             }
             if(draft){
+                if(lesson.Count==0)button("Import",()=>ImportPlaybook(page,tip,all));
                 button(lesson.Count==0?"Teach":"Keep teaching",delegate{
                     if(cfg.Vendor!=7 || mode!=2){tip.Text="Choose Local commands and Background on the home screen first.";return;}
                     if(lesson.Count==StepLimit){tip.Text="Remove a step or save this playbook.";return;}
@@ -181,6 +182,7 @@ partial class Desktop {
             }else{
                 button("Rehearse",()=>launch(true));button("Run steps",()=>launch(false));
                 button("Guide me",delegate{coach=true;launch(true);if(!execute)coach=false;});
+                button("Export",()=>ExportPlaybook(page,tip,all[i-1]));
                 button("Delete",delegate{
                     if(MessageBox.Show(page,"Delete this saved playbook?",all[i-1].Name,MessageBoxButton.YesNo,
                         MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
