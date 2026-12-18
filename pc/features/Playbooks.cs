@@ -81,7 +81,7 @@ partial class Desktop {
         var pane=new DockPanel{Margin=Theme.WindowPad};page.Content=pane;
         Action<FrameworkElement> top=e=>{e.Margin=Theme.Below;DockPanel.SetDock(e,Dock.Top);pane.Children.Add(e);};
         top(Ui.Text("Playbooks",Theme.SayLarge,Token.Ink));
-        top(Ui.Note("Teach up to 12 clicks using Local commands in Background. Choose an app and say or type “Click” and a control name. Change apps between steps. Only confirmed named presses are kept. Stop teaching to review."));
+        top(Ui.Note("Teach up to 12 clicks using Local commands in Background. Choose an app and say or type “click” and a control name. Change apps between steps. Only confirmed named presses are kept. Stop teaching to review."));
         var bar=new WrapPanel();top(bar);
         var choices=Ui.Choice("Saved playbook",null);choices.Width=200;choices.Margin=Theme.After;
         bar.Children.Add(choices);
