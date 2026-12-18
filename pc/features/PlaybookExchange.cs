@@ -17,7 +17,7 @@ partial class Desktop {
         static readonly Encoding Utf8=new UTF8Encoding(false,true);
         static bool Clean(string value,int max){
             return !String.IsNullOrWhiteSpace(value) && value.Length<=max && value==value.Trim() &&
-                !Regex.IsMatch(value,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]|[^\S ]");
+                !Regex.IsMatch(value,@"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]");
         }
         public static byte[] Pack(Playbook book){
             var lines=new List<string>{Header,book.Name};
@@ -36,7 +36,7 @@ partial class Desktop {
                     a[0].Contains("   ·   ") || !Regex.IsMatch(a[1],@"\A(?:[0-9]|1[01])\z") ||
                     !Regex.IsMatch(a[2],@"\A(?:button|link|tab|menuitem|checkbox|radio|combobox|slider|field)\z") ||
                     !ValidInput(a[4]) || a[4]!=a[4].Trim() ||
-                    (a[4]==""?(!Clean(a[3],96) || Regex.IsMatch(a[3],@"[.!?]\z")):a[3]!=""))throw new FormatException();
+                    (a[4]==""?(!Clean(a[3],96) || Regex.IsMatch(a[3],@"[^\S ]|[.!?]\z")):a[3]!=""))throw new FormatException();
                 book.Steps.Add(new TaughtStep{App=a[0],Slot=Int32.Parse(a[1]),Role=a[2],Label=a[3],Input=a[4]});
             }
             return book;
