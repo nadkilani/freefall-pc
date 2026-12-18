@@ -569,6 +569,8 @@ partial class Desktop {
         if(index<0 || (ScreenAt(index) && vendor==7)){Add("Issue","Choose one app from the list. Open the list again if it’s missing.");return;}
         string scope=(string)Scope.SelectedItem, name=ScreenAt(index)?"":scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
         var plan=new RunPlan{Task=task,Scope=scope,App=name,Identity=identities[index],Mode=mode,Vendor=vendor,Live=liveRun,ReviewPointer=reviewPointer};
+        bool localLookup=cfg.LocalGuide && LocalGuideLookup(plan,resume || inSession);
+        if(localLookup)vendor=plan.Vendor=7;
         foreach(var check in runChecks){
             string problem;
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
@@ -583,7 +585,7 @@ partial class Desktop {
             prior=("Interrupted. Inspect the current screen. Preserve manual edits. Do not repeat acknowledged actions. If uncertain, ask. Completed steps: "+completed+"\n"+prior);
             prior=prior.Substring(0,Math.Min(ContextChars,prior.Length));
         }
-        string service=Names[vendor], model=RunModel(vendor), key=RunKey(vendor);
+        string service=Names[vendor], model=RunModel(vendor), key=vendor==7?"":RunKey(vendor);
         if(vendor!=0){
             if(NeedsKey(vendor) && String.IsNullOrWhiteSpace(key)){Restore();Edit();Secret.Focus();return;}
             // What is shared and with which service is asked once per service and kind of scope, then remembered.
@@ -638,11 +640,13 @@ partial class Desktop {
         Status.Text=liveRun?LiveSharing(index,name):
             Ui.Facts(vendor==0?"Running offline demo":vendor==7?"Reading "+name+" on this PC":"Sharing "+(ScreenAt(index)?ShareWords(index,3):name)+" with "+service,"Esc twice to stop");
         if(liveRun)Add("Live",LiveName);else Add("Request",task);
+        if(localLookup)Add("Guide","Looking for a control on this PC. No model call.");
         try{
             var fields=new Dictionary<string,object>{{"vendor",Vendors[vendor]},{"model",model},{"key",key},
                 {"task",task},{"context",prior},{"instructions",cfg.Instructions},{"desktop",true},{"mode",Modes[mode]},{"app",name},
                 {"identity",identities[index]},{"approved",true}};
             foreach(var fill in requestHooks)fill(plan,fields);
+            if(localLookup)fields["instructions"]="";
             var request=json.Serialize(fields);
             if(live){CancelPreview();dispatchAt=speechClock.ElapsedMilliseconds;}
             // The worker started ahead, if one is waiting (it has loaded everything), else a new one.
@@ -665,7 +669,7 @@ partial class Desktop {
         }catch(Exception e){if(!cancelled && epoch==runEpoch){failed=true;Add("Issue",e.Message);}}
         finally{
             DismissReview();worker=null;
-            if(vendor!=0 && !liveRun && !failed && epoch==runEpoch && (finished || replacing)){
+            if(vendor!=0 && vendor!=7 && !liveRun && !failed && epoch==runEpoch && (finished || replacing)){
                 string turn="User request ("+Modes[mode]+"): "+task.Substring(0,Math.Min(task.Length,250))+
                     "\nPrevious result: "+(cancelled?"Interrupted. Check current screen.":answer.Substring(0,Math.Min(answer.Length,300)));
                 previous=RecentContext(previous,turn);

@@ -180,7 +180,7 @@ partial class Desktop {
     bool DraftControl(string label){
         int index=Scope.SelectedIndex;
         if(Busy || reviewing || live || liveStarting || paused || recording || speech!=null || speechPending ||
-           workspaceOpen || replacing || cfg.Vendor!=7 || listIdentity==null || listingControls ||
+           workspaceOpen || replacing || (cfg.Vendor!=7 && !cfg.LocalGuide) || listIdentity==null || listingControls ||
            index<0 || identities[index]!=listIdentity || !listedControls.Exists(c=>c.Key==label))return false;
         if(!String.IsNullOrEmpty(Prompt.Text)){
             Add("Jump Master","Finish or clear your draft before choosing a control.");
