@@ -1925,6 +1925,47 @@ class Brain:
         except Exception:
             return False
 
+    def _fit_for_model(self, frame: Frame, has_table: bool) -> Frame:
+        """Downscale oversized screenshots sent to scale-invariant (norm1000)
+        models to cut vision prefill tokens and upload latency while preserving
+        logical `(frame.width, frame.height)` for coordinate mapping."""
+        if not (self.space == "norm1000" or getattr(self.provider, "native_grid", False)):
+            return frame
+        target_edge = 1024 if has_table else 1280
+        if max(frame.width, frame.height) <= target_edge or not frame.jpeg:
+            return frame
+        try:
+            from io import BytesIO
+
+            from PIL import Image
+
+            from ..capture.gate import fit_size
+
+            img = Image.open(BytesIO(frame.jpeg))
+            if max(img.width, img.height) <= target_edge:
+                return frame
+            nw, nh = fit_size(img.width, img.height, target_edge)
+            small = img.resize((nw, nh), Image.Resampling.BILINEAR)
+            buf = BytesIO()
+            small.convert("RGB").save(buf, "JPEG", quality=72, optimize=False)
+            jpeg = buf.getvalue()
+            if len(jpeg) >= len(frame.jpeg):
+                return frame
+            return Frame(
+                jpeg=jpeg,
+                width=frame.width,
+                height=frame.height,
+                t=frame.t,
+                seq=frame.seq,
+                display=frame.display,
+                changed=frame.changed,
+                diff=frame.diff,
+                label=frame.label,
+                meta=frame.meta,
+            )
+        except Exception:
+            return frame
+
     # -------------------------------------------------------------- app watch
     async def _watch_app_response(self, timing: ActionTiming) -> None:
         if timing.dispatched_t is None:
@@ -2041,7 +2082,8 @@ class Brain:
             **{**parts, "hints": [h for h in hints if h not in self.private_hints], "app_notes": None}
         )
         self.feedback = []
-        images = list(frames) + self.extra_images
+        model_frames = [self._fit_for_model(f, bool(table)) for f in frames]
+        images = model_frames + self.extra_images
         self.extra_images = []
         prompt = system_prompt(
             self.space,
