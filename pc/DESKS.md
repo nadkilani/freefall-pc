@@ -71,7 +71,9 @@ boxes for you to read and change. No desk starts from a plan by itself.
 - **Not a security boundary.** What keeps a desk apart is: a new profile (signed out, no
   history, no extensions), deleted when the desk closes; no downloads; no apps, folders or
   files; password fields blacked out in what the model receives; and the same gate and
-  review as any Background task. A page can still try to steer the model with its text. A desk has
+  review as any Background task. The desk reads a page with a script of its own that the
+  page's scripts cannot reach or change, and blacks out password fields on the picture
+  after it is taken, so a page cannot take the cover away. A page can still try to steer the model with its text. A desk has
   only its task, your custom instructions and the pages it opened to give away, which is
   why it starts signed out. If you sign in to a site during a takeover, the desk can act
   there as you until it closes.
@@ -108,6 +110,8 @@ part of the app:
 | Check | Where |
 |---|---|
 | A session bound to a real browser: read, click, type, keys, dialogs, password fields, new tabs | `clients/windows/tests/desk_browser.rs` |
+| The same against a page that fights it: its scripts answer for the browser's and it removes what is added to it; a control scrolled out of a frame; an editor with formatted text; fields that take no text; Shift with digits | `clients/windows/tests/desk_browser.rs` |
+| A desk that waited sends the key and the server address its batch started with; the request that uses the last of the usage limit goes through; the start button in the shortest window | `--check` (`Check_Desks` in `features/Desks.cs`) |
 | The request rules, and a scripted model working at a desk through bridge, brain and client | `pc/tests/test_desk.py` |
 | The app's rules, browser start and link (pictures, takeover input, dialogs, tabs, closing) on any OS | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
 | Answers read by name, the plan, and the two files: written, opened again as packages, every part read as XML | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
@@ -123,4 +127,7 @@ how well a model researches on the web, whether its turns are enough, or how oft
 answers in the form it is asked for; an answer that is not in that form lands whole in
 the Notes column), a desk on a PC
 other than the runner, more than one display scale, and pages inside cross-origin frames
-(their controls are not listed and their password fields are not blacked out).
+(their controls are not listed and their password fields are not blacked out). A frame
+drawn at another size (a transform) is not read either; it is blacked out whole when it
+holds a password field. With a usage limit and several desks, each desk can still send
+one request past the limit before it is stopped: the request is cut off as it starts.
