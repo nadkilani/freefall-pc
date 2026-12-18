@@ -199,8 +199,12 @@ class Desk:
         if sys.platform != "win32" and os.geteuid() == 0:
             args.append("--no-sandbox")
         args.append("about:blank")
-        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         port_file = os.path.join(self.profile, "DevToolsActivePort")
+        try:
+            os.remove(port_file)   # a profile used before still names its last port
+        except OSError:
+            pass
+        self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         lines = []
         while time.monotonic() - t0 < 60:
             try:
