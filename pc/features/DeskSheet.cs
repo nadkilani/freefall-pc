@@ -81,7 +81,8 @@ static class DeskSheet {
     }
     // Where a name starts in an answer, as "Name:" at the start of a word. -1 when it is not there.
     // asked: only where the form that was asked for puts a name, at the start or after a separator.
-    static int Find(string text,string name,string[] names,List<int[]> taken,bool asked,out int after){
+    static int Find(string text,int which,string[] names,List<int[]> taken,bool asked,out int after){
+        string name=names[which];
         after=0;
         for(int from=0;from<text.Length;){
             int at=text.IndexOf(name,from,StringComparison.OrdinalIgnoreCase);
@@ -94,15 +95,18 @@ static class DeskSheet {
                 while(before>=0 && (text[before]==' ' || text[before]=='\t'))before--;
                 starts=before<0 || text[before]==';' || text[before]=='\n' || text[before]=='\r' || text[before]=='|';
             }
-            if(starts && end<text.Length && text[end]==':' && !taken.Any(t=>at<t[1] && end+1>t[0]) && !Within(text,at,name,names)){after=end+1;return at;}
+            if(starts && end<text.Length && text[end]==':' && !taken.Any(t=>at<t[1] && end+1>t[0]) && !Within(text,at,name,names,taken)){after=end+1;return at;}
             from=at+1;
         }
         return -1;
     }
     // Whether the name found here is the end of a longer name's heading: the "Price:" of "US | Price:".
-    static bool Within(string text,int at,string name,string[] names){
-        foreach(string longer in names){
-            if(longer.Length<=name.Length)continue;
+    // A longer name that has its own place in the answer already is not looked for here again:
+    // in "Currency: US | Price: 12; US | Price: 10" the first "Price:" is the Price.
+    static bool Within(string text,int at,string name,string[] names,List<int[]> taken){
+        for(int n=0;n<names.Length;n++){
+            string longer=names[n];
+            if(longer.Length<=name.Length || taken.Any(t=>t[2]==n))continue;
             for(int from=Math.Max(0,at-longer.Length);from<=at;){
                 int start=text.IndexOf(longer,from,StringComparison.OrdinalIgnoreCase);
                 if(start<0 || start>at)break;
@@ -133,7 +137,7 @@ static class DeskSheet {
         foreach(bool asked in new[]{true,false})
             foreach(int i in order){
                 if(marks.Any(m=>m[2]==i))continue;
-                int after, at=Find(answer,names[i],names,marks,asked,out after);
+                int after, at=Find(answer,i,names,marks,asked,out after);
                 if(at>=0)marks.Add(new[]{at,after,i});
             }
         marks.Sort((a,b)=>a[0].CompareTo(b[0]));
