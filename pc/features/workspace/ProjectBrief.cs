@@ -54,8 +54,9 @@ sealed class ProjectBrief {
         int n=0;
         foreach(var p in data.Lines){
             stop.ThrowIfCancellationRequested();
-            if(!matches.IsMatch(p.Text))continue;
-            yield return new Card{Topic=topic,Source=p.Citation,Text=p.Text};
+            var hit=matches.Match(p.FullText);
+            if(!hit.Success)continue;
+            yield return new Card{Topic=topic,Source=p.Citation,Text=ProjectEvidence.Excerpt(p,hit.Index).Text};
             if(++n==6)yield break;
         }
     }

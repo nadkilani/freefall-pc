@@ -63,7 +63,7 @@ sealed class ProjectEvidence {
         if(--remaining<0)throw new InvalidDataException();
         Lines.Add(new Passage{File=file,Place=place,Text=Clip(text,850),FullText=text});
     }
-    static Passage Excerpt(Passage p,int position){
+    internal static Passage Excerpt(Passage p,int position){
         if(position<0 || p.FullText.Length<=850)return p;
         int start=Math.Max(0,Math.Min(position-180,p.FullText.Length-850));
         if(start==0)return p;
