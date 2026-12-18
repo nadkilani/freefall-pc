@@ -27,6 +27,8 @@ pub mod control {
     pub const TEXT: i32 = 50020;
     pub const TREE_ITEM: i32 = 50024;
     pub const DATA_ITEM: i32 = 50029;
+    /// The row of column headers at the top of a list in details view.
+    pub const HEADER: i32 = 50034;
     pub const DOCUMENT: i32 = 50030;
     pub const SPLIT_BUTTON: i32 = 50031;
     pub const WINDOW: i32 = 50032;
@@ -287,8 +289,8 @@ pub trait Cached: Sized + Clone {
     /// BoundingRectangle as `[left, top, width, height]` in screen pixels.
     fn rect(&self) -> [i64; 4];
     fn children(&self) -> impl Iterator<Item = Self>;
-    /// UIA_ControlTypePropertyId, 0 when unknown. Asked only by a read that
-    /// notes what is out of view.
+    /// UIA_ControlTypePropertyId, 0 when unknown. Asked of every element
+    /// by every read (a list's column headers, `under_header`).
     fn control_type(&self) -> i32;
     /// UIA_NamePropertyId, "" when unknown. Asked only by a read that notes
     /// what is out of view.
@@ -491,6 +493,7 @@ pub fn read_subtree<E: Cached>(
         view,
         scrolls: false,
         closed: false,
+        covered: false,
     };
     walk(e, at, budget, read, &mut None)
 }
@@ -514,13 +517,15 @@ pub fn read_subtree_noting<E: Cached>(
         view: None,
         scrolls: false,
         closed: false,
+        covered: false,
     };
     walk(e, at, budget, read, &mut Some(found))
 }
 
 /// Where the walk is: under a password field, how deep, what shows of the
-/// elements in view above (`shown`), and for a read that notes what is out
-/// of view, whether a list or page in view above scrolls and whether
+/// elements in view above (`shown`), whether it is a row under its list's
+/// column headers or inside one (`covered`), and for a read that notes what
+/// is out of view, whether a list or page in view above scrolls and whether
 /// something above closes.
 #[derive(Clone, Copy)]
 struct At {
@@ -529,6 +534,38 @@ struct At {
     view: Option<[i64; 4]>,
     scrolls: bool,
     closed: bool,
+    covered: bool,
+}
+
+/// Children of a list looked at for its column headers, at most.
+const HEADER_SCAN: usize = 512;
+
+/// The boxes of a list's column headers (its Header children). File
+/// Explorer keeps a row it has scrolled away (the one with the focus) in the
+/// tree, calls it on screen and places it under the headers: a click on it
+/// lands on a header's "Filter dropdown". Empty for anything that is not a
+/// list, a data grid or a table.
+fn header_rects<E: Cached>(e: &E, control_type: i32) -> Vec<[i64; 4]> {
+    if !item_list_type(control_type) {
+        return Vec::new();
+    }
+    e.children()
+        .take(HEADER_SCAN)
+        .filter(|c| c.control_type() == control::HEADER)
+        .map(|c| c.rect())
+        .filter(|r| r[2] > 1 && r[3] > 1)
+        .collect()
+}
+
+/// Whether the centre line of a row lies under one of its list's column
+/// headers: then the header is what a click on the row would reach.
+pub fn under_header(rect: [i64; 4], headers: &[[i64; 4]]) -> bool {
+    let cy = rect[1] + rect[3] / 2;
+    rect[2] > 1
+        && rect[3] > 1
+        && headers
+            .iter()
+            .any(|h| cy >= h[1] && cy < h[1] + h[3] && rect[0] < h[0] + h[2] && h[0] < rect[0] + rect[2])
 }
 
 fn walk<E: Cached>(
@@ -540,17 +577,15 @@ fn walk<E: Cached>(
 ) -> Option<UiaElement> {
     budget.seen += 1;
     let rect = e.rect();
-    let in_view = at.depth == 0 || e.is_offscreen() != Some(true) || shown(rect, at.view);
+    let in_view = !at.covered && (at.depth == 0 || e.is_offscreen() != Some(true) || shown(rect, at.view));
     // Only a read that notes what is out of view asks more of an element.
     let (mut scrolls, mut closed) = (at.scrolls, at.closed);
-    let control_type = if found.is_some() {
-        let c = e.control_type();
-        scrolls |= in_view && (c == control::DOCUMENT || e.scrollable());
-        closed |= closes(c);
-        c
-    } else {
-        0
-    };
+    // A cached read, asked of every element: a list's column headers.
+    let control_type = e.control_type();
+    if found.is_some() {
+        scrolls |= in_view && (control_type == control::DOCUMENT || e.scrollable());
+        closed |= closes(control_type);
+    }
     // A visible descendant needs its ancestors too. Reserve this slot
     // before walking the children and return it if the branch is dropped.
     budget.kept += 1;
@@ -563,12 +598,21 @@ fn walk<E: Cached>(
             view: if in_view { narrow(at.view, rect) } else { at.view },
             scrolls,
             closed,
+            covered: at.covered,
         };
+        let headers = header_rects(e, control_type);
         for c in e.children() {
             if budget.spent() {
                 break;
             }
-            children.extend(walk(&c, next, budget, read, found));
+            let mut at_child = next;
+            if !headers.is_empty()
+                && matches!(c.control_type(), control::LIST_ITEM | control::DATA_ITEM)
+                && under_header(c.rect(), &headers)
+            {
+                at_child.covered = true;
+            }
+            children.extend(walk(&c, at_child, budget, read, found));
         }
     }
     if !in_view && children.is_empty() {
@@ -2003,7 +2047,6 @@ mod tests {
             self.children.iter()
         }
         fn control_type(&self) -> i32 {
-            asked();
             self.control_type
         }
         fn name(&self) -> String {
@@ -2283,6 +2326,45 @@ mod tests {
             ]
         );
         assert_eq!(budget, Budget { kept: 8, seen: 12 });
+    }
+
+    #[test]
+    fn a_row_under_its_lists_column_headers_is_not_read() {
+        // File Explorer after a scroll: the row that had the focus stays in
+        // the tree, called on screen, placed under the column headers.
+        let row = |name: &str, y| {
+            fake(
+                control::LIST_ITEM,
+                name,
+                [300, y, 600, 24],
+                vec![fake(control::EDIT, "Name", [300, y, 200, 24], vec![])],
+            )
+        };
+        let list = fake(
+            LIST,
+            "Items View",
+            [300, 170, 600, 400],
+            vec![
+                fake(
+                    control::HEADER,
+                    "Header",
+                    [300, 170, 600, 26],
+                    vec![fake(control::SPLIT_BUTTON, "Name", [300, 170, 200, 26], vec![])],
+                ),
+                row("jm-file-000", 171),
+                row("jm-file-127", 196),
+                row("jm-file-128", 220),
+            ],
+        );
+        let (e, _, _) = read_fake(&fake(control::WINDOW, "Folder", [0, 0, 1280, 800], vec![list]));
+        let rows = listed_rows(&e, [1280, 800]);
+        assert!(!rows.iter().any(|r| r.contains("jm-file-000")), "{rows:?}");
+        assert!(rows.iter().any(|r| r.contains("jm-file-127")), "{rows:?}");
+        assert!(rows.iter().any(|r| r.contains("jm-file-128")), "{rows:?}");
+        assert!(rows.iter().any(|r| r == "button Name"), "{rows:?}");
+        assert!(under_header([300, 171, 600, 24], &[[300, 170, 600, 26]]));
+        assert!(!under_header([300, 196, 600, 24], &[[300, 170, 600, 26]]));
+        assert!(!under_header([1000, 171, 100, 24], &[[300, 170, 600, 26]]));
     }
 
     #[test]

@@ -972,6 +972,12 @@ impl<T: Transport> Client<T> {
                     }
                     walked += ITEM_WALK_STEP;
                 }
+                // Counts only, never a name: whether the lists could be walked.
+                self.log.push(format!(
+                    "item lookup: no item of that name; walked {} names in {} ms",
+                    names.len(),
+                    began.elapsed().as_millis()
+                ));
                 let why = format!("no item named that in the app's lists: {NOTHING}");
                 (Err(why), Some(privacy::item_names(names)))
             }

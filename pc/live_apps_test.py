@@ -1982,6 +1982,11 @@ def case_explorer_lookup(case, temp):
         shell = shell_alive(case, "shell_before", pids("explorer.exe"))
         named_click(case, "named_click", files[140], files[140])
         shell_alive(case, "shell_after_named", shell)
+        # Explorer keeps the first row in its tree after the scroll, placed
+        # under the column headers: the client must not list it as a row.
+        newest = case.worker.newest_list(case.start) or ""
+        stale = f'row "{first}"' in newest
+        case.step("stale_row_gone", True, None, f"row {first!r} listed after the scroll: {'yes' if stale else 'no'}")
         # Far above where the first one scrolled to, so it is not on screen.
         named_click(case, "partial_name_click", "file 075", files[75])
         time.sleep(3)
