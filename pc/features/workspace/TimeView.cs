@@ -86,9 +86,9 @@ partial class Desktop {
         page.Content=new ScrollViewer{Content=new TimeView(plan),VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         page.ShowDialog();
     }
-    void AskTime(RunPlan plan){
+    void AskTime(string request){
         reviewing=true;
-        try{ShowTime(Floating?bubble:win,plan.Task);if(Prompt.Text.Trim()==plan.Task)Prompt.Clear();}
+        try{ShowTime(Floating?bubble:win,request);if(Prompt.Text.Trim()==request)Prompt.Clear();}
         catch(FormatException issue){Add("Issue",issue.Message);}
         catch(Exception){Add("Issue","Could not compare these time zones.");}
         finally{reviewing=false;}
