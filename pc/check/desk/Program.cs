@@ -230,6 +230,22 @@ static class Program {
         Expect(cells.SequenceEqual(new[]{"USD","$10","$12","https://example.com"}),"a name that ends a longer name was read out of it: "+String.Join(" / ",cells));
         cells=DeskSheet.Cells("Currency: US | Price: $12; US | Price: $10; Source: https://example.com",new[]{"Currency","Price","US | Price","Source"},out rest);
         Expect(cells.SequenceEqual(new[]{"US","$12","$10","https://example.com"}),"a longer name with a place of its own took a shorter one's heading: "+String.Join(" / ",cells));
+        cells=DeskSheet.Cells("Summary: The page labels it US | Price: $8; Price: $12; US | Price: $10",new[]{"Summary","Price","US | Price"},out rest);
+        Expect(cells.SequenceEqual(new[]{"The page labels it US | Price: $8","$12","$10"}),"a longer name's words inside a value took a shorter name's own heading: "+String.Join(" / ",cells));
+        // An answer in the form that was asked for reads back as it was written, whatever the order of
+        // the names and however one name sits inside another.
+        var nested=new[]{"Price","US | Price","Plan","Free plan","Paid plan | price","Source"};
+        int wrong=0; string firstWrong="";
+        for(int turn=0;turn<720;turn++){
+            var order=new List<int>(); var left=Enumerable.Range(0,nested.Length).ToList(); int pick=turn;
+            for(int size=nested.Length;size>0;size--){order.Add(left[pick%size]);left.RemoveAt(pick%size);pick/=size;}
+            foreach(string gap in new[]{"; ","\n"," | "}){
+                string written=String.Join(gap,order.Select(n=>nested[n]+": value "+n));
+                cells=DeskSheet.Cells(written,nested,out rest);
+                if(!cells.SequenceEqual(nested.Select((name,n)=>"value "+n)) || rest!=""){wrong++;if(firstWrong=="")firstWrong=written.Replace("\n"," / ")+" => "+String.Join(" / ",cells);}
+            }
+        }
+        Expect(wrong==0,wrong+" answers in the asked form were not read back as written; the first: "+firstWrong);
         cells=DeskSheet.Cells("Plan: Pro, Free plan: yes; plan: again",new[]{"Plan","Free plan"},out rest);
         Expect(cells.SequenceEqual(new[]{"Pro","yes; plan: again"}),"two names, one inside the other, with commas: "+String.Join(" / ",cells));
         var row=DeskSheet.RowFor("Acme","Price: 5; Source: https://a.example","","Finished",true,new[]{"Price","Founded"});
