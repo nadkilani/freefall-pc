@@ -8,6 +8,10 @@ static class ChartCommand {
     static readonly Dictionary<string,Intent> commands=new Dictionary<string,Intent>(StringComparer.OrdinalIgnoreCase){
         {"remove school visits",Intent.Remove},
         {"keep half",Intent.Share},
+        {"what would that look like at half",Intent.Share},
+        {"keep the groups just explain the spike",Intent.Explain},
+        {"keep the numbers just explain the spike",Intent.Explain},
+        {"keep them just explain the spike",Intent.Explain},
         {"keep them and explain",Intent.Explain},
         {"wait keep the numbers just explain the spike",Intent.Explain},
         {"wait keep the groups just explain the spike",Intent.Explain},

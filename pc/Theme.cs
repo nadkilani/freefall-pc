@@ -73,6 +73,10 @@ sealed class TextStyle {
 }
 
 static class Theme {
+    // Print at fixed contrast regardless of the display palette.
+    public static readonly Brush PaperBackground=Brushes.White,PaperInk=Brushes.Black;
+    public static readonly Thickness PaperPadding=new Thickness(72);
+    public const double PaperText=16;
     // ---- look and palette
     // A: Checklist, amber signal (default). B: Margin note, warm paper and a teal pen.
     // C: Windows native, system fonts and the person's Windows accent colour.

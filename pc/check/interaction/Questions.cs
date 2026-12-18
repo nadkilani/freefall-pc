@@ -27,9 +27,25 @@ static partial class Program {
         Expect(week.Caption(0,null,true)==week.Summary(0));
         Expect(week.Caption(0,5,true)=="Monday vs Saturday · Visits -1,310 · School visits -660");
         Expect(week.Caption(4,3,true).Contains("School visits -160"));
+        var privateTable=new CountTable("ID\tOrders\tReturns\nEast\t110\t13\nSecret\t720\t59\nWest\t170\t20");
+        var pair=new ChartAudience(privateTable,2,0,true,false);
+        Expect(pair.Names.SequenceEqual(new[]{"East","West"}) && pair.Totals.SequenceEqual(new[]{110,170}));
+        Expect(pair.Caption==privateTable.Caption(2,0,true) && !pair.Caption.Contains("Secret") && !pair.Caption.Contains("720"));
+        Expect(new ChartAudience(privateTable,0,null,false,false).Names.Length==1);
+        Expect(new ChartAudience(privateTable,2,null,false,false).Names[0]=="Secret");
+        Expect(new ChartAudience(privateTable,2,0,true,true).Names.Length==3);
         string caption=week.Caption(row,baseline);
         Expect(caption.StartsWith("Saturday compared with Thursday.") && caption.Contains("+970") &&
             caption.Contains("+600") && caption.EndsWith("+370."));
+        Expect(week.Resolve("Compare it with Thursday?",5,out row,out percent,out intent,out baseline)==null && row==5 && baseline==3);
+        Expect(week.Resolve("Compare that with Friday",-1,out row,out percent,out intent,out baseline)==CountTable.Pick);
+        var literal=new CountTable("Name\tOrders\tReturns\nIt\t8\t2\nB\t9\t3\nC\t7\t3");
+        Expect(literal.Resolve("compare it with C",1,out row,out percent,out intent,out baseline)==null && row==0 && baseline==2);
+        Expect(week.Spoken().Contains("compare it with Thursday") && week.Spoken().Contains("keep the groups just explain the spike"));
+        Expect(week.Resolve("Keep the groups. Just explain the spike.",5,out row,out percent,out intent)==null &&
+            row==5 && intent==ChartCommand.Intent.Explain);
+        Expect(week.Resolve("What would that look like at half?",5,out row,out percent,out intent)==null &&
+            intent==ChartCommand.Intent.Share && percent==50);
         Expect(week.Resolve("compare with Sunday",0,out row,out percent,out intent,out baseline)==null &&
             row==0 && baseline==6 && week.Caption(row,baseline).Contains("-530"));
         Expect(week.Resolve("compare with Sunday",-1,out row,out percent,out intent,out baseline)==CountTable.Pick);
