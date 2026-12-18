@@ -312,6 +312,7 @@ partial class Desktop {
     // The home screen for its state (Main.xaml): before you start, a typed task (running,
     // paused or done) or Live. One filled button: Start Live, or End and Stop in the signal colour.
     void ShowHome(){
+        if(PlaybookButton!=null)PlaybookButton.Visibility=Show(cfg.Vendor==7 || teaching || replaying);
         if(Go==null)return;
         // Live from the moment the microphone opens (a start still waiting on the first-time
         // dialog is not Live yet); Go ends a start under way either way (Go.Click).
@@ -379,7 +380,7 @@ partial class Desktop {
     void SetMode(int n,bool remember=true){
         if(n<0 || n>=Modes.Length)n=0;
         mode=n;
-        if(remember && !Demo && cfg.Mode!=n){cfg.Mode=n;SaveProfile();}
+        if(remember && !replaying && !Demo && cfg.Mode!=n){cfg.Mode=n;SaveProfile();}
         if(n!=1 && guideTargets.Count!=0)ForgetGuideTargets();
         ModeMenu.Content=ModeNames[mode];
     }
@@ -401,7 +402,7 @@ partial class Desktop {
     }
     void RememberScope(){
         int i=Scope.SelectedIndex;
-        if(listing || Demo || i<0 || i>=identities.Count || cfg.ScopeIdentity==identities[i])return;
+        if(listing || replaying || Demo || i<0 || i>=identities.Count || cfg.ScopeIdentity==identities[i])return;
         cfg.ScopeIdentity=identities[i];SaveProfile();
     }
     void ListScopes(){
@@ -524,6 +525,7 @@ partial class Desktop {
     }
     // Stop: ends hands-free listening, discards a paused task, or stops the running one.
     void Stop(){
+        abortPlaybook=true;
         CloseWatch();
         if(chartCancel!=null){
             chartCancel.Cancel();
@@ -712,7 +714,7 @@ partial class Desktop {
             if(failed && guideActRun==null && Prompt.Text=="")Prompt.Text=task;
             if(Floating && !replacing)Expand(true);
             Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=SendTask.IsEnabled=true;
-            SetLive(false);if(!paused && guideActRun==null)SetMode(Demo?0:mode);
+            SetLive(false);if(!paused && guideActRun==null)SetMode(Demo?0:mode,!replaying);
             Status.Text=Ui.Facts(cancelled?"Stopped":failed?"Problem, see above":"Finished","Nothing shared");
             if(live && (failed || cancelled || paused)){
                 bool keepPause=paused;

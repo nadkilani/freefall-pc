@@ -54,8 +54,9 @@ sealed class ProjectBrief {
         int n=0;
         foreach(var p in data.Lines){
             stop.ThrowIfCancellationRequested();
-            if(!matches.IsMatch(p.Text))continue;
-            yield return new Card{Topic=topic,Source=p.Citation,Text=p.Text};
+            var hit=matches.Match(p.FullText);
+            if(!hit.Success)continue;
+            yield return new Card{Topic=topic,Source=p.Citation,Text=ProjectEvidence.Excerpt(p,hit.Index).Text};
             if(++n==6)yield break;
         }
     }
@@ -70,6 +71,7 @@ partial class Desktop {
             var brief=ProjectBrief.Build(v,"Austin","Sample",stop);
             if(brief.Items.Count!=3)throw new Exception("Missing source, action or risk");
             brief.Items.RemoveAt(1);
+            brief.Items[0].Text+="\r\n\u001bExtra details";
             var output=OfficeReport.Export(brief,path,stop);
             var data=ProjectEvidence.Read(ProjectVault.ReadFolder(output,stop),stop);
             if(data.Skipped.Count!=0 || data.Search("Portland").Select(p=>p.File).Distinct().Count()!=2 ||

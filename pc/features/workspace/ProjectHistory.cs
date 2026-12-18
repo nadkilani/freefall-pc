@@ -24,6 +24,10 @@ partial class Desktop {
             string copy=ProjectVault.Restore(version,home,CancellationToken.None);
             if(File.ReadAllText(f)!="newer" || File.ReadAllText(Path.Combine(copy,"meeting.md"))!=key)
                 throw new Exception("Recovery overwrote work");
+            File.Move(f,f+".tmp");File.Move(f+".tmp",Path.Combine(src,"Meeting.md"));
+            using(var large=File.Create(Path.Combine(src,"large.csv")))large.SetLength(34000000);
+            if(ProjectVault.CompareFolder(version,CancellationToken.None).Count()!=3)
+                throw new Exception("Missing rename, change or addition");
             File.WriteAllText(path,"broken");
             bool refused=false;
             try{vault.Load(path);}catch(System.Security.Cryptography.CryptographicException){refused=true;}
@@ -136,7 +140,7 @@ partial class Desktop {
                 if(work!=null || current==null)return;
                 var v=current;
                 Run(stop=>{
-                    var lines=ProjectVault.Compare(v,ProjectVault.ReadFolder(v.Root,stop)).ToArray();
+                    var lines=ProjectVault.CompareFolder(v,stop).ToArray();
                     return ()=>Report(lines.Length==0?"No changes in supported files.":String.Join("\r\n",lines),lines.Length+" differences   ·   "+v.Root);
                 });
             }

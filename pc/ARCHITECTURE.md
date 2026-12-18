@@ -34,6 +34,7 @@ Add a row when you add an op or a kind.
 |---|---|---|---|---|
 | UI to worker | `stop` | | Stop gracefully: the brain stops the task, the client ends, then `stopped`. The UI kills the worker if it has not exited 1.5 s later | core |
 | worker to UI | `step` | `text` | A planned or performed command line | core |
+| worker to UI | `playbook_match` | `text`, `role` | Unique named Local command matching the requested `playbook_role`. Only keep a taught step after a separate press acknowledgement. | playbooks |
 | worker to UI | `control_list` | `items` (up to five name and role pairs), `total` | Local command search results for the current task. Display only, never executable command text. | ControlList |
 | UI to worker | `screenshot` | `id` | Request one fresh shared frame in Live. Outside Live the request carries a `screenshot` token. | screenshot |
 | worker to UI | `screenshot` | `id`, `jpeg` or error text | Single-use response containing the accepted image as base64. The UI owns the destination. | screenshot |

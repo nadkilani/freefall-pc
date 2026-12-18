@@ -7,7 +7,7 @@ Jump Master is an open-source alternative to OpenAI Skydive for Windows 11 x64. 
 [**Windows installer · MSI**](https://github.com/nadkilani/jump-master/releases/download/v0.5.7/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.7/JumpMaster-Portable-x64.zip) · [Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.7/SHA256SUMS.txt) · [Release notes](https://github.com/nadkilani/jump-master/releases/tag/v0.5.7)
 
 > [!WARNING]
-> **Version 0.5.7 is not signed.** Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer has used Live voice by hand with a Gemini key on one Windows 11 PC, and it worked well there. Nobody has tried Drive by hand on a real PC yet. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first. Use it on work you can afford to redo.
+> **Version 0.5.7 is not signed.** Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer has used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first. Use it on work you can afford to redo.
 
 ![Jump Master during a Live session: it shows what you said, what it answered and the two steps it took, with End and Mute buttons](pc/screenshots/home-live.png)
 
@@ -132,7 +132,7 @@ OpenAI released [Skydive](https://openai.com/index/meet-skydive/) on 14 December
 
 The Skydive column comes from OpenAI's [announcement](https://openai.com/index/meet-skydive/) and its [help article](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac), read on 17 December 2026. OpenAI may have changed the product since then.
 
-Skydive is a finished product from a large team and it has been used by real people. Jump Master 0.5.7 has passed automated tests only. If you have a Mac and a ChatGPT Pro plan, use Skydive. Jump Master is for people on Windows, for people who want to pick the model or pay only for what they use, and for people who want to read and change the code.
+Skydive is a finished product from a large team and it has been used by real people. Jump Master 0.5.7 has passed its automated tests and has been used by hand on one PC. If you have a Mac and a ChatGPT Pro plan, use Skydive. Jump Master is for people on Windows, for people who want to pick the model or pay only for what they use, and for people who want to read and change the code.
 
 ## What leaves your PC
 
@@ -144,7 +144,7 @@ Your API keys and settings are stored encrypted on your PC. Jump Master keeps no
 
 ## What it cannot do yet
 
-- Live voice has been used by hand on one PC so far, and Drive on none ([#65](https://github.com/nadkilani/jump-master/issues/65) lists what to try).
+- Live voice and Drive have been used by hand on one PC so far ([#65](https://github.com/nadkilani/jump-master/issues/65) lists what to try).
 - The installer is not signed. The update check is built and stays switched off until releases are signed ([#35](https://github.com/nadkilani/jump-master/issues/35)).
 - A pause of close to a second in the middle of a sentence can still make Gemini Live act on the first half. Setting **Pause before acting** to Patient covers that and adds about half a second to every request.
 - Live can wait for one thing to appear and then act on it ("click OK when the dialog shows up"), for 30 seconds by default and two minutes at most. It cannot yet watch for anything else, such as a download finishing or a page changing, and it does not start acting before you finish the sentence.

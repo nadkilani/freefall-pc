@@ -1,6 +1,6 @@
 # Jump Master • 0.5.7 • Windows 11 x64
 
-This guide describes Jump Master 0.5.7, an unsigned release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer has used Live voice by hand with a Gemini key on one Windows 11 PC, and it worked well there. Nobody has tried Drive by hand on a real PC yet.
+This guide describes Jump Master 0.5.7, an unsigned release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer has used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there.
 
 Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
@@ -138,6 +138,14 @@ Choose a real app in Background or a display in Drive. Say or type **“Take a s
 
 In Live, confirm **Save image** when the final transcript arrives. If your voice provider does not finalize the request, type it into the Live bar. The request expires after ten seconds without a usable frame. The offline demo, Guide and Dry run do not save screenshots.
 
+## Teach a playbook across apps
+
+In **Local commands**, choose Background. On the main window open **Playbooks → New playbook → Teach**. Choose a disposable app, say or type “Click” and an exact button name, then repeat with another app. The visible teaching counter includes only named presses Windows acknowledged. Jump Master does not record general mouse or keyboard activity. The actions you demonstrate are real.
+
+Choose **Stop teaching** to inspect, remove or discard steps. Give the sequence a name to save it in your Windows-encrypted settings. This retains app names, instance numbers, control labels and roles. Labels may be sensitive. Keep up to 20 playbooks of 12 steps each. Hiding the main window ends teaching. Assign a different running process to each numbered instance. Pausing ends replay. Check what ran before restarting.
+
+Choose a saved sequence and check each target instance. **Rehearse** looks up the controls in Guide without pressing them. It cannot reveal controls that require an earlier click. **Run steps** uses Background and checks each label and role again. A missing, duplicate or changed match stops the sequence. **Stop playbook** prevents further steps. Previous actions are not undone. Check the result in each app.
+
 ## Local commands
 
 If you select offline Parakeet speech, Jump Master starts checking and loading the installed model in the background at startup and after you save settings. This uses memory before the first request. It does not open the microphone or download files. The helper exits after about ten idle minutes. Opening the companion can start it again.
@@ -265,7 +273,7 @@ When you ask a task to take information from one app to another ("take the dates
 
 ## Limits
 
-Background never moves your real mouse pointer; Drive does, and has passed automated tests only. Live voice sends your microphone audio to the Live service while a session is on; hands-free requests and dictation send only the text Windows or the offline model makes of your speech. Full drawing tools and conversations that last between sessions are outside this build. Whether an app works depends on Windows screen capture, permissions, how well the app describes its controls to Windows, and your monitor layout. Password fields are found only where an app marks them. Turn on Run as administrator (Full access) only when you need Jump Master in apps that run as administrator. Drive, Live voice, Full access, hosted models, a physical microphone and monitors at different scaling have not been checked by hand for this version.
+Background never moves your real mouse pointer; Drive does. It has passed automated tests and has been used by hand on one PC. Live voice sends your microphone audio to the Live service while a session is on; hands-free requests and dictation send only the text Windows or the offline model makes of your speech. Full drawing tools and conversations that last between sessions are outside this build. Whether an app works depends on Windows screen capture, permissions, how well the app describes its controls to Windows, and your monitor layout. Password fields are found only where an app marks them. Turn on Run as administrator (Full access) only when you need Jump Master in apps that run as administrator. Drive, Live voice, Full access, hosted models, a physical microphone and monitors at different scaling have not been checked by hand for this version.
 
 ## Troubleshooting
 
