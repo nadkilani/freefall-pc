@@ -10,6 +10,8 @@ static partial class Program {
         Expect(plan.Result().Contains("In order to join"));
         foreach(var edit in plan.Edits)edit.Keep=false;
         Expect(plan.Result()==original);
+        const string quoted="It's called 'in order to'. Please do not hesitate to call if it's late.";
+        Expect(new PlainWriting(quoted).Result()=="It's called 'in order to'. Please call if it's late.");
         const string protectedText="“in order to” \u0060prior to\u0060 In Order To 57 John.Doe@example.com";
         Expect(new PlainWriting(protectedText).Result()==protectedText);
     }

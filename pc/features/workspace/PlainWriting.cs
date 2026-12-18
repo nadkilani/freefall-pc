@@ -27,7 +27,7 @@ sealed class PlainWriting {
         {"in accordance with","under"},{"for the purpose of","for"},{"please be advised that","please note that"}
     };
     static readonly Regex Candidates=new Regex(
-        @"[“""][^”""\r\n]*[”""]|[‘'][^’'\r\n]*[’']|\x60[^\x60\r\n]*\x60|(?:https?://|www\.)\S*|"+
+        @"[“""][^”""\r\n]*[”""]|(?<!\w)[‘'](?:[^’'\r\n]|(?<=\w)[’'](?=\w))*[’'](?!\w)|\x60[^\x60\r\n]*\x60|(?:https?://|www\.)\S*|"+
         @"(?<![\w/_.@-])(?<phrase>"+String.Join("|",Phrases.Keys.Select(Regex.Escape))+@")(?![\w/@-])",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
     public PlainWriting(string text){

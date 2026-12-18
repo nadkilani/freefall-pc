@@ -60,7 +60,7 @@ partial class Desktop {
             page.Content=ScrollArea(panel);
             page.Loaded+=delegate{field.Focus();};
             page.KeyDown+=(s,e)=>{if(e.Key==Key.Escape)page.Close();};
-            page.ShowDialog();
+            if(page.ShowDialog()==true)editor.Focus();
         }
     }
 }
