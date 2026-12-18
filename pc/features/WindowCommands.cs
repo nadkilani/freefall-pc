@@ -69,7 +69,7 @@ partial class Desktop {
     readonly WindowCommands windowCommands=new WindowCommands();
     bool arranging;
     async Task ArrangeSelected(RunPlan plan){
-        lastError=response=answer="";
+        lastError=response="";
         cancelled=failed=finished=false;
         if(arranging || !InstanceAlive(plan.Identity)){Add("Issue","Choose a running app first.");return;}
         if(plan.Mode!=2){Add("Result","Only Background can move the selected window. Nothing changed.");return;}
