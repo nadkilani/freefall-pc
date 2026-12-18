@@ -1115,8 +1115,12 @@ class Session:
                 and self.elements is not None
                 and self.elements.latest is not None
             ):
-                intent = instant.match_element(text, self.elements.latest.elements) or instant.match_type_element(
-                    text, self.elements.latest.elements
+                known = self.elements.latest.elements
+                # Click, then typing into a named field, then the in-app search box.
+                intent = (
+                    instant.match_element(text, known)
+                    or instant.match_type_element(text, known)
+                    or instant.match_search_element(text, known)
                 )
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
@@ -1362,7 +1366,7 @@ class Session:
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
                 pinned_table = None
-                if intent.kind in ("click_element", "type_element"):
+                if intent.kind in ("click_element", "type_element", "search_element"):
                     table = (
                         await self.elements.wait_for(frame.seq, frame.width, frame.height)
                         if self.elements is not None
@@ -1378,6 +1382,13 @@ class Session:
                                 f"Could not find a single visible control named “{intent.text}”."
                             )
                         lines = [f"press #{n}"]
+                    elif intent.kind == "search_element":
+                        n = instant.resolve_search_field(known)
+                        if n is None:
+                            raise instant.InstantError("Could not find a single visible search field.")
+                        from ..commands import quote as _quote
+
+                        lines = [f"type #{n} {_quote(intent.text)}", "press return"]
                     else:
                         n = instant.resolve_text_field(intent.target, known)
                         if n is None:
