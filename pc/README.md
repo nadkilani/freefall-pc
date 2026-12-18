@@ -470,6 +470,13 @@ Use a decimal point and omit currency signs and thousands separators.
 
 Type **cut travel by 10%** or **set travel to 500** using the exact row name.
 Select a row and try **total 2800** to reach a target by changing that row alone.
+To spread the change, try **Get to 2700 without changing rent**. This keeps
+the current rent for that request and divides the rest in proportion to the
+other amounts in the preview. With the sample, travel becomes 450, supplies
+300 and software 150. Zero rows stay at zero. The largest fractional cents
+receive the spare pennies, with ties going to earlier rows. Undo reverses
+the whole split in one step.
+
 The two bars show the original and proposed amounts. Percentages always refer to
 the original amount. Undo steps back, Reset returns to the source and Esc closes
 the preview. **Review draft** shows both versions before you apply the change.
