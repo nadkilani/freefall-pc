@@ -319,6 +319,7 @@ partial class Desktop {
         syncing=true;draft.Text=Prompt.Text;draft.CaretIndex=draft.Text.Length;syncing=false;
     }
     void UpdateFloat(){
+        UpdateAskKey();
         if(bubble==null || closing)return;
         SyncDraft();
         Caption(Captioned(paused?"Paused":recording?"Listening":Busy?currentTask:lastError!=""?"Problem":cancelled?"Stopped":finished?"Done":"Ready",

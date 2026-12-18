@@ -9,10 +9,13 @@ using Microsoft.Win32;
 partial class Desktop {
     bool AlternateAskKey {get{return cfg.OpenChoice==3 && cfg.OpenModifiers==ModCtrl && cfg.OpenKey=='J';}}
     void UpdateAskKey(){
-        AskLocal.ToolTip=AlternateAskKey?"Ask on this PC (Ctrl + Shift + J)":"Ask on this PC (Ctrl + J)";
+        if(AskLocal==null || cfg==null)return;
+        AskLocal.IsEnabled=!Busy && !paused && !live && !liveOn && !livePending && !taskLive;
+        AskLocal.ToolTip=!AskLocal.IsEnabled?"Finish the current task or voice session to ask a question.":AlternateAskKey?"Ask on this PC (Ctrl + Shift + J)":"Ask on this PC (Ctrl + J)";
     }
     void Init_AskNow(){
         Ui.Role(AskLocal,Ui.RolePlain);
+        ToolTipService.SetShowOnDisabled(AskLocal,true);
         UpdateAskKey();SettingsSaved+=UpdateAskKey;
         AskLocal.Click+=delegate{OpenQuestions();};
         win.PreviewKeyDown+=QuestionKey;
@@ -25,7 +28,13 @@ partial class Desktop {
     }
     void OpenQuestions(){
         if(PracticeBusy() || sessionLocked || speechPending || liveOn || replacing || mcpTaskId>0){
-            // A rejected shortcut must not replace the running task’s reply.
+            // Keep this notice out of the task result and error fields.
+            if(!closing && !sessionLocked && !reviewing){
+                if(Floating){
+                    SetState("shortcuts","Finish the current task or voice session first.",StateAttention+1);
+                    escHint.Stop();escHint.Start();
+                }else Add("Ask","Finish the current task or voice session first.");
+            }
             return;
         }
         reviewing=true;
