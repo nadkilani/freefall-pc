@@ -19,6 +19,7 @@ use freefall_client_core::plan::PlannedEvent;
 use freefall_client_core::privacy::{CapturePlan, TargetBinding, element_table};
 use freefall_client_core::protocol::{AxElement, Mode};
 use freefall_windows::desk::{self, Browser, VIEW};
+use serde_json::json;
 
 const HOME: &str = r#"<!doctype html><meta charset=utf-8><title>Desk home</title>
 <body style="font:16px sans-serif;margin:20px">
@@ -90,6 +91,19 @@ const EDIT: &str = r#"<!doctype html><meta charset=utf-8><title>Edit</title>
 <p><textarea id=ro readonly aria-label="Fixed">fixed</textarea></p>
 <fieldset disabled><input id=off aria-label="Off" value="off"></fieldset>
 <p><input id=sym aria-label="Symbols"></p>
+<script>
+var said=[];
+['keydown','keyup'].forEach(function(kind){document.getElementById('sym').addEventListener(kind,function(e){
+said.push((kind==='keydown'?'d':'u')+e.key);document.documentElement.dataset.keys=said.join(' ');});});
+</script>
+"#;
+
+/// Many frames, so that the browser has many script contexts in this page.
+const MANY: &str = r#"<!doctype html><meta charset=utf-8><title>Many</title>
+<body><h1>Many</h1>
+<iframe src="/inner"></iframe><iframe src="/inner"></iframe><iframe src="/inner"></iframe><iframe src="/inner"></iframe>
+<iframe src="/inner"></iframe><iframe src="/inner"></iframe><iframe src="/inner"></iframe><iframe src="/inner"></iframe>
+<iframe src="/inner"></iframe><iframe src="/inner"></iframe><iframe src="/inner"></iframe><iframe src="/inner"></iframe>
 "#;
 
 fn serve() -> u16 {
@@ -114,6 +128,7 @@ fn serve() -> u16 {
                     Some("/inner") => INNER,
                     Some("/small") => SMALL,
                     Some("/edit") => EDIT,
+                    Some("/many") => MANY,
                     _ => HOME,
                 };
                 let _ = write!(
@@ -689,4 +704,65 @@ fn a_desk_holds_against_a_page_that_fights_it() {
     d.keys(&["-"]);
     assert_eq!(d.find("field", "Symbols").value.as_deref(), Some("@?A7-"));
     assert!(d.b.input.held().is_empty(), "nothing stays held");
+    // A key comes up under the name it went down under, as on a keyboard.
+    assert_eq!(
+        d.look.eval("document.documentElement.dataset.keys").unwrap(),
+        "dShift d@ u@ uShift dShift d? u? uShift dShift dA uA uShift d7 u7 d- u-"
+    );
+}
+
+#[test]
+fn a_desk_reads_the_page_it_shows_when_the_browser_starts_a_new_process_for_it() {
+    let Some(browser) = find_browser() else {
+        assert!(
+            std::env::var("FREEFALL_DESK_E2E").is_err(),
+            "FREEFALL_DESK_E2E is set and no browser was found"
+        );
+        eprintln!("no Edge or Chromium found: the desk test did not run");
+        return;
+    };
+    let port = serve();
+    let running = launch(&browser);
+    let mut b = Browser::connect(&running.endpoint).expect("the desk connects");
+    b.navigate(&format!("http://127.0.0.1:{port}/second")).unwrap();
+    assert_eq!(b.eval("location.pathname").unwrap(), "/second");
+    // The page goes to another site by itself: the browser gives that site a
+    // process of its own, where script contexts are numbered from the start
+    // again. A read that follows is of the page shown, not of a frame in it
+    // that happens to have the number the desk's world had before.
+    b.call(
+        "Page.navigate",
+        json!({ "url": format!("http://localhost:{port}/many") }),
+    )
+    .unwrap();
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        let r = b
+            .call(
+                "Runtime.evaluate",
+                json!({ "expression": "location.pathname+document.readyState", "returnByValue": true }),
+            )
+            .unwrap();
+        if r["result"]["value"] == "/manycomplete" {
+            break;
+        }
+        assert!(Instant::now() < until, "the page did not load: {r}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert_eq!(
+        b.eval("location.pathname+(window===window.top?' top':' frame')")
+            .unwrap(),
+        "/many top"
+    );
+    // A page that reloads keeps being read as itself.
+    for _ in 0..3 {
+        b.call("Page.reload", json!({})).unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        b.settle();
+        assert_eq!(
+            b.eval("location.pathname+(window===window.top?' top':' frame')")
+                .unwrap(),
+            "/many top"
+        );
+    }
 }
