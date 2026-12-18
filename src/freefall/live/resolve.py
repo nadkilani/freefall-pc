@@ -622,12 +622,16 @@ def list_line(n: int, c: dict, side: str = "", page: bool = False) -> str:
     ElementTable.lines writes them, and no coordinates. `side`: listed out
     of view, `#57 row "Zebra settings" (below, out of view)`. `page`: inside
     a web page or document (LIST_PAGE_MARK), `#43 link "Jump" (in page)`."""
-    name = element_name(c)
+    from ..safety.injection import looks_like_injection, sanitize_screen_text
+
+    raw_name = element_name(c)
+    name = sanitize_screen_text(raw_name)
     line = f"#{n} {element_role(c)}"
     if name:
         line += " " + quote(name[:LIST_NAME_CHARS])
-    value = c.get("value")
-    if isinstance(value, str) and value and value != name and (LIST_ADDRESS_VALUE or not address_bar(c)):
+    raw_value = c.get("value")
+    value = sanitize_screen_text(raw_value) if isinstance(raw_value, str) else ""
+    if value and value != name and (LIST_ADDRESS_VALUE or not address_bar(c)):
         line += " = " + quote(value[:LIST_NAME_CHARS])
     if c.get("enabled") is False:
         line += " (disabled)"
@@ -637,6 +641,8 @@ def list_line(n: int, c: dict, side: str = "", page: bool = False) -> str:
         line += " (in page)"
     if side:
         line += f" ({side}, out of view)"
+    if looks_like_injection(raw_name) or (isinstance(raw_value, str) and looks_like_injection(raw_value)):
+        line += " (untrusted text)"
     return line
 
 
