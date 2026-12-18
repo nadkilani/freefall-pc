@@ -1,6 +1,6 @@
-# Jump Master • 0.5.6 • Windows 11 x64
+# Jump Master • 0.5.7 • Windows 11 x64
 
-This guide describes Jump Master 0.5.6, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet.
+This guide describes Jump Master 0.5.7, an unsigned pre-release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has tried Live voice or Drive by hand on a real PC yet.
 
 Jump Master (formerly Freefall PC) is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
@@ -29,8 +29,10 @@ Close the old app before installing Jump Master. The per-user MSI replaces the p
 
 ## First run
 
+With the offline demo selected and no Live key, choose **Run the demo first** for a simulated task, **Try a sample brief** for a local draft in Workspace or **Set up Live voice** to enter a provider key. The demo waits until your current task field is clear.
+
 1. Open the app. Start JumpMaster.exe from the unpacked portable folder, or install JumpMaster-Setup-x64.msi and open Jump Master from Start. If you use the portable folder, keep the runtime folder, JumpMasterPractice.exe and freefall-windows.exe beside JumpMaster.exe.
-2. Click **Run the demo first** under Try (or type a task and press Enter). The demo uses a simulated screen, simulated input and a fixed script. It needs no API key and sends nothing. A task you type in demo mode can get the same example back.
+2. Click **Run the demo first** (or type a task and press Enter). The demo uses a simulated screen, simulated input and a fixed script. It needs no API key and sends nothing. A task you type in demo mode can get the same example back.
 3. Choose a model. Click **Offline demo** or the gear to open Settings. **Local commands** handles simple tasks with no model and no network. For tasks that need ordinary language or reading the screen, choose OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, a custom server or your ChatGPT plan (see Models and services). Replace the suggested ID with a model that can read images and that your account or server actually serves. Hosted models need their own API key and may charge you. Local servers use localhost on port 11434 for Ollama or 1234 for LM Studio.
 4. Choose what to share. Open an app with nothing private in it, click refresh, and select it in the list. The number beside the name is its process ID. Sharing one app can include every visible window of that app. If several copies are open, Jump Master keeps to the copy you selected, and a closed or replaced copy is never swapped for another. Restore a minimized window before sharing it. Windows Terminal cannot be chosen. Store apps that Windows draws inside a shared frame, such as Calculator and Settings, cannot be chosen yet. **Whole desktop** shares the display with the window in front, on any of your displays, including other applications.
 5. Start with **Dry run** and a request like “Find the Name field and show me the steps to fill it.” Read the sharing dialog before you approve it. A real session can send screen images, the text of the app's controls and your request to the provider you chose, even in Dry run. Keep sensitive windows closed. Password fields are blacked out in every screen image and their values are left out of the text, but only in apps that mark them as password fields. Other secrets on screen can still be sent (see Hidden apps and password fields).
@@ -173,6 +175,8 @@ Windows English speech recognition runs locally. The provider gets accepted requ
 **Drive** is the fourth mode. It moves your real mouse pointer and types with your real keyboard, on the whole desktop or in the one app you chose. A marker shows where the next click goes. The review window for a step that needs your approval does not take the focus from the app being driven. Sending, deleting, paying and entering a password still ask every time. Esc twice or Stop ends it. Use Drive for apps that Background cannot reach, and try it on a copy of your work first.
 
 ## Live voice
+
+With OpenAI Realtime, choose **Let OpenAI judge when I finish speaking** to use [semantic turn detection](https://developers.openai.com/api/docs/guides/realtime-vad/) with low eagerness. The provider estimates when your sentence is complete. It can still interrupt or wait too long. This optional setting replaces the fixed pause for OpenAI only. Turn it off to resume your saved pause. Audio still goes to OpenAI.
 
 **Mute** closes the microphone and clears audio still waiting in the app and worker when each receives the mute command. Audio already forwarded cannot be recalled. Screen sharing and typed requests continue. Choose **End** to stop the session.
 

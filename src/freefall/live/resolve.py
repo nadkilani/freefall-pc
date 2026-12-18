@@ -276,14 +276,52 @@ ITEM_ROLES = {"row", "cell", "AXRow", "AXCell"}
 def weak_row(target: str, c: dict) -> bool:
     """Whether `c`, the best match for `target`, is a list row that lacks
     some of the target's words: the row meant may be one the list has
-    scrolled away (looked for by name, LIST_OUT_OF_VIEW). Never for a
-    button or a field, and never with an ordinal ("the second row")."""
-    if c.get("role") not in ITEM_ROLES:
-        return False
+    scrolled away (looked for by name, LIST_OUT_OF_VIEW). Also a field
+    matched by part of its value (a row's cell). Never for a button or a
+    field matched by its name, and never with an ordinal ("the second row")."""
     content, _, ordinal = _target_words(target)
     if ordinal is not None or not content:
         return False
-    return score_candidate(content, None, {"role": "row", "title": element_name(c)}) < 1.0
+    name = element_name(c)
+    if c.get("role") in ITEM_ROLES:
+        return score_candidate(content, None, {"role": "row", "title": name}) < 1.0
+    # A row's cell listed as a field: File Explorer's details view gives
+    # `field "Name" = "jm-file-140.txt"` for each row. "file 075" matched
+    # the first of those on its one shared word, and the click landed on
+    # the column header above it. Weak when the words were found in the
+    # value, not the name, and not all of them.
+    value = c.get("value")
+    if not isinstance(value, str) or not value or value == name:
+        return False
+    by_name = score_candidate(content, None, {"role": "row", "title": name})
+    by_value = score_candidate(content, None, {"role": "row", "title": value})
+    return by_name < by_value < 1.0
+
+
+def tied_rows(target: str, best: dict, candidates: list[dict]) -> list[str]:
+    """The names of the rows among `candidates` that fit `target` as well
+    as `best`, a weak match (weak_row), does: `best` itself and every other
+    row or row's cell with the same share of the target's words."""
+    content, _, _ = _target_words(target)
+
+    def fit(c: dict) -> tuple[float, str]:
+        name = element_name(c)
+        value = c.get("value")
+        if c.get("role") in ITEM_ROLES:
+            return score_candidate(content, None, {"role": "row", "title": name}), name
+        if isinstance(value, str) and value and value != name:
+            return score_candidate(content, None, {"role": "row", "title": value}), value
+        return 0.0, name
+
+    top, _ = fit(best)
+    if top <= 0.0:
+        return [element_name(best)]
+    names: list[str] = []
+    for c in candidates:
+        s, n = fit(c)
+        if s >= top - 0.05 and n not in names:
+            names.append(n)
+    return names or [element_name(best)]
 
 
 def _same_name(a: str, b: str) -> bool:
@@ -453,11 +491,43 @@ PAGE_MIN_PX = 200  # a document smaller than this each way is a field, not a pag
 # `#34 field "Address and search bar" = "example.com/page"`. Asked to "open
 # the link", gemini-live-1 opened or submitted that value in every one of its
 # failures (about a quarter of 60 tries on real Edge, Chrome and Firefox
-# lists). FREEFALL_LIST_ADDRESS_VALUE=0 lists the bar without its value
-# (read once, here). On until that is measured.
-LIST_ADDRESS_VALUE = True
-if os.environ.get("FREEFALL_LIST_ADDRESS_VALUE", "").strip() == "0":
-    LIST_ADDRESS_VALUE = False
+# lists). So the bar is listed without its value, and a text line that only
+# repeats the address is left out. Measured on Firefox, 20 tries each way,
+# alternating: right in 20 without the value against 15 with it; Edge and
+# Chrome were 20 of 20 either way, and "what page am I on" and "go to example
+# dot com" stayed 10 of 10. FREEFALL_LIST_ADDRESS_VALUE=1 lists the value
+# again (read once, here).
+LIST_ADDRESS_VALUE = False
+if os.environ.get("FREEFALL_LIST_ADDRESS_VALUE", "").strip() == "1":
+    LIST_ADDRESS_VALUE = True
+# Tell the Live model it can wait in an act for something to appear: `wait
+# @"OK" 30`, then `click @"OK"`. Asked to "click OK when the dialog shows up",
+# gemini-live-1 answered that it would keep an eye out and never acted in 10
+# of 10 tries, because it only gets a turn when the user speaks. On: with the
+# line in the prompt it was right in 8 of 10 with the dialog 3 s later and 5
+# of 5 at 10 s and at 25 s, the click landing 0.03 s after the dialog was
+# listed; the service kept a tool call open for 24 s without complaint; and
+# across the scorecard (148 of 150) the model waited in that task only. The
+# line works whatever this says; this only puts it in the prompt.
+# FREEFALL_LIVE_WAIT_FOR=0 leaves it out (read once, here).
+LIVE_WAIT_FOR = True
+if os.environ.get("FREEFALL_LIVE_WAIT_FOR", "").strip() == "0":
+    LIVE_WAIT_FOR = False
+# When the Live model answers a request with words of agreement and sends no
+# tool call ("Sure, on it..." and nothing happens), tell it once so it acts.
+# In 410 saved runs that was 13 of 44 misses; a rule of "no tool call, the
+# reply opens with a word of agreement, and it is not a question" fit 12 of
+# the 13 and none of the 26 turns where saying something and doing nothing
+# was right (answers, stops, questions back). Measured live on gemini-live-1:
+# the first version sent 100 of 102 notes after the act had run (the model
+# speaks its confirmation as a turn of its own). The second, which asks
+# whether a tool call came for this request, sent 6 notes in 100 runs, none
+# after an act, nothing done twice, and the model then acted in 3 of the 5
+# turns that needed it; the whole scorecard with it on at n=5 was 150/150.
+# FREEFALL_LIVE_NUDGE=0 turns it off (read once, here).
+LIVE_NUDGE = True
+if os.environ.get("FREEFALL_LIVE_NUDGE", "").strip() == "0":
+    LIVE_NUDGE = False
 _ADDRESS_NAME = re.compile(r"\baddress\b", re.I)
 _ADDRESS_VALUE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|[a-z]:[/\\]|www\.|[\w-]+(?:\.[\w-]+)+(?:[/:?#]|$))", re.I)
 
@@ -845,7 +915,7 @@ class Resolver:
         self.frame = frame
         self.chooser = chooser  # a Decider; None disables the choice tier
         self.max_choices = max_choices
-        self.stats = {"ax": 0, "ax_known": 0, "ax_choice": 0, "grounder": 0, "grounder_cache": 0, "miss": 0, "list": 0}
+        self.stats = {"ax": 0, "ax_known": 0, "ax_choice": 0, "grounder": 0, "grounder_cache": 0, "miss": 0, "list": 0, "weak_tie": 0}
         self.screen = ScreenList()
         # The newest elements an ax.query returned, and when (time.monotonic).
         self._seen: list[dict] | None = None
@@ -890,6 +960,9 @@ class Resolver:
             return None
         answer = await self.ax_find_item(name)
         self._note(answer)
+        # Why the last lookup showed no row, for the error a weak match
+        # that is not clicked gives.
+        self.lookup_note = "the client gave no answer" if answer is None else (answer.reveal_error or "")
         return answer
 
     async def reveal(self, c: dict):
@@ -1063,6 +1136,21 @@ class Resolver:
                 return v
         if weak is not None:
             c, s, via = weak
+            same = tied_rows(target, c, (self.known() if via == "ax_known" else list(cands or [])))
+            if len(same) > 1:
+                # File Explorer, "file 075" with rows 127 to 141 showing
+                # and a lookup that gave nothing: the first of fifteen rows
+                # that each had one of its two words was clicked. Several
+                # rows that fit as poorly as each other is no row found.
+                self.stats["weak_tie"] += 1
+                shown = ", ".join(quote(n[:40]) for n in same[:3])
+                why = (
+                    f"could not find {target!r}: {len(same)} rows on screen fit only in part "
+                    f"({shown}{', ...' if len(same) > 3 else ''}) and the app's list gave no better one"
+                )
+                note = getattr(self, "lookup_note", "")
+                why += f" ({note})" if note else ""
+                return Found(-1, -1, target, "ax", (time.perf_counter() - t0) * 1000, error=why)
             self.stats[via] += 1
             return self._found(c, "ax", t0, s)
         # The choice question is over the window's elements; a final answer

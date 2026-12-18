@@ -67,6 +67,7 @@ partial class Desktop {
         public string LiveKey="";             // "" uses the saved Gemini or OpenAI key
         public bool LiveSpeak=true, LiveHeadphones;
         public int LiveSilence=1;             // LiveRules.SilenceMs: 1 Balanced (700 ms) unless chosen
+        public bool LiveSemantic;
     }
 
     bool liveStarting;                        // the next Run is a Live session
@@ -96,7 +97,7 @@ partial class Desktop {
 
     ComboBox liveProviderBox, liveSilenceBox;
     PasswordBox liveKeyBox;
-    CheckBox liveSpeakBox, liveHeadphonesBox;
+    CheckBox liveSpeakBox, liveHeadphonesBox, liveSemanticBox;
     TextBlock liveKeyWhy;
     Button liveHome, liveBar, liveMuteBar;   // liveHome is Go, the home screen's Start Live and End
 
@@ -117,6 +118,10 @@ partial class Desktop {
             liveProviderBox=Ui.Choice("Live model service",LiveRules.ProviderNames);
             liveKeyBox=Ui.SecretField("Live key",1024);
             liveSilenceBox=Ui.Choice("Pause before acting",LiveRules.SilenceNames);
+            liveSemanticBox=Ui.Toggle("Let OpenAI judge when I finish speaking");
+            liveSemanticBox.Visibility=Visibility.Collapsed;
+            liveSemanticBox.Checked+=delegate{UpdateTurnChoice();};
+            liveSemanticBox.Unchecked+=delegate{UpdateTurnChoice();};
             liveSpeakBox=Ui.Toggle("Speak replies");
             liveHeadphonesBox=Ui.Toggle("Headphones: talk over the reply");
             liveKeyWhy=Ui.Note(LiveRules.KeyNeeded);
@@ -125,6 +130,7 @@ partial class Desktop {
             int keyVendor=-1;
             liveProviderBox.SelectionChanged+=delegate{
                 int next=liveProviderBox.SelectedIndex;
+                UpdateTurnChoice();
                 int vendor=next<0?-1:LiveRules.KeyVendor[next];
                 if(vendor!=keyVendor){
                     liveKeyBox.Clear();
@@ -135,23 +141,26 @@ partial class Desktop {
             var key=Ui.Field("Live key",liveKeyBox,Ui.Note("Switching between Gemini and OpenAI clears this field. Leave it empty to use the selected service’s saved key."));
             key.Children.Add(liveKeyWhy);
             var pause=Ui.Field("Pause before acting",liveSilenceBox,Ui.Note("Longer pauses avoid cutting you off mid-sentence, but each reply starts that much later."));
-            return Ui.Rows(Ui.Field("Live model service",liveProviderBox),key,pause,liveSpeakBox,liveHeadphonesBox);
+            return Ui.Rows(Ui.Field("Live model service",liveProviderBox),key,liveSemanticBox,pause,liveSpeakBox,liveHeadphonesBox);
         },delegate(Profile p){
             liveProviderBox.SelectedIndex=LiveRules.ProviderIndex(p.LiveProvider);
             liveKeyBox.Password=p.LiveKey??"";
             liveSilenceBox.SelectedIndex=LiveRules.SilenceIndex(p.LiveSilence);
+            liveSemanticBox.IsChecked=p.LiveSemantic;
+            UpdateTurnChoice();
             liveSpeakBox.IsChecked=p.LiveSpeak;liveHeadphonesBox.IsChecked=p.LiveHeadphones;
             liveKeyWhy.Visibility=Visibility.Collapsed;
         },delegate(Profile p){
             p.LiveProvider=Math.Max(0,liveProviderBox.SelectedIndex);
             p.LiveKey=liveKeyBox.Password.Trim();
             p.LiveSilence=LiveRules.SilenceIndex(liveSilenceBox.SelectedIndex);
+            p.LiveSemantic=liveSemanticBox.IsChecked==true;
             p.LiveSpeak=liveSpeakBox.IsChecked==true;p.LiveHeadphones=liveHeadphonesBox.IsChecked==true;
         },null);
 
         AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){
             if(plan.Mode==2 || plan.Mode==3)request["avoid_toolbar"]=true;
-            if(plan.Live)LiveRules.AddLive(request,cfg.LiveProvider,"",cfg.LiveSpeak,LiveKeyNow,LiveRules.SilenceValue(cfg.LiveSilence));
+            if(plan.Live)LiveRules.AddLive(request,cfg.LiveProvider,"",cfg.LiveSpeak,LiveKeyNow,LiveRules.SilenceValue(cfg.LiveSilence),cfg.LiveSemantic);
         });
         // A mode that cannot use the scope says so before anything starts, without a dialog.
         AddRunCheck(delegate(RunPlan plan){return LiveRules.ScopeProblem(plan.Mode,!String.IsNullOrEmpty(plan.App),plan.Vendor);});
@@ -693,6 +702,12 @@ partial class Desktop {
     }
 
     // ---- self-test (JumpMaster.exe --check): no microphone, speaker or worker needed
+    void UpdateTurnChoice(){
+        bool supported=liveProviderBox.SelectedIndex==2;
+        liveSemanticBox.Visibility=Show(supported);
+        liveSilenceBox.IsEnabled=!supported || liveSemanticBox.IsChecked!=true;
+    }
+
     async Task Check_Live(){
         var failures=new List<string>();
         Action<bool,string> expect=(ok,what)=>{if(!ok)failures.Add(what);};
@@ -848,7 +863,7 @@ partial class Desktop {
                 expect(liveEarly.Bytes>0,"a start under way keeps what it heard");
                 await StartLiveVoice();
                 expect(!liveOn && liveMic==null && liveEarly.Bytes==0 && !states.ContainsKey("live") && !Busy,"End while Live starts ends the start and lets what was heard go");
-                expect(GoText.Text=="Start Live" && Go.Tag as string==Ui.RolePrimary,"the idle state shows after a start is ended");
+                expect(GoText.Text==(OfflineStart?"Run the demo first":"Start Live") && Go.Tag as string==Ui.RolePrimary,"the idle state shows after a start is ended");
             }finally{livePending=false;}
 
             // A Live key alone starts Live: the request names a service it can use.

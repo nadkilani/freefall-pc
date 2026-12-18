@@ -365,7 +365,10 @@ def test_typed_text_goes_to_live_and_barge_ins_are_counted(bridge, tmp_path):
     loud = base64.b64encode(b"\x10\x20" * 2400).decode()
     # Typed while Live connects: kept until the session is up.
     early = [dict(op="live_text", text="open the file menu")]
-    w = bridge.start(client=client, live_scripts={"worker": SCRIPT}, env=dict(STANDIN_LOG=str(log)),
+    # The scripted model answers "ok" and calls no tool: without the switch
+    # each answer would draw the no-tool-call note and a third "ok".
+    w = bridge.start(client=client, live_scripts={"worker": SCRIPT},
+                     env=dict(STANDIN_LOG=str(log), FREEFALL_LIVE_NUDGE="0"),
                      control=early, **live_request())
     w.wait_for(lambda e: e["kind"] == "live_state" and e["on"], timeout=30)
     w.wait_for(lambda e: e["kind"] == "live_text" and e["role"] == "agent" and e["text"] == "ok", timeout=30)

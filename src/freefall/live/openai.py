@@ -62,6 +62,7 @@ class OpenAIRealtimeBackend:
         api_key: str | None,
         base_url: str = "https://api.openai.com/v1",
         silence_ms: int = 300,
+        semantic_turns: bool = False,
         speak: bool = False,
         transcribe: str | None = "gpt-4o-mini-transcribe",
     ):
@@ -72,6 +73,7 @@ class OpenAIRealtimeBackend:
         self._key = api_key
         self.base_url = base_url.rstrip("/")
         self.silence_ms = silence_ms
+        self.semantic_turns = semantic_turns
         self.speak = speak
         self.transcribe = transcribe
         self._ws = None
@@ -98,6 +100,13 @@ class OpenAIRealtimeBackend:
                 "interrupt_response": True,
             },
         }
+        if self.semantic_turns:
+            audio_in["turn_detection"] = {
+                "type": "semantic_vad",
+                "eagerness": "low",
+                "create_response": True,
+                "interrupt_response": True,
+            }
         if self.transcribe:
             audio_in["transcription"] = {"model": self.transcribe}
         session: dict[str, Any] = {
@@ -268,6 +277,7 @@ def create(model: str, config, **kw) -> OpenAIRealtimeBackend:
     return OpenAIRealtimeBackend(
         model or "gpt-realtime-2.1",
         api_key=config.api_key("openai"),
+        semantic_turns=getattr(config, "live_semantic_turns", False),
         base_url=config.base_url("openai") or "https://api.openai.com/v1",
         **kw,
     )

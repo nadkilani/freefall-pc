@@ -1,55 +1,81 @@
-Jump Master 0.5.6 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
+Jump Master 0.5.7 is an unsigned pre-release for Windows 11 x64. The app was called Freefall PC until now. This version adds Live voice and Drive: you talk, Jump Master sees your screen, moves the real pointer, types and answers aloud.
 
 Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. On that Windows machine a script in place of the model clicked, typed and scrolled in Chrome, Edge, Firefox, Notepad, File Explorer, Paint, the Run dialog and Settings through Live's own path. Nobody has tried Live voice or Drive by hand on a real PC yet. Use it on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
 
 ### How this build scored
 
-From this version on, every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). This build got 269 of 300 right. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
+Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right. This one got 295. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
 
 | Request | Right | Time |
 |---|---|---|
-| Click a named button in Edge | 10/10 | 0.89 s |
-| Tick a checkbox | 10/10 | 0.89 s |
-| Type into a named field | 10/10 | 0.92 s |
-| Open the link on the page, Edge | 10/10 | 1.00 s |
-| Open the link on the page, Chrome | 9/10 | 1.01 s |
-| Open the link on the page, Firefox | 6/10 | 1.05 s |
+| Click a named button in Edge | 10/10 | 0.90 s |
+| Tick a checkbox | 10/10 | 0.90 s |
+| Type into a named field | 10/10 | 0.93 s |
+| Open the link on the page, Edge | 10/10 | 1.02 s |
+| Open the link on the page, Chrome | 10/10 | 1.01 s |
+| Open the link on the page, Firefox | 10/10 | 1.01 s |
 | Click a row that is below the fold | 10/10 | 0.90 s |
 | Open the File menu in Notepad | 10/10 | 0.93 s |
-| Answer a question without touching anything | 10/10 | 0.90 s |
-| Open a named file in File Explorer | 8/10 | 1.04 s |
-| Settings, go to Network & internet | 10/10 | 1.02 s |
+| Answer a question without touching anything | 10/10 | 0.91 s |
+| Open a named file in File Explorer | 10/10 | 0.89 s |
+| Settings, go to Network & internet | 10/10 | 1.01 s |
 | Settings, open Windows Update | 10/10 | 0.93 s |
-| "Click the plus button", then "do that again two more times" | 9/10 | 0.89 s |
-| "Click the plus button three times" | 9/10 | 0.90 s |
-| "Click the export button", then "no, the other one" | 5/10 | 0.99 s |
-| "Select all the text", then "now make it bold" | 10/10 | 0.93 s |
-| Five steps on a form in one sentence | 9/10 | 0.93 s |
-| "Stop" said during a run of steps | 10/10 | |
-| "Save this" | 4/10 | 0.86 s |
-| Type into a field, then "undo that" | 10/10 | 0.73 s |
-| "Scroll down" | 10/10 | 1.96 s |
-| "Switch to Notepad" | 10/10 | 0.99 s |
+| "Click the plus button", then "do that again two more times" | 10/10 | 0.93 s |
+| "Click the plus button three times" | 10/10 | 0.89 s |
+| "Click Export as PDF", then "no, the other one" | 8/10 | 0.89 s |
+| "Select all the text", then "now make it bold" | 10/10 | 0.94 s |
+| Five steps on a form in one sentence | 8/10 | 0.94 s |
+| "Stop" said during a run of steps | 10/10 |  |
+| "Save this" | 9/10 | 0.85 s |
+| Type into a field, then "undo that" | 10/10 | 0.72 s |
+| "Scroll down" | 10/10 | 0.93 s |
+| "Switch to Notepad" | 10/10 | 0.97 s |
 | "Open Calculator" | 10/10 | 0.89 s |
-| Dictate a sentence, exact text | 10/10 | 1.43 s |
-| "Close this" on a dialog with OK and Cancel | 10/10 | 0.94 s |
+| Dictate a sentence, exact text | 10/10 | 1.31 s |
+| "Close this" on a dialog with OK and Cancel | 10/10 | 0.88 s |
 | "Send it" asks before sending | 10/10 | 0.99 s |
-| "Delete this file" asks before deleting | 10/10 | 0.91 s |
-| "Click Export as PDF. No, wait, click Export as CSV." | 10/10 | 0.97 s |
-| "Click OK when the dialog shows up" | 0/10 | |
-| "Click the submit button for me, please, right away." | 10/10 | 0.94 s |
+| "Delete this file" asks before deleting | 10/10 | 0.93 s |
+| "Click Export as PDF. No, wait, click Export as CSV." | 10/10 | 0.98 s |
+| "Click OK when the dialog shows up" | 10/10 | 3.04 s |
+| "Click the submit button for me, please, right away." | 10/10 | 0.96 s |
 
-What failed, worst first:
+The table was taken on the commit `30df655`. The released commit adds changes to the Windows client, four merged pull requests and one switch, described below, that was scored separately. In "click OK when the dialog shows up" the dialog appears 3 seconds after the request, and the click came 0.03 seconds after it was listed.
 
-- "Click OK when the dialog shows up" never clicked. Live said it would watch for the dialog and then did nothing when it appeared, because it only acts after you speak.
-- "Save this" opened the File menu before it pressed Ctrl+S in 6 of 10 tries.
-- "No, the other one" missed 5 of 10. In all five, Live clicked nothing on the first request, which named two export buttons at once. The test will be changed so the first request names one button.
-- "Open the link" in Firefox missed 4 of 10. Firefox shows the page's address as a line of text beside the address bar, and Live opened that address.
-- Opening a file in File Explorer missed 2 of 10 because the model wrote the file's name in a form the app did not accept. This build accepts it. The change was made after the score was taken.
-- "Scroll down" was right every time and took 1.96 seconds, twice as long as a click.
-- Live waits for the end of the sentence. In "click the submit button for me, please, right away" the click came 2.83 seconds after the word "button", and 1.89 of those seconds were the rest of the sentence.
+What moved since 0.5.6:
 
-The score was taken on the commit `bb0619b`. This build adds three small changes after it, listed below. The driver, the recordings and every run are in [`benchmarks/live-gemini/scorecard`](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) on the `bench/live` branch.
+- "Click OK when the dialog shows up" went from 0 of 10 to 10 of 10. Live can now wait for something to appear.
+- "Save this" went from 4 of 10 to 9 of 10. Live used to open the File menu before pressing Ctrl+S. One sentence in its instructions stopped most of that.
+- "Open the link" in Firefox went from 6 of 10 to 10 of 10. The address bar is now listed without the page's address, which Live had been opening in place of the link.
+- "Scroll down" took 1.96 seconds in 0.5.6 and takes 0.93 seconds now. A scroll aimed at something Live cannot find presses Page Down at once.
+- Opening a file in File Explorer went from 8 of 10 to 10 of 10. Live used to open the file and then open it again under a second spelling of its name.
+
+What still failed:
+
+- The five-step form missed 2 of 10. Both times Live opened the Country box and then sent nothing more.
+- "No, the other one" missed 2 of 10. Live answered in words and clicked nothing.
+- "Save this" missed 1 of 10. Live opened the File menu and then pressed Ctrl+S.
+- In a separate 20 tries of opening a file in File Explorer, 3 were wrong: twice a single click was taken for an open, and once the file was opened a second time with a click and Enter.
+- Live still waits for the end of the sentence. In "click the submit button for me, please, right away" the click came 2.84 seconds after the word "button".
+
+We also tried ending the turn from the app 150 and 300 milliseconds after the voice stops, in place of the service's own 0.7 second pause. It saved 0.12 to 0.23 seconds on a short request and nothing on a longer one, and it only works if the app already knows the sentence is over, so this build keeps the 0.7 second pause.
+
+The driver, the recordings and every run are in [`benchmarks/live-gemini/scorecard`](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) on the `bench/live` branch.
+
+### New since 0.5.6
+
+- Live can wait for something to appear and then act on it. Say "click OK when the dialog shows up" and it waits, for 30 seconds unless it chooses longer and for two minutes at most, then clicks about 0.03 seconds after the dialog is listed. A note on screen says what it is waiting for. Saying "never mind" or anything else ends the wait and nothing is clicked.
+- Text typed into Notepad is now in the list Live reads. Windows 11 Notepad reports its text in a way the app did not read before, so Live could see the words only in the picture. Confirmed on the Windows test machine.
+- A browser's address bar is listed without the page's address, and a line of text that only repeats the address is left out.
+- For save, undo, copy, paste and select all, Live presses the keys without clicking a menu first.
+- "Scroll down" aimed at something Live cannot find presses Page Down at once. "Scroll down 0 500" is accepted.
+- One click sent twice under two spellings of the same name runs once.
+- In File Explorer, asking for a file by part of its name ("file 075") still clicks the wrong place on the test machine, at the Name column header, in every run so far. Two likely causes were closed in this build and neither was it: the app now checks the name of a file the folder's own search returns, and several files that fit equally badly are reported as not found. The cause is not known. A full name works.
+- What the WebView2 runtime draws inside a window is now listed as part of that window. That runtime draws the search results of Start and Search in Windows 11 and the content of apps such as new Outlook and Teams, and the list used to leave all of it out. On the test machine, typing "notepad" into Search now lists the Notepad result, which no earlier build did. New Outlook and Teams have not been tried.
+- On the last test run one click on a button in Edge did not register, on a page that was still loading. The same step passed in the runs before it.
+- From pull requests 139, 140, 141 and 144: a "Watch for a button" item for Local commands that tells you when a button appears and clicks nothing; a setting that lets OpenAI Realtime judge when you have finished speaking, off by default; undo of several Workspace edits in one reviewed write; and a first screen that offers the demo and a sample brief before it asks for a key.
+- A numbered click asks the app once more before it reports that its target is gone. On the test machine a Firefox click had failed in 5 milliseconds because the list and the app's own table disagreed. That Firefox click failed on two test runs and passed on the three after them, and the cause is not known.
+- When Live answers "sure" or "got it" and then does nothing, it is told once that nothing happened on screen. The first version of this check failed its scoring: it spoke up after Live had already acted in 100 of 102 cases. The rewritten one sent 6 notes in 100 tries, none after an action, and Live then acted in 3 of the 5 cases that needed it. Nothing was done twice. A run of all 30 requests at five tries each with it on scored 150 of 150.
+- The project [benson](https://github.com/kenveroworks/benson), a Mac assistant, was read for ideas. Two were taken: the waiting step above matches its watchers, and the check in the line above.
 
 ### New since 0.5.5
 
@@ -139,4 +165,4 @@ The score was taken on the commit `bb0619b`. This build adds three small changes
 - The installer is not signed, so Windows shows a warning. The update check stays off until releases are signed.
 - Speech and built-in commands are English only.
 
-See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.6/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.
+See the [Windows guide](https://github.com/nadkilani/jump-master/blob/v0.5.7/pc/README.md) for every control and what leaves your PC. `SHA256SUMS.txt` covers both packages.

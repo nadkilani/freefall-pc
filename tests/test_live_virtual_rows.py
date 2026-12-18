@@ -242,13 +242,30 @@ def test_a_row_found_that_cannot_be_shown_is_not_ok(switch):
     assert not any(x[0] == "act" for x in acts(log))
 
 
-def test_a_client_that_does_not_know_the_question_changes_nothing(switch):
+def test_a_client_that_does_not_know_the_question_clicks_one_weak_row_and_never_one_of_many(switch):
     switch(True)
-    # No revealed, no reveal_error, no item_names: as before, the best row
-    # on screen.
+    # No revealed, no reveal_error, no item_names. One row fits in part and
+    # no other fits as well: it is the row meant.
+    one = [el("row", "beta notes", 40, 100), el("row", "alpha report", 40, 130), *BUTTONS]
+    a, log = agent(one, find=lambda name: answer(one))
+    result = run_act(a, ['click @"beta notes file"'])
+    assert result["ok"] is True and acts(log)[-1] == ("act", ["click 190 112"]), result
+    # Twenty rows each hold three of the four words: on a real File
+    # Explorer the first of them was clicked for a file far below.
     a, log = agent(SHOWN, find=lambda name: answer(SHOWN))
     result = run_act(a, ['click @"jm-file-140.txt"'])
-    assert result["ok"] is True and acts(log)[-1] == ("act", ["click 190 112"]), result
+    assert result["ok"] is False and "20 rows on screen fit only in part" in result["error"], result
+    assert not any(x[0] == "act" for x in acts(log))
+
+
+def test_a_lookup_that_gives_nothing_says_why_and_no_row_is_guessed(switch):
+    switch(True)
+    cells = [el("field", "Name", 40, 100 + 30 * i, value=n[:-4]) for i, n in enumerate(NAMES[127:142])]
+    a, log = agent(cells, find=lambda name: None)
+    result = run_act(a, ['click @"file 075"'])
+    assert result["ok"] is False, result
+    assert "15 rows on screen fit only in part" in result["error"] and "the client gave no answer" in result["error"]
+    assert not any(x[0] == "act" for x in acts(log))
 
 
 @pytest.mark.parametrize("mode", ["dry-run", "guide"])
@@ -284,6 +301,12 @@ def test_only_a_list_row_missing_some_words_is_a_weak_match():
     assert not weak_row("jm-file-001.txt", row)
     assert not weak_row("the second row", row)
     assert not weak_row("blue Save button", el("button", "Save", 0, 0))
+    # File Explorer's details view: each row's name is a field's value.
+    cell = el("field", "Name", 270, 171, value="jm-file-140.txt")
+    assert weak_row("file 075", cell)  # one shared word: another file's cell
+    assert not weak_row("file 140", cell) and not weak_row("jm-file-140.txt", cell)
+    assert not weak_row("Name", cell) and not weak_row("Name field", cell)
+    assert not weak_row("cheap flights", el("field", "Search", 0, 0, value="cheap flights to rome"))
 
 
 # ---------------------------------------------------------------- the wire
