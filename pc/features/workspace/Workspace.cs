@@ -80,6 +80,8 @@ partial class Desktop {
             editor=Ui.TextArea("Note text",32000);
         readonly StackPanel results=new StackPanel(), extras=new StackPanel();
         readonly ScrollViewer noteBrowser;
+        readonly TextBlock noteCount=Ui.FieldLabel("Saved notes");
+        readonly TextBlock pageTitle=Ui.Text("Untitled",Theme.SayLarge,Token.Ink);
         readonly WrapPanel actions=new WrapPanel();
         readonly TextBlock status=Ui.Note("");
         readonly TextBlock unsaved=Ui.FactLine("Unsaved edits");
@@ -99,29 +101,41 @@ partial class Desktop {
             var sidebar=new DockPanel{Width=Theme.CardWidth-Theme.S8*2,Margin=Theme.After};
             DockPanel.SetDock(sidebar,Dock.Left);root.Children.Add(sidebar);
             // Both column headings in one style, so they share a baseline.
-            DockTop(sidebar,Ui.Text("Project memory",Theme.SayLarge,Token.Ink));
+            var heading=new DockPanel();
+            var create=Ui.Secondary("New note","New note",delegate{OpenNote(null);});
+            create.ToolTip="New note (Ctrl + N)";
+            DockPanel.SetDock(create,Dock.Right);heading.Children.Add(create);
+            heading.Children.Add(Ui.Text("Workspace",Theme.SayLarge,Token.Ink));DockTop(sidebar,heading);
+            search.ToolTip="Search notes (Ctrl + F)";
             DockTop(sidebar,Ui.Note("Saved on this PC and encrypted for your Windows account."));
             DockTop(sidebar,Ui.Field("Search notes",search));
             // Keep search reachable while the list and its actions scroll
             // together. A separate results viewport can shrink to zero.
             var browser=new DockPanel();
             InitNoteSearch(browser);
-            var commands=new DockPanel{LastChildFill=false};
-            DockTop(commands,Ui.Secondary("New note","New note",delegate{OpenNote(null);}));
-            DockTop(commands,daily=Ui.Secondary("Today","Review tasks from saved notes",Daily));
-            DockTop(commands,Ui.Secondary("Boards","Create a view of saved notes",Boards));
-            DockTop(commands,Link(Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief)));
-            DockTop(commands,Ui.Secondary("Files","Import, update or restore a file",OpenFiles));
-            DockTop(commands,Ui.Secondary("Project history","Open project history and tools",ProjectHistory));
-            DockTop(commands,Ui.Secondary("Project recall","Search selected files",Recall));
-            var rows=new StackPanel();rows.Children.Add(commands);rows.Children.Add(results);
+            var commands=new StackPanel{Margin=Theme.Below};
+            daily=Ui.Plain("Today","Review tasks from saved notes",Daily);
+            commands.Children.Add(Navigation("\uE787",daily));
+            commands.Children.Add(Navigation("\uECA5",Ui.Plain("Boards","Create a view of saved notes",Boards)));
+            commands.Children.Add(Navigation("\uE8E5",Ui.Plain("Files","Import, update or restore a file",OpenFiles)));
+            commands.Children.Add(Navigation("\uE81C",Ui.Plain("Project history","Open project history and tools",ProjectHistory)));
+            commands.Children.Add(Navigation("\uE721",Ui.Plain("Project recall","Search selected files",Recall)));
+            var rows=new StackPanel();rows.Children.Add(commands);
+            var saved=new StackPanel();saved.Children.Add(noteCount);saved.Children.Add(results);
+            saved.Margin=Theme.Below;rows.Children.Add(saved);
+            rows.Children.Add(Link(Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief)));
             rows.Children.Add(Link(Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);})));
             browser.Children.Add(rows);
             noteBrowser=ScrollArea(browser);
             sidebar.Children.Add(noteBrowser);
             var main=new DockPanel{Margin=Theme.Before};root.Children.Add(main);
-            DockTop(main,Ui.Text("Workspace",Theme.SayLarge,Token.Ink));
-            DockTop(main,actions);
+            pageTitle.MinHeight=Theme.ControlHeight;
+            DockTop(main,pageTitle);
+            var toolArea=ScrollArea(actions);DockTop(main,toolArea);
+            SizeChanged+=delegate{
+                sidebar.Width=ActualWidth<Theme.PageWidth+Theme.S8?Theme.CardWidth-Theme.S8*3:Theme.CardWidth-Theme.S8*2;
+                toolArea.MaxHeight=ActualHeight<Theme.PageWidth?Theme.ControlHeight*2:Theme.MenuMax;
+            };
             DockTop(main,Ui.Field("Title",title));
             var bottom=new StackPanel();
             DockPanel.SetDock(bottom,Dock.Bottom);main.Children.Add(bottom);
@@ -144,9 +158,9 @@ partial class Desktop {
                 // Show matches first while filtering. Keep tab order aligned
                 // with the visible rows and reset a previous scroll position.
                 int index=String.IsNullOrWhiteSpace(search.Text)?1:0;
-                if(rows.Children[index]!=results){
-                    rows.Children.Remove(results);
-                    rows.Children.Insert(index,results);
+                if(rows.Children[index]!=saved){
+                    rows.Children.Remove(saved);
+                    rows.Children.Insert(index,saved);
                 }
                 RefreshNotes();
                 noteBrowser.ScrollToTop();
@@ -177,8 +191,17 @@ partial class Desktop {
         static void DockTop(DockPanel pane,FrameworkElement row){
             row.Margin=Theme.Below;DockPanel.SetDock(row,Dock.Top);pane.Children.Add(row);
         }
+        Button Navigation(string glyph,Button button){
+            var line=new DockPanel();
+            var icon=Ui.Text(glyph,Theme.Body,Token.InkSoft);icon.FontFamily=Theme.Glyphs;
+            icon.Margin=Theme.After;icon.IsHitTestVisible=false;
+            DockPanel.SetDock(icon,Dock.Left);line.Children.Add(icon);
+            var label=Ui.Text((string)button.Content,Theme.Body,Token.Ink);
+            if(button==daily)dailyLabel=label;
+            line.Children.Add(label);button.Content=line;return Link(button);
+        }
         void ActionButton(string label,Action action){
-            var b=Ui.Secondary(label,label,action);b.Margin=Theme.After;actions.Children.Add(b);
+            var b=Ui.Plain(label,label,action);b.Padding=Theme.FieldPad;b.Margin=Theme.After;actions.Children.Add(b);
         }
         void Tell(string text){status.Text=text;}
         // A text-only button in the sidebar: its words start on the column's edge, like the fields above.
@@ -223,7 +246,11 @@ partial class Desktop {
         bool Dirty(){
             return title.Text.Trim()!=(active==null?"":active.Title) || editor.Text!=(active==null?"":active.Body);
         }
-        void ShowUnsaved(){unsaved.Visibility=Desktop.Show(Dirty());}
+        void ShowUnsaved(){
+            unsaved.Visibility=Desktop.Show(Dirty());
+            pageTitle.Text=String.IsNullOrWhiteSpace(title.Text)?"Untitled":title.Text.Trim();
+            pageTitle.ToolTip=pageTitle.Text;
+        }
         bool CanLeaveDraft(){
             if(!Dirty())return true;
             var view=Sheet("Unsaved edits");
@@ -253,6 +280,7 @@ partial class Desktop {
                 item.ToolTip=note.Title+Environment.NewLine+DateTime.Parse(note.Updated).ToLocalTime().ToString("g");
                 results.Children.Add(item);
             }
+            noteCount.Text=Ui.Facts(String.IsNullOrWhiteSpace(search.Text)?"Saved notes":"Matching notes",results.Children.Count.ToString());
             if(results.Children.Count==0)results.Children.Add(Ui.Note(search.Text==""?"No saved notes yet.":"No matching notes."));
         }
         void OpenNote(Notebook.Note note){

@@ -71,9 +71,12 @@ partial class Desktop {
     }
     sealed partial class Workspace {
         Button daily;
+        TextBlock dailyLabel;
         void UpdateToday(){
             int due=book.Find("").SelectMany(Agenda.From).Count(a=>!a.Suggested && a.Due<=DateTime.Today);
-            daily.Content=due==0?"Today":"Today   ·   "+due+" due";
+            string label=due==0?"Today":"Today   ·   "+due+" due";
+            dailyLabel.Text=label;
+            System.Windows.Automation.AutomationProperties.SetName(daily,label);
         }
         static void ResultRow(StackPanel list,string label,string body,params Button[] buttons){
             var row=new DockPanel();
