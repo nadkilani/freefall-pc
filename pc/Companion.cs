@@ -164,6 +164,8 @@ partial class Desktop {
         workType=Ui.AsGlyph(Ui.Secondary("\uE765","Type instead",delegate{
             workTyping=true;UpdateFloat();QuietBar(false);bubble.Activate();draft.Focus();
         }),"Type instead");
+        // Keep the adjacent keyboard target fixed across Mute/Unmute and Pause/Resume.
+        workHold.MinWidth=Theme.WorkToggleWidth;
         workType.FontSize=Theme.SizeWorkGlyph;workType.Padding=Theme.NoBorder;
         workType.Width=workType.Height=Theme.ControlHeight;workType.MinWidth=0;
         workType.Resources["RadiusControl"]=Theme.RadiusSurface;
@@ -201,7 +203,7 @@ partial class Desktop {
             line=ConnectionStep;
             workLine.Text=line;
         }else if(voice && liveMuted){
-            line=liveSharedView.Length>0?"Still sharing "+liveSharedView:"Microphone off";
+            line=liveSharedView.Length>0?LiveViewLabel():"Microphone off";
             workLine.Text=line;
         }
         workLine.ToolTip=String.IsNullOrWhiteSpace(line)?null:line;
