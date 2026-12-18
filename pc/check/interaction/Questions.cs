@@ -37,6 +37,15 @@ static partial class Program {
         string caption=week.Caption(row,baseline);
         Expect(caption.StartsWith("Saturday compared with Thursday.") && caption.Contains("+970") &&
             caption.Contains("+600") && caption.EndsWith("+370."));
+        Expect(week.Resolve("Compare it with Thursday?",5,out row,out percent,out intent,out baseline)==null && row==5 && baseline==3);
+        Expect(week.Resolve("Compare that with Friday",-1,out row,out percent,out intent,out baseline)==CountTable.Pick);
+        var literal=new CountTable("Name\tOrders\tReturns\nIt\t8\t2\nB\t9\t3\nC\t7\t3");
+        Expect(literal.Resolve("compare it with C",1,out row,out percent,out intent,out baseline)==null && row==0 && baseline==2);
+        Expect(week.Spoken().Contains("compare it with Thursday") && week.Spoken().Contains("keep the groups just explain the spike"));
+        Expect(week.Resolve("Keep the groups. Just explain the spike.",5,out row,out percent,out intent)==null &&
+            row==5 && intent==ChartCommand.Intent.Explain);
+        Expect(week.Resolve("What would that look like at half?",5,out row,out percent,out intent)==null &&
+            intent==ChartCommand.Intent.Share && percent==50);
         Expect(week.Resolve("compare with Sunday",0,out row,out percent,out intent,out baseline)==null &&
             row==0 && baseline==6 && week.Caption(row,baseline).Contains("-530"));
         Expect(week.Resolve("compare with Sunday",-1,out row,out percent,out intent,out baseline)==CountTable.Pick);

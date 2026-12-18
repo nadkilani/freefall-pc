@@ -104,6 +104,14 @@ sealed class CountTable {
     int FindRow(string label){
         return Array.FindIndex(keys,key=>Match.Equals(key,label));
     }
+    public string[] Spoken(){
+        // Use only plain English words in the constrained speech grammar.
+        var names=keys.Where(key=>Regex.IsMatch(key,@"\A[A-Za-z]+(?: [A-Za-z]+)*\z"));
+        var comparisons=from name in names
+            from start in new[]{"compare with ","compare it with ","compare that with ","what about "}
+            select start+name;
+        return ChartCommand.Words.Concat(comparisons).Distinct(Match).ToArray();
+    }
     // Match whole questions against this small table. Splitting at "with"
     // can silently pick the wrong pair when those words occur inside labels.
     string Comparison(string q,int current,out int target,out int? baseline){
@@ -119,6 +127,16 @@ sealed class CountTable {
                 baseline=row;
             }
             if(baseline.HasValue)break;
+        }
+        // A literal pair, including a row named "It", always wins.
+        if(!baseline.HasValue){
+            foreach(string prefix in new[]{"compare it with ","compare that with "}){
+                if(!q.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))continue;
+                foreach(string name in Readings(q.Substring(prefix.Length))){
+                    int row=FindRow(name);
+                    if(row>=0){baseline=row;break;}
+                }
+            }
         }
         if(!baseline.HasValue)return "Use the exact row names on either side of “with”.";
         if(target<0 || target>=Count)return Pick;

@@ -302,6 +302,12 @@ sealed partial class VisitPreview : StackPanel {
         if(share.Value!=25 || !report.Text.Contains(1890.ToString("N0")))throw new Exception("Carried the wrong percentage");
         Interpret("keep half");
         render("visit-scenario");
+        Interpret("Keep the groups. Just explain the spike.",false);
+        if(control.Visibility==Visibility.Visible || caption.Text!=data.Caption(5))throw new Exception("Lost the pointed row");
+        Interpret("compare it with thursday",false);
+        if(Selected!=5 || caption.Text!=data.Caption(5,3))throw new Exception("Lost the spoken comparison");
+        Interpret("what would that look like at half",false);
+        if(stage!=Stage.Compare || share.Value!=50)throw new Exception("Missing follow-up");
         Interpret("wait, keep them, just explain the spike");
         if(stage!=Stage.Draft || listening!=null)throw new Exception("Correction changed microphone state");
         render("visit-correction");
