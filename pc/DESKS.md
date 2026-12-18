@@ -113,7 +113,7 @@ part of the app:
 | Check | Where |
 |---|---|
 | A session bound to a real browser: read, click, type, keys, dialogs, password fields, new tabs | `clients/windows/tests/desk_browser.rs` |
-| The same against a page that fights it: its scripts answer for the browser's and it removes what is added to it; a control scrolled out of a frame; an editor with formatted text; fields that take no text; Shift with digits | `clients/windows/tests/desk_browser.rs` |
+| The same against a page that fights it: its scripts answer for the browser's and it removes what is added to it; a control scrolled out of a frame; an editor with formatted text; fields that take no text; Shift with digits, and each key coming up under the name it went down under; a page that moves to another site, where the browser starts a new process, read as itself and not as a frame inside it | `clients/windows/tests/desk_browser.rs` |
 | A desk that waited sends the key and the server address its batch started with; the request that uses the last of the usage limit goes through; the start button in the shortest window | `--check` (`Check_Desks` in `features/Desks.cs`) |
 | The request rules, and a scripted model working at a desk through bridge, brain and client | `pc/tests/test_desk.py` |
 | The app's rules, browser start and link (pictures, takeover input, dialogs, tabs, closing) on any OS | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
