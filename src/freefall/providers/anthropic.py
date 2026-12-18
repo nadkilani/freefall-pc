@@ -59,7 +59,10 @@ def build_payload(model: str, messages: list[Message], images: Sequence[Frame], 
         convo[-1]["content"] = blocks + convo[-1]["content"]
     payload = {"model": model, "max_tokens": max_tokens, "messages": convo, "stream": True}
     if system:
-        payload["system"] = system
+        if len(system) >= 1024:
+            payload["system"] = [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]
+        else:
+            payload["system"] = system
     return payload
 
 
@@ -112,7 +115,15 @@ class AnthropicProvider:
                     yield text
             elif kind == "message_start":
                 usage = ev.get("message", {}).get("usage", {})
-                self.timing.input_tokens = usage.get("input_tokens")
+                base_in = usage.get("input_tokens")
+                if isinstance(base_in, int):
+                    cache_create = usage.get("cache_creation_input_tokens") or 0
+                    cache_read = usage.get("cache_read_input_tokens") or 0
+                    self.timing.input_tokens = base_in + (cache_create if isinstance(cache_create, int) else 0) + (
+                        cache_read if isinstance(cache_read, int) else 0
+                    )
+                else:
+                    self.timing.input_tokens = base_in
             elif kind == "message_delta":
                 self.timing.output_tokens = ev.get("usage", {}).get("output_tokens")
                 delta = ev.get("delta")
