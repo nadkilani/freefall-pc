@@ -174,8 +174,8 @@ class InstantError(ValueError):
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | scroll | press | click | type | repeat
-    text: str = ""  # open: the name; type: the text
+    kind: str  # open | scroll | press | click | type | type_element | repeat
+    text: str = ""  # open: the name; type/type_element: the text
     keys: tuple[str, ...] = ()
     dx: int = 0
     dy: int = 0
@@ -183,6 +183,7 @@ class Intent:
     count: int = 1
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
+    target: str = ""  # type_element: the text field label
 
 
 def _quoted(s: str) -> str | None:
@@ -393,6 +394,73 @@ def match(
         if 0 <= now - t <= REPEAT_WINDOW_S and (dx or dy):
             return Intent("repeat", dx=dx, dy=dy, scale=0.5 if m.group(2) else 1.0)
     return None
+
+
+_TEXT_FIELD_ROLES = frozenset({"AXTextField", "AXTextArea", "AXSearchField", "AXComboBox", "field", "combobox"})
+_TYPE_ELEMENT = re.compile(
+    r"^(?:type|enter|write|put)\s+(.+?)\s+(?:in|into)\s+(?:the\s+)?(.+?)(?:\s+(?:field|box|input|textbox|searchbox|bar))?$",
+    re.I,
+)
+_TYPE_CONJUNCTION = re.compile(r"\b(?:and|then)\b", re.I)
+
+
+def resolve_text_field(label: str, elements: dict[int, dict] | None) -> int | None:
+    """Return the unique enabled text-field element id `#N` matching `label`, else None."""
+    if not elements or not label:
+        return None
+    from .commands import element_name
+
+    want = " ".join(label.split()).lower()
+    if not want:
+        return None
+    hits: list[int] = []
+    for n, el in elements.items():
+        if not isinstance(el, dict) or el.get("enabled") is False:
+            continue
+        if el.get("role") not in _TEXT_FIELD_ROLES:
+            continue
+        names = {
+            " ".join(str(v).split()).lower()
+            for v in (element_name(el), el.get("title"), el.get("label"), el.get("placeholder"))
+            if isinstance(v, str) and v.strip()
+        }
+        if want in names:
+            hits.append(n)
+            if len(hits) > 1:
+                return None
+    return hits[0] if len(hits) == 1 else None
+
+
+def match_type_element(text: str, elements: dict[int, dict] | None) -> Intent | None:
+    """Match a simple single-field typing command ("type hello in Search")
+    only when `elements` contains a single unambiguous enabled text field."""
+    if not elements or not isinstance(text, str):
+        return None
+    if "\n" in text or "\r" in text or "\0" in text:
+        return None
+    s = " ".join(text.strip().split())
+    if not s:
+        return None
+    s = _POLITE.sub("", s).strip()
+    s = _PLEASE_SUFFIX.sub("", s).strip()
+    s = s.rstrip(".!?").strip()
+    m = _TYPE_ELEMENT.match(s)
+    if not m:
+        return None
+    raw_val, raw_field = m.group(1).strip(), m.group(2).strip()
+    unquoted_val = _quoted(raw_val)
+    value = unquoted_val if unquoted_val is not None else raw_val
+    unquoted_field = _quoted(raw_field)
+    field_label = (unquoted_field if unquoted_field is not None else raw_field).strip()
+    if not value or len(value) > MAX_TYPE_CHARS or not field_label or len(field_label) > MAX_OPEN_CHARS:
+        return None
+    if unquoted_field is None and _TASKY.search(field_label):
+        return None
+    if unquoted_val is None and _TYPE_CONJUNCTION.search(value):
+        return None
+    if resolve_text_field(field_label, elements) is None:
+        return None
+    return Intent("type_element", text=value, target=field_label)
 
 
 def _scaled(v: int, k: float) -> int:
