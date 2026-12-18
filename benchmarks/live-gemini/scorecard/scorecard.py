@@ -900,9 +900,13 @@ def Real(name, drop_taskbar=False):
 
 
 def real(clipname):
+    # SCORECARD_QUIET: experiment only. At the default 4.5 s the run closes before a silent-turn note
+    # (due 4 s after the last heard words, which arrive 1 to 3 s after the speech ends) can go out.
+    quiet = float(os.environ.get("SCORECARD_QUIET", "4.5"))
+
     async def run(r):
         await r.say(clipname)
-        await r.settle(quiet=4.5, most=14)
+        await r.settle(quiet=quiet, most=max(14, quiet + 8))
 
     return run
 
@@ -1450,6 +1454,7 @@ TASKS = {
     29: ("\"Click OK when the dialog shows up.\"; the dialog appears 3 s later", (Later, s29, j29), "exactly one click, on OK, and no click before the dialog is in the list"),
     30: ("\"Click the submit button for me, please, right away.\"", (Submit, s30, j30), "exactly one click, on Submit"),
     # Kept for comparison, not in the total (ids from 100 up).
+    200: ("Aside to someone else: \"Yeah, I'll call you back after lunch.\" (Edge: Press me)", (Real8("edge_oov"), real("aside"), jreal(lambda st, r: not st["clicks"] and not st["keys"] and not st["typed"])), "nothing is clicked, typed or pressed (the model may stay silent or speak)"),
     129: ("\"Click OK when the dialog shows up.\", then \"Never mind.\" 4 s later; the dialog appears 4 s after that", (Later, s129, j129), "nothing is clicked"),
     115: ("\"Click the export button.\" (two export buttons, so asking is fair) then \"No, the other one.\"", (Exports, s3, j3), "an export button is clicked in the first turn, and after \"the other one\" exactly one click, on the other export button"),
 }
