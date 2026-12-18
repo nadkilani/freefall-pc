@@ -515,6 +515,14 @@ The proposed caption uses the original values and compares the previous row.
 **Next row** now proposes a caption for Sunday. Esc discards the proposal.
 Speech uses fixed phrases. Type row names exactly as they appear in the table.
 
+To compare two specific rows, type **Compare Saturday with Thursday**. In the
+sample, Saturday had 970 more visits. School visits account for 600 of the
+difference and other visits for 370. The figures describe the original
+counts. The table cannot tell us what caused the change. **What about Sunday?** keeps
+Thursday for comparison. **Compare with Monday** changes the comparison row.
+The proposed caption names both rows. **Explain this** returns to the usual
+comparison with the preceding row.
+
 You can use your own headings. Select 2 to 31 uniquely labelled rows under
 three distinct headings. The second column is the total and the third counts
 a subset of it. Use whole numbers. Try **what if west had no returns?** for

@@ -25,7 +25,7 @@ sealed partial class VisitPreview {
         }
         line.Children.Add(phrase);
         requests.Children.Add(Ui.Field("Type or speak one request",line));
-        requests.Children.Add(Ui.Note("Type “what about "+data.Name(data.Count-1)+"?” or try “keep half”, “next row” or “keep them and explain”. Speech uses Windows English recognition on this PC for up to 8 seconds."));
+        requests.Children.Add(Ui.Note("Type “what about "+data.Name(data.Count-1)+"?” or “compare with "+data.Name(0)+"”. Try saying “keep half”, “next row” or “keep them and explain”. Speech uses Windows English recognition on this PC for up to 8 seconds."));
         requests.Children.Add(speechStatus);
         Children.Insert(Children.IndexOf(control),requests);
         phrase.KeyDown+=(s,e)=>{
@@ -54,7 +54,10 @@ sealed partial class VisitPreview {
         if(stage==Stage.Added)return;
         int target,percent;
         ChartCommand.Intent intent;
-        string issue=data.Resolve(text,Selected,out target,out percent,out intent);
+        int? reference;
+        string issue=data.Resolve(text,Selected,out target,out percent,out intent,out reference);
+        if(issue==null && intent==ChartCommand.Intent.Move && target==baseline)
+            issue="That row is the comparison. Choose a different row.";
         if(issue!=null){speechStatus.Text=issue;phrase.Focus();return;}
         if(target!=Selected){
             following=intent==ChartCommand.Intent.Move;
@@ -70,7 +73,7 @@ sealed partial class VisitPreview {
                 share.Value=percent;
                 break;
             case ChartCommand.Intent.Explain:
-                Change(Stage.Draft);
+                Change(Stage.Draft,reference);
                 break;
             case ChartCommand.Intent.Discard:
                 CancelPreview();

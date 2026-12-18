@@ -10,7 +10,23 @@ static partial class Program {
         Expect(t.Resolve("keep 25%",1,out row,out percent,out intent)==null && t.Scenario(row,percent)==1890);
         Expect(t.Resolve("Wait, keep the numbers. Just explain the spike.",1,out row,out percent,out intent)==null &&
             intent==ChartCommand.Intent.Explain && t.Caption(row).Contains("+840") && t.Caption(row).Contains("+760"));
+        int? baseline;
+        var week=new CountTable(VisitWeek.Sample());
+        Expect(week.Resolve("Compare Saturday with Thursday?",-1,out row,out percent,out intent,out baseline)==null &&
+            intent==ChartCommand.Intent.Explain && row==5 && baseline==3);
+        string caption=week.Caption(row,baseline);
+        Expect(caption.StartsWith("Saturday compared with Thursday.") && caption.Contains("+970") &&
+            caption.Contains("+600") && caption.EndsWith("+370."));
+        Expect(week.Resolve("compare with Sunday",0,out row,out percent,out intent,out baseline)==null &&
+            row==0 && baseline==6 && week.Caption(row,baseline).Contains("-530"));
+        Expect(week.Resolve("compare with Sunday",-1,out row,out percent,out intent,out baseline)==CountTable.Pick);
+        foreach(string bad in new[]{"compare Saturday with Saturday","compare Saturday with Thu","compare Saturday with Thursday and save"})
+            Expect(week.Resolve(bad,5,out row,out percent,out intent,out baseline)!=null);
+        var ambiguous=new CountTable("Key\tAll\tPart\na\t5\t1\na with b\t9\t5\nb with c\t7\t3\nc\t2\t0");
+        Expect(ambiguous.Resolve("compare a with b with c",0,out row,out percent,out intent,out baseline)!=null);
+        Expect(ambiguous.Resolve("compare with b with c",0,out row,out percent,out intent,out baseline)==null && baseline==2);
         var cities=new CountTable(text.Replace("Saturday","Washington, D.C."));
+        Expect(cities.Resolve("compare Friday with Washington, D.C.?",-1,out row,out percent,out intent,out baseline)==null && row==0 && baseline==1);
         Expect(cities.Resolve("explain Washington, D.C.",0,out row,out percent,out intent)==null && row==1);
         Expect(cities.Resolve("What about Washington, D.C.?",0,out row,out percent,out intent)==null && row==1);
         Expect(t.Resolve("what about friDAY?",1,out row,out percent,out intent)==null && row==0);

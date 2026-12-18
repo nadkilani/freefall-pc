@@ -57,7 +57,14 @@ sealed class CountTable {
         if(percent<0 || percent>100)throw new ArgumentOutOfRangeException();
         return Total(i)-PartOf(i)+(int)((PartOf(i)*(long)percent+50)/100);
     }
-    public string Caption(int i){
+    public string Caption(int i,int? baseline=null){
+        if(baseline.HasValue){
+            int b=baseline.Value;
+            if(b==i)throw new ArgumentException("Choose two different rows.");
+            int difference=Total(i)-Total(b),included=PartOf(i)-PartOf(b);
+            return String.Format("{0} compared with {1}. {2} {3:N0} vs {4:N0} ({5:+#,0;-#,0;0}). {6} {7:N0} vs {8:N0} ({9:+#,0;-#,0;0}). Change outside {6} {10:+#,0;-#,0;0}.",
+                Name(i),Name(b),Whole,Total(i),Total(b),difference,Part,PartOf(i),PartOf(b),included,difference-included);
+        }
         if(week!=null)return week.Caption(i);
         if(i==0)return Summary(i);
         return String.Format("{0} to {1}. {2} went from {3:N0} to {4:N0} ({5:+#,0;-#,0;0}). {6} went from {7:N0} to {8:N0} ({9:+#,0;-#,0;0}).",
@@ -77,8 +84,35 @@ sealed class CountTable {
     }
     public const string Pick="Choose a row on the chart or name it in your question.";
     public string Resolve(string words,int current,out int target,out int percent,out ChartCommand.Intent intent){
-        target=current;percent=0;
+        int? baseline;
+        return Resolve(words,current,out target,out percent,out intent,out baseline);
+    }
+    // Match whole questions against this small table. Splitting at "with"
+    // can silently pick the wrong pair when those words occur inside labels.
+    string Comparison(string q,int current,out int target,out int? baseline){
+        target=current;baseline=null;
+        for(int i=-1;i<Count;i++){
+            string prefix=i<0?"compare with ":"compare "+Name(i)+" with ";
+            if(!q.StartsWith(prefix,StringComparison.OrdinalIgnoreCase))continue;
+            string label=q.Substring(prefix.Length);
+            for(int j=0;j<Count;j++){
+                if(!Match.Equals(label,Name(j)) && !Match.Equals(label,Name(j)+"?"))continue;
+                if(baseline.HasValue)return "More than one pair matches. Select a row and type only the comparison starting with “compare with”.";
+                target=i<0?current:i;
+                baseline=j;
+            }
+        }
+        if(!baseline.HasValue)return "Use the exact row names on either side of “with”.";
+        if(target<0 || target>=Count)return Pick;
+        return target==baseline?"Choose two different rows.":null;
+    }
+    public string Resolve(string words,int current,out int target,out int percent,out ChartCommand.Intent intent,out int? baseline){
+        baseline=null;target=current;percent=0;
         string q=words.Trim();
+        if(q.StartsWith("compare ",StringComparison.OrdinalIgnoreCase)){
+            intent=ChartCommand.Intent.Explain;
+            return Comparison(q,current,out target,out baseline);
+        }
         const string follow="what about ";
         if(q.StartsWith(follow,StringComparison.OrdinalIgnoreCase)){
             intent=ChartCommand.Intent.Move;

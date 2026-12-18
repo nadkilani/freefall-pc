@@ -47,6 +47,8 @@ partial class Desktop {
             var custom=QuestionChart(page,table,"Selected rows","what if west had no returns?",-1);
             custom.CheckQuestion();
             Snapshot("question-correction",page);
+            custom.CheckPair();
+            Snapshot("question-comparison",page);
             page.Content=new ArrivalView();
             Snapshot("arrival-rehearsal",page);
         }finally{page.Close();}
@@ -58,6 +60,7 @@ sealed partial class VisitPreview : StackPanel {
     enum Stage { Source, Compare, Draft, Added }
     Stage stage;
     bool following;
+    int? baseline;
     readonly VisitWeek week;
     readonly CountTable data;
     readonly Canvas plot=new Canvas{Height=Theme.FeedMinHeight,Margin=Theme.Below};
@@ -119,10 +122,11 @@ sealed partial class VisitPreview : StackPanel {
         Refresh();
     }
 
-    void Change(Stage next){
+    void Change(Stage next,int? reference=null){
         revision++;
         EndListening();
         exportStatus.Text="";
+        if(!following && next!=Stage.Added)baseline=reference;
         stage=next;
         if(stage==Stage.Compare && !following)share.Value=0;
         Refresh();
@@ -161,7 +165,7 @@ sealed partial class VisitPreview : StackPanel {
             stage==Stage.Compare ?
             String.Format("Preview at {0}%. Dashed line shows {1:N0} {3}. Original stays at {2:N0}.",share.Value,data.Scenario(i,(int)share.Value),data.Total(i),data.Whole):
             stage==Stage.Draft?"Proposed caption":stage==Stage.Added?"Caption on this chart":"The ring marks the selected row.";
-        caption.Text=stage==Stage.Added || stage==Stage.Draft?data.Caption(i):"";
+        caption.Text=stage==Stage.Added || stage==Stage.Draft?data.Caption(i,baseline):"";
         Draw();UpdateMark();
     }
     void Draw(){
@@ -224,6 +228,24 @@ sealed partial class VisitPreview : StackPanel {
         Interpret("previous row");
         if(stage!=Stage.Source || caption.Text!="")throw new Exception("Restored discarded draft");
         Interpret("explain west");
+    }
+    public void CheckPair(){
+        Interpret("keep half");
+        Interpret("compare south with north");
+        if(stage!=Stage.Draft || Selected!=2 || caption.Text!=data.Caption(2,0) || control.Visibility==Visibility.Visible)
+            throw new Exception("Did not compare the original rows");
+        Interpret("previous row",false);
+        if(caption.Text!=data.Caption(1,0))throw new Exception("Lost the comparison row");
+        Interpret("previous row",false);
+        if(Selected!=1 || caption.Text!=data.Caption(1,0) || speechStatus.Text=="")
+            throw new Exception("Compared a row with itself");
+        Interpret("compare with south");
+        Change(Stage.Added);
+        if(caption.Text!=data.Caption(1,2))throw new Exception("Changed the approved comparison");
+        Change(Stage.Source);
+        Interpret("explain south");
+        if(caption.Text!=data.Caption(2))throw new Exception("Kept an old comparison");
+        Interpret("compare with north");
     }
     public void ExerciseRequests(Action<string> render){
         Interpret("keep half");

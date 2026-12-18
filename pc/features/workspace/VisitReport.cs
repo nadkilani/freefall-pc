@@ -32,7 +32,7 @@ static class VisitReport {
 
     // Static output. The only data in the report are the visible totals
     // and approved caption. Nothing from the input editor is interpolated.
-    public static string Render(VisitWeek week,int day){
+    public static string Render(VisitWeek week,int day,int? baseline=null){
         var html=new StringBuilder("<!doctype html><html lang='en'><meta charset='utf-8'>"+
             "<meta name='viewport' content='width=device-width,initial-scale=1'>"+
             "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'\">"+
@@ -44,7 +44,7 @@ static class VisitReport {
         html.Append("'/>");
         for(int i=0;i<VisitWeek.Days;i++)
             html.AppendFormat(CultureInfo.InvariantCulture,"<text text-anchor='middle' x='{0}' y='222'>{1}</text>",50+i*100,((DayOfWeek)((i+1)%7)).ToString().Substring(0,3));
-        html.Append("</svg><figcaption>").Append(WebUtility.HtmlEncode(week.Caption(day))).Append("</figcaption></figure>");
+        html.Append("</svg><figcaption>").Append(WebUtility.HtmlEncode(new CountTable(week).Caption(day,baseline))).Append("</figcaption></figure>");
         html.Append("<table><thead><tr><th>Day</th><th>Visits</th></tr></thead><tbody>");
         for(int i=0;i<VisitWeek.Days;i++)
             html.Append("<tr><th scope='row'>").Append(WebUtility.HtmlEncode(VisitWeek.Day(i))).Append("</th><td>")
@@ -52,9 +52,9 @@ static class VisitReport {
         return html.Append("</tbody></table></main></html>").ToString();
     }
 
-    public static void SaveNew(string path,VisitWeek week,int day){
+    public static void SaveNew(string path,VisitWeek week,int day,int? baseline=null){
         if(!String.Equals(Path.GetExtension(path),".html",StringComparison.OrdinalIgnoreCase))throw new IOException();
-        byte[] bytes=Encoding.UTF8.GetBytes(Render(week,day));
+        byte[] bytes=Encoding.UTF8.GetBytes(Render(week,day,baseline));
         using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
             file.Write(bytes,0,bytes.Length);
             file.Flush(true);
