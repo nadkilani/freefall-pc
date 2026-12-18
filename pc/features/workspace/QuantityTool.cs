@@ -54,6 +54,13 @@ sealed class QuantityTool {
         }
         return true;
     }
+    public bool Set(string left,string right){
+        const string valid=@"\A"+Number+@"\z";
+        if(!Regex.IsMatch(left,valid) || !Regex.IsMatch(right,valid))return false;
+        A=Decimal.Parse(left,CultureInfo.InvariantCulture);
+        B=Decimal.Parse(right,CultureInfo.InvariantCulture);
+        return true;
+    }
     public void Reset(){A=Values[Left];B=Values[Right];}
     public static string Format(decimal value){return value.ToString("0.############################",CultureInfo.InvariantCulture);}
     public string Equation(bool preview){

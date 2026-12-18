@@ -85,7 +85,8 @@ partial class Desktop {
             if(picker.Busy || sessionLocked || voice.Running)return;
             string text=source.Text;
             var selected=picker.Selection;
-            string material=text.Length==0?"Samples\n"+CountTable.SampleCounts().Rows()+"\n"+BudgetPlan.Sample:QuantityTool.Material(text);
+            string material=text.Length==0?"Samples\n"+CountTable.SampleCounts().Rows()+"\n"+BudgetPlan.Sample+
+                "\n\nCalculation sample\n"+QuantityTool.Material(QuantityTool.Sample):QuantityTool.Material(text);
             var request=Converse(page,field.Text,QuestionWords.Start,material,q=>QuestionWords.StartingPreview(q,text));
             if(request==null || selected!=picker.Selection || text!=source.Text)return;
             field.Text=request;ask();

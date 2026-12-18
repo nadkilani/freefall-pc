@@ -45,7 +45,7 @@ sealed class QuestionWords {
     }
     public static bool StartingPreview(string request,string source){
         if(Decisions(request))return source.Length>0;
-        if(QuantityTool.Accepts(request))return new QuantityTool(source).Parse(request);
+        if(QuantityTool.Accepts(request))return new QuantityTool(source.Length==0?QuantityTool.Sample:source).Parse(request);
         if(PaperCopy.Accepts(request) || PlainWriting.Accepts(request))return source.Length<=PlainWriting.Limit;
         if(TimeQuestion.Accepts(request)){new TimeQuestion(request);return true;}
         if(BudgetPlan.Accepts(request))
