@@ -160,8 +160,7 @@ partial class Desktop {
     }
     void ShowCountQuestion(BudgetSelection source,RunPlan plan){
         var page=budgetWindow=BudgetPage(Floating?bubble:win,"Ask selection",true);
-        int selected=source.ActiveRow;
-        if(plan.Task.IndexOf("spike",StringComparison.OrdinalIgnoreCase)>=0)selected=source.Counts.Peak();
+        int selected=source.Counts.InitialRow(plan.Task,source.ActiveRow);
         QuestionChart(page,source.Counts,source.Description+"\nSnapshot only. Excel stays unchanged.",plan.Task,selected);
         BesideExcel(page,source.Window);
         page.ShowDialog();

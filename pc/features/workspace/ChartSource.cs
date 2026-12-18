@@ -21,13 +21,17 @@ static class ChartSource {
             prefix+@"\$\1\$\4:\$\1\$\5,"+order+@"\)\z",RegexOptions.CultureInvariant);
         if(!match.Success)throw new FormatException();
         var g=match.Groups;
-        if(Column(g[1].Value)!=Column(g[3].Value)+order || Column(g[1].Value)>16384 ||
+        if(Column(g[1].Value)>16384 ||
            Number(g[2])+1!=Number(g[4]) || Number(g[5])>1048576 ||
            Number(g[5])-Number(g[2])<2 || Number(g[5])-Number(g[2])>CountTable.Limit)throw new FormatException();
         return g;
     }
-    public static string Address(string sheet,string total,string part){
-        var a=Series(sheet,total,1);var b=Series(sheet,part,2);
+    public static string Address(string sheet,string first,string second){
+        var a=Series(sheet,first,1);var b=Series(sheet,second,2);
+        // Plot order can change independently of column order.
+        if(Column(a[1].Value)>Column(b[1].Value)){var temp=a;a=b;b=temp;}
+        if(Column(a[1].Value)!=Column(a[3].Value)+1 || Column(b[1].Value)!=Column(b[3].Value)+2)
+            throw new FormatException();
         for(int i=2;i<=5;i++)if(a[i].Value!=b[i].Value)throw new FormatException();
         return "$"+a[3].Value+"$"+a[2].Value+":$"+b[1].Value+"$"+a[5].Value;
     }

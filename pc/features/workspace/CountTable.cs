@@ -67,6 +67,9 @@ sealed class CountTable {
         return other!=null && Key==other.Key && Whole==other.Whole && Part==other.Part &&
             keys.SequenceEqual(other.keys) && totals.SequenceEqual(other.totals) && parts.SequenceEqual(other.parts);
     }
+    public int InitialRow(string request,int selected){
+        return Match.Equals(request.Trim().TrimEnd('?','.','!'),"explain the spike")?Peak():selected;
+    }
     public int Peak(){
         int max=totals.Max();
         return totals.Count(n=>n==max)==1?Array.IndexOf(totals,max):-1;
@@ -89,8 +92,8 @@ sealed class CountTable {
                 intent=ChartCommand.Intent.Share;
             }else if(Match.Equals(q,"remove "+Part) || Match.Equals(q,"remove the included count"))
                 intent=ChartCommand.Intent.Remove;
-            else if(Match.Equals(q,"explain this") && !keys.Contains("this",Match))intent=ChartCommand.Intent.Explain;
-            else if(Match.Equals(q,"what if this had no "+Part) && !keys.Contains("this",Match))intent=ChartCommand.Intent.Remove;
+            else if(Match.Equals(q,"explain this"))intent=ChartCommand.Intent.Explain;
+            else if(Match.Equals(q,"what if this had no "+Part))intent=ChartCommand.Intent.Remove;
             else{
                 for(int i=0;i<Count;i++){
                     string key=Name(i);
