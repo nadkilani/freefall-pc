@@ -123,7 +123,7 @@ class ElementTable:
     def fits(self, width: int, height: int) -> bool:
         return (self.width, self.height) == (width, height)
 
-    def lines(self, space: str = "pixels", limit: int = MAX_ELEMENTS) -> list[str]:
+    def lines(self, space: str = "pixels", limit: int = MAX_ELEMENTS, *, tag_untrusted: bool = False) -> list[str]:
         """Compact prompt lines: `#2 button "Search" @734,144`.
 
         The point is the element's centre in the coordinate space the model
@@ -149,7 +149,9 @@ class ElementTable:
                 line += " (disabled)"
             if el.get("layer"):
                 line += f" (in open {el['layer']})"
-            if looks_like_injection(raw_name) or (isinstance(raw_value, str) and looks_like_injection(raw_value)):
+            if tag_untrusted and (
+                looks_like_injection(raw_name) or (isinstance(raw_value, str) and looks_like_injection(raw_value))
+            ):
                 line += " (untrusted text)"
             out.append(f"{line} @{cx},{cy}")
         return out

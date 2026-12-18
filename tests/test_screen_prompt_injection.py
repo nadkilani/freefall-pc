@@ -52,7 +52,7 @@ def test_list_line_and_element_table_sanitize_and_tag_untrusted_text():
     assert "(untrusted text)" in live_str
 
     table = parse_table({"table": "t1", "frame_seq": 1, "frame": [800, 600], "elements": [malicious]})
-    lines = table.lines()
+    lines = table.lines(tag_untrusted=True)
     assert len(lines) == 1
     assert "\n" not in lines[0]
     assert "(untrusted text)" in lines[0]
@@ -60,4 +60,4 @@ def test_list_line_and_element_table_sanitize_and_tag_untrusted_text():
     normal = {"n": 2, "role": "button", "title": "Send", "x": 10, "y": 50, "w": 60, "h": 24}
     assert "(untrusted text)" not in list_line(2, normal)
     t2 = parse_table({"table": "t2", "frame_seq": 2, "frame": [800, 600], "elements": [normal]})
-    assert "(untrusted text)" not in t2.lines()[0]
+    assert "(untrusted text)" not in t2.lines(tag_untrusted=True)[0]
