@@ -1107,6 +1107,13 @@ class Session:
             intent = instant.match(
                 text, last_scroll=self.last_scroll, now=self.clock.now(), platform=self.platform, app=app
             )
+            if (
+                intent is None
+                and (mode or self.mode) != "guide"
+                and self.elements is not None
+                and self.elements.latest is not None
+            ):
+                intent = instant.match_element(text, self.elements.latest.elements)
             if intent is not None:
                 return self.start_instant(text, intent, mode, decider, user=user)
         self.require_key(provider or self.cfg.provider)
@@ -1350,7 +1357,20 @@ class Session:
                 frame = self.ring.newest() or await self.ring.wait_first()
                 if frame is None:
                     raise instant.InstantError("No screen frame yet: Freefall needs Screen Recording to act.")
-                lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
+                if intent.kind == "click_element":
+                    table = (
+                        await self.elements.wait_for(frame.seq, frame.width, frame.height)
+                        if self.elements is not None
+                        else None
+                    )
+                    if table is None and self.elements is not None:
+                        table = self.elements.latest
+                    n = instant.resolve_element(intent.text, intent.role_hint, table.elements if table else None)
+                    if n is None:
+                        raise instant.InstantError(f"Could not find a single visible control named “{intent.text}”.")
+                    lines = [f"press #{n}"]
+                else:
+                    lines = instant.plan(intent, frame.width, frame.height, self.pointer_px(frame))
                 await self.publish_tasks()
                 await b.raw(lines)
             failed = [m for m in b.timings if m.extra.get("error") or m.extra.get("verdict") == "deny"]
