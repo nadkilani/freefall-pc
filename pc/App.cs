@@ -709,25 +709,50 @@ partial class Desktop {
                 {"identity",identities[index]},{"approved",true}};
             foreach(var fill in requestHooks)fill(plan,fields);
             if(routedLocal)fields["instructions"]="";
+            bool keepAlive=!liveRun && !screenshot && !Demo && !testing && NeedsSpare(vendor,LiveReady);
+            if(keepAlive)fields["keep_alive"]=true;
             if(screenshot)fields["screenshot"]=StartScreenshot();
             var request=json.Serialize(fields);
             if(live){CancelPreview();dispatchAt=speechClock.ElapsedMilliseconds;}
             // The worker started ahead, if one is waiting (it has loaded everything), else a new one.
-            using(worker=TakeSpare()??Process.Start(WorkerStart(false))){
+            var taken=TakeSpare();
+            var w=taken??Process.Start(WorkerStart(false));
+            bool returned=false;
+            try{
+                worker=w;
                 PauseState();if(Floating)Expand(false);else UpdateFloat();
-                var errors=worker.StandardError.ReadToEndAsync();
+                Task<string> errors=taken==null?w.StandardError.ReadToEndAsync():null;
                 var bytes=Encoding.UTF8.GetBytes(request+"\n");
-                worker.StandardInput.BaseStream.Write(bytes,0,bytes.Length); worker.StandardInput.BaseStream.Flush();
+                w.StandardInput.BaseStream.Write(bytes,0,bytes.Length); w.StandardInput.BaseStream.Flush();
                 string line;
-                while((line=await worker.StandardOutput.ReadLineAsync())!=null){
+                int readyCode=-1;
+                while((line=await w.StandardOutput.ReadLineAsync())!=null){
                     if(cancelled || epoch!=runEpoch)continue;
                     // A line that is not one JSON object is skipped: ending this loop would leave the worker running with Stop gone.
                     Dictionary<string,object> data;
                     try{data=json.Deserialize<Dictionary<string,object>>(line);}catch(ArgumentException){continue;}catch(InvalidOperationException){continue;}
-                    if(data!=null)Dispatch(data);
+                    if(data==null)continue;
+                    object kindObj;
+                    if(keepAlive && data.TryGetValue("kind",out kindObj) && (kindObj as string)=="worker_ready"){
+                        object codeObj;
+                        readyCode=data.TryGetValue("code",out codeObj) && codeObj is int?(int)codeObj:0;
+                        break;
+                    }
+                    Dispatch(data);
                 }
-                await errors; worker.WaitForExit();
-                if((!finished || worker.ExitCode!=0) && !cancelled && !failed){failed=true;Add("Issue","The task ended early. Check that the runtime folder is intact, then run it again.");}
+                if(readyCode==0 && !cancelled && !failed && finished && epoch==runEpoch){
+                    worker=null;
+                    returned=ReturnSpare(w);
+                }else{
+                    if(errors!=null && !keepAlive)await errors;
+                    w.WaitForExit();
+                    if((!finished || w.ExitCode!=0) && !cancelled && !failed){failed=true;Add("Issue","The task ended early. Check that the runtime folder is intact, then run it again.");}
+                }
+            }finally{
+                if(!returned){
+                    Kill(w);
+                    w.Dispose();
+                }
             }
         }catch(Exception e){if(!cancelled && epoch==runEpoch){failed=true;Add("Issue",e.Message);}}
         finally{
