@@ -273,6 +273,12 @@ def handle(speech, msg):
             speech.download()
         elif op == "remove":
             speech.remove()
+        elif op == "prepare":
+            # Best effort only. Never fetch missing files or begin a recording.
+            # The user's warm/transcribe operations still surface any errors.
+            if speech.ls.installed(SPEC):
+                speech.load()
+                emit("speech.prepared")
         elif op == "warm":
             speech.load()
             emit("speech.warm")

@@ -76,7 +76,20 @@ partial class Desktop {
         });
         win.SourceInitialized+=delegate{MicTip();};   // after NativeSetup, which sets the Windows speech tip
         SettingsSaved+=MicTip;
+        SettingsSaved+=PrepareDictation;
+        if(!testing)win.Dispatcher.BeginInvoke(new Action(PrepareDictation),DispatcherPriority.ApplicationIdle);
         AppClosing+=delegate{OfflineDrop();StopSpeechHelper();};
+    }
+
+    // The first dictation used to pay for loading the helper, verification
+    // and model initialization. Prepare only the explicitly selected model.
+    void PrepareDictation(){
+        if(closing || recording || speechPending || speechDownloading)return;
+        if(!cfg.OfflineSpeech){
+            if(speechHelper!=null && Prefs.Visibility!=Visibility.Visible)StopSpeechHelper();
+            return;
+        }
+        AskSpeech("{\"op\":\"prepare\"}");
     }
 
     void MicTip(){
