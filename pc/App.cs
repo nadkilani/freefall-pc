@@ -577,6 +577,9 @@ partial class Desktop {
         if(reviewPointer && guideActRun==null)return;
         task=liveRun?"":(plan.Task??"").Trim();
         if(task=="" && !liveRun){Prompt.Focus();return;}
+        if(vendor==7 && !resume && !liveRun && !reviewPointer && ExcelChartWords(task)){
+            await ExcelChart(plan);return;
+        }
         // Recent tasks and replies last while the app runs (Clear activity and New task clear them), as the original's memory does.
         string prior=vendor!=7?previous:"";
         if(resume){
