@@ -7,6 +7,7 @@ static partial class Program {
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
         CheckReport();
         CheckArrivals();
+        CheckBudget();
         Expect(ChartCommand.Parse("Wait. Keep them, just explain the spike.")==ChartCommand.Intent.Explain);
         Expect(ChartCommand.Parse("KEEP half")==ChartCommand.Intent.Half);
         Expect(ChartCommand.Parse("stop")==ChartCommand.Intent.Discard);

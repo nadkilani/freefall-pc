@@ -174,6 +174,7 @@ partial class Desktop {
                 if(e.Key==Key.S)SaveNote();else OpenNote(null);
             };
             Closing+=(s,e)=>{if(!CanLeaveDraft())e.Cancel=true;};
+            ActionButton("What if",ExploreBudget);
             InitHistory();InitTeaching();InitCoach();InitTeam();
             RefreshNotes();Tell(preview?"Offline preview. Start with a sample brief.":"Start a note or bring in the last answer.");
         }

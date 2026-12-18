@@ -457,3 +457,18 @@ for one English request with Windows speech recognition. Try “keep half”,
 change only the preview. Adding a caption, exporting and presenting still
 take a separate button press. **Stop** or Esc ends listening. Switching
 windows or changing the selected day also ends listening. No key is used.
+
+### What if we cut travel by 10%?
+
+In **Workspace**, choose **What if** on an empty draft to try a sample budget.
+For your own budget, paste two spreadsheet columns (label and amount, no headers)
+into a draft. Select the complete rows you want to compare, or use the entire note.
+Use 2 to 100 unique labels and nonnegative amounts with up to two decimal places.
+Use a decimal point and omit currency signs and thousands separators.
+
+Type **cut travel by 10%** or **set travel to 500** using the exact row name.
+Select a row and try **total 2800** to reach a target by changing that row alone.
+The two bars show the original and proposed amounts. Percentages always refer to
+the original amount. Undo steps back, Reset returns to the source and Esc closes
+the preview. **Review draft** shows both versions before you apply the change.
+Only the draft changes. Ctrl + Z reverses it. Saving the note is a separate step.
