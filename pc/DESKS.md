@@ -3,6 +3,21 @@
 Several tasks at once, each in a browser of its own, while you keep your screen, pointer
 and keyboard. Open it from **Desks** on the home screen or from the tray.
 
+## The first ten minutes
+
+The window opens with two examples under "Try one". One press fills the boxes with a small
+task on pages anyone can read (three countries from Wikipedia: capital, population,
+currency), three desks, five minutes each. Start desks is the next press, and the dialog
+before the start says who receives what.
+
+While the desks work the boxes fold away: the table fills at the top and each desk is a
+live tile under it. When they end the window says how it went ("All 3 desks finished"),
+keeps the table in view, and its one filled button is **Open spreadsheet**. That saves
+the table in `Documents\Jump Master` under a name that says when and what, and opens it
+with whatever the PC opens workbooks with; **Open presentation** does the same as slides.
+With no app for the file, its folder opens with the file selected. **New task** brings
+the boxes back.
+
 ## What a desk is
 
 A desk is one task. Jump Master starts Microsoft Edge (Chrome if Edge is missing) with no
@@ -33,14 +48,16 @@ boxes for you to read and change. No desk starts from a plan by itself.
   that is told the page may have changed and which steps already ran.
 - A step that sends, deletes, pays or types into a password field asks first in the desk's
   row and waits 45 seconds. No answer is a no.
-- **Save spreadsheet** writes the table as a workbook (.xlsx: header frozen, filters on,
-  a second sheet that says what the task was and when) or as a CSV file. **Save
-  presentation** writes it as slides (.pptx: a title, the comparison as tables, then one
+- **Open spreadsheet** saves the table as a workbook (.xlsx: header frozen, filters on,
+  a second sheet that says what the task was and when) and opens it. **Open
+  presentation** saves it as slides (.pptx: a title, the comparison as tables, then one
   slide for each row with its source). Both files are written by Jump Master itself, so
   the PC needs no Office to make them. They hold text only: no formulas, links, macros
-  or pictures. **Copy results** puts the table on the clipboard.
-- Nothing leaves the PC by itself: the files are written where you choose, when you
-  choose, after you have seen every row.
+  or pictures. Nothing is overwritten: a name that is taken gets a number. **Copy
+  results** puts the table on the clipboard.
+- Nothing leaves the PC by itself: the files are written to your own documents folder,
+  when you press, with every row in view.
+- More lines for the same task join the table. A different task starts a table of its own.
 - A result that nothing checked is marked as the model's report.
 - A desk ends at its time limit or after 3 model turns for each minute of that limit (30
   turns in 10 minutes), whichever comes first. Its row says which.
@@ -95,7 +112,7 @@ On a GitHub Windows runner (4 cores, 16 GB, Edge 159), `pc/desk_probe.py`:
 | Answers read by name, the plan, and the two files: written, opened again as packages, every part read as XML | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
 | An answer in named parts arrives whole from the model through brain, client and worker | `pc/tests/test_desk.py` |
 | In the built app on Windows: the same link against Edge, the browser ending with the app, a planning desk filling the boxes, a scripted task from start to a row of the table, take over, hand back, Stop, both files, and the window in every state | `--check` (`Check_Desks` in `features/Desks.cs`) |
-| A real model at two desks at once on real pages: whether it finishes, answers in the form, is right, and how many requests and seconds it takes. Reports only | `pc/desk_real_test.py`, in the Windows workflow when the repository's Gemini key is set |
+| A real model at three desks at once on the first example a new person is offered: whether it finishes, answers in the form, is right, and how many requests and seconds it takes. Reports only | `pc/desk_real_test.py`, in the Windows workflow when the repository's Gemini key is set |
 
 The two files were also opened with openpyxl and python-pptx and drawn by LibreOffice
 while this was built. They have not been opened in Excel or PowerPoint.

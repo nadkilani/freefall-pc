@@ -202,7 +202,13 @@ static class Program {
         return table;
     }
     static void Sheet(){
-        Expect(DeskSheet.Columns(" Price, free plan;\nFounded:\nprice, Source ,").SequenceEqual(new[]{"Price","free plan","Founded"}),"the facts to report are read from a list");
+        Expect(DeskSheet.Columns(" Price, free plan;\nFounded:\nprice, Source ,").SequenceEqual(new[]{"Price","Free plan","Founded"}),"the facts to report are read from a list, each with a capital first");
+        foreach(var example in DeskSheet.Examples)
+            Expect(DeskRules.Problem(example.Task,example.Lines)==null && example.Lines.Length==3 && DeskSheet.Columns(example.Columns).Length>=2 &&
+                DeskSheet.Problem(DeskSheet.Columns(example.Columns))==null && example.Name.Length<40,"an example is a task that can start: "+example.Name);
+        Expect(DeskFiles.FileName("Find the price: of <this> / that, please, for every single one of the companies",new DateTime(2026,12,18,9,5,0),".xlsx")==
+            "Desks 2026-12-18 0905 Find the price of this that please for every.xlsx","a saved table's name: "+DeskFiles.FileName("Find the price: of <this> / that, please, for every single one of the companies",new DateTime(2026,12,18,9,5,0),".xlsx"));
+        Expect(DeskFiles.FileName("",new DateTime(2026,12,18,9,5,0),".pptx")=="Desks 2026-12-18 0905.pptx","a saved table's name with no task");
         Expect(DeskSheet.Problem(DeskSheet.Columns("a,b,c,d,e,f,g,h,i"))!=null && DeskSheet.Problem(DeskSheet.Columns("a,b"))==null,"too many facts");
         Expect(DeskSheet.TaskFor("Find it","Acme",new string[0])==DeskRules.TaskFor("Find it","Acme"),"a task with no facts is the task and its line");
         string asked=DeskSheet.TaskFor("Find it","Acme",new[]{"Price","Free plan"});
@@ -243,6 +249,7 @@ static class Program {
             string book=Path.Combine(folder,"desks.xlsx"), show=Path.Combine(folder,"desks.pptx");
             DeskFiles.SaveWorkbook(book,task,table,when);
             DeskFiles.SavePresentation(show,task,table,when);
+            Expect(DeskFiles.NewPath(folder,"desks.xlsx")==Path.Combine(folder,"desks (2).xlsx") && DeskFiles.NewPath(folder,"other.xlsx")==Path.Combine(folder,"other.xlsx"),"a name that is taken gets a number");
             // 2 groups of facts (5 and 1) on 2 pages of rows each, a title and one slide for each row.
             Expect(DeskFiles.Slides(task,table,when).Count==1+4+9,"the slides are a title, the tables and one for each row: "+DeskFiles.Slides(task,table,when).Count);
             foreach(var path in new[]{book,show})

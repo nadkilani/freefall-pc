@@ -45,6 +45,17 @@ static class DeskSheet {
         }
     }
 
+    // A first task nobody has to write: three lines, pages anyone can read, a couple of minutes.
+    // The first is the task pc/desk_real_test.py gives a real model, so that check is a check
+    // of what a new person runs first (pc/tests/test_desk_link.py holds the two together).
+    public sealed class Example {public string Name, Task, Columns; public string[] Lines;}
+    public const int ExampleMinutes=5;
+    public static readonly Example[] Examples={
+        new Example{Name="Compare three countries",Task="Find the capital city, the population and the currency of this country on en.wikipedia.org.",
+            Lines=new[]{"Portugal","Japan","Kenya"},Columns="capital, population, currency"},
+        new Example{Name="Compare three project tools",Task="Find the cheapest paid plan and whether there is a free plan, on this product's own pricing page.",
+            Lines=new[]{"Trello","Asana","Notion"},Columns="cheapest paid plan, free plan"}};
+
     // "Price, free plan; founded" or one per line: the facts every desk reports.
     public static string[] Columns(string text){
         var found=new List<string>();
@@ -52,6 +63,7 @@ static class DeskSheet {
             string name=Regex.Replace(piece.Replace(":"," "),@"\s+"," ").Trim();
             if(name.Length>ColumnChars)name=name.Substring(0,ColumnChars).Trim();
             if(name=="" || Kept.Any(k=>String.Equals(k,name,StringComparison.OrdinalIgnoreCase)))continue;
+            name=Char.ToUpperInvariant(name[0])+name.Substring(1);   // a column's heading starts with a capital
             if(!found.Any(f=>String.Equals(f,name,StringComparison.OrdinalIgnoreCase)))found.Add(name);
         }
         return found.ToArray();
@@ -194,6 +206,23 @@ static class DeskFiles {
             bytes=memory.ToArray();
         }
         File.WriteAllBytes(path,bytes);
+    }
+
+    // A name for a saved table that says when it was made and what it is about.
+    public static string FileName(string task,DateTime when,string extension){
+        string words=Regex.Replace(Regex.Replace(Clean(task),@"[^\p{L}\p{N} \-]"," "),@"\s+"," ").Trim();
+        if(words.Length>48){
+            words=words.Substring(0,48);
+            if(words.LastIndexOf(' ')>20)words=words.Substring(0,words.LastIndexOf(' '));
+        }
+        return ("Desks "+when.ToString("yyyy-MM-dd")+" "+when.ToString("HHmm")+" "+words).Trim()+extension;
+    }
+    // That name in a folder, with a number when the name is taken. Nothing is ever overwritten.
+    public static string NewPath(string folder,string name){
+        string path=Path.Combine(folder,name);
+        for(int n=2;File.Exists(path) && n<1000;n++)
+            path=Path.Combine(folder,Path.GetFileNameWithoutExtension(name)+" ("+n+")"+Path.GetExtension(name));
+        return path;
     }
 
     // ---- the workbook

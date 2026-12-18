@@ -1,15 +1,18 @@
-"""Opt-in: a real model at two desks at once, on real pages, timed.
+"""Opt-in: a real model at three desks at once, on real pages, timed.
 
 Runs only when DESK_TEST_GEMINI_KEY is set (the workflow passes the repository
 secret GEMINI_API_KEY under that name, so nothing else in the build reads it;
 without it this prints "skipped" and exits 0). It calls the Gemini API, so each
-run costs a little: two tasks of at most 9 model requests each.
+run costs a little: three tasks of at most 9 model requests each.
 
 What runs is what the Desks window runs: the packaged worker (bridge.py in the
 stage's runtime), the native client bound to a headless Microsoft Edge with a
-new profile, and the app's default Gemini model. Each desk gets the task the
-app would give it (pc/features/DeskSheet.cs: the task, its line, and the form
-of the answer), and its answer is read by name the way the table reads it.
+new profile, and the app's default Gemini model. The task is the first example
+the Desks window offers a new person (DeskSheet.Examples in
+pc/features/DeskSheet.cs; pc/tests/test_desk_link.py holds the two together),
+so this is a check of the first thing a new person runs. Each desk gets the
+task as the app gives it (the task, its line, and the form of the answer), and
+its answer is read by name the way the table reads it.
 
 It answers the questions the scripted checks cannot: does a real model find
 its way on the web from an empty page, does it answer in the form it is asked
@@ -33,9 +36,10 @@ import time
 root = Path(__file__).resolve().parents[1]
 STAGE = root / "dist" / os.getenv("PC_STAGE", "JumpMaster")  # verify.ps1 sets an absolute path
 SECONDS = 180          # each desk's time limit: 9 model requests at the worker's 3 a minute
-TASK = "Find the capital city and the currency of this country on en.wikipedia.org."
-COLUMNS = ["Capital", "Currency"]
-LINES = {"Portugal": ("lisbon", "euro"), "Japan": ("tokyo", "yen")}
+TASK = "Find the capital city, the population and the currency of this country on en.wikipedia.org."
+COLUMNS = ["Capital", "Population", "Currency"]
+# Each line, and what its capital and currency must contain to count as right.
+LINES = {"Portugal": ("lisbon", "euro"), "Japan": ("tokyo", "yen"), "Kenya": ("nairobi", "shilling")}
 
 
 def task_for(task, line, columns):
@@ -160,11 +164,11 @@ def report(rows, model, title):
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a", encoding="utf-8") as f:
-            f.write(f"### {title}\n\n| line | outcome | model requests | seconds | steps | in the form | right | capital | currency | source |\n|---|---|---|---|---|---|---|---|---|---|\n")
+            f.write(f"### {title}\n\n| line | outcome | model requests | seconds | steps | in the form | right | capital | population | currency | source |\n|---|---|---|---|---|---|---|---|---|---|---|\n")
             for r in rows:
                 c = {k: v.replace("|", "/")[:80] for k, v in r["cells"].items()}
                 f.write(f"| {r['line']} | {r['outcome']} {r['problem'][:120].replace('|', '/')} | {r['requests']} | {r['seconds']} | {len(r['steps'])} | "
-                        f"{r['in_form']} | {r['right']} | {c['Capital']} | {c['Currency']} | {c['Source']} |\n")
+                        f"{r['in_form']} | {r['right']} | {c['Capital']} | {c['Population']} | {c['Currency']} | {c['Source']} |\n")
 
 
 def main():
@@ -182,7 +186,7 @@ def main():
         sys.path.insert(0, str(root / "pc" / "tests"))
         import harness
         from mock_model import MockModel
-        answers = {"Portugal": "Capital: Lisbon; Currency: Euro; Source: https://en.wikipedia.org/wiki/Portugal"}
+        answers = {"Portugal": "Capital: Lisbon; Population: 10.6 million; Currency: Euro; Source: https://en.wikipedia.org/wiki/Portugal"}
         command = [sys.executable, "-I", "-B", str(root / "pc" / "tests" / "launch.py"), json.dumps({"client": str(harness.build_client())})]
         with MockModel(plan=['done "%s"' % answers["Portugal"]]) as m:
             fields = dict(vendor="openai-compatible", model="m", key="", base_url=m.url, key_for=m.url)
@@ -197,7 +201,7 @@ def main():
         t.start()
     for t in threads:
         t.join(SECONDS + 150)
-    report(rows, model, f"Two desks at once on this runner, real {model}")
+    report(rows, model, f"Three desks at once on this runner, real {model}: the first example a new person is offered")
 
 
 if __name__ == "__main__":
