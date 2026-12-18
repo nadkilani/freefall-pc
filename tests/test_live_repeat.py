@@ -380,6 +380,20 @@ def test_a_key_pressed_again_between_other_steps_is_a_step_not_a_repeat():
     assert act.await_count == 7
 
 
+def test_the_same_text_typed_into_the_next_field_is_a_step_not_a_repeat():
+    # Two fields that both take 5, filled one step at a time: the focus moved
+    # in between, so the second "5" goes somewhere new.
+    for move in (["press tab"], ['click @"Price"']):
+        a, act = agent()
+
+        async def run(a=a, move=move):
+            await a.tool_act(['type "5"'])
+            await a.tool_act(move)
+            return await a.tool_act(['type "5"'])
+
+        assert asyncio.run(run())["note"] == ACT_DONE and act.await_count == 3, move
+
+
 def places(a, act):
     """Targets resolve to fixed places, as the screen list does."""
     where = {
