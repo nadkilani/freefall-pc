@@ -851,7 +851,7 @@ class SessionBrain(Brain):
         await self.report_updates()
         return result
 
-    async def raw(self, lines, rects=None):
+    async def raw(self, lines, rects=None, table=None):
         """Run direct command lines. `rects`: line index -> (x, y, w, h), the
         rectangle of the element a `step` line points at, in frame pixels."""
         frame = self.ring.newest()
@@ -859,7 +859,8 @@ class SessionBrain(Brain):
             raise ValueError("need a frame and at least one command")
         # The table read for this frame, as a planner turn waits for it: the
         # client sends it just after the frame.
-        table = await self.elements.wait_for(frame.seq, frame.width, frame.height) if self.elements else None
+        if table is None and self.elements:
+            table = await self.elements.wait_for(frame.seq, frame.width, frame.height)
         commands = [parse_line(line, width=frame.width, height=frame.height, elements=table) for line in lines]
         if any(not isinstance(c, Command) or "\n" in line or "\r" in line for c, line in zip(commands, lines)):
             raise ValueError("invalid command batch")

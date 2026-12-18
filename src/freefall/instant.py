@@ -174,8 +174,8 @@ class InstantError(ValueError):
 
 @dataclass(frozen=True)
 class Intent:
-    kind: str  # open | scroll | press | click | type | repeat
-    text: str = ""  # open: the name; type: the text
+    kind: str  # open | scroll | press | click | click_element | type | repeat
+    text: str = ""  # open: the name; type: the text; click_element: the control label
     keys: tuple[str, ...] = ()
     dx: int = 0
     dy: int = 0
@@ -183,6 +183,7 @@ class Intent:
     count: int = 1
     scale: float = 1.0  # repeat: 1 = again, 0.5 = a little more
     pages: float = 0.0  # scroll: signed pages (down > 0); plan() turns it into pixels of the frame
+    role_hint: str = ""  # click_element: optional role word ("button", "tab", "link", ...)
 
 
 def _quoted(s: str) -> str | None:
@@ -393,6 +394,85 @@ def match(
         if 0 <= now - t <= REPEAT_WINDOW_S and (dx or dy):
             return Intent("repeat", dx=dx, dy=dy, scale=0.5 if m.group(2) else 1.0)
     return None
+
+
+_ELEMENT_ROLE_HINTS: dict[str, frozenset[str]] = {
+    "button": frozenset({"AXButton", "AXMenuButton", "AXPopUpButton", "button"}),
+    "link": frozenset({"AXLink", "link"}),
+    "tab": frozenset({"AXTab", "tab"}),
+    "checkbox": frozenset({"AXCheckBox", "checkbox"}),
+    "radio": frozenset({"AXRadioButton", "radio"}),
+    "menu item": frozenset({"AXMenuItem", "menuitem"}),
+}
+_CLICK_ELEMENT = re.compile(
+    r"^(?:click|press|tap)\s+(?:on\s+)?(?:the\s+)?(.+?)(?:\s+(button|link|tab|checkbox|radio|menu\s+item))?$",
+    re.I,
+)
+_CLICK_POINTER_WORDS = frozenset({"here", "there", "it", "that", "this"})
+
+
+_CLICKABLE_ELEMENT_ROLES = frozenset().union(*_ELEMENT_ROLE_HINTS.values())
+
+
+def resolve_element(label: str, role_hint: str, elements: dict[int, dict] | None) -> int | None:
+    """Return the unique pressable enabled element id `#N` matching `label`, else None."""
+    if not elements or not label:
+        return None
+    from .commands import element_name
+
+    want = " ".join(label.split()).lower()
+    if not want:
+        return None
+    allowed_roles = _ELEMENT_ROLE_HINTS.get(" ".join(role_hint.split()).lower()) if role_hint else _CLICKABLE_ELEMENT_ROLES
+    if allowed_roles is None:
+        return None
+    hits: list[int] = []
+    for n, el in elements.items():
+        if not isinstance(el, dict) or el.get("enabled") is False:
+            continue
+        role = el.get("role")
+        if role not in allowed_roles:
+            continue
+        names = {
+            " ".join(str(v).split()).lower()
+            for v in (element_name(el), el.get("title"), el.get("label"))
+            if isinstance(v, str) and v.strip()
+        }
+        if want in names:
+            hits.append(n)
+            if len(hits) > 1:
+                return None
+    return hits[0] if len(hits) == 1 else None
+
+
+def match_element(text: str, elements: dict[int, dict] | None) -> Intent | None:
+    """Match a simple single-control click ("click Export", "click the Settings tab")
+    only when `elements` contains a single unambiguous actionable enabled match."""
+    if not elements or not isinstance(text, str):
+        return None
+    s = " ".join(text.strip().split())
+    if not s or len(s) > 80 or "\n" in text or "\r" in text:
+        return None
+    s = _POLITE.sub("", s).strip()
+    s = _PLEASE_SUFFIX.sub("", s).strip()
+    s = s.rstrip(".!?").strip()
+    m = _CLICK_ELEMENT.match(s)
+    if not m:
+        return None
+    raw_label = m.group(1).strip()
+    # Allow optional outer quotes around the label: click "Export"
+    unquoted = _quoted(raw_label)
+    label = (unquoted if unquoted is not None else raw_label).strip()
+    role_hint = " ".join((m.group(2) or "").split()).lower()
+    if not label or len(label) > MAX_OPEN_CHARS:
+        return None
+    if label.lower() in _CLICK_POINTER_WORDS:
+        return None
+    if unquoted is None and _TASKY.search(label):
+        return None
+    if resolve_element(label, role_hint, elements) is None:
+        return None
+    return Intent("click_element", text=label, role_hint=role_hint)
 
 
 def _scaled(v: int, k: float) -> int:
