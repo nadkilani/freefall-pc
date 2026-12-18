@@ -31,7 +31,6 @@ partial class Desktop {
 }
 
 sealed class DecisionView : StackPanel {
-    public const string Sample="Project: gallery\ndecision: choose the opening time\nrisk: delivery may arrive late\n[x] print tickets\nproject: cafe\n[ ] confirm staffing";
     public sealed class Item {
         public Notebook.Note Note;
         public string Project,Kind,Text;

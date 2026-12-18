@@ -38,15 +38,17 @@ sealed partial class VisitPreview {
             bool writing=false;
             try{
                 var candidate=new CaptionCopy(path,data,index,reference,shortCaption);
-                bool same=await current(lifetime);
+                bool same;
+                try{same=await current(lifetime);}
+                catch(Exception){Record(ChartTrial.Event.SourceRejected);throw;}
                 if(!page.IsVisible || lifetime.IsCancellationRequested)return;
                 if(expected!=revision || stage!=Stage.Added || index!=Selected || baseline!=reference || brief!=shortCaption){
                     status.Text="The proposal changed. No file was created.";return;
                 }
-                if(!same){status.Text="The source changed. Select it again. No file was created.";return;}
+                if(!same){Record(ChartTrial.Event.SourceRejected);status.Text="The source changed. Select it again. No file was created.";return;}
                 writing=true;
                 candidate.Save(lifetime.Token);
-                saved=candidate;
+                saved=candidate;Record(ChartTrial.Event.FileVerified);
                 status.Text="Verified the caption and original rows in "+path+". Undo here before closing. Changes to the preview leave this file alone.";
                 undoFile.Visibility=Visibility.Visible;
             }catch(Exception){
@@ -63,6 +65,7 @@ sealed partial class VisitPreview {
                 if(!saved.Undo()){
                     status.Text="The saved copy changed. It was left alone.";return;
                 }
+                Record(ChartTrial.Event.UndoVerified);
                 saved=null;save.IsEnabled=true;undoFile.Visibility=Visibility.Collapsed;
                 status.Text="Removed the saved caption. Verified the chart and original rows.";
             }catch(Exception){

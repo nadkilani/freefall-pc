@@ -15,7 +15,7 @@ partial class Desktop {
     sealed class QuestionVoice {
         readonly Window page;
         readonly TextBox field;
-        readonly Button primary;
+        readonly Button primary,preview;
         readonly TextBlock status;
         readonly Func<bool> prepare;
         readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(12)};
@@ -24,8 +24,8 @@ partial class Desktop {
         public readonly Button Button;
         public bool Running {get{return active!=null;}}
 
-        public QuestionVoice(Window owner,TextBox input,Button action,TextBlock note,Func<bool> ready){
-            page=owner;field=input;primary=action;status=note;prepare=ready;
+        public QuestionVoice(Window owner,TextBox input,Button action,TextBlock note,Func<bool> ready,Button suggestion=null){
+            preview=suggestion;page=owner;field=input;primary=action;status=note;prepare=ready;
             Button=Ui.Secondary("Dictate","Dictate one question with Windows speech recognition",Start);
             Button.Margin=Theme.Before;
             field.TextChanged+=delegate{End();};
@@ -35,6 +35,28 @@ partial class Desktop {
                 if(Running && e.Key==Key.Escape){e.Handled=true;End();}
             };
             timer.Tick+=delegate{End();};
+        }
+        void Draft(bool listening){
+            primary.IsEnabled=!listening;
+            if(preview!=null)preview.IsEnabled=!listening;
+            if(listening){
+                field.Focus();
+                field.SelectAll();
+            }
+        }
+        public static void CheckDraft(){
+            var input=Ui.TextField("Question",180);
+            input.Text="original";
+            var send=new Button();
+            var open=new Button();
+            var window=new Window();
+            var voice=new QuestionVoice(window,input,send,Ui.Note(""),()=>true,open);
+            voice.Draft(true);
+            if(open.IsEnabled || send.IsEnabled || input.SelectedText!="original")throw new Exception("Dictation did not yield to typing");
+            voice.Draft(false);
+            window.Close();
+            if(!open.IsEnabled || !send.IsEnabled || input.Text!="original" || open.Visibility!=Visibility.Visible)
+                throw new Exception("Cancel discarded the proposal");
         }
         void Start(){
             if(Running){End();return;}
@@ -56,7 +78,7 @@ partial class Desktop {
                     field.Focus();status.Text="Check the words before continuing.";
                 }));
                 SystemEvents.SessionSwitch+=Switched;
-                primary.IsEnabled=false;Ui.Role(primary,Ui.RoleSecondary);
+                Draft(true);Ui.Role(primary,Ui.RoleSecondary);
                 Ui.Role(Button,Ui.RoleLive);Button.Content="Stop";
                 status.Text="Listening on this PC for up to 12 seconds. Esc cancels.";
                 age.Restart();timer.Start();
@@ -76,7 +98,7 @@ partial class Desktop {
             SystemEvents.SessionSwitch-=Switched;
             try{old.RecognizeAsyncCancel();}catch(InvalidOperationException){}
             finally{old.Dispose();}
-            primary.IsEnabled=true;Ui.Role(primary,Ui.RolePrimary);
+            Draft(false);Ui.Role(primary,Ui.RolePrimary);
             Ui.Role(Button,Ui.RoleSecondary);Button.Content="Dictate";
             status.Text="Microphone off.";
         }
@@ -88,6 +110,7 @@ partial class Desktop {
     }
 
     Task Check_QuestionVoice(){
+        QuestionVoice.CheckDraft();
         string question="what would happen if we halved it?";
         if(QuestionVoice.Accept(question,0.8f,true,180)!=question ||
            QuestionVoice.Accept(question,0.8f,false,180)!=null ||

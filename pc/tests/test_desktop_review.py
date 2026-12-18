@@ -576,3 +576,31 @@ def test_stop_does_not_put_an_unsent_step_in_the_correction_history(emitted):
         assert not ctx.state.get("correction", {}).get("sent")
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("route", ["send", "deliver"])
+def test_withdrawn_command_releases_the_correction_wait(route, emitted, monkeypatch):
+    from freefall_pc.features import correction
+
+    async def run():
+        ctx = make_ctx()
+        activity = Activity(Socket(), ctx)
+        state = correction._state(ctx)
+        event = {"type": "computer.commands", "data": {"cmds": [{"cmd_id": "old", "line": "click 7 8"}]}}
+        if route == "deliver":
+            # A held batch passed the hooks before being released.
+            correction.lines(ctx, event)
+
+        async def freeze(batch):
+            state["acked"] = asyncio.Event()
+            state["frozen"] = True
+            state["superseded_ids"].add("old")
+            return True
+
+        monkeypatch.setattr(activity, "toolbar_ready", freeze)
+        await getattr(activity, route)(json.dumps(event))
+        assert not activity.ws.sent
+        assert state["acked"].is_set() and not state["sent"]
+        assert state["not_started"] == ["click 7 8"] and not state["uncertain"]
+
+    asyncio.run(run())

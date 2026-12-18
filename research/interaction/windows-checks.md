@@ -43,6 +43,13 @@ beyond the main queue. **Clear walkway** changes the second arrival to
 10:06. Reset and use the second entrance. Both queues now hold 32 people.
 Nothing in the simulation operates real doors or sets safe occupancy limits.
 
+In Ask with no source, try **What happens here if both school buses
+arrive at ten?** In the rehearsal field, enter **move the second bus six
+minutes later**, then **Keep the arrivals. Open the side entrance instead.**
+Expect the two original arrivals at ten, split between doors. Ask **Who
+will be at that door?** Check the unsent staffing draft. Changing a slider
+should clear it. No real door, roster or calendar is connected.
+
 ## Optional voice and access checks
 
 Use a Windows English recognizer. Choose **Speak once** and say **keep half**.
@@ -104,7 +111,7 @@ Excel never receives edits.
 ## Start without a key
 
 From the home window click **Ask**. Also try Ctrl + J with the companion
-focused. Leave the provider and any pending task unchanged. Use the seven
+focused. Leave the provider and any pending task unchanged. Use the eight
 sample questions and check that each produces a different control. Close
 and reopen. Pasted text should be gone and no request should be sent.
 Repeat with the keyboard alone.
@@ -194,3 +201,21 @@ providers, assistive technology, room privacy and interruption timings
 all require separate checks. The one-minute display is local. The arrival
 model is fictional. Device pairing, audience sensing and the long-term
 hardware concepts in the study remain research.
+
+### Optional correction timings
+
+After obtaining study consent, expand **Optional timing** on the chart
+and choose **Start timing**. Repeat the scenario, correction, export and
+undo. Choose **Stop timing**. The event list contains elapsed milliseconds
+from Start and fixed event names. It stops at 256 entries. **Clear timings**
+or closing the chart discards the in-memory record. **Save timings** is
+a separate choice to create a new unencrypted text file on a local drive.
+The file contains JSON Lines, one object with `elapsed_ms` and `event` per line.
+
+For a single correction, subtract the time at `Correct` from the time at
+`FileVerified`. The interval begins when the chart switches from a scenario
+to an explanation. It includes human review and destination selection.
+`Accept` only puts the caption on the local preview. `SourceRejected`
+means the current data could not be confirmed. `UndoVerified` means the
+saved caption was removed and the file checked again. Keep unsuccessful
+trials in the results. Measure speech onset and audio stop separately.

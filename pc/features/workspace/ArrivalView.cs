@@ -31,6 +31,9 @@ sealed class ArrivalView : StackPanel {
     readonly UniformGrid main=new UniformGrid{Columns=8},side=new UniformGrid{Columns=8};
     readonly UniformGrid spill=new UniformGrid{Columns=8};
 
+    readonly TextBox question=Ui.TextField("Rehearsal question",180);
+    readonly TextBlock reply=Ui.Note("");
+    readonly TextBox draft=Ui.TextArea("Unsent staffing request",800);
     public ArrivalView(){
         Margin=Theme.WindowPad;
         Children.Add(Ui.Text("Two buses at ten",Theme.SayLarge,Token.Ink));
@@ -57,6 +60,17 @@ sealed class ArrivalView : StackPanel {
             riders.Value=32;rate.Value=4;delay.Value=0;extra.IsChecked=false;
         }));
         Children.Add(commands);
+        var input=new DockPanel();
+        var run=Ui.Secondary("Try","Update the rehearsal",Ask);
+        DockPanel.SetDock(run,Dock.Right);input.Children.Add(run);input.Children.Add(question);
+        Children.Add(Ui.Field("Change the rehearsal",input));
+        question.KeyDown+=(s,e)=>{
+            if(e.Key==Key.Enter){e.Handled=true;if(!e.IsRepeat)Ask();}
+        };
+        Children.Add(Ui.Note("Try “move the second bus six minutes later” or “try both doors”."));
+        Children.Add(reply);
+        draft.IsReadOnly=true;
+        Children.Add(draft);
         Children.Add(Ui.Note("Assumes instant unloading and room for 40 people at each door. This exercise cannot establish safe crowd limits."));
         Update();
     }
@@ -80,7 +94,31 @@ sealed class ArrivalView : StackPanel {
             grid.Children.Add(dot);
         }
     }
+    void Ask(){
+        switch(ArrivalModel.Follow(question.Text)){
+            case ArrivalModel.Action.Split:
+                // The original arrivals were simultaneous. Restore that
+                // timing even when the person has tried a different delay.
+                delay.Value=0;extra.IsChecked=true;break;
+            case ArrivalModel.Action.Stagger:
+                delay.Value=6;extra.IsChecked=false;break;
+            case ArrivalModel.Action.Together:
+                delay.Value=0;extra.IsChecked=false;break;
+            case ArrivalModel.Action.Staffing:
+                if(extra.IsChecked!=true){reply.Text="Try both doors first.";return;}
+                Staffing();question.Clear();return;
+            default:reply.Text="Try both doors or both buses at ten.";return;
+        }
+        question.Clear();Update();
+    }
+    void Staffing(){
+        reply.Text="No staff list is connected. Unsent draft for this rehearsal only.";
+        draft.Text=String.Format("Could someone staff the side entrance at 10:{0:00} for the second group of {1} people? Please confirm availability before any change.",delay.Value,riders.Value);
+        draft.Visibility=Visibility.Visible;draft.Focus();draft.SelectAll();
+    }
     void Update(){
+        draft.Visibility=Visibility.Collapsed;draft.Clear();
+        reply.Text=extra.IsChecked==true?"Try “draft a staffing request” to see an unsent note.":"";
         var now=Current();
         int inside=Math.Min(ArrivalModel.Capacity,now.Main);
         Dots(main,inside);Dots(spill,now.Overflow);Dots(side,now.Side);
@@ -98,5 +136,11 @@ sealed class ArrivalView : StackPanel {
         if(view.Current().Overflow!=0 || view.Current().Main!=40)throw new Exception("Staggered arrivals");
         view.extra.IsChecked=true;
         if(view.Current().Side!=32 || view.Current().Main!=8)throw new Exception("Second entrance");
+        view.question.Text="Keep the arrivals. Open the side entrance instead.";view.Ask();
+        if(view.delay.Value!=0 || view.Current().Side!=32 || view.Current().Main!=32)throw new Exception("Lost arrivals");
+        view.question.Text="Who will be at that door?";view.Ask();
+        if(!view.draft.Text.Contains("10:00") || !view.draft.Text.Contains("32"))throw new Exception("Missing staffing draft");
+        view.riders.Value=28;
+        if(view.draft.Text!="" || view.draft.Visibility==Visibility.Visible)throw new Exception("Stale staffing draft");
     }
 }

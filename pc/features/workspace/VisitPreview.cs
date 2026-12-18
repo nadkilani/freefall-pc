@@ -138,6 +138,7 @@ sealed partial class VisitPreview : StackPanel {
         Refresh();
     }
     void Change(Stage next,int? reference=null){
+        if(stage==Stage.Compare && next==Stage.Draft)Record(ChartTrial.Event.Correct);
         revision++;
         EndListening();
         exportStatus.Text="";
@@ -149,6 +150,8 @@ sealed partial class VisitPreview : StackPanel {
         stage=next;
         if(stage==Stage.Compare && !following)share.Value=0;
         Refresh();
+        Record(next==Stage.Compare?ChartTrial.Event.Compare:next==Stage.Draft?ChartTrial.Event.Propose:
+            next==Stage.Added?ChartTrial.Event.Accept:ChartTrial.Event.Return);
         if(next==Stage.Compare)share.Focus();
         if(next==Stage.Draft)cancel.Focus();
         if(next==Stage.Added)undo.Focus();

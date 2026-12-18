@@ -12,6 +12,7 @@ static partial class Program {
         CheckQuestions();
         CheckConversation();
         CheckQuantities();
+        CheckTrial();
         CheckWriting();
         CheckTime();
         CheckChartSource();

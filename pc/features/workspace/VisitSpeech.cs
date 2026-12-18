@@ -18,6 +18,7 @@ sealed partial class VisitPreview {
     Button applyRequest;
 
     public void AddRequests(Window page){
+        AddTiming(page);
         var line=new DockPanel();
         applyRequest=Ui.Secondary("Try","Try the typed request on this chart",delegate{Interpret(phrase.Text);});
         foreach(var b in new[]{microphone,applyRequest}){
@@ -60,6 +61,8 @@ sealed partial class VisitPreview {
             issue="That row is the comparison. Choose a different row.";
         if(issue!=null){speechStatus.Text=issue;phrase.Focus();return;}
         if(target!=Selected){
+            // Changing the selection first returns the view to Source.
+            if(stage==Stage.Compare && intent==ChartCommand.Intent.Explain)Record(ChartTrial.Event.Correct);
             following=intent==ChartCommand.Intent.Move;
             try{day.SelectedIndex=target;}
             finally{following=false;}

@@ -55,12 +55,13 @@ partial class Desktop {
         };
         var voice=new QuestionVoice(page,input,send,state,delegate{
             if(sessionLocked || closing)return false;
-            cancel();clear();return true;
-        });
+            // Keep the last suggestion until the draft actually changes.
+            cancel();return true;
+        },open);
         actions.Children.Add(voice.Button);
         stop.Click+=delegate{cancel();};
         open.Click+=delegate{
-            if(suggestion==null || pending!=null || sessionLocked || closing)return;
+            if(voice.Running || suggestion==null || pending!=null || sessionLocked || closing)return;
             result=suggestion;page.Close();
         };
         input.TextChanged+=delegate{clear();};
