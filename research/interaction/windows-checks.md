@@ -210,6 +210,7 @@ undo. Choose **Stop timing**. The event list contains elapsed milliseconds
 from Start and fixed event names. It stops at 256 entries. **Clear timings**
 or closing the chart discards the in-memory record. **Save timings** is
 a separate choice to create a new unencrypted text file on a local drive.
+The file contains JSON Lines, one object with `elapsed_ms` and `event` per line.
 
 For a single correction, subtract the time at `Correct` from the time at
 `FileVerified`. The interval begins when the chart switches from a scenario

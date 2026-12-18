@@ -38,7 +38,9 @@ sealed partial class VisitPreview {
             bool writing=false;
             try{
                 var candidate=new CaptionCopy(path,data,index,reference,shortCaption);
-                bool same=await current(lifetime);
+                bool same;
+                try{same=await current(lifetime);}
+                catch(Exception){Record(ChartTrial.Event.SourceRejected);throw;}
                 if(!page.IsVisible || lifetime.IsCancellationRequested)return;
                 if(expected!=revision || stage!=Stage.Added || index!=Selected || baseline!=reference || brief!=shortCaption){
                     status.Text="The proposal changed. No file was created.";return;

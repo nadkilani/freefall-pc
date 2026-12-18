@@ -38,7 +38,10 @@ sealed partial class VisitPreview {
             return next;
         });
         string current=snapshot;
-        var actions=CopyControls(page,stop=>Task.FromResult(data.SameAs(new CountTable(current))),()=>path);
+        var actions=CopyControls(page,stop=>{
+            if(current==null)throw new InvalidOperationException();
+            return Task.FromResult(data.SameAs(new CountTable(current)));
+        },()=>path);
         Action<Button> press=b=>b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         string question="what if "+data.Name(5)+" had no "+data.Part+"?";
         Interpret(question);
@@ -49,6 +52,9 @@ sealed partial class VisitPreview {
         if(Selected!=4 || stage!=Stage.Source)throw new Exception("Applied a stale reply");
         if(trial.Report!="")throw new Exception("Unexpected timing collection");
         press(beginTrial);
+        Interpret(question);
+        Interpret("explain "+data.Name(3));
+        if(!trial.Report.Contains("Correct"))throw new Exception("Missing redirected correction");
         stale=false;
         Interpret(question);press(ask);
         if(share.Value!=50 || !report.Text.Contains(2080.ToString("N0")))throw new Exception("Lost the model preview");
@@ -60,9 +66,14 @@ sealed partial class VisitPreview {
             throw new Exception("Missing correction");
         press(accept);
         if(stage!=Stage.Added || File.Exists(path))throw new Exception("Caption approval wrote a file");
+        current=null;
+        press(actions.Item1);
+        if(File.Exists(path) || !trial.Report.Contains("SourceRejected"))throw new Exception("Missing source rejection");
         current=snapshot.Replace("2460","2459");
         press(actions.Item1);
         if(File.Exists(path) || !actions.Item1.IsEnabled)throw new Exception("Accepted a changed source");
+        if(trial.Report.Split(new[]{"SourceRejected"},StringSplitOptions.None).Length!=3)
+            throw new Exception("Expected two source rejections");
         current=snapshot;
         press(actions.Item1);
         BudgetWorkbook.CheckJourneyFile(path,data,approved);

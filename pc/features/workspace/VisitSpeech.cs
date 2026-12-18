@@ -61,6 +61,8 @@ sealed partial class VisitPreview {
             issue="That row is the comparison. Choose a different row.";
         if(issue!=null){speechStatus.Text=issue;phrase.Focus();return;}
         if(target!=Selected){
+            // Changing the selection first returns the view to Source.
+            if(stage==Stage.Compare && intent==ChartCommand.Intent.Explain)Record(ChartTrial.Event.Correct);
             following=intent==ChartCommand.Intent.Move;
             try{day.SelectedIndex=target;}
             finally{following=false;}

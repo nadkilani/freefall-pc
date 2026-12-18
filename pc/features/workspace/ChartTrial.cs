@@ -13,14 +13,14 @@ sealed class ChartTrial {
     public string Report {get{return report.ToString();}}
     public void Start(){
         Clear();
-        report.Append("elapsed_ms\tevent\r\n");
         elapsed.Start();
         Mark(Event.Start);
     }
     public void Mark(Event step){
         if(!Running)return;
         if(++count>=256){step=Event.Limit;elapsed.Stop();}
-        report.Append(elapsed.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture)).Append('\t').Append(step).Append("\r\n");
+        report.Append("{\"elapsed_ms\":").Append(elapsed.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture))
+            .Append(",\"event\":\"").Append(step).Append("\"}\r\n");
     }
     public void Stop(){Mark(Event.Stop);elapsed.Stop();}
     public void Clear(){elapsed.Reset();report.Clear();count=0;}
