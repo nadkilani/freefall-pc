@@ -121,7 +121,7 @@ partial class Desktop {
             Prompt.Text="My draft";
             await RunDemo();
             if(Prompt.Text!="My draft" || Busy)throw new Exception("Demo replaced the draft");
-            if(OfflineStart && (GoText.Text!="Run demo" || (string)TryFirst.Content!="Try a sample brief"))
+            if(OfflineStart && (GoText.Text!="Get a free key" || (string)TryFirst.Content!="Run the demo"))
                 throw new Exception("Offline start choices missing");
             await PreparePractice(delegate{throw new Exception("Prompted with a draft");});
             if(!Demo || Prompt.Text!="My draft")throw new Exception("Practice replaced the draft");

@@ -151,10 +151,10 @@ partial class Desktop {
         Cancel.Click += delegate { ReturnHome(); };
         Prompt.TextChanged += delegate { Hint.Visibility=Show(Prompt.Text.Length==0);SyncDraft(); };
         // Start Live; End while Live runs or starts; Stop while a typed task runs or is paused.
-        Go.Click += async delegate {
+        Go.Click += delegate {
             if(liveOn || livePending)StartOrEndLive();
             else if(Busy || paused || taskLive)Stop();
-            else if(OfflineStart)await RunDemo();
+            else if(OfflineStart)OpenKeyPage();   // features/FirstKey.cs
             else StartOrEndLive();
         };
         SendTask.Click += async delegate { if(!Busy && !paused) await Run(); };
@@ -163,12 +163,12 @@ partial class Desktop {
             e.Handled=true;
             if(!e.IsRepeat && !Busy && !paused) await Run();
         };
-        TryFirst.Click += delegate {
-            if(OfflineStart)OpenSampleBrief();
+        TryFirst.Click += async delegate {
+            if(OfflineStart)await RunDemo();
             else TryRequest(ExampleTask(true));
         };
         TrySecond.Click += delegate {
-            if(OfflineStart){if(!PracticeBusy())LiveKeyMissing();}
+            if(OfflineStart){if(!PracticeBusy()){Restore();Edit();}}
             else TryRequest(ExampleTask(false));
         };
         win.PreviewKeyDown += async (s,e)=>{
@@ -331,10 +331,13 @@ partial class Desktop {
         bool hot=taskLive || liveNow;
         LiveMeter.Visibility=Show(liveOn);
         Headline.Text=liveNow?liveWord:paused?"Paused":task?(OfflineStart?"Running demo":"Working"):
-            OfflineStart?"Try Jump Master offline":"What do you want done?";
+            OfflineStart?"Add your Gemini key":"What do you want done?";
         Hint.Text=Demo?"Typed tasks use a fixed example":cfg.Vendor==7?"Ctrl + L to list controls":"Or type it here";
         Said.Visibility=Show(liveNow && (SaidYou.Text.Length>0 || SaidReply.Text.Length>0));
-        TaskField.Visibility=Show(!liveNow);
+        // With no key saved the key field takes the task field's place (features/FirstKey.cs), except while the demo runs.
+        bool keyFirst=OfflineStart && !task;
+        TaskField.Visibility=Show(!liveNow && !keyFirst);
+        KeyBlock.Visibility=Show(keyFirst);
         bool fresh=!activity && !task && !liveNow;
         TryBlock.Visibility=Show(fresh);
         Scroll.Visibility=Show(!fresh);
@@ -342,8 +345,8 @@ partial class Desktop {
         // Before you start the buttons sit under the heading; during Live, under the activity.
         Grid.SetRow(StartRow,liveNow?6:2);
         StartRow.Margin=liveNow?Theme.LiveStartGap:Theme.StartGap;
-        GoText.Text=liveNow?"End":task?"Stop":OfflineStart?"Run demo":LiveReady?"Start Live":"Set up Live";
-        Go.ToolTip=OfflineStart && !stop?"Run a sample task without sharing your screen":GoText.Text;
+        GoText.Text=liveNow?"End":task?"Stop":OfflineStart?"Get a free key":LiveReady?"Start Live":"Set up Live";
+        Go.ToolTip=OfflineStart && !stop?"Open Google AI Studio in your browser":GoText.Text;
         GoGlyph.Visibility=Show(!stop && !OfflineStart);
         Go.Padding=stop?Theme.LargeTextPad:Theme.LargePad;
         Ui.Role(Go,stop?Ui.RoleLive:Ui.RolePrimary);
@@ -351,12 +354,12 @@ partial class Desktop {
         MuteLive.Visibility=Show(liveOn);
         MuteLive.Content=liveMuted?"Unmute":"Mute";
         // One hint beside the button: the talk shortcut, why Live cannot start yet, or how to stop.
-        Hotkey.Text=liveNow?"Esc twice stops everything":task?"":OfflineStart?"No key or screen sharing":LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
+        Hotkey.Text=liveNow?"Esc twice stops everything":task?"":OfflineStart?(keyAsked?"Copy the key, then come back":"Opens Google AI Studio"):LiveReady?talkKeys:"Needs a Gemini or OpenAI key";
         ShowExamplesTitle();
-        TryFirst.Content=OfflineStart?"Try a sample brief":Quoted(ExampleTask(true));
-        TryFirst.ToolTip=OfflineStart?"Open an unsaved sample in the workspace":"Put this in the task field";
-        TrySecond.Content=OfflineStart?"Set up Live voice":Quoted(ExampleTask(false));
-        TrySecond.ToolTip=OfflineStart?"Open Settings to add a key":"Put this in the task field";
+        TryFirst.Content=OfflineStart?"Run the demo":Quoted(ExampleTask(true));
+        TryFirst.ToolTip=OfflineStart?"Run a sample task on a simulated screen, with no key":"Put this in the task field";
+        TrySecond.Content=OfflineStart?"Use another service":Quoted(ExampleTask(false));
+        TrySecond.ToolTip=OfflineStart?"Choose OpenAI, Anthropic, a local model or another service in Settings":"Put this in the task field";
         // The footer: the Live or model service, the mode, the scope. The demo has no mode or scope to choose.
         Provider.Content=LiveReady?LiveName:Current;
         Provider.ToolTip=LiveReady?Ui.Facts("Live voice: "+LiveName,"Typed tasks: "+Current,"Change them in Settings"):"Change the model in Settings";

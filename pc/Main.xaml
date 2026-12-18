@@ -238,6 +238,24 @@
      </Grid>
     </DockPanel>
    </Border>
+   <!-- With no key saved (features/FirstKey.cs): the field a Gemini key is pasted into, and one line under it. -->
+   <StackPanel Grid.Row="3" Name="KeyBlock" Margin="{DynamicResource FieldGap}" Visibility="Collapsed">
+    <Border Height="{DynamicResource FieldHeight}" Background="{DynamicResource Raised}"
+     BorderThickness="{DynamicResource Hairline}" CornerRadius="{DynamicResource RadiusSurface}" Padding="{DynamicResource FieldInset}">
+     <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
+      <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource InkSoft}"/></Trigger></Style.Triggers>
+     </Style></Border.Style>
+     <DockPanel>
+      <Button DockPanel.Dock="Right" Name="KeyPaste" Content="Paste" VerticalAlignment="Center"/>
+      <Grid>
+       <PasswordBox Name="KeyBox" FontSize="{DynamicResource SizeField}" Background="Transparent" Padding="{DynamicResource NoBorder}" BorderThickness="{DynamicResource NoBorder}"
+        VerticalContentAlignment="Center" MaxLength="1024" AutomationProperties.Name="Gemini key"/>
+       <TextBlock Name="KeyHint" Text="Paste it here" IsHitTestVisible="False" FontSize="{DynamicResource SizeField}" Foreground="{DynamicResource InkFaint}" Margin="{DynamicResource CaretNudge}" VerticalAlignment="Center"/>
+      </Grid>
+     </DockPanel>
+    </Border>
+    <TextBlock Name="KeyStatus" TextWrapping="Wrap" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}" Margin="{DynamicResource NoteGap}"/>
+   </StackPanel>
    <!-- Feature blocks (AddDashboardCard). Collapsed while empty. -->
    <StackPanel Grid.Row="4" Name="Dashboard" Visibility="Collapsed" Margin="{DynamicResource FeedGap}"/>
    <!-- Before anything happened: two example requests. After: the activity. -->
