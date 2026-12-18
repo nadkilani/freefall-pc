@@ -150,6 +150,12 @@ Search results clear after one minute, on the next task or when you switch apps.
 
 Choose Local commands, save, and pick one running app. This mode requires no model, key or network. It uses the app’s accessibility labels and Jump Master’s built-in command grammar. Try “show me Cancel”, “where is Name” or “scroll down” in Dry run first. To activate a named button, select Background and request “click OK” in a disposable test window. Only approve if that is the action you want. Ambiguous or unsupported named controls are refused. Windows applications differ in how they expose controls and accept background actions. For general language requests use a vision model.
 
+### Sort and chart a copy in Excel
+
+Select one range in desktop Excel with two headers, text labels on the left, and numbers on the right. Use 2 to 1,000 rows of data. Hidden rows or columns, merged cells, formulas and formula-like labels are refused.
+
+Choose Excel in **Local commands** and switch to Background or Drive. Say or type **“Sort this spreadsheet and create a chart.”** Review the scope and choose **Create copy**. Jump Master reads the selected range locally, including rows outside the viewport. It creates a new unsaved workbook with the rows sorted largest first and a linked column chart. The source stays unchanged. Save the copy yourself if you want to keep it.
+
 ### Practice on a real Windows control
 
 The practice window is **JumpMasterPractice.exe**, which comes with the installer and the portable ZIP.
