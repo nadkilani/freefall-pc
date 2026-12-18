@@ -2240,14 +2240,23 @@ class LiveAgent:
                 # the user last spoke: after `click #1, type "Dear team..."`
                 # the model sent the type line alone and the dictation was
                 # typed twice, and a form sent in two parts and then whole was
-                # typed twice. (A key such as Tab pressed again between other
-                # acts is a step, not a repeat.) A wait of a set time in
-                # between changes nothing.
+                # typed twice. Lines from earlier acts count only when the act
+                # brings its own clicks or keys: text alone after a tab or a
+                # click goes into another field (`type "5"`, `press tab`,
+                # `type "5"` fills two). A key such as Tab pressed again
+                # between other acts is a step, not a repeat. A wait of a set
+                # time in between changes nothing.
                 and lines
                 and (
                     last[0] == key
                     or (not nav and lines == {k for k in last[0] if not _PLAIN_WAIT.match(k)})
-                    or (any(_TEXT_LINE.match(k) for k in lines) and lines <= set(last[0]) | ran_since_input)
+                    or (
+                        any(_TEXT_LINE.match(k) for k in lines)
+                        and (
+                            lines <= set(last[0])
+                            or (not all(_TEXT_LINE.match(k) for k in lines) and lines <= ran_since_input)
+                        )
+                    )
                 )
                 and last[2] == self.user_inputs
                 # One rule: within the window. After it the same act runs
