@@ -207,7 +207,7 @@ partial class Desktop {
             McpClose("The shared app or mode changed.");return;
         }
         if(!string.IsNullOrEmpty(routine)){
-            var found=FindRoutine(routine);
+            var found=FindRoutine("run "+routine);
             if(found==null || !string.Equals(found.App,mcpApp,StringComparison.OrdinalIgnoreCase)){
                 McpAnswer(id,"refused",null,null,"That saved routine is no longer available for "+mcpApp+".");return;
             }
