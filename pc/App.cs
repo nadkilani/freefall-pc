@@ -595,6 +595,9 @@ partial class Desktop {
         task=liveRun?"":(plan.Task??"").Trim();
         if(task=="" && !liveRun){Prompt.Focus();return;}
         bool screenshot=!liveRun && ScreenshotWords(task);
+        if(screenshot && mcpTaskId>0){
+            Add("Issue","Start the screenshot directly from Jump Master.");return;
+        }
         if(screenshot && (Demo || mode<2)){
             Add("Issue","To save a screenshot, select a real app in Background or a display in Drive.");return;
         }

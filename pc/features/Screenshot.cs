@@ -24,7 +24,7 @@ partial class Desktop {
     void Init_Screenshot(){
         On("screenshot",ReceiveScreenshot);
         TaskEnded+=delegate{
-            if(captureTicket!="" && !cancelled)CaptureIssue("No current frame was available. Check that the selected app is visible and try again.");
+            if(captureTicket!="" && !cancelled && !failed)CaptureIssue("No current frame was available. Check that the selected app is visible and try again.");
             captureTicket="";
             if(captureResult!=""){Add("Jump Master",captureResult);captureResult="";}
         };
