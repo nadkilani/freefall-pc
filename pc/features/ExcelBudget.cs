@@ -106,7 +106,7 @@ partial class Desktop {
            !Object.Equals((object)range.HasFormula,false) || !Object.Equals((object)range.MergeCells,false))throw new FormatException();
     }
 
-    Window BudgetPage(Window owner,string title){
+    Window BudgetPage(Window owner,string title,bool presentation=false){
         var page=new Window{Owner=owner,Title=title,ShowInTaskbar=false,UseLayoutRounding=true,
             Width=Theme.PageWidth,Height=Theme.PageWidth+Theme.S8,MinWidth=Theme.DialogWidth,
             WindowStartupLocation=WindowStartupLocation.CenterScreen};
@@ -114,7 +114,7 @@ partial class Desktop {
         Ui.Paint(page,Window.ForegroundProperty,Token.Ink);
         page.SetResourceReference(Window.FontFamilyProperty,"FontSans");
         page.SourceInitialized+=delegate{Chrome(page);};
-        page.KeyDown+=(s,e)=>{if(e.Key==Key.Escape)page.Close();};
+        if(!presentation)page.KeyDown+=(s,e)=>{if(e.Key==Key.Escape)page.Close();};
         return page;
     }
     void ShowBudget(BudgetSelection source){
@@ -123,6 +123,7 @@ partial class Desktop {
         var preview=new BudgetView(plan,source.Description+"\nSnapshot only. Excel stays unchanged.","Review changes",delegate{
             ReviewBudgetFile(page,plan,source.Description);
         });
+        preview.AddPresentation(delegate{return BudgetPage(page,"Budget totals",true);});
         page.Content=new ScrollViewer{Content=preview,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
         page.ShowDialog();
     }

@@ -16,6 +16,7 @@ sealed class BudgetView : StackPanel {
     readonly ComboBox choice;
     readonly Slider scale=new Slider{Minimum=0,Maximum=200,SmallChange=1,LargeChange=10,TickFrequency=1,IsSnapToTickEnabled=true};
     readonly Button undo,reset,commit,export;
+    readonly WrapPanel controls=new WrapPanel{Margin=Theme.Above};
     readonly StackPanel lines=new StackPanel();
     bool syncing;
     bool dragging,startedDrag;
@@ -40,7 +41,6 @@ sealed class BudgetView : StackPanel {
         undo=Ui.Secondary("Undo","Undo the last change",delegate{plan.Undo();Refresh();});
         reset=Ui.Plain("Reset","Reset all amounts",delegate{plan.Reset();Refresh();});
         commit=Ui.Primary(action,action,review);
-        var controls=new WrapPanel{Margin=Theme.Above};
         if(save!=null)export=Ui.Secondary("Review export","Review a new Excel workbook",save);
         foreach(var b in new[]{commit,export,undo,reset}){
             if(b==null)continue;
@@ -69,6 +69,16 @@ sealed class BudgetView : StackPanel {
             Refresh(false);
         };
         Refresh();
+    }
+    public void AddPresentation(Func<Window> create){
+        var present=Ui.Secondary("Present totals","Open a separate window to present just the totals",delegate{
+            if(!commit.IsEnabled)return;
+            var window=create();
+            new BudgetPresentation(window,plan.Start,plan.Total);
+            window.ShowDialog();
+        });
+        present.SetBinding(Button.IsEnabledProperty,new System.Windows.Data.Binding("IsEnabled"){Source=commit});
+        controls.Children.Add(present);
     }
     void UpdateActions(){
         commit.IsEnabled=plan.Changed && String.IsNullOrWhiteSpace(command.Text);
@@ -197,6 +207,7 @@ partial class Desktop {
                 page.DialogResult=true;
                 Tell(exact?"Draft updated. Use Ctrl + Z to undo before saving.":"Could not verify the draft. Check the note before saving.");
             },delegate{host.ReviewBudgetFile(page,plan,"Workspace draft");});
+            preview.AddPresentation(delegate{return host.BudgetPage(page,"Budget totals",true);});
             page.Content=ScrollArea(preview);
             page.KeyDown+=(s,e)=>{if(e.Key==Key.Escape)page.Close();};
             page.ShowDialog();

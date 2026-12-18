@@ -491,3 +491,10 @@ unencrypted .xlsx file with all rows in source order, original and proposed
 amounts, differences and totals. Use a new filename. The workbook contains
 static values, without formulas, macros or links to the source. Saving a copy
 does not apply changes to a draft. Undo and Reset only affect the preview.
+
+Choose **Present totals** after making a change to open a separate, initially
+blank window. **Show for one minute** displays only the two totals and their
+difference. Esc, **Hide now**, losing focus, locking the PC or changing the
+display clears the figures. A cleared window cannot restart. If using a call,
+share only that window and stop sharing before closing it. Jump Master does
+not start a call, share a screen or detect who is watching.

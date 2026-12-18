@@ -52,3 +52,32 @@ Wait eight seconds in silence. A late result must never affect a new selection.
 Repeat the typed flow with no microphone, with Narrator, at 200% scaling and
 on a keyboard alone. Record the build, whether the expected outcome occurred
 and where the user lost their place. Exclude private text and audio.
+
+## A budget in a meeting
+
+Use an empty Workspace draft and choose **What if**. Type **cut travel by 10%**.
+The total should move from 3,000 to 2,940. Repeat the request and verify it
+does not compound. Undo once. Try **total 2800** with Travel selected. Confirm
+that only Travel moves to 400. Try **total 1**. Expect a warning, unchanged
+numbers and disabled review and presentation buttons until the request is
+cleared or corrected.
+
+Choose **Present totals**. The first window should have no amounts. Start
+the one-minute display. Expect 3,000, 2,800 and −200. Look for any leaked
+labels, draft text, filenames, sheet names or instructions. Run the same
+clearing checks as for the visit chart. End sharing before closing. Returning
+to the preview should leave the scenario intact.
+
+Choose **Review export**. Inspect the unchanged rows too, then save to a new
+workbook. Reset the preview. Confirm the saved values are unchanged, with a
+frozen header and numeric totals. Try the same path again after another change
+and confirm the first file survives. Close the preview without applying the
+scenario. The empty draft should still be empty.
+
+With desktop Excel, select the first two columns of the saved workbook,
+excluding headings and totals. Choose **Local commands** in Guide, select
+Excel and run **preview budget**. Test declining, changing sheet or range
+before approval and stopping during a read. Repeat with the companion
+collapsed and press Escape twice. No late approval or preview should appear.
+Finally approve the same range and retry the meeting exercise. Verify that
+Excel never receives edits.
