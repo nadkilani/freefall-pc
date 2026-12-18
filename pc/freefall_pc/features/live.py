@@ -596,7 +596,10 @@ def plain_end(provider, error, started=True):
                             "invalid key", "no key", "missing key")):
         return lead + service + " did not accept the key. Check the Live key in Settings."
     if any(w in e for w in ("quota", "429", "rate limit", "resource_exhausted", "resource exhausted", "billing")):
-        return lead + service + " says this key has reached its usage limit. Try again later."
+        # Google counts a key's use per minute and per day (seen on 18 December 2026: the
+        # scorecard ran into the per-minute limit and Live worked again without any change).
+        return (lead + service + " says this key has reached its usage limit. Wait a minute and start again. "
+                "If it keeps happening, the limit for the day is used up. A key with billing set up has higher limits.")
     if any(w in e for w in ("not found", "404", "not supported", "unsupported", "does not exist")):
         return lead + service + " does not offer this Live model to your key. Choose another in Settings."
     if "voice stays on" in e:
