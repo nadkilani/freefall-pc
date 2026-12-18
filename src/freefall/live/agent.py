@@ -1094,11 +1094,11 @@ class LiveAgent:
             table = await store.next_table(table)
             self._list_wake.set()
 
-    async def refresh_list(self) -> bool:
+    async def refresh_list(self, *, force: bool = False) -> bool:
         """Read the elements and send a list if it changed. A table the
         client pushes for each frame is used as is; otherwise the client is
         asked (ax.query, what find reads) once at the start, then only while
-        the session is busy."""
+        the session is busy (or when `force=True` right after an action)."""
         r = self.resolver
         if r is None or not self.lists_ok or self._held():
             return False
@@ -1117,7 +1117,7 @@ class LiveAgent:
                 table = await store.wait_for(f.seq, f.width, f.height, timeout=0.3) if f is not None else store.latest
                 elements = list(table.elements.values()) if table is not None else asked
         else:
-            if self._list_tried and not self._list_busy():
+            if not force and self._list_tried and not self._list_busy():
                 return False
             elements = await r.refresh()
             # Tried once the client answered with elements; an empty answer
@@ -1148,6 +1148,7 @@ class LiveAgent:
                 return False
             now = self.s.clock.now()
             r.screen.record(text, entries, now, is_diff=(wire != text))
+            self._last_list_wire = wire
             self._list_t = now
             self._act_list_until = -1e9  # the one list an act is owed has gone out
             self.metrics.lists_sent += 1
@@ -1929,6 +1930,8 @@ class LiveAgent:
                 # first; only asked for with LIST_OUT_OF_VIEW on.
                 r = getattr(self, "resolver", None)
                 reveal = {"reveal": True} if r is not None and r.lists_out_of_view else {}
+                frame_before = self.s.ring.newest()
+                seq_before = frame_before.seq if frame_before is not None else -1
                 ran: list[str] = []
                 for i, line in enumerate(batch):
                     if waits[i] is not None:
@@ -1982,7 +1985,10 @@ class LiveAgent:
                         self._count_undoable(ran[:-1])  # the lines before it did run
                         return {"ok": False, "done": done, "error": status}
             scrolled = all(_SCROLL_LINE.match(line) for line in key)
+            planned = getattr(self.s, "mode", None) == "dry-run"
             self._nav_moved = False
+            post_diff: str | None = None
+            post_changed: bool | None = None
             if scrolled:
                 shown = self.resolver.screen.last_text if self.resolver is not None else None
                 # Send the list of what scrolled into view before the result,
@@ -1995,11 +2001,45 @@ class LiveAgent:
                     if errors is not None:
                         errors.append(f"screen list after scroll: {exc}"[:200])
                 self._nav_moved = self.resolver is not None and self.resolver.screen.last_text != shown
+            elif (
+                not planned
+                and not (waits and waits[-1] is not None)
+                and seq_before >= 0
+                and self.resolver is not None
+                and self.lists_ok
+                and self.resolver.screen.sent
+            ):
+                # Closed-loop post-action perception: wait briefly for the app to
+                # settle (returns immediately on the first changed frame), then
+                # refresh the UIA list so the model sees newly opened menus/dialogs
+                # right inside the tool result (or learns that nothing changed).
+                frame_changed = False
+                if seq_before >= 0:
+                    wait_s = getattr(self, "POST_ACT_WAIT_S", 0.15)
+                    after = await self.s.ring.wait_for(
+                        lambda f, seq=seq_before: f.seq > seq and f.changed,
+                        wait_s,
+                    )
+                    frame_changed = after is not None
+                list_changed = False
+                if frame_changed:
+                    try:
+                        list_changed = await self.refresh_list(force=True)
+                    except Exception as exc:
+                        errors = getattr(getattr(self, "metrics", None), "errors", None)
+                        if errors is not None:
+                            errors.append(f"screen list after act: {exc}"[:200])
+                if list_changed and getattr(self, "_last_list_wire", None):
+                    post_diff = self._last_list_wire
+                    post_changed = True
+                elif frame_changed:
+                    post_changed = True
+                elif any(_CLICK_LINE.match(r_line) for r_line in ran):
+                    post_changed = False
             self._lists_at_act = self._lists_sent()
             self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
             self._last_resolved = tuple(ran)
             self._count_undoable(ran)
-        planned = getattr(self.s, "mode", None) == "dry-run"
         if scrolled and not planned and self.resolver is not None and self.resolver.screen.last_text:
             # The list itself, in the result: the model reads a tool result
             # within the turn, but not a list sent as context beside it.
@@ -2008,7 +2048,12 @@ class LiveAgent:
             # A wait with nothing after it (1 of 20 tries): the model then
             # told the user the dialog never appeared. Say what happened.
             return {"ok": True, "done": done, "note": ACT_WAITED.format(target=waits[-1].label)}
-        return {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
+        result: dict[str, Any] = {"ok": True, "done": done, "note": ACT_PLANNED if planned else ACT_DONE}
+        if post_diff is not None:
+            result["screen_changes"] = post_diff
+        elif post_changed is False:
+            result["screen_changed"] = False
+        return result
 
     def _count_undoable(self, ran) -> None:
         """Bookkeeping for undo(): one more act batch whose lines ran and
