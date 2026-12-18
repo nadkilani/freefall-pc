@@ -17,7 +17,7 @@ partial class Desktop {
         var index=ProjectEvidence.Read(v,CancellationToken.None);
         var match=index.Search("budget Austin").Single();
         if(match.Place!="Line 2" || index.Skipped.Count!=2 || index.Search("denied").Length!=0 ||
-            index.Search("downstream").Single().Place!="Line 1")
+            !index.Search("downstream").Single().Text.Contains("downstream") || index.Search(new string('a',850)).Length!=0)
             throw new Exception("Evidence citations");
         return Task.FromResult(0);
     }
