@@ -6,6 +6,7 @@ static partial class Program {
     static void Main(){
         CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
         CheckReport();
+        CheckArrivals();
         var week=VisitWeek.Sample();
         Expect(week.Scenario(5,0)==1700 && week.Scenario(5,50)==2080 && week.Scenario(5,100)==2460);
         Expect(week.Caption(5).Contains("+840") && week.Caption(5).Contains("+760"));

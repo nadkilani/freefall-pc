@@ -436,3 +436,12 @@ clears the view. Leaving the window, a session, display or power change, or
 the timer also clears it. Stop sharing before closing the blank window.
 The timer runs on the app thread. A stalled app may delay clearing. The app
 cannot detect a new guest or remove a screenshot someone already took.
+
+### Rehearse arrivals
+
+Open **Workspace → Rehearse arrivals**. Both buses unload 32 people at
+10 am. The entrance holds 40 and admits four people per minute. **Clear
+walkway** moves the second arrival six minutes later in the model. Try another
+group size, change the entry rate or open a second entrance. The figures
+describe the instant the second bus unloads. This is an offline exercise
+with fictional assumptions. It cannot predict safe capacity or control doors.

@@ -125,6 +125,7 @@ partial class Desktop {
             var saved=new StackPanel();saved.Children.Add(noteCount);saved.Children.Add(results);
             saved.Margin=Theme.Below;rows.Children.Add(saved);
             rows.Children.Add(Link(Ui.Plain("Try a sample brief","Try a sample brief",SampleBrief)));
+            rows.Children.Add(Link(Ui.Plain("Rehearse arrivals","Try a fictional museum queue",RehearseArrivals)));
             rows.Children.Add(Link(Ui.Plain("Clear notes","Delete all notes",delegate{Delete(true);})));
             browser.Children.Add(rows);
             noteBrowser=ScrollArea(browser);
