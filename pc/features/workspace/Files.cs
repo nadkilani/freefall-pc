@@ -77,6 +77,10 @@ partial class Desktop {
                 restore.IsEnabled=recover.IsEnabled=draft.IsEnabled=forget.IsEnabled=list.SelectedIndex>=0;
                 if(list.SelectedIndex<0){forgetPath.IsEnabled=false;return;}
                 var item=saved[list.SelectedIndex];
+                int steps=book.UndoSteps(item).Length;
+                string label=steps>1?"Preview undo ("+steps+" changes)":"Preview restore";
+                restore.Content=label;
+                System.Windows.Automation.AutomationProperties.SetName(restore,label);
                 int count=saved.Count(e=>e.Path==item.Path);
                 forgetPath.IsEnabled=count>1;
                 forgetPath.Content="Clear this path ("+count+")";
@@ -114,9 +118,12 @@ partial class Desktop {
                 var item=saved[list.SelectedIndex];
                 string identity;
                 var actual=LocalText.Read(item.Path,out identity);
-                if(identity!=item.Identity || !actual.SequenceEqual(item.After)){
+                var steps=book.UndoSteps(item);
+                if(identity!=item.Identity || steps.Length==0 || !actual.SequenceEqual(steps[0].After)){
                     info.Text="The file changed. Recover selected changes or open the original as a draft.";return;
                 }
+                if(steps.Length>1 && !Confirm(view,"Undo "+steps.Length+" saved changes to "+item.Path+
+                    " in one write? You can check the combined changes before writing."))return;
                 review(item.Path,identity,actual,item.Before);
             });};
             draft.Click+=delegate{
