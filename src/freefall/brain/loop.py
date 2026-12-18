@@ -2089,7 +2089,7 @@ class Brain:
                     continue  # the lines left in the queue are skipped as interrupted
                 if cmd.verb in MUTATING and timing.extra.get("verdict") != "deny":
                     self._turn_mutated = True
-                    if cmd.verb in ("click", "double") and "x" in cmd.args and "y" in cmd.args:
+                    if not timing.extra.get("error") and cmd.verb in ("click", "double") and "x" in cmd.args and "y" in cmd.args:
                         self._turn_click_px = (int(cmd.args["x"]), int(cmd.args["y"]))
                 if (
                     not self.cfg.dry_run
@@ -2399,6 +2399,7 @@ class Brain:
             and not self.cfg.dry_run
             and not self.cfg.guide
             and self._turn_mutated
+            and not self.feedback
         ):
             zoomed = self._auto_zoom_miss(*self._turn_click_px) if self._turn_click_px is not None else False
             if zoomed:
