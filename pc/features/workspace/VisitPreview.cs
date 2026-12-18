@@ -16,6 +16,11 @@ partial class Desktop {
         void ShowWeek(Window page,VisitWeek week,bool practice){
             var preview=new VisitPreview(week,practice);
             if(practice)preview.Children.Add(Ui.Secondary("Paste visits","Open a separate chart from pasted rows",()=>PasteVisits(page)));
+            preview.AddPresentation(delegate{
+                var window=Sheet("Visit presentation");
+                window.Owner=page;
+                return window;
+            });
             page.Content=ScrollArea(preview);
             page.KeyDown+=(s,e)=>{
                 if(e.Key!=Key.Escape)return;
@@ -119,6 +124,7 @@ sealed partial class VisitPreview : StackPanel {
         accept.Visibility=stage==Stage.Draft?Visibility.Visible:Visibility.Collapsed;
         cancel.Visibility=stage==Stage.Compare || stage==Stage.Draft?Visibility.Visible:Visibility.Collapsed;
         export.Visibility=stage==Stage.Added?Visibility.Visible:Visibility.Collapsed;
+        if(present!=null)present.Visibility=export.Visibility;
         undo.Visibility=stage==Stage.Added?Visibility.Visible:Visibility.Collapsed;
         report.Text=stage==Stage.Compare ?
             String.Format("Preview at {0}%. Dashed line shows {1:N0} visits. Original stays at {2:N0}.",share.Value,week.Scenario(i,(int)share.Value),week.Total(i)):
@@ -127,19 +133,23 @@ sealed partial class VisitPreview : StackPanel {
         Draw();
     }
     void Draw(){
+        DrawPlot(plot,Enumerable.Range(0,VisitWeek.Days).Select(week.Total).ToArray(),Selected,
+            stage==Stage.Compare?(int?)week.Scenario(Selected,(int)share.Value):null);
+    }
+    static void DrawPlot(Canvas plot,int[] totals,int selected,int? alternative){
         plot.Children.Clear();
         double width=plot.ActualWidth;
         if(width<=0)return;
         double step=width/VisitWeek.Days,height=plot.Height-Theme.ControlHeight;
-        double max=Math.Max(1,Enumerable.Range(0,VisitWeek.Days).Max(week.Total));
+        double max=Math.Max(1,totals.Max());
         var line=new Polyline{StrokeThickness=Theme.MarkStroke};
         Ui.Paint(line,Shape.StrokeProperty,Token.Ink);
         plot.Children.Add(line);
         for(int i=0;i<VisitWeek.Days;i++){
             double x=(i+0.5)*step;
-            double y=Theme.S4+height*(1-week.Total(i)/max);
+            double y=Theme.S4+height*(1-totals[i]/max);
             line.Points.Add(new Point(x,y));
-            double size=i==Selected?Theme.CheckSize:Theme.DotSize;
+            double size=i==selected?Theme.CheckSize:Theme.DotSize;
             var dot=new Ellipse{Width=size,Height=size,StrokeThickness=Theme.MarkStroke};
             Ui.Paint(dot,Shape.FillProperty,Token.Ground);Ui.Paint(dot,Shape.StrokeProperty,Token.Ink);
             Canvas.SetLeft(dot,x-size/2);Canvas.SetTop(dot,y-size/2);plot.Children.Add(dot);
@@ -147,12 +157,12 @@ sealed partial class VisitPreview : StackPanel {
             label.Width=step;label.TextAlignment=TextAlignment.Center;
             Canvas.SetLeft(label,i*step);Canvas.SetTop(label,plot.Height-Theme.S4);plot.Children.Add(label);
         }
-        if(stage==Stage.Compare){
-            int i=Selected;
+        if(alternative.HasValue){
+            int i=selected;
             var alt=new Polyline{StrokeThickness=Theme.MarkStroke,StrokeDashArray=new DoubleCollection{Theme.S1,Theme.MarkStroke}};
             Ui.Paint(alt,Shape.StrokeProperty,Token.InkSoft);
             if(i>0)alt.Points.Add(line.Points[i-1]);
-            alt.Points.Add(new Point(line.Points[i].X,Theme.S4+height*(1-week.Scenario(i,(int)share.Value)/max)));
+            alt.Points.Add(new Point(line.Points[i].X,Theme.S4+height*(1-alternative.Value/max)));
             if(i+1<VisitWeek.Days)alt.Points.Add(line.Points[i+1]);
             plot.Children.Add(alt);
         }

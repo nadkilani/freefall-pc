@@ -427,3 +427,12 @@ editing Excel. Add a caption and choose **Save report** to create a new,
 unencrypted HTML file with the original totals and the caption, which includes
 school counts. The app checks the bytes it wrote and refuses to overwrite a
 file. Undo only affects the open chart.
+
+After adding a caption, **Present chart** opens a separate local window.
+Choose **Show for one minute** to show seven totals and the caption, including
+any counts in that sentence. The window starts no screen sharing. To present
+in a meeting, share only that window, never your desktop. Esc or **Hide now**
+clears the view. Leaving the window, a session, display or power change, or
+the timer also clears it. Stop sharing before closing the blank window.
+The timer runs on the app thread. A stalled app may delay clearing. The app
+cannot detect a new guest or remove a screenshot someone already took.
