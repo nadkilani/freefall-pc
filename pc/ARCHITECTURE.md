@@ -46,6 +46,8 @@ Add a row when you add an op or a kind.
 | worker to UI | `dismiss` | `id` | Close that review window (answered or expired after 45 s) | review (issue 1) |
 | worker to UI | `paused` | | The user took over the selected app; the client ended. The UI offers Resume | pause (issue 2) |
 | worker to UI | `completed` | `text` | A step the client acknowledged; Resume passes these to the next task | pause (issue 2) |
+| worker to UI | `toolbar_check` | `id`, `points` | Physical pixels to clear before an acting batch with `avoid_toolbar` | companion |
+| UI to worker | `toolbar_ready` | `id`, `clear` | Matches one batch. A refusal or 1.5 s timeout stops delivery. | companion |
 | worker to UI | `setup_ping` | `text`, `ok` | The answer of Test model connection (request field `setup_ping`); the worker then stops before the client starts | setup_check |
 | worker to UI | `task_report` | `report`, `detailed`, `steps`, `screen_ms`, `model_ms`, `app_ms` | Once per finished or failed task, before `done`: the report text in two renderings and timing medians (null when not measured) | task_report |
 | worker to UI | `review` (added) | `destination` | Where the step goes ("To · sam@example.com"), or null; `region` is null when the app is minimized, off screen or on another display (the UI then shows the review by its own window) | review (issue 1) |

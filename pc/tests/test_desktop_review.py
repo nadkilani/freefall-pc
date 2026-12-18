@@ -226,6 +226,37 @@ def test_drive_shows_the_cursor_just_before_each_pointer_step(emitted, mode, sho
     assert len(ws.sent) == 1
 
 
+@pytest.mark.parametrize("cleared", [True, False])
+def test_toolbar_checks_all_targets_before_delivery(emitted, cleared):
+    from freefall_pc.features.toolbar import ready
+
+    async def run():
+        ctx = make_ctx(DESKTOP | {"mode": "drive", "avoid_toolbar": True})
+        ws = Socket()
+        activity = Activity(ws, ctx)
+        for seq in range(1, 181):
+            activity.observe_client({"type": "media.frame.meta", "data": {
+                "seq": seq, "width": 440, "height": 200, "region": [-500, 25, 440, 200]}})
+        commands = [{"cmd_id": str(x), "line": "click 1 2", "frame_seq": 1,
+                     "target": {"x": x, "y": 10}} for x in (20, 100)]
+        commands[0]["line"] = "RightClick 20 10"
+        commands[1]["line"] = "Drag 100 10 220 50"
+        msg = json.dumps({"type": "computer.commands", "data": {"cmds": commands}})
+        send = asyncio.create_task(activity.send(msg))
+        await asyncio.sleep(0)
+        ticket = next(e for e in emitted if e["kind"] == "toolbar_check")
+        assert ticket["points"] == [(-480, 36), (-400, 36), (-280, 76)]
+        ready(ctx, {"id": "old", "clear": True})
+        assert not ws.sent
+        ready(ctx, {"id": ticket["id"], "clear": cleared})
+        await send
+        assert ws.sent == ([msg] if cleared else [])
+        assert ctx.stopping is not cleared
+        assert not ctx.state["toolbar"]
+
+    asyncio.run(run())
+
+
 # ---- Every path through the review fails closed, and the review is shown even
 # when it cannot sit beside the app (issue 1, the gaps after 0.4.0).
 

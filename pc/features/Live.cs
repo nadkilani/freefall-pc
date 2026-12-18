@@ -159,6 +159,7 @@ partial class Desktop {
         },null);
 
         AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){
+            if(plan.Mode==3)request["avoid_toolbar"]=true;
             if(plan.Live)LiveRules.AddLive(request,cfg.LiveProvider,"",cfg.LiveSpeak,LiveKeyNow,LiveRules.SilenceValue(cfg.LiveSilence),cfg.LiveSemantic);
         });
         // A mode that cannot use the scope says so before anything starts, without a dialog.
@@ -176,6 +177,11 @@ partial class Desktop {
             if(wasLive || r.Mode==3)ReleaseStuckKeys();
             if(!livePending)SetBarAside(false);
         };
+        On("toolbar_check",e=>{
+            bool clear=false;
+            try{clear=MoveBarClear((System.Collections.IList)e.Data["points"]);}
+            finally{Send("toolbar_ready",new Dictionary<string,object>{{"id",e.Data["id"]},{"clear",clear}});}
+        });
         On("voice",e=>LiveVoiceIn(e.Data));
         On("live_activity",e=>{if(Flag(e.Data,"interrupted") && liveVoice!=null)liveVoice.Interrupt();});
         // Why Live ended is one line from the worker at the end (`error`), not here.
