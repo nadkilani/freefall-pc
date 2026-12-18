@@ -65,6 +65,14 @@ sealed partial class VisitPreview {
             finally{following=false;}
         }
         switch(intent){
+            case ChartCommand.Intent.Shorten:
+            case ChartCommand.Intent.Expand:
+                if(!CanShorten){
+                    speechStatus.Text="Propose a caption comparing two rows first.";
+                    phrase.Focus();return;
+                }
+                SetBrief(intent==ChartCommand.Intent.Shorten);
+                break;
             case ChartCommand.Intent.Move:
                 break;
             case ChartCommand.Intent.Remove:

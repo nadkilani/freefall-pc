@@ -530,6 +530,11 @@ Thursday for comparison. **Compare with Monday** changes the comparison row.
 The proposed caption names both rows. **Explain this** returns to the usual
 comparison with the preceding row.
 
+Before **Add caption**, choose **Shorten** or say **make it shorter** to
+keep just the two labels and signed differences. **Show details** restores
+the original figures. If you move to another row, the differences update.
+The format you approve carries through to the saved copy.
+
 You can use your own headings. Select 2 to 31 uniquely labelled rows under
 three distinct headings. The second column is the total and the third counts
 a subset of it. Use whole numbers. Try **what if west had no returns?** for

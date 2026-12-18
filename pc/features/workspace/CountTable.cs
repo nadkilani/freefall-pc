@@ -57,10 +57,15 @@ sealed class CountTable {
         if(percent<0 || percent>100)throw new ArgumentOutOfRangeException();
         return Total(i)-PartOf(i)+(int)((PartOf(i)*(long)percent+50)/100);
     }
-    public string Caption(int i,int? baseline=null){
+    public string Caption(int i,int? baseline=null,bool brief=false){
+        if(baseline==i)throw new ArgumentException("Choose two different rows.");
+        if(brief && (baseline.HasValue || i>0)){
+            int reference=baseline??(i-1);
+            return String.Format("{0} vs {1} · {2} {3:+#,0;-#,0;0} · {4} {5:+#,0;-#,0;0}",
+                Name(i),Name(reference),Whole,Total(i)-Total(reference),Part,PartOf(i)-PartOf(reference));
+        }
         if(baseline.HasValue){
             int b=baseline.Value;
-            if(b==i)throw new ArgumentException("Choose two different rows.");
             int difference=Total(i)-Total(b),included=PartOf(i)-PartOf(b);
             return String.Format("{0} compared with {1}. {2} {3:N0} vs {4:N0} ({5:+#,0;-#,0;0}). {6} {7:N0} vs {8:N0} ({9:+#,0;-#,0;0}). Change outside {6} {10:+#,0;-#,0;0}.",
                 Name(i),Name(b),Whole,Total(i),Total(b),difference,Part,PartOf(i),PartOf(b),included,difference-included);
@@ -165,6 +170,7 @@ sealed class CountTable {
         if(intent==ChartCommand.Intent.Unknown)return "Use the exact row and column names in this table.";
         if(intent==ChartCommand.Intent.Discard)return null;
         if(target<0 || target>=Count)return Pick;
-        return intent!=ChartCommand.Intent.Explain && PartOf(target)==0?"This row already has none of that group.":null;
+        bool scenario=intent==ChartCommand.Intent.Remove || intent==ChartCommand.Intent.Share;
+        return scenario && PartOf(target)==0?"This row already has none of that group.":null;
     }
 }

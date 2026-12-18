@@ -1,9 +1,11 @@
 using System;
+using System.Linq;
 
 static partial class Program {
     static void CheckQuestions(){
         const string text="Day\tOrders\tReturns\nFriday\t1620\t0\nSaturday\t2460\t760";
         var t=new CountTable(text);
+        Expect(ChartCommand.Words.Contains("make it shorter") && ChartCommand.Words.Contains("show details"));
         int row,percent;ChartCommand.Intent intent;
         Expect(t.Resolve("What if Saturday had no returns?",-1,out row,out percent,out intent)==null && row==1 && t.Scenario(row,percent)==1700);
         Expect(t.Resolve("keep half",1,out row,out percent,out intent)==null && t.Scenario(row,percent)==2080);
@@ -14,6 +16,11 @@ static partial class Program {
         var week=new CountTable(VisitWeek.Sample());
         Expect(week.Resolve("Compare Saturday with Thursday?",-1,out row,out percent,out intent,out baseline)==null &&
             intent==ChartCommand.Intent.Explain && row==5 && baseline==3);
+        Expect(week.Caption(row,baseline,true)=="Saturday vs Thursday · Visits +970 · School visits +600");
+        Expect(week.Caption(5,null,true)=="Saturday vs Friday · Visits +840 · School visits +760");
+        Expect(week.Caption(0,null,true)==week.Summary(0));
+        Expect(week.Caption(0,5,true)=="Monday vs Saturday · Visits -1,310 · School visits -660");
+        Expect(week.Caption(4,3,true).Contains("School visits -160"));
         string caption=week.Caption(row,baseline);
         Expect(caption.StartsWith("Saturday compared with Thursday.") && caption.Contains("+970") &&
             caption.Contains("+600") && caption.EndsWith("+370."));

@@ -16,6 +16,10 @@ static partial class Program {
         VisitReport.SaveNew(pair,week,5,1);
         string report=File.ReadAllText(pair);
         Expect(report.Contains(new CountTable(week).Caption(5,1)) && !report.Contains(week.Caption(5)));
+        string brief=Path.Combine(Environment.CurrentDirectory,"short.html");
+        VisitReport.SaveNew(brief,week,5,1,true);
+        string shortReport=System.Net.WebUtility.HtmlDecode(File.ReadAllText(brief));
+        Expect(shortReport.Contains(new CountTable(week).Caption(5,1,true)) && !shortReport.Contains(week.Caption(5)));
         Expect(saved.Contains("1,024") && !saved.Contains("893") && !saved.Contains("<script"));
         try{VisitReport.SaveNew(path,week,0);Expect(false);}catch(IOException){}
         Expect(File.ReadAllText(path)==saved);

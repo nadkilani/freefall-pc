@@ -24,16 +24,17 @@ sealed partial class VisitPreview {
             if(stage!=Stage.Added || saved!=null || !save.IsEnabled)return;
             int expected=revision,index=Selected;
             int? reference=baseline;
+            bool shortCaption=brief;
             var picker=new SaveFileDialog{Title="Choose a new workbook",Filter="Excel workbook (*.xlsx)|*.xlsx",
                 DefaultExt=".xlsx",AddExtension=true,FileName="Comparison.xlsx",OverwritePrompt=false};
             if(picker.ShowDialog(page)!=true || !page.IsVisible || expected!=revision)return;
             save.IsEnabled=false;status.Text="Checking the original rows again";
             bool writing=false;
             try{
-                var candidate=new CaptionCopy(picker.FileName,data,index,reference);
+                var candidate=new CaptionCopy(picker.FileName,data,index,reference,shortCaption);
                 bool same=await current(lifetime);
                 if(!page.IsVisible || lifetime.IsCancellationRequested)return;
-                if(expected!=revision || stage!=Stage.Added || index!=Selected || baseline!=reference){
+                if(expected!=revision || stage!=Stage.Added || index!=Selected || baseline!=reference || brief!=shortCaption){
                     status.Text="The proposal changed. No file was created.";return;
                 }
                 if(!same){status.Text="The source changed. Select it again. No file was created.";return;}
