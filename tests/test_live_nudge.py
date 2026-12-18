@@ -1,0 +1,110 @@
+"""LIVE_NUDGE: a Live reply that agrees to act and sends no tool call gets
+one note telling the model so. Off by default."""
+
+from __future__ import annotations
+
+import asyncio
+from unittest.mock import AsyncMock
+
+import pytest
+
+from freefall.live import agent as live_agent
+from freefall.live import resolve
+from freefall.live.agent import agrees_without_acting
+from freefall.live.base import LiveEvent
+from tests.test_live_screen_list import SEND, agent
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "Got it, I'll keep an eye out for it.",
+        "Right, waiting for that dialog to appear.",
+        "Sure, on it...",
+        "Sure, doing that again...",
+        "Whoops, let me try that again.",
+        "Okay, clicking that now.",
+    ],
+)
+def test_a_reply_that_agrees_to_act_is_one(reply):
+    assert agrees_without_acting(reply)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "It's set to one hundred percent.",
+        "The zoom level is 100%.",
+        "Okay, stopping.",
+        "Right, stopping there. Let me know when you're ready to continue.",
+        "Which export format would you like: PDF or CSV?",
+        "Sorry, which format would you prefer?",
+        "",
+        "   ",
+    ],
+)
+def test_an_answer_a_stop_and_a_question_back_are_not(reply):
+    assert not agrees_without_acting(reply)
+
+
+def turn(a, *events):
+    async def run():
+        for ev in events:
+            await a._on_event(ev)
+
+    asyncio.run(run())
+
+
+def nudged_agent(monkeypatch, on=True):
+    monkeypatch.setattr(resolve, "LIVE_NUDGE", on)
+    a, _, _ = agent([SEND])
+    a.backend.send_text = AsyncMock()
+    a.user_inputs = 1
+    return a
+
+
+SAID = LiveEvent("transcript_out", text="Sure, on it...")
+END = LiveEvent("turn_complete")
+
+
+def test_it_is_off_by_default(monkeypatch):
+    assert resolve.LIVE_NUDGE is False
+    a = nudged_agent(monkeypatch, on=False)
+    turn(a, SAID, END)
+    assert a.backend.send_text.await_count == 0
+
+
+def test_agreeing_with_no_tool_call_is_nudged_once_for_each_request(monkeypatch):
+    a = nudged_agent(monkeypatch)
+    turn(a, SAID, END)
+    a.backend.send_text.assert_awaited_once_with(live_agent.NUDGE)
+    # The model's answer to the note is its answer: no second note.
+    turn(a, LiveEvent("transcript_out", text="Okay."), END)
+    assert a.backend.send_text.await_count == 1
+    # The user speaks again and the same thing happens: one more.
+    a.user_inputs += 1
+    turn(a, SAID, END)
+    assert a.backend.send_text.await_count == 2
+
+
+def test_a_turn_with_a_tool_call_is_not_nudged(monkeypatch):
+    a = nudged_agent(monkeypatch)
+    call = LiveEvent("tool_call", call_id="c1", name="act", args={"lines": ['click @"Send"']})
+
+    async def run():
+        await a.refresh_list()
+        await a._on_event(SAID)
+        await a._on_event(call)
+        await asyncio.gather(*a._tool_tasks.values())
+        await a._on_event(END)
+
+    asyncio.run(run())
+    assert a.backend.send_text.await_count == 0
+
+
+def test_an_answer_and_a_stop_are_not_nudged(monkeypatch):
+    a = nudged_agent(monkeypatch)
+    turn(a, LiveEvent("transcript_out", text="It's set to one hundred percent."), END)
+    a.user_inputs += 1
+    turn(a, LiveEvent("transcript_out", text="Okay, stopping."), END)
+    assert a.backend.send_text.await_count == 0

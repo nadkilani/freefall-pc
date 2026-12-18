@@ -484,6 +484,16 @@ if os.environ.get("FREEFALL_LIST_ADDRESS_VALUE", "").strip() == "1":
 LIVE_WAIT_FOR = False
 if os.environ.get("FREEFALL_LIVE_WAIT_FOR", "").strip() == "1":
     LIVE_WAIT_FOR = True
+# When the Live model answers a request with words of agreement and sends no
+# tool call ("Sure, on it..." and nothing happens), tell it once so it acts.
+# In 410 saved runs that was 13 of 44 misses; a rule of "no tool call, the
+# reply opens with a word of agreement, and it is not a question" fit 12 of
+# the 13 and none of the 26 turns where saying something and doing nothing
+# was right (answers, stops, questions back). Off until it is measured live.
+# FREEFALL_LIVE_NUDGE=1 turns it on (read once, here).
+LIVE_NUDGE = False
+if os.environ.get("FREEFALL_LIVE_NUDGE", "").strip() == "1":
+    LIVE_NUDGE = True
 _ADDRESS_NAME = re.compile(r"\baddress\b", re.I)
 _ADDRESS_VALUE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|[a-z]:[/\\]|www\.|[\w-]+(?:\.[\w-]+)+(?:[/:?#]|$))", re.I)
 

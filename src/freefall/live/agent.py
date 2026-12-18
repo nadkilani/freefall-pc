@@ -234,6 +234,28 @@ def _scroll_words(line: str) -> str:
     return f"press page{m.group(1).lower()}" if m else line
 
 
+# A reply that agrees to do something: its first words. With no tool call in
+# the turn, no question mark and no mention of stopping, nothing was done.
+_AGREES = re.compile(
+    r"^\W*(got it|sure|right|ok(ay)?|on it|all ?right|will do|certainly|of course|absolutely|no problem|whoops|oops)\b",
+    re.I,
+)
+_STOPPING = re.compile(r"\bstop(ped|ping|s)?\b", re.I)
+NUDGE = (
+    "[Freefall note] You answered but sent no tool call, so nothing happened on screen. "
+    "If the user asked for an action, call act now. If there is nothing to do, say nothing more."
+)
+
+
+def agrees_without_acting(reply: str) -> bool:
+    """A spoken reply that agrees to act ("Sure, on it...", "Got it, I'll
+    watch for that"): it opens with a word of agreement, asks nothing and
+    is not about stopping. Said in a turn with no tool call, the model did
+    nothing."""
+    text = reply.strip()
+    return bool(text) and "?" not in text and _AGREES.match(text) is not None and not _STOPPING.search(text)
+
+
 _CLICK_LINE = re.compile(r"^(click|double)\s+-?\d+\s+-?\d+\s*$")
 _SCROLL_BY = re.compile(r"\s*(-?\d+)\s+(-?\d+)\s*`*\s*$")
 
@@ -1150,6 +1172,7 @@ class LiveAgent:
     async def _on_event(self, ev: LiveEvent) -> None:
         s = self.s
         if ev.kind == "tool_call":
+            self._turn_calls = getattr(self, "_turn_calls", 0) + 1
             if ev.call_id and (ev.call_id in self._tool_tasks or ev.call_id in self._answered):
                 # The same call again (a reconnect that resends it): never a
                 # second click. A running call answers when it finishes.
@@ -1247,15 +1270,32 @@ class LiveAgent:
         elif ev.kind == "interrupted":
             # Discard the partial reply before either turn_complete or the next reply arrives.
             self.agent_text = ""
+            self._turn_calls = 0
             self.playing_until = NOT_PLAYING
             self.metrics.interrupts += 1
             await s.emit("live.activity", who="agent", active=False, interrupted=True)
         elif ev.kind == "turn_complete":
             self._utterance_open = False
+            said = self.agent_text
             if self.agent_text.strip():
                 self.trace.append({"t": round(s.clock.now(), 3), "agent": self.agent_text[-200:]})
                 await s.emit("live.transcript", role="agent", text=self.agent_text[-400:], final=True)
             self.agent_text = ""
+            calls, self._turn_calls = getattr(self, "_turn_calls", 0), 0
+            if (
+                resolve.LIVE_NUDGE
+                and calls == 0
+                and not self.heard_stop
+                and not self._tool_tasks
+                and getattr(self, "_nudged_at", -1) != self.user_inputs
+                and agrees_without_acting(said)
+            ):
+                # Once for each thing the user said: a second empty reply
+                # is the model's answer.
+                self._nudged_at = self.user_inputs
+                self.nudges = getattr(self, "nudges", 0) + 1
+                self.trace.append({"t": round(s.clock.now(), 3), "nudged": said[-120:]})
+                await self.backend.send_text(NUDGE)
         elif ev.kind == "usage" and ev.usage:
             self.metrics.usage.add(ev.usage)
         elif ev.kind == "error":
