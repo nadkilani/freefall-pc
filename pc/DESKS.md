@@ -112,7 +112,7 @@ their press sooner or does work nobody would see later. None changes what a desk
 |---|---|---|
 | Start the slow part before the last press | Instagram began a photo's upload while the caption was still being written | Pressing Start desks opens the page that says what a desk is and who receives what. While the person reads it, the first desk's browser starts and its worker loads. A yes hands both to the first desk; a no ends both at once. Nothing starts before Start desks is pressed |
 | Load while something else loads | Apple asks apps to be ready for their first picture, and starts processes ahead of a launch | Every desk's worker loads while its browser starts, not after it. Until its request comes a loaded worker holds no key and connects to nothing, like the app's own spare (`features/WarmWorker.cs`) |
-| Answer every press within 100 ms | Superhuman | A press on Start shows the tiles, on Take over the desk's page (its last small picture at once, the sharp one when it comes), on Stop the word "Stopping", before the work behind the press is done. The self-test times all three |
+| Answer every press within 100 ms | Superhuman | A press on Start shows the tiles, on Take over the desk's page (its last small picture at once, the sharp one when it comes), on Stop the word "Stopping", before the work behind the press is done. The self-test logs the time of all three; it does not fail on them yet |
 | Show your own state first, confirm after | Linear changes its local copy and syncs later | A stopping desk says so and takes its buttons away at once; the worker's end, up to 1.5 s later, only confirms it |
 | Do not draw what nobody sees | Chrome stopped rendering tabs that are out of view | A minimised Desks window keeps its desks working and their latest pictures but decodes none of them until it is back |
 
@@ -137,7 +137,7 @@ Looked at and left out:
 | The app's rules, browser start and link (pictures, takeover input, dialogs, tabs, closing) on any OS | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
 | Answers read by name, the plan, and the two files: written, opened again as packages, every part read as XML | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
 | An answer in named parts arrives whole from the model through brain, client and worker | `pc/tests/test_desk.py` |
-| In the built app on Windows: a desk takes the browser and the worker made ready for it and has its browser sooner than one that does not (both times are logged); a start that is refused leaves nothing running; Stop shows at once; a minimised window draws nothing and catches up when it is back; the time each press takes to show | `--check` (`DeskCheckChain` in `features/Desks.cs`) |
+| In the built app on Windows: a desk takes the browser and the worker made ready for it (its times and those of a desk with nothing made ready are logged, not compared); a start that is refused leaves nothing running; Stop shows at once; a minimised window draws nothing and catches up when it is back; the time each press takes to show | `--check` (`DeskCheckChain` in `features/Desks.cs`) |
 | In the built app on Windows: the same link against Edge, the browser ending with the app, a planning desk filling the boxes, a scripted task from start to a row of the table, take over, hand back, Stop, both files, and the window in every state | `--check` (`Check_Desks` in `features/Desks.cs`) |
 
 The two files were also opened with openpyxl and python-pptx and drawn by LibreOffice
