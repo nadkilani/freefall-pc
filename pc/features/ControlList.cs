@@ -188,7 +188,7 @@ partial class Desktop {
         }
         ClearControlList();
         SetMode(1);
-        Prompt.Text="Show me "+label;
+        Prompt.Text=(cfg.Vendor==7?"Show me ":"Point to ")+label;
         if(Floating)Expand(true);else{Prompt.Focus();Prompt.CaretIndex=Prompt.Text.Length;}
         return true;
     }

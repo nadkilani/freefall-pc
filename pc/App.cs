@@ -570,7 +570,7 @@ partial class Desktop {
         string scope=(string)Scope.SelectedItem, name=ScreenAt(index)?"":scope.Substring(0,scope.LastIndexOf("   ·   ",StringComparison.Ordinal));
         var plan=new RunPlan{Task=task,Scope=scope,App=name,Identity=identities[index],Mode=mode,Vendor=vendor,Live=liveRun,ReviewPointer=reviewPointer};
         bool localLookup=cfg.LocalGuide && LocalGuideLookup(plan,resume || inSession);
-        if(localLookup)vendor=plan.Vendor=7;
+        if(localLookup || (reviewPointer && guideRunLocal))vendor=plan.Vendor=7;
         foreach(var check in runChecks){
             string problem;
             try{problem=check(plan);}catch(Exception e){problem=e.Message;}
@@ -591,7 +591,8 @@ partial class Desktop {
             // What is shared and with which service is asked once per service and kind of scope, then remembered.
             string sharedKey=SharedKeyFor(index,liveRun,vendor);
             bool oneStep=guideActRun!=null;
-            if(oneStep || !LiveRules.Seen(cfg.SharedSeen,sharedKey)){
+            bool askOnce=oneStep || mcpTaskId>0;
+            if(askOnce || !LiveRules.Seen(cfg.SharedSeen,sharedKey)){
                 string shown=scope.Replace("   ·   "," · ");
                 string sees=ScreenAt(index)?ShareWords(index,1):"the visible windows and controls of the app you share.";
                 // The fact line names the mode, the scope and the model; the sentences do not repeat them.
@@ -607,8 +608,8 @@ partial class Desktop {
                 if(oneStep)message="Jump Master will check the selected app on this PC and act in Background. This step does not ask a model.";
                 if(!oneStep && vendor!=7 && (prior.Length>0 || !String.IsNullOrEmpty(cfg.Instructions)))
                     message+="\n\nAlso sent: "+(prior.Length>0?"your recent tasks and replies":"")+(prior.Length>0 && !String.IsNullOrEmpty(cfg.Instructions)?" and ":"")+(!String.IsNullOrEmpty(cfg.Instructions)?"your custom instructions":"")+".";
-                if(!oneStep)message+="\n\nYou see this once for this model and scope.";
-                string allow=oneStep?"Allow once":vendor==7?"Read "+name:ScreenAt(index)?ShareWords(index,2):"Share "+name;
+                if(!askOnce)message+="\n\nYou see this once for this model and scope.";
+                string allow=askOnce?"Allow once":vendor==7?"Read "+name:ScreenAt(index)?ShareWords(index,2):"Share "+name;
                 string facts=Ui.Facts(ModeNames[mode],ScreenAt(index)?ShareWords(index,0):shown,vendor==7?service:service+" "+model);
                 foreach(var line in approvalHooks){
                     string extra=null;
@@ -619,7 +620,7 @@ partial class Desktop {
                 try{
                     if(!ApproveTask(liveRun?"Live voice":task,facts,message,allow))return;
                 }finally{reviewing=false;}
-                if(!oneStep){
+                if(!askOnce){
                     cfg.SharedSeen=LiveRules.Remember(cfg.SharedSeen,sharedKey);
                     SaveProfile();
                 }
@@ -631,7 +632,7 @@ partial class Desktop {
         runScope=scope;
         int runEpoch=epoch;
         currentTask=task;lastError=response=answer="";Prompt.Clear();
-        if(prior==""){Feed.Children.Clear();activity=false;}
+        if(prior=="" && !localLookup && !(reviewPointer && guideRunLocal)){Feed.Children.Clear();activity=false;}
         ClearMark(); Silence();
         finished=failed=cancelled=false;
         Clear.IsEnabled=Settings.IsEnabled=Provider.IsEnabled=Options.IsEnabled=Prompt.IsEnabled=Mic.IsEnabled=SendTask.IsEnabled=false;
@@ -646,7 +647,7 @@ partial class Desktop {
                 {"task",task},{"context",prior},{"instructions",cfg.Instructions},{"desktop",true},{"mode",Modes[mode]},{"app",name},
                 {"identity",identities[index]},{"approved",true}};
             foreach(var fill in requestHooks)fill(plan,fields);
-            if(localLookup)fields["instructions"]="";
+            if(vendor==7)fields["instructions"]="";
             var request=json.Serialize(fields);
             if(live){CancelPreview();dispatchAt=speechClock.ElapsedMilliseconds;}
             // The worker started ahead, if one is waiting (it has loaded everything), else a new one.

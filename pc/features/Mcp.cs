@@ -69,7 +69,7 @@ partial class Desktop {
         AddTrayItem("Disconnect MCP client",delegate{McpClose("");});
 
         AddApprovalLine(delegate(RunPlan plan){
-            return mcpTaskId>0?"Asked by your MCP client on this PC, not typed by you. Approve it only if you want this task.":null;
+            return mcpTaskId>0?"Your MCP client requested this task and will receive the result. Approve only if you want to share it.":null;
         });
         On("summary",e=>{if(mcpTaskId>0)mcpSummary=e.Text;});
         On("error",e=>{if(mcpTaskId>0)mcpProblem=e.Text;});
