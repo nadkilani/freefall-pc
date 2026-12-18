@@ -25,7 +25,7 @@ sealed partial class VisitPreview {
         }
         line.Children.Add(phrase);
         requests.Children.Add(Ui.Field("Type or speak one request",line));
-        requests.Children.Add(Ui.Note(week==null?"Try “keep half”, “keep 25%”, “explain "+data.Name(0)+"” or “discard preview”. Speech uses Windows English recognition for up to 8 seconds.":"Try “keep half”, “remove school visits”, “keep them and explain” or “discard preview”. Speech uses Windows English recognition on this PC for up to 8 seconds."));
+        requests.Children.Add(Ui.Note("Type “what about "+data.Name(data.Count-1)+"?” or try “keep half”, “next row” or “keep them and explain”. Speech uses Windows English recognition on this PC for up to 8 seconds."));
         requests.Children.Add(speechStatus);
         Children.Insert(Children.IndexOf(control),requests);
         phrase.KeyDown+=(s,e)=>{
@@ -56,8 +56,14 @@ sealed partial class VisitPreview {
         ChartCommand.Intent intent;
         string issue=data.Resolve(text,Selected,out target,out percent,out intent);
         if(issue!=null){speechStatus.Text=issue;phrase.Focus();return;}
-        if(target!=Selected)day.SelectedIndex=target;
+        if(target!=Selected){
+            following=intent==ChartCommand.Intent.Move;
+            try{day.SelectedIndex=target;}
+            finally{following=false;}
+        }
         switch(intent){
+            case ChartCommand.Intent.Move:
+                break;
             case ChartCommand.Intent.Remove:
             case ChartCommand.Intent.Share:
                 Change(Stage.Compare);

@@ -57,6 +57,7 @@ partial class Desktop {
 sealed partial class VisitPreview : StackPanel {
     enum Stage { Source, Compare, Draft, Added }
     Stage stage;
+    bool following;
     readonly VisitWeek week;
     readonly CountTable data;
     readonly Canvas plot=new Canvas{Height=Theme.FeedMinHeight,Margin=Theme.Below};
@@ -113,7 +114,7 @@ sealed partial class VisitPreview : StackPanel {
             int index=(int)(e.GetPosition(plot).X*data.Count/plot.ActualWidth);
             if(index>=0 && index<data.Count)day.SelectedIndex=index;
         };
-        day.SelectionChanged+=delegate{if(Selected>=0)Change(Stage.Source);};
+        day.SelectionChanged+=delegate{if(Selected>=0)Change(following?stage:Stage.Source);};
         share.ValueChanged+=delegate{Refresh();};
         Refresh();
     }
@@ -123,7 +124,7 @@ sealed partial class VisitPreview : StackPanel {
         EndListening();
         exportStatus.Text="";
         stage=next;
-        if(stage==Stage.Compare)share.Value=0;
+        if(stage==Stage.Compare && !following)share.Value=0;
         Refresh();
         if(next==Stage.Compare)share.Focus();
         if(next==Stage.Draft)cancel.Focus();
@@ -155,7 +156,9 @@ sealed partial class VisitPreview : StackPanel {
         if(present!=null)present.Visibility=export.Visibility;
         undo.Visibility=stage==Stage.Added?Visibility.Visible:Visibility.Collapsed;
         if(i<0){report.Text=CountTable.Pick;Draw();return;}
-        report.Text=stage==Stage.Compare ?
+        report.Text=stage==Stage.Compare && data.PartOf(i)==0 ?
+            String.Format("Preview at {0}%. No change to {1:N0} {2}. {3} is already zero.",share.Value,data.Total(i),data.Whole,data.Part):
+            stage==Stage.Compare ?
             String.Format("Preview at {0}%. Dashed line shows {1:N0} {3}. Original stays at {2:N0}.",share.Value,data.Scenario(i,(int)share.Value),data.Total(i),data.Whole):
             stage==Stage.Draft?"Proposed caption":stage==Stage.Added?"Caption on this chart":"The ring marks the selected row.";
         caption.Text=stage==Stage.Added || stage==Stage.Draft?data.Caption(i):"";
@@ -201,11 +204,33 @@ sealed partial class VisitPreview : StackPanel {
         if(Selected!=1 || stage!=Stage.Compare || !report.Text.Contains("570"))throw new Exception("Named point");
         Interpret("keep 25%");
         if(!report.Text.Contains("590"))throw new Exception("Share");
+        share.Value=40;
+        phrase.Text="what about south?";
+        applyRequest.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(stage!=Stage.Compare || Selected!=2 || share.Value!=40 || !report.Text.Contains("526"))
+            throw new Exception("Follow-up lost the slider");
+        Interpret("next row",false);
+        if(Selected!=2 || share.Value!=40 || speechStatus.Text=="")throw new Exception("Wrapped past last row");
+        Interpret("previous row",false);
+        if(Selected!=1 || !report.Text.Contains("602"))throw new Exception("Lost comparison");
         Interpret("wait keep the numbers just explain the spike");
         if(stage!=Stage.Draft || caption.Text!=data.Caption(1))throw new Exception("Correction");
+        Interpret("what about south?");
+        if(stage!=Stage.Draft || caption.Text!=data.Caption(2))throw new Exception("Stale follow-up");
+        Change(Stage.Added);
+        Interpret("previous row");
+        if(Selected!=2 || stage!=Stage.Added)throw new Exception("Moved accepted caption");
+        Change(Stage.Source);
+        Interpret("previous row");
+        if(stage!=Stage.Source || caption.Text!="")throw new Exception("Restored discarded draft");
+        Interpret("explain west");
     }
     public void ExerciseRequests(Action<string> render){
         Interpret("keep half");
+        Interpret("previous row",false);
+        if(Selected!=4 || !report.Text.Contains("already zero"))throw new Exception("Empty subset");
+        Interpret("next row",false);
+        if(Selected!=5 || share.Value!=50)throw new Exception("Lost share after empty subset");
         render("visit-scenario");
         Interpret("wait, keep them, just explain the spike");
         if(stage!=Stage.Draft || listening!=null)throw new Exception("Correction changed microphone state");

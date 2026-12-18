@@ -508,15 +508,18 @@ to use the whole note. Choose **Ask selection**. The question determines which
 controls appear. **Cut travel by 10%** opens the budget comparison. For counts,
 paste [this example](../research/interaction/question.tsv) including its headings.
 Try **What if Saturday had no school visits?** The ring identifies the source.
-Try **keep half** or **keep 25%**, then **Wait, keep the numbers. Just explain
-the spike.** The slider disappears. The proposed caption uses the original
-values and compares the previous row. Cancel the proposal with Esc.
+Try **keep half** or **keep 25%**. Type **What about Sunday?** to try that
+same percentage on Sunday. Type or say **previous row** to return to Saturday,
+then **Wait, keep the numbers. Just explain the spike.** The slider disappears.
+The proposed caption uses the original values and compares the previous row.
+**Next row** now proposes a caption for Sunday. Esc discards the proposal.
+Speech uses fixed phrases. Type row names exactly as they appear in the table.
 
 You can use your own headings. Select 2 to 31 uniquely labelled rows under
 three distinct headings. The second column is the total and the third counts
 a subset of it. Use whole numbers. Try **what if west had no returns?** for
 a table of region, orders and returns. Click another point or use the row
-list to redirect the question. When peaks tie, choose one explicitly.
+list to start a fresh question. When peaks tie, choose one explicitly.
 
 **From Excel.** In **Local commands** choose Excel and Guide. Select the three
 columns with headers, or select an embedded Excel line or clustered column

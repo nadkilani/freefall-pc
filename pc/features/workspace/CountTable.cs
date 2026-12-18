@@ -79,11 +79,30 @@ sealed class CountTable {
     public string Resolve(string words,int current,out int target,out int percent,out ChartCommand.Intent intent){
         target=current;percent=0;
         string q=words.Trim();
+        const string follow="what about ";
+        if(q.StartsWith(follow,StringComparison.OrdinalIgnoreCase)){
+            intent=ChartCommand.Intent.Move;
+            string label=q.Substring(follow.Length);
+            int row=Array.FindIndex(keys,key=>Match.Equals(key,label));
+            if(row<0 && label.EndsWith("?",StringComparison.Ordinal))
+                row=Array.FindIndex(keys,key=>Match.Equals(key,label.Substring(0,label.Length-1)));
+            if(row<0)return Pick;
+            target=row;
+            return null;
+        }
         // Preserve a terminal period that belongs to an exact label.
         if(q.Length>0 && "?.!".IndexOf(q[q.Length-1])>=0 &&
            !keys.Concat(new[]{Part}).Any(label=>q.EndsWith(" "+label,StringComparison.OrdinalIgnoreCase)))
             q=q.Substring(0,q.Length-1);
         intent=ChartCommand.Parse(q);
+        if(intent==ChartCommand.Intent.Move){
+            if(current<0 || current>=Count)return Pick;
+            bool forward=Match.Equals(ChartCommand.Normalize(q),"next row");
+            int row=current+(forward?1:-1);
+            if(row<0 || row>=Count)return forward?"Already at the last row.":"Already at the first row.";
+            target=row;
+            return null;
+        }
         if(intent==ChartCommand.Intent.Remove && !Match.Equals(q,"remove the included count"))intent=ChartCommand.Intent.Unknown;
         if(intent==ChartCommand.Intent.Share)percent=50;
         if(intent==ChartCommand.Intent.Unknown){

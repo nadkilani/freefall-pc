@@ -12,7 +12,14 @@ static partial class Program {
             intent==ChartCommand.Intent.Explain && t.Caption(row).Contains("+840") && t.Caption(row).Contains("+760"));
         var cities=new CountTable(text.Replace("Saturday","Washington, D.C."));
         Expect(cities.Resolve("explain Washington, D.C.",0,out row,out percent,out intent)==null && row==1);
-        foreach(var s in new[]{"remove  school visits","remove school, visits","keep 101%","remove school visits","remove returns from Fri","explain Saturday and save","explain Sunday"})
+        Expect(cities.Resolve("What about Washington, D.C.?",0,out row,out percent,out intent)==null && row==1);
+        Expect(t.Resolve("what about friDAY?",1,out row,out percent,out intent)==null && row==0);
+        Expect(t.Resolve("next row",0,out row,out percent,out intent)==null && row==1);
+        Expect(t.Resolve("previous row",1,out row,out percent,out intent)==null && row==0);
+        Expect(t.Resolve("previous row",0,out row,out percent,out intent)!=null);
+        Expect(t.Resolve("next row",-1,out row,out percent,out intent)==CountTable.Pick);
+        foreach(var s in new[]{"what about Fri","what about Friday and save","next row","previous row and save",
+            "remove  school visits","remove school, visits","keep 101%","remove school visits","remove returns from Fri","explain Saturday and save","explain Sunday"})
             Expect(t.Resolve(s,1,out row,out percent,out intent)!=null);
         Expect(t.Resolve("keep half",-1,out row,out percent,out intent)==CountTable.Pick);
         Expect(t.SameAs(new CountTable(text)) && !t.SameAs(new CountTable(text.Replace("760","759"))));
