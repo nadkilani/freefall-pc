@@ -5,6 +5,7 @@ the scripted cases in pc/check/desk/Program.cs and run here, against a real
 browser when one is installed (FREEFALL_DESK_E2E=1 requires one). The job
 object that ends the browser with the app is Windows only: the app's own
 self-test checks it on the Windows runner (features/Desks.cs, Check_Desks)."""
+import itertools
 import os
 from pathlib import Path
 import shutil
@@ -87,6 +88,15 @@ def test_the_real_model_check_runs_the_first_example_a_new_person_is_offered():
     assert real.cells("Currency: US | Price: $12; US | Price: $10; Source: https://example.com",
                       ["Currency", "Price", "US | Price", "Source"]) == {
         "Currency": "US", "Price": "$12", "US | Price": "$10", "Source": "https://example.com"}
+    assert real.cells("Summary: The page labels it US | Price: $8; Price: $12; US | Price: $10",
+                      ["Summary", "Price", "US | Price"]) == {
+        "Summary": "The page labels it US | Price: $8", "Price": "$12", "US | Price": "$10"}
+    # The asked form reads back as written, in any order of names that sit inside one another.
+    nested = ["Price", "US | Price", "Plan", "Free plan", "Paid plan | price", "Source"]
+    for order in itertools.permutations(range(len(nested))):
+        for gap in ("; ", "\n", " | "):
+            written = gap.join("%s: value %d" % (nested[n], n) for n in order)
+            assert real.cells(written, nested) == {name: "value %d" % n for n, name in enumerate(nested)}, written
 
 
 def test_the_real_model_check_never_runs_on_a_push():

@@ -55,15 +55,20 @@ def task_for(task, line, columns):
 def cells(answer, names):
     """An answer read by name, as DeskSheet.Cells reads it: a name where the asked form puts
     it (at the start, or after a separator), and anywhere else only when it is nowhere like that.
-    A name is never taken out of the heading of a longer name that has no place of its own yet,
-    and no two names share any of the answer."""
+    No two names share any of the answer. The end of a longer name's heading is that longer name's
+    while it has no place yet, and after that a shorter name's only when it has no heading of its own."""
     def loose(name):
         return r"(?<![A-Za-z0-9])(" + re.escape(name) + r" *:)"
 
     def within(m, name):
-        return any(o.start(1) <= m.start(1) and o.end(1) >= m.end(1)
-                   for other in names if len(other) > len(name) and not any(n == other for _, _, n in marks)
-                   for o in re.finditer(loose(other), answer, re.I))
+        found = 0
+        for other in names:
+            if len(other) > len(name) and any(o.start(1) <= m.start(1) and o.end(1) >= m.end(1)
+                                              for o in re.finditer(loose(other), answer, re.I)):
+                if not any(n == other for _, _, n in marks):
+                    return 2
+                found = 1
+        return found
 
     marks = []
     for asked in (True, False):
@@ -71,8 +76,9 @@ def cells(answer, names):
             if any(n == name for _, _, n in marks):
                 continue
             pattern = r"(?:^|[;|\n\r])[ \t]*(" + re.escape(name) + r" *:)" if asked else loose(name)
-            m = next((m for m in re.finditer(pattern, answer, re.I) if not within(m, name)
-                      and not any(m.start(1) < end and m.end(1) > start for start, end, _ in marks)), None)
+            free = [m for m in re.finditer(pattern, answer, re.I)
+                    if not any(m.start(1) < end and m.end(1) > start for start, end, _ in marks)]
+            m = next((m for m in free if within(m, name) == 0), None) or next((m for m in free if within(m, name) == 1), None)
             if m:
                 marks.append((m.start(1), m.end(1), name))
     marks.sort()
