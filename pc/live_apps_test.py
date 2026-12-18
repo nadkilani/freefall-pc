@@ -1935,6 +1935,10 @@ def named_click(case, step, target, name):
     if case.left() < 15:
         case.step(step, True, detail="skipped: no time left for this app")
         return
+    # The list the click is resolved against: three runs clicked 445,182
+    # for "file 075" and no replay of the list saved after the click before
+    # it does that.
+    before = case.worker.newest_list(case.start) or ""
     r = case.worker.act([f'click @"{target}"'], wait_s=case.left(15.0), result_s=case.left(20))
     how = r.get("result") if r["ok"] else r.get("reason")
     case.step(step, True, r["ms"], f"found={'yes' if r['ok'] else 'no'}; act ms is the lookup, scroll and click; "
@@ -1951,7 +1955,8 @@ def named_click(case, step, target, name):
     try:
         case.lists_dir.mkdir(parents=True, exist_ok=True)
         (case.lists_dir / f"{case.name}-{step}.txt").write_text(
-            f"{target}\n{how}\n{lists_since(case.worker, r['index'])}\n{front_window()}\n{after}", encoding="utf-8")
+            f"{target}\n{how}\n{lists_since(case.worker, r['index'])}\n{front_window()}\n{after}"
+            f"\n--- the list before the click ---\n{before}", encoding="utf-8")
     except OSError:
         pass
     if got is not None:
