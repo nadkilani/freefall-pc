@@ -25,7 +25,8 @@ partial class Desktop {
         win.PreviewKeyDown+=(s,e)=>{
             if(!Prefs.IsVisible)return;
             StopSettingsMotion();
-            if(Keyboard.Modifiers!=ModifierKeys.Control || e.IsRepeat)return;
+            if((openRecorder!=null && openRecorder.IsKeyboardFocusWithin) ||
+                Keyboard.Modifiers!=ModifierKeys.Control || e.IsRepeat)return;
             if(e.Key==Key.F){e.Handled=true;SectionMenu();}
             if(e.Key==Key.S){e.Handled=true;Store();}
         };
