@@ -498,3 +498,106 @@ difference. Esc, **Hide now**, losing focus, locking the PC or changing the
 display clears the figures. A cleared window cannot restart. If using a call,
 share only that window and stop sharing before closing it. Jump Master does
 not start a call, share a screen or detect who is watching.
+
+### Ask about selected work
+
+In Workspace, select complete tab-separated rows or leave the draft unselected
+to use the whole note. Choose **Ask selection**. The question determines which
+controls appear. **Cut travel by 10%** opens the budget comparison. For counts,
+paste [this example](../research/interaction/question.tsv) including its headings.
+Try **What if Saturday had no school visits?** The ring identifies the source.
+Try **keep half** or **keep 25%**, then **Wait, keep the numbers. Just explain
+the spike.** The slider disappears. The proposed caption uses the original
+values and compares the previous row. Cancel the proposal with Esc.
+
+You can use your own headings. Select 2 to 31 uniquely labelled rows under
+three distinct headings. The second column is the total and the third counts
+a subset of it. Use whole numbers. Try **what if west had no returns?** for
+a table of region, orders and returns. Click another point or use the row
+list to redirect the question. When peaks tie, choose one explicitly.
+
+**From Excel.** In **Local commands** choose Excel and Guide. Select the three
+columns with headers, or select an embedded Excel line or clustered column
+chart of the same table. Ask **what if Saturday had no school visits?** directly
+in the companion. Check the sheet and source range before approving the read.
+The temporary chart opens on the Excel monitor. For a range with the active
+cell in a data row, **explain this** uses that row. For two columns of costs
+without headers, **cut travel by 10%** opens the budget comparison directly.
+
+Chart support is deliberately narrow. Jump Master inspects the chart's two
+series references to identify the source. Both must use the same label range
+and consecutive columns under their headers in the current worksheet. It
+does not evaluate formulas. Use plain visible cells in an unprotected,
+macro-free workbook without external workbook or OLE links. For unsupported
+charts, select a qualifying table instead. No model receives the question or
+values on this route.
+
+**Keep a caption.** [Try the sample Excel workbook](../research/interaction/question.xlsx).
+After asking a chart question and checking the original numbers, choose
+**Add caption**, then **Save chart copy**. Select a new .xlsx path. Jump Master
+checks the original data again and saves a new table, two-series line chart
+and caption. The file includes all three selected columns. Other workbook
+contents, formatting and macros are left out. It is unencrypted.
+
+**Undo saved caption** removes the caption from that file only while this
+preview remains open and the entire file still matches. Close Excel first
+without saving. **Undo caption** affects just the preview. Closing the
+preview discards its temporary controls and leaves any saved file intact.
+
+**Ask about a paragraph.** Select a passage in a Workspace draft, choose
+**Ask selection** and type **make this less formal**. Try “Please do not
+hesitate to call at 15:30.” Underlined phrases are suggested replacements.
+Switch between the original and proposed text and deselect individual edits.
+Review before applying to the draft. Ctrl + Z reverses the change.
+
+In **Local commands** with Guide, choose Word or Notepad with one visible
+window. Select up to 8,000 plain text characters in the document and ask the
+same question. Jump Master asks before reading the selection via Windows UI
+Automation. It uses a small local English phrase list. You can save a new
+plain text file after a second selection check. Word formatting is excluded.
+You can also select a tab-separated count table with headings and ask the same
+chart questions as in Excel. If an app does not expose one selected text range,
+use a draft. The source document and clipboard stay untouched.
+
+**Compare local times.** Ask **find a time for New York and Berlin** in
+Workspace's **Ask selection** or the companion in Local commands with Guide.
+Name just one city to compare it with your PC. The comparison uses the
+question and system time zones only. It does not inspect the selected document,
+calendar, contacts or availability.
+
+Use the arrow keys or drag to try 30-minute slots at 15-minute intervals.
+Both dates and UTC offsets follow the time-zone rules on your PC. The dark
+strip marks starts that fall entirely within 09:00 to 17:00 in both places.
+The date starts tomorrow in the first city. Weekends are included. Save a
+new tentative .ics file if useful. No invitation is sent. Supported cities
+are Berlin, London, Paris, New York, Chicago, Denver, Los Angeles, Tokyo,
+Singapore, Sydney, Mumbai and Dubai.
+
+### Try the whole idea without setup
+
+Choose **Ask** on the home screen, or press **Ctrl + J** while the main window
+or companion has focus. If you already assigned Ctrl + J to summon the
+companion, use Ctrl + Shift + J for Ask. It works without a provider key. Click a question or
+type it. The question determines which controls appear. Try the Saturday
+question, then **keep half** and **wait, keep the numbers, just explain the
+spike**. Esc dismisses the current proposal and Esc again closes the answer.
+
+**Use your own text or rows** lets you paste material from another app.
+Clearing it switches back to fictional samples. This window never reads
+another app. Use **Local commands** for a live selection in a supported app.
+The microphone starts only when you choose **Speak once** inside a chart.
+Closing the question window discards the scratch text. Save a separate file
+to keep an answer. For reliable caption undo choose a local, writable folder.
+Cloud placeholders, links, read-only files and changed copies are excluded.
+
+**Mark the chart in Excel.** A comparison on an unsmoothed embedded line chart
+also tries to draw a temporary click-through ring and dashed alternative
+over the source. Excel must identify the original series and point at the
+calculated coordinates. The app rechecks the approved range while showing
+the mark for up to ten seconds after an adjustment. Leaving the preview,
+changing the target or asking for a caption clears the mark.
+
+Try it on the primary display at 100% Excel zoom with the sheet scrolled to
+the top left, one pane, equally spaced categories and a linear value axis
+starting at zero. Leave space alongside the chart. If position or data cannot
+be confirmed, use the separate preview. No Excel graphic is edited.

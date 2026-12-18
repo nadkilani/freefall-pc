@@ -9,7 +9,7 @@ using System.Xml;
 
 // A self-contained snapshot. Only the approved labels, numeric values and
 // totals enter the file. All strings are inline, never formulas or links.
-static class BudgetWorkbook {
+static partial class BudgetWorkbook {
     const string Office="http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
     const string Main="http://schemas.openxmlformats.org/spreadsheetml/2006/main";
     const string Content="application/vnd.openxmlformats-officedocument.spreadsheetml.";
@@ -25,9 +25,12 @@ static class BudgetWorkbook {
         "<xf xfId='0' fontId='1' fillId='2' applyFont='1' applyFill='1' numFmtId='4' applyNumberFormat='1'/></cellXfs>"+
         "<cellStyles count='1'><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles></styleSheet>";
 
-    static string Label(string cell,string text,bool band){
+    static string Literal(string text){
         // Excel decodes literal _xNNNN_ escapes even in inline strings.
-        string safe=Regex.Replace(XmlConvert.VerifyXmlChars(text),@"_(?=[xX][0-9a-fA-F]{4}_)","_x005F_");
+        return Regex.Replace(XmlConvert.VerifyXmlChars(text),@"_(?=[xX][0-9a-fA-F]{4}_)","_x005F_");
+    }
+    static string Label(string cell,string text,bool band){
+        string safe=Literal(text);
         return "<c r='"+cell+"' s='"+(band?2:0)+"' t='inlineStr'><is><t xml:space='preserve'>"+
             SecurityElement.Escape(safe)+"</t></is></c>";
     }

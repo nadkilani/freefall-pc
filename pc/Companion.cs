@@ -124,6 +124,7 @@ partial class Desktop {
         foreach(var b in new[]{actionMode,target})b.FontSize=Theme.SizeSmall;
         hideBar.ToolTip=summon==""?"Hide the companion":"Hide the companion ("+summon+" opens it again)";
         bubble.PreviewKeyDown+=FindAppKey;
+        bubble.PreviewKeyDown+=QuestionKey;
         bubble.PreviewKeyDown+=async(s,e)=>{
             if(e.Key==Key.D && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;if(!e.IsRepeat)ToggleTalk();}
             if(e.Key==Key.Enter && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}
@@ -318,14 +319,15 @@ partial class Desktop {
         syncing=true;draft.Text=Prompt.Text;draft.CaretIndex=draft.Text.Length;syncing=false;
     }
     void UpdateFloat(){
+        UpdateAskKey();
         if(bubble==null || closing)return;
         SyncDraft();
         Caption(Captioned(paused?"Paused":recording?"Listening":Busy?currentTask:lastError!=""?"Problem":cancelled?"Stopped":finished?"Done":"Ready",
             paused?StateAttention:recording?StateListening:Busy?StateBusy:lastError!=""?StateAttention:StateIdle));
         // Live: the dot, the state and Stop take the signal colour; Stop is the one filled button.
-        halt.Visibility=Show(Busy || paused || budgetCancel!=null);
+        halt.Visibility=Show(Busy || paused || previewCancel!=null);
         barPause.Visibility=PauseTask.Visibility;barPause.Content=PauseTask.Content;barPause.IsEnabled=PauseTask.IsEnabled;
-        draft.IsEnabled=submit.IsEnabled=listen.IsEnabled=!paused && budgetCancel==null;
+        draft.IsEnabled=submit.IsEnabled=listen.IsEnabled=!paused && previewCancel==null;
         Ui.Role(submit,Busy || paused?Ui.RolePlain:Ui.RolePrimary);
         Ui.Paint(liveDot,Shape.FillProperty,Busy?Token.Signal:Token.InkFaint);
         Ui.Paint(caption,TextBlock.ForegroundProperty,Busy?Token.Signal:Token.InkSoft);

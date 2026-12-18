@@ -9,8 +9,12 @@ static partial class Program {
         CheckArrivals();
         CheckBudget();
         CheckSelection();
+        CheckQuestions();
+        CheckWriting();
+        CheckTime();
+        CheckChartSource();
         Expect(ChartCommand.Parse("Wait. Keep them, just explain the spike.")==ChartCommand.Intent.Explain);
-        Expect(ChartCommand.Parse("KEEP half")==ChartCommand.Intent.Half);
+        Expect(ChartCommand.Parse("KEEP half")==ChartCommand.Intent.Share);
         Expect(ChartCommand.Parse("stop")==ChartCommand.Intent.Discard);
         foreach(string s in new[]{"add caption","send","keep half and save","show for one minute","do not stop",""})
             Expect(ChartCommand.Parse(s)==ChartCommand.Intent.Unknown);

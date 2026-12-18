@@ -5,7 +5,7 @@ using Microsoft.Win32;
 
 partial class Desktop {
     void ReviewBudgetFile(Window owner,BudgetPlan plan,string source){
-        var review=BudgetPage(owner,"Review changes");
+        var review=PreviewPage(owner,"Review changes");
         var panel=new StackPanel{Margin=Theme.WindowPad};
         panel.Children.Add(Ui.Text("Review changes",Theme.Heading,Token.Ink));
         panel.Children.Add(Ui.Note(source));
