@@ -131,7 +131,7 @@ sealed partial class VisitPreview : StackPanel {
         double width=plot.ActualWidth;
         if(width<=0)return;
         double step=width/VisitWeek.Days,height=plot.Height-Theme.ControlHeight;
-        double max=Math.Max(1,Enumerable.Range(0,VisitWeek.Days).Max(week.Total));
+        double max=Math.Max(1,Enumerable.Range(0,VisitWeek.Days).Select(week.Total).Max());
         var line=new Polyline{StrokeThickness=Theme.MarkStroke};
         Ui.Paint(line,Shape.StrokeProperty,Token.Ink);
         plot.Children.Add(line);

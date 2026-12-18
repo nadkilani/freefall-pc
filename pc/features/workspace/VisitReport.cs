@@ -38,7 +38,7 @@ static class VisitReport {
             "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'\">"+
             "<title>Gallery visits</title><main><h1>Gallery visits</h1><figure>");
         html.Append("<svg width='100%' viewBox='0 0 700 230' role='img' aria-label='Visits in weekday order. Totals follow the chart.'><polyline fill='none' stroke='currentColor' stroke-width='2' points='");
-        double max=Math.Max(1,Enumerable.Range(0,VisitWeek.Days).Max(week.Total));
+        double max=Math.Max(1,Enumerable.Range(0,VisitWeek.Days).Select(week.Total).Max());
         for(int i=0;i<VisitWeek.Days;i++)
             html.AppendFormat(CultureInfo.InvariantCulture,"{0},{1:0.##} ",50+i*100,195-175.0*week.Total(i)/max);
         html.Append("'/>");
