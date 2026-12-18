@@ -59,6 +59,8 @@ evidence, and back it out.
   wrong, say so in the description and change it in a pull request of its own.
 - Say where each result came from. "Passed on Linux" and "passed in the Windows run" are
   different claims. Give counts and the run's link.
+- Where a check already fails on `main`, say which one, and show that your files add
+  nothing to it. Do not fix it in the same pull request.
 - Say what was not checked. A reviewer plans around that list.
 
 ## The description
