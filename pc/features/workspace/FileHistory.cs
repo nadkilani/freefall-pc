@@ -98,10 +98,12 @@ static class LocalText {
         return String.Format("{0:X8}-{1:X8}-{2:X8}-{3:X8}-{4:X8}",info.Volume,info.IndexHigh,info.IndexLow,
             info.CreatedHigh,info.CreatedLow);
     }
-    public static void ValidatePath(string path,bool creating){
+    public static void ValidatePath(string path,bool creating){ValidatePath(path,creating,false);}
+    public static void ValidatePage(string path){ValidatePath(path,true,true);}
+    static void ValidatePath(string path,bool creating,bool page){
         if(String.IsNullOrEmpty(path) || path.Length<4 || path[1]!=':' || path[2]!='\\' ||
             path.IndexOf(':',2)>=0 || !String.Equals(Path.GetFullPath(path),path,StringComparison.Ordinal) ||
-            !new[]{".txt",".md"}.Contains(Path.GetExtension(path),StringComparer.OrdinalIgnoreCase) ||
+            !(page?new[]{".html"}:new[]{".txt",".md"}).Contains(Path.GetExtension(path),StringComparer.OrdinalIgnoreCase) ||
             new DriveInfo(Path.GetPathRoot(path)).DriveType!=DriveType.Fixed)throw new IOException();
         for(string p=creating?Path.GetDirectoryName(path):path;p!=null;p=Path.GetDirectoryName(p))
             if((File.GetAttributes(p)&FileAttributes.ReparsePoint)!=0)throw new IOException();

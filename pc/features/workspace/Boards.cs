@@ -127,6 +127,10 @@ partial class Desktop {
                 }catch(Exception){info.Text="Choose a section and keep up to 20 boards. Check storage.";}
             };
             button("Save view",()=>save(false));button("Forget view",()=>save(true));
+            button("Phone review",delegate{
+                if(board==null || prompt.Text!=board.Topic){info.Text="Build the board first.";return;}
+                ReviewOnPhone(page,board,info);
+            });
             if(choices.Items.Count>1)choices.SelectedIndex=1;
             page.ShowDialog();
         }
