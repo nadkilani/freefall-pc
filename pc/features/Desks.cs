@@ -42,6 +42,11 @@ partial class Desktop {
     const string DeskUncheckedWords="The model's report, not checked";
     const int DeskStartSeconds=120, DeskPictureQuality=50, DeskPageQuality=70, DeskDoneMost=200;
 
+    // The model a desk's requests go to, taken whole at one moment: a key never meets an address saved later.
+    class DeskModelUse {
+        public int Vendor; public string Model="", Key="";
+        public Dictionary<string,object> Fields=new Dictionary<string,object>();
+    }
     class Desk {
         public int Number, Steps, Run;
         public string Line, Task, State=DeskWaiting, Step="", Result="", Said="", Problem="", Shape;
@@ -50,6 +55,7 @@ partial class Desktop {
         // What its answer's own source page says of it (DeskProof), and whether that is still being read.
         public string Proof; public bool Proving;
         public bool Plan;   // this desk plans the others: its answer fills the boxes and is no row of the table
+        public DeskModelUse Use;   // set when the desk was run again: the model as Settings had it then
         public readonly List<string> Done=new List<string>();
         public readonly Stopwatch Clock=new Stopwatch();
         public string ReviewId, ReviewText, QuestionId, QuestionText;
@@ -516,8 +522,8 @@ partial class Desktop {
     void DesksBegin(string task,string[] lines,int atOnce,int seconds){DesksBegin(task,lines,new string[0],atOnce,seconds);}
     void DesksReadyToRun(int atOnce,int seconds){
         deskEditing=false;
-        deskVendor=cfg.Vendor;deskModel=RunModel(deskVendor);deskKey=RunKey(deskVendor);
-        deskModelFields=DeskFeatureFields(new RunPlan{Task="",Scope="Desk",App="",Identity="",Mode=2,Vendor=deskVendor});
+        var use=DeskUseNow();
+        deskVendor=use.Vendor;deskModel=use.Model;deskKey=use.Key;deskModelFields=use.Fields;
         deskExe=DeskBrowser.Find();deskLimit=Math.Max(1,Math.Min(DeskRules.MostAtOnce,atOnce));deskSeconds=seconds;
     }
     void DesksBegin(string task,string[] lines,string[] columns,int atOnce,int seconds){
@@ -591,8 +597,18 @@ partial class Desktop {
     }
 
     // ---- the desk's worker: one task, as App.cs runs the main one
+    DeskModelUse DeskUseNow(){
+        int v=cfg.Vendor;
+        return new DeskModelUse{Vendor=v,Model=RunModel(v),Key=RunKey(v),
+            Fields=DeskFeatureFields(new RunPlan{Task="",Scope="Desk",App="",Identity="",Mode=2,Vendor=v})};
+    }
+    // The model of this desk: the one its batch started with, or the one it was run again with.
+    DeskModelUse DeskUseOf(Desk d){
+        return d.Use??new DeskModelUse{Vendor=deskVendor,Model=deskModel,Key=deskKey,Fields=deskModelFields};
+    }
     Dictionary<string,object> DeskRequest(Desk d,string context){
-        var fields=new Dictionary<string,object>{{"vendor",Vendors[deskVendor]},{"model",deskModel},{"key",deskKey},
+        var use=DeskUseOf(d);
+        var fields=new Dictionary<string,object>{{"vendor",Vendors[use.Vendor]},{"model",use.Model},{"key",use.Key},
             {"task",d.Task},{"context",context},{"instructions",cfg.Instructions},{"desktop",true},{"mode","background"},{"app",""},
             {"identity",""},{"approved",true},{"time_limit",deskSeconds},
             {"desk",new Dictionary<string,object>{{"endpoint",d.Browser.Endpoint}}}};
@@ -600,8 +616,8 @@ partial class Desktop {
         // the step check and the usage limit. The rest is about an app or the screen.
         // The model's fields are the ones taken with the key; only what is left to use is read now.
         foreach(var name in DeskModelNames)
-            if(deskModelFields.ContainsKey(name))fields[name]=deskModelFields[name];
-        var now=DeskFeatureFields(new RunPlan{Task=d.Task,Scope="Desk "+d.Number,App="",Identity="",Mode=2,Vendor=deskVendor});
+            if(use.Fields.ContainsKey(name))fields[name]=use.Fields[name];
+        var now=DeskFeatureFields(new RunPlan{Task=d.Task,Scope="Desk "+d.Number,App="",Identity="",Mode=2,Vendor=use.Vendor});
         if(now.ContainsKey("usage_budget"))fields["usage_budget"]=now["usage_budget"];
         return fields;
     }
@@ -772,7 +788,7 @@ partial class Desktop {
         call="desk "+d.Number+"."+d.Run+" "+call;
         bool past=phase=="start" && usage.RequestLimit>0 && usage.RequestsLeft==0;
         if(phase=="start")usage.Start(call,(int)Math.Min(1000,UsageInt(data,"images")??0));
-        else if(phase=="end")usage.End(call,UsageInt(data,"input_tokens"),UsageInt(data,"output_tokens"),UsageMeter.Lite(deskVendor,deskModel));
+        else if(phase=="end")usage.End(call,UsageInt(data,"input_tokens"),UsageInt(data,"output_tokens"),UsageMeter.Lite(DeskUseOf(d).Vendor,DeskUseOf(d).Model));
         if(data.ContainsKey("checks_uncounted"))usage.ChecksUncounted=true;
         UsageMeasure();
         string reached=usage.Check();
@@ -853,11 +869,18 @@ partial class Desktop {
         if(deskRows!=null && d.Row!=null)deskRows.Children.Remove(d.Row);
         DesksShow();
     }
+    // The start named who receives the desks' pages. Another model is another start.
+    string DeskAgainProblem(){
+        return cfg.Vendor==deskVendor?null:"These desks started with "+Names[deskVendor]+". Clear them and start again to use "+Names[cfg.Vendor]+".";
+    }
     void DeskAgain(Desk d){
         if(d.State!=DeskStopped && d.State!=DeskFailed)return;
-        string problem=DeskReady();
+        string problem=DeskReady()??DeskAgainProblem();
         DeskSay(problem);
         if(problem!=null)return;
+        // Run again is checked against Settings as they are now, so it runs with them: an address or
+        // a key corrected since the desks started is the one used. The other desks keep theirs.
+        d.Use=DeskUseNow();
         d.State=DeskWaiting;d.Problem=d.Step=d.Result=d.Said="";d.Steps=0;d.Frame=null;d.Clock.Reset();
         if(d.Picture!=null)d.Picture.Source=null;
         DeskShow(d);
@@ -1320,6 +1343,17 @@ partial class Desktop {
         var queued=DeskRequest(probe,"");
         DeskExpect((string)queued["key"]=="key-one" && (string)queued["base_url"]=="https://one.example/v1" && (string)queued["key_for"]=="https://one.example/v1",
             "a desk that waited sends the old key to a server address saved since: "+queued["key"]+" to "+(queued.ContainsKey("base_url")?queued["base_url"]:"no address"));
+        // A desk run again takes what Settings hold then, and only that desk does.
+        DeskExpect(DeskAgainProblem()==null,"a desk cannot be run again with the model its batch started with");
+        var again=new Desk{Number=8,Task="Find it",Browser=probe.Browser,Use=DeskUseNow()};
+        var retried=DeskRequest(again,"");
+        queued=DeskRequest(probe,"");
+        DeskExpect((string)retried["key"]=="key-two" && (string)retried["base_url"]=="https://two.example/v1" && (string)retried["key_for"]=="https://two.example/v1",
+            "a desk run again goes to the address its batch started with: "+(retried.ContainsKey("base_url")?retried["base_url"]:"no address"));
+        DeskExpect((string)queued["key"]=="key-one" && (string)queued["base_url"]=="https://one.example/v1","running one desk again changed where the others send");
+        cfg.Vendor=3;
+        DeskExpect((DeskAgainProblem()??"").Contains("Clear them and start again"),"a desk can be run again with a model its start never named");
+        cfg.Vendor=VendorCustom;
         DesksReadyToRun(1,600);
         var fresh=DeskRequest(probe,"");
         DeskExpect((string)fresh["key"]=="key-two" && (string)fresh["base_url"]=="https://two.example/v1","desks started after a change in Settings do not use it");

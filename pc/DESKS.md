@@ -123,7 +123,7 @@ part of the app:
 | Check | Where |
 |---|---|
 | A session bound to a real browser: read, click, type, keys, dialogs, password fields, new tabs | `clients/windows/tests/desk_browser.rs` |
-| The same against a page that fights it: its scripts answer for the browser's and it removes what is added to it; a control scrolled out of a frame; an editor with formatted text; fields that take no text; Shift with digits | `clients/windows/tests/desk_browser.rs` |
+| The same against a page that fights it: its scripts answer for the browser's and it removes what is added to it; a control scrolled out of a frame; an editor with formatted text; fields that take no text; Shift with digits, and each key coming up under the name it went down under; a page that moves to another site, where the browser starts a new process, read as itself and not as a frame inside it | `clients/windows/tests/desk_browser.rs` |
 | A reported value against a page's text, the address in a source cell, and two addresses of one page | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
 | A page's text read apart from the page's scripts, against a page whose script answers for the browser | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
 | In the built app on Windows: a finished desk's source page is read by its own browser and the row says its value was found | `--check` (`Check_Desks` in `features/Desks.cs`) |
