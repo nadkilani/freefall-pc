@@ -314,7 +314,7 @@ class Controller:
     async def turn(self, messages):
         if self.over or self.ctx.stopping:
             return ""
-        name, want = self.spec["name"], self.spec["want"]
+        name = self.spec["name"]
         if self.phase == "pressed":
             return await self.confirm()
         table = await self.fresh_table()
