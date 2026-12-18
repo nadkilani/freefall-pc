@@ -177,18 +177,20 @@
  <!-- About 720 x 470 inside the frame (the 17 December mock-up, pc/DESIGN.md section 9). -->
  <Grid Margin="{DynamicResource WindowPad}">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
-  <DockPanel LastChildFill="False">
-   <StackPanel Orientation="Horizontal">
-    <Path Fill="{DynamicResource Ink}" Data="M0,1 L29,1 L24,8 L5,8 Z M7,11 L23,11 L18,18 L12,18 Z M13,21 L18,21 L15.5,25 Z" VerticalAlignment="Center"/>
-    <TextBlock Text="Jump Master" Margin="{DynamicResource Before}" VerticalAlignment="Center" FontWeight="SemiBold"/>
-   </StackPanel>
-   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-    <Button Name="PlaybookButton" Content="Playbooks" Visibility="Collapsed" Margin="{DynamicResource After}"/>
-    <Button Name="AskLocal" Content="Ask" Margin="{DynamicResource After}" ToolTip="Ask on this PC (Ctrl + J)"/>
-    <Button Name="WorkspaceButton" Content="Workspace" Margin="{DynamicResource After}"/>
-    <Button Name="Settings" Content="&#xE713;"/>
-   </StackPanel>
-  </DockPanel>
+  <Border BorderThickness="{DynamicResource Rule}" BorderBrush="{DynamicResource Line}" Padding="{DynamicResource HeaderPad}">
+   <DockPanel LastChildFill="False">
+    <StackPanel Orientation="Horizontal">
+     <Path Fill="{DynamicResource Ink}" Data="M0,1 L29,1 L24,8 L5,8 Z M7,11 L23,11 L18,18 L12,18 Z M13,21 L18,21 L15.5,25 Z" VerticalAlignment="Center"/>
+     <TextBlock Text="Jump Master" Margin="{DynamicResource Before}" VerticalAlignment="Center" FontWeight="SemiBold"/>
+    </StackPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+     <Button Name="PlaybookButton" Content="Playbooks" Foreground="{DynamicResource InkSoft}" Visibility="Collapsed" Margin="{DynamicResource After}"/>
+     <Button Name="AskLocal" Content="Ask" Foreground="{DynamicResource InkSoft}" Margin="{DynamicResource After}" ToolTip="Ask on this PC (Ctrl + J)"/>
+     <Button Name="WorkspaceButton" Content="Workspace" Foreground="{DynamicResource InkSoft}" Margin="{DynamicResource After}"/>
+     <Button Name="Settings" Content="&#xE713;"/>
+    </StackPanel>
+   </DockPanel>
+  </Border>
   <!-- Home. Before you start: the heading, Start Live, the task field, Try, the footer.
        During Live: the state and the level meter, what was said, the activity, End and Mute.
        ShowHome (App.cs) moves StartRow between rows 2 and 6 and shows what each state has. -->
@@ -202,23 +204,25 @@
     <TextBlock Name="Headline" Text="What do you want done?" FontFamily="{DynamicResource FontDisplay}" FontSize="{DynamicResource SizeHeading}" FontWeight="SemiBold"
      LineStackingStrategy="BlockLineHeight" LineHeight="{DynamicResource HeadingLine}" VerticalAlignment="Center"/>
    </StackPanel>
-   <!-- During Live: the last thing heard and the last reply. -->
-   <Grid Grid.Row="1" Name="Said" Margin="{DynamicResource SaidGap}" Visibility="Collapsed">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <TextBlock Text="You" Margin="{DynamicResource TranscriptLabel}" FontWeight="SemiBold" Width="{DynamicResource SaidLabel}" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Top"/>
-    <TextBlock Grid.Column="1" Name="SaidYou" FontSize="{DynamicResource SizeLarge}" TextTrimming="CharacterEllipsis" VerticalAlignment="Top" TextWrapping="Wrap" MaxHeight="{DynamicResource TranscriptMax}" Margin="{DynamicResource TranscriptGap}">
-     <TextBlock.ToolTip>
-      <ToolTip><TextBlock MaxWidth="{DynamicResource ReviewWidth}" TextWrapping="Wrap" Text="{Binding PlacementTarget.Text,RelativeSource={RelativeSource AncestorType=ToolTip}}"/></ToolTip>
-     </TextBlock.ToolTip>
-    </TextBlock>
-    <TextBlock Grid.Row="1" Text="Jump Master" Margin="{DynamicResource TranscriptLabel}" FontWeight="SemiBold" Width="{DynamicResource SaidLabel}" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Top"/>
-    <TextBlock Grid.Row="1" Grid.Column="1" Name="SaidReply" FontSize="{DynamicResource SizeLarge}" TextTrimming="CharacterEllipsis" VerticalAlignment="Top" TextWrapping="Wrap" MaxHeight="{DynamicResource TranscriptMax}">
-     <TextBlock.ToolTip>
-      <ToolTip><TextBlock MaxWidth="{DynamicResource ReviewWidth}" TextWrapping="Wrap" Text="{Binding PlacementTarget.Text,RelativeSource={RelativeSource AncestorType=ToolTip}}"/></ToolTip>
-     </TextBlock.ToolTip>
-    </TextBlock>
-   </Grid>
+   <!-- During Live: the last thing heard and the last reply, separated from the step log by a hairline rule. -->
+   <Border Grid.Row="1" Name="Said" Margin="{DynamicResource SaidGap}" Padding="{DynamicResource SaidBorderPad}" BorderThickness="{DynamicResource Rule}" BorderBrush="{DynamicResource Line}" Visibility="Collapsed">
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+     <TextBlock Text="You" Margin="{DynamicResource TranscriptLabel}" FontWeight="SemiBold" Width="{DynamicResource SaidLabel}" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Top"/>
+     <TextBlock Grid.Column="1" Name="SaidYou" FontSize="{DynamicResource SizeLarge}" TextTrimming="CharacterEllipsis" VerticalAlignment="Top" TextWrapping="Wrap" MaxHeight="{DynamicResource TranscriptMax}" Margin="{DynamicResource TranscriptGap}">
+      <TextBlock.ToolTip>
+       <ToolTip><TextBlock MaxWidth="{DynamicResource ReviewWidth}" TextWrapping="Wrap" Text="{Binding PlacementTarget.Text,RelativeSource={RelativeSource AncestorType=ToolTip}}"/></ToolTip>
+      </TextBlock.ToolTip>
+     </TextBlock>
+     <TextBlock Grid.Row="1" Text="Jump Master" Margin="{DynamicResource TranscriptLabel}" FontWeight="SemiBold" Width="{DynamicResource SaidLabel}" FontSize="{DynamicResource SizeFoot}" Foreground="{DynamicResource InkSoft}" VerticalAlignment="Top"/>
+     <TextBlock Grid.Row="1" Grid.Column="1" Name="SaidReply" FontSize="{DynamicResource SizeLarge}" TextTrimming="CharacterEllipsis" VerticalAlignment="Top" TextWrapping="Wrap" MaxHeight="{DynamicResource TranscriptMax}">
+      <TextBlock.ToolTip>
+       <ToolTip><TextBlock MaxWidth="{DynamicResource ReviewWidth}" TextWrapping="Wrap" Text="{Binding PlacementTarget.Text,RelativeSource={RelativeSource AncestorType=ToolTip}}"/></ToolTip>
+      </TextBlock.ToolTip>
+     </TextBlock>
+    </Grid>
+   </Border>
    <!-- The one filled button: Start Live, or End (Live) and Stop (a task) in the signal colour. -->
    <DockPanel Grid.Row="2" Name="StartRow" Margin="{DynamicResource StartGap}" LastChildFill="False">
     <Button Name="Go" AutomationProperties.Name="Start Live">
@@ -235,7 +239,7 @@
    <Border Grid.Row="3" Name="TaskField" Height="{DynamicResource FieldHeight}" Margin="{DynamicResource FieldGap}" Background="{DynamicResource Raised}"
     BorderThickness="{DynamicResource Hairline}" CornerRadius="{DynamicResource RadiusSurface}" Padding="{DynamicResource FieldInset}">
     <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-     <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource InkSoft}"/></Trigger></Style.Triggers>
+     <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger></Style.Triggers>
     </Style></Border.Style>
     <DockPanel>
      <Button DockPanel.Dock="Right" Name="SendTask" Content="&#xE74A;" VerticalAlignment="Center"/>
@@ -252,7 +256,7 @@
     <Border Height="{DynamicResource FieldHeight}" Background="{DynamicResource Raised}"
      BorderThickness="{DynamicResource Hairline}" CornerRadius="{DynamicResource RadiusSurface}" Padding="{DynamicResource FieldInset}">
      <Border.Style><Style TargetType="Border"><Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
-      <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource InkSoft}"/></Trigger></Style.Triggers>
+      <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Ink}"/></Trigger></Style.Triggers>
      </Style></Border.Style>
      <DockPanel>
       <Button DockPanel.Dock="Right" Name="KeyPaste" Content="Paste" VerticalAlignment="Center"/>
@@ -306,37 +310,41 @@
   </Grid>
   <Grid Grid.Row="1" Margin="{DynamicResource PageGap}" Visibility="{Binding ElementName=Prefs,Path=Visibility}">
    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-   <Grid Margin="{DynamicResource Below}">
-    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <TextBlock Text="Settings" VerticalAlignment="Center" FontFamily="{DynamicResource FontDisplay}" FontSize="{DynamicResource SizeSayLarge}" FontWeight="SemiBold"/>
-    <Grid Grid.Column="1" Margin="{DynamicResource Between}" MaxWidth="{DynamicResource CardWidth}" HorizontalAlignment="Stretch">
-     <TextBox Name="SettingsQuery" MaxLength="100" AutomationProperties.Name="Search settings" ToolTip="Search settings (Ctrl + F)"/>
-     <TextBlock Name="SettingsPlaceholder" Text="Search settings" IsHitTestVisible="False" Margin="{DynamicResource MenuItemPad}" VerticalAlignment="Center" Foreground="{DynamicResource InkFaint}"/>
+   <Border BorderThickness="{DynamicResource Rule}" BorderBrush="{DynamicResource Line}" Padding="{DynamicResource SettingsHeadPad}" Margin="{DynamicResource Below}">
+    <Grid>
+     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+     <TextBlock Text="Settings" VerticalAlignment="Center" FontFamily="{DynamicResource FontDisplay}" FontSize="{DynamicResource SizeSayLarge}" FontWeight="SemiBold"/>
+     <Grid Grid.Column="1" Margin="{DynamicResource Between}" MaxWidth="{DynamicResource CardWidth}" HorizontalAlignment="Stretch">
+      <TextBox Name="SettingsQuery" MaxLength="100" AutomationProperties.Name="Search settings" ToolTip="Search settings (Ctrl + F)"/>
+      <TextBlock Name="SettingsPlaceholder" Text="Search settings" IsHitTestVisible="False" Margin="{DynamicResource MenuItemPad}" VerticalAlignment="Center" Foreground="{DynamicResource InkFaint}"/>
+     </Grid>
+     <Grid Grid.Column="2" Width="{DynamicResource SettingsNavWidth}">
+      <Button Name="SectionPicker" HorizontalAlignment="Stretch" AutomationProperties.Name="Jump to a settings section" ToolTip="Jump to a section"/>
+      <DockPanel Name="SearchSummary" Visibility="Collapsed">
+       <Button Name="ClearSettingsQuery" DockPanel.Dock="Right" Content="Clear" AutomationProperties.Name="Clear settings search" ToolTip="Clear search (Esc)"/>
+       <TextBlock Name="SettingsMatches" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource InkSoft}" AutomationProperties.LiveSetting="Polite"/>
+      </DockPanel>
+     </Grid>
     </Grid>
-    <Grid Grid.Column="2" Width="{DynamicResource SettingsNavWidth}">
-     <Button Name="SectionPicker" HorizontalAlignment="Stretch" AutomationProperties.Name="Jump to a settings section" ToolTip="Jump to a section"/>
-     <DockPanel Name="SearchSummary" Visibility="Collapsed">
-      <Button Name="ClearSettingsQuery" DockPanel.Dock="Right" Content="Clear" AutomationProperties.Name="Clear settings search" ToolTip="Clear search (Esc)"/>
-      <TextBlock Name="SettingsMatches" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{DynamicResource InkSoft}" AutomationProperties.LiveSetting="Polite"/>
-     </DockPanel>
-    </Grid>
-   </Grid>
+   </Border>
    <ScrollViewer Name="Prefs" Grid.Row="1" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" CanContentScroll="False" PanningMode="VerticalOnly">
     <StackPanel MaxWidth="{DynamicResource PageWidth}" Margin="{DynamicResource After}">
      <TextBlock Name="NoSettings" Text="Try a shorter word or clear the search to see all settings." Visibility="Collapsed" TextWrapping="Wrap" Margin="{DynamicResource Above}" Foreground="{DynamicResource InkSoft}"/>
      <StackPanel Name="Sections"/>
     </StackPanel>
    </ScrollViewer>
-   <StackPanel Grid.Row="2">
-    <TextBlock Name="SettingsProblem" Visibility="Collapsed" Margin="{DynamicResource NoteGap}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" AutomationProperties.LiveSetting="Assertive"/>
-    <DockPanel Margin="{DynamicResource ActionsRow}">
-    <Button Name="SettingsTop" Content="Back to top" HorizontalAlignment="Left"/>
-    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-     <Button Name="Cancel" Content="Cancel" Margin="{DynamicResource After}"/>
-     <Button Name="Save" Content="Save settings"/>
+   <Border Grid.Row="2" BorderThickness="{DynamicResource RuleAbove}" BorderBrush="{DynamicResource Line}" Padding="{DynamicResource SettingsFootPad}" Margin="{DynamicResource Above}">
+    <StackPanel>
+     <TextBlock Name="SettingsProblem" Visibility="Collapsed" Margin="{DynamicResource Below}" TextWrapping="Wrap" FontWeight="SemiBold" Foreground="{DynamicResource Ink}" AutomationProperties.LiveSetting="Assertive"/>
+     <DockPanel>
+      <Button Name="SettingsTop" Content="Back to top" HorizontalAlignment="Left"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+       <Button Name="Cancel" Content="Cancel" Margin="{DynamicResource After}"/>
+       <Button Name="Save" Content="Save settings"/>
+      </StackPanel>
+     </DockPanel>
     </StackPanel>
-    </DockPanel>
-   </StackPanel>
+   </Border>
   </Grid>
  </Grid>
 </Window>
