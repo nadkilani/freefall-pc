@@ -10,7 +10,7 @@ partial class Desktop {
     bool AlternateAskKey {get{return cfg.OpenChoice==3 && cfg.OpenModifiers==ModCtrl && cfg.OpenKey=='J';}}
     void UpdateAskKey(){
         if(AskLocal==null || cfg==null)return;
-        AskLocal.IsEnabled=!Busy && !paused && !live && !liveOn && !livePending && !taskLive;
+        AskLocal.IsEnabled=previewCancel==null && !Busy && !paused && !live && !liveOn && !livePending && !taskLive;
         AskLocal.ToolTip=!AskLocal.IsEnabled?"Finish the current task or voice session to ask a question.":AlternateAskKey?"Ask on this PC (Ctrl + Shift + J)":"Ask on this PC (Ctrl + J)";
     }
     void Init_AskNow(){

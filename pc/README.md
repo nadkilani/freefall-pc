@@ -590,7 +590,7 @@ Closing the question window discards the scratch text. Save a separate file
 to keep an answer. For reliable caption undo choose a local, writable folder.
 Cloud placeholders, links, read-only files and changed copies are excluded.
 
-**Mark the chart in Excel.** A comparison on a supported embedded line chart
+**Mark the chart in Excel.** A comparison on an unsmoothed embedded line chart
 also tries to draw a temporary click-through ring and dashed alternative
 over the source. Excel must identify the original series and point at the
 calculated coordinates. The app rechecks the approved range while showing

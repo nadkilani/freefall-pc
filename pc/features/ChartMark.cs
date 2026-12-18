@@ -64,12 +64,22 @@ partial class Desktop {
                 // Plot order is independent of source order. Identify the series
                 // whose values come from the middle column, even after reordering.
                 int series=ChartSource.TotalSeries((string)parent.Parent.Name,(string)chart.SeriesCollection(1).Formula);
+                if(!Object.Equals((object)chart.SeriesCollection(series).Smooth,false))return null;
                 int px=(int)Math.Round(anchor.X(row)),py=(int)Math.Round(anchor.Y(scope.Counts.Total(row)));
                 int kind=0,which=0,point=0;
                 chart.GetChartElement(px,py,ref kind,ref which,ref point);
                 if(kind!=3 || which!=series || point!=row+1)return null;
                 dynamic hit=window.RangeFromPoint((int)left+px,(int)top+py);
                 if(hit==null || (string)hit.Name!=scope.ChartName)return null;
+                // A docked task pane can clip the chart inside the same top-level HWND.
+                // Check the full footprint with Excel, including the space where a
+                // dragged alternative can land, not just the original point.
+                foreach(double xEdge in new[]{r.X+Theme.S1,r.Right-Theme.S1}){
+                    foreach(double yEdge in new[]{r.Y+Theme.S1,r.Bottom-Theme.S1}){
+                        dynamic edge=window.RangeFromPoint((int)xEdge,(int)yEdge);
+                        if(edge==null || (string)edge.Name!=scope.ChartName)return null;
+                    }
+                }
                 return anchor;
             }catch(Exception){return null;}
         }
@@ -141,6 +151,7 @@ partial class Desktop {
                 finally{if(pending==cancel)pending=null;cancel.Dispose();}
             }
             if(anchor==null || !tick.IsEnabled || age.ElapsedMilliseconds>1500)return;
+            if(remaining.Elapsed.TotalSeconds>=10){Clear();return;}
             if(!Visible()){Unavailable();return;}
             try{Draw();}catch(Exception){Unavailable();}
         }
@@ -162,7 +173,7 @@ partial class Desktop {
             Ui.Paint(line,Shape.StrokeProperty,Token.Signal);
             for(int i=Math.Max(0,row-1);i<=Math.Min(anchor.Count-1,row+1);i++)
                 line.Points.Add(new Point(anchor.X(i)/scale,anchor.Y(i==row?alternative.Value:data.Total(i))/scale));
-            canvas.Children.Add(line);
+            if(alternative.Value!=data.Total(row))canvas.Children.Add(line);
             Put(canvas,Outline(true,size,size,Token.Ground,Theme.MarkStroke+Theme.MarkEdge*2),cx-size/2,cy-size/2);
             Put(canvas,Outline(true,size,size,Token.Signal,Theme.MarkStroke),cx-size/2,cy-size/2);
             if(!overlay.IsVisible)overlay.Show();
