@@ -142,3 +142,49 @@ def test_a_late_piece_of_the_same_sentence_does_not_bring_the_note_back(monkeypa
     a._called_t = a.s.clock.now() - live_agent.NUDGE_QUIET_S - 1
     turn(a, SAID, END)
     assert a.backend.send_text.await_count == 1
+
+
+def test_a_quick_follow_up_after_the_previous_turn_ended_is_nudged(monkeypatch):
+    # "Click Export as PDF." -> click -> "Got it." (turn_complete), then
+    # "No, the other one." a few seconds later (within NUDGE_QUIET_S): an
+    # empty agreement to the follow-up is nudged at once.
+    a = nudged_agent(monkeypatch)
+    call = LiveEvent("tool_call", call_id="c1", name="act", args={"lines": ['click @"Send"']})
+
+    async def run():
+        await a.refresh_list()
+        await a._on_event(LiveEvent("transcript_in", text="Click Export as PDF.", final=True))
+        await a._on_event(call)
+        await asyncio.gather(*a._tool_tasks.values())
+        await a._on_event(LiveEvent("transcript_out", text="Got it, exporting as PDF."))
+        await a._on_event(END)
+        # User speaks a new request within NUDGE_QUIET_S of the first call.
+        await a._on_event(LiveEvent("transcript_in", text="No, the other one.", final=True))
+        await a._on_event(LiveEvent("transcript_out", text="Got it, switching to CSV instead."))
+        await a._on_event(END)
+
+    asyncio.run(run())
+    a.backend.send_text.assert_awaited_once_with(live_agent.NUDGE)
+
+
+def test_a_quick_follow_up_that_acts_is_still_not_nudged(monkeypatch):
+    a = nudged_agent(monkeypatch)
+    c1 = LiveEvent("tool_call", call_id="c1", name="act", args={"lines": ['click @"Send"']})
+    c2 = LiveEvent("tool_call", call_id="c2", name="act", args={"lines": ['click @"Send"']})
+
+    async def run():
+        await a.refresh_list()
+        await a._on_event(LiveEvent("transcript_in", text="Click Export as PDF.", final=True))
+        await a._on_event(c1)
+        await asyncio.gather(*a._tool_tasks.values())
+        await a._on_event(END)
+        await a._on_event(LiveEvent("transcript_in", text="No, the other one.", final=True))
+        await a._on_event(c2)
+        await asyncio.gather(*a._tool_tasks.values())
+        await a._on_event(END)
+        await a._on_event(LiveEvent("transcript_out", text="Got it, switched to CSV."))
+        await a._on_event(END)
+
+    asyncio.run(run())
+    assert a.backend.send_text.await_count == 0
+
