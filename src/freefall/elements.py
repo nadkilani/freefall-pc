@@ -129,22 +129,28 @@ class ElementTable:
         The point is the element's centre in the coordinate space the model
         writes (pixels or the 0-1000 grid), so it can match ids to the image.
         """
+        from .safety.injection import looks_like_injection, sanitize_screen_text
+
         out = []
         for n, el in list(self.elements.items())[:limit]:
             cx, cy = el["x"] + el["w"] // 2, el["y"] + el["h"] // 2
             if space == "norm1000":
                 cx, cy = round(cx * 1000 / max(1, self.width)), round(cy * 1000 / max(1, self.height))
-            name = element_name(el)
+            raw_name = element_name(el)
+            name = sanitize_screen_text(raw_name)
             line = f"#{n} {element_role(el)}"
             if name:
                 line += " " + quote(name[:PROMPT_VALUE_CHARS])
-            value = el.get("value")
+            raw_value = el.get("value")
+            value = sanitize_screen_text(raw_value) if isinstance(raw_value, str) else ""
             if value and value != name:
                 line += " = " + quote(value[:PROMPT_VALUE_CHARS])
             if el.get("enabled") is False:
                 line += " (disabled)"
             if el.get("layer"):
                 line += f" (in open {el['layer']})"
+            if looks_like_injection(raw_name) or (isinstance(raw_value, str) and looks_like_injection(raw_value)):
+                line += " (untrusted text)"
             out.append(f"{line} @{cx},{cy}")
         return out
 
