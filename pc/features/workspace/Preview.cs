@@ -7,6 +7,7 @@ using System.Windows;
 // handler, desktop integrations, provider profiles or startup registration.
 static class WorkspacePreview {
     [STAThread] static int Main(string[] args){
+        if(args.Length==1 && args[0]=="--project-reader")return ProjectReader.Child();
         bool check=args.Length==1 && args[0]=="--check";
         try{return Desktop.Preview(check);}
         catch(Exception error){
