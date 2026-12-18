@@ -39,6 +39,12 @@ sealed class WindowCommands {
         return new Rectangle(screen.X+(left?0:half),screen.Y+(bottom?middle:0),
             left?half:screen.Width-half,top?middle:bottom?screen.Height-middle:screen.Height);
     }
+    internal static Rectangle Fit(Rectangle area,Rectangle actual){
+        // An app can enlarge a requested rectangle to enforce its minimum size.
+        // Keep the title bar reachable even if that minimum exceeds the display.
+        return new Rectangle(Math.Max(area.Left,Math.Min(actual.X,area.Right-actual.Width)),
+            Math.Max(area.Top,Math.Min(actual.Y,area.Bottom-actual.Height)),actual.Width,actual.Height);
+    }
     static Rectangle Read(IntPtr h,int id){
         int pid;Bounds r;
         if(h==IntPtr.Zero || GetWindowThreadProcessId(h,out pid)==0 || pid!=id || IsZoomed(h) || IsIconic(h) || !GetWindowRect(h,out r))
@@ -65,7 +71,8 @@ sealed class WindowCommands {
                 previous=null;
             }
             if(undo && previous==null)return "No matching move to undo. The window may have changed.";
-            var dest=undo?previous.Before:Layout(Screen.FromHandle(h).WorkingArea,side);
+            var area=Screen.FromHandle(h).WorkingArea;
+            var dest=undo?previous.Before:Layout(area,side);
             if(!undo && rect==dest)return "The window is already in that position.";
             if(!Screen.AllScreens.Any(s=>s.WorkingArea.IntersectsWith(dest)))return "The earlier display is unavailable.";
             if(p.HasExited || Read(h,pid)!=rect ||
@@ -77,6 +84,21 @@ sealed class WindowCommands {
                 if(actual==dest)break;
             }
             if(actual==rect)return "The window did not move.";
+            if(!undo && actual.Location==dest.Location && !area.Contains(actual)){
+                var fit=Fit(area,actual);
+                // Mixed DPI moves can round an edge outwards by a device pixel.
+                if(fit.X<actual.X && fit.X>area.Left)fit.X--;
+                if(fit.Y<actual.Y && fit.Y>area.Top)fit.Y--;
+                if(!p.HasExited && Read(h,pid)==actual && Screen.FromHandle(h).WorkingArea==area &&
+                    SetWindowPos(h,IntPtr.Zero,fit.X,fit.Y,0,0,0x4000|0x15)){
+                    for(int i=0;i<12;i++){
+                        await Task.Delay(35);
+                        actual=Read(h,pid);
+                        if(actual==fit)break;
+                    }
+                }
+                if(actual==rect)return "The app could not fit in that space. Its position is unchanged.";
+            }
             if(undo){
                 if(actual==dest){moves.Remove(previous);return "Restored the previous window position.";}
                 previous.After=actual;
@@ -114,6 +136,8 @@ partial class Desktop {
         var area=new Rectangle(-1501,-901,1501,901);
         var top=WindowCommands.Layout(area,"top left");
         var opposite=WindowCommands.Layout(area,"bottom right");
+        var fit=WindowCommands.Fit(area,new Rectangle(opposite.X,opposite.Y,1000,600));
+        if(fit.Right!=area.Right || fit.Bottom!=area.Bottom || !area.Contains(fit))throw new Exception("Window fit");
         if(top.Right!=opposite.Left || top.Bottom!=opposite.Top || opposite.Right!=0 || opposite.Bottom!=0 ||
             WindowCommands.Parse("Move this window to the top-right corner.")!="top right" ||
             WindowCommands.Parse("Put the app in the centre")!="center" ||
