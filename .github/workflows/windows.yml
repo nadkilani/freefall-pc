@@ -124,6 +124,9 @@ jobs:
           python -m pytest -p no:cacheprovider -q --no-header 2>&1 | tee pytest.log || {
             grep -E "^(FAILED|ERROR)" pytest.log | head -30 | while read -r l; do echo "::error title=pytest::$l"; done; exit 1; }
       - name: Clippy and client tests
+        env:
+          # The desk test must find Microsoft Edge on the runner and drive it.
+          FREEFALL_DESK_E2E: "1"
         run: |
           FREEFALL_PYTHON="$(python -c 'import sys; print(sys.executable)')"
           export FREEFALL_PYTHON
@@ -131,6 +134,12 @@ jobs:
           rustup run "$RUST_TOOLCHAIN" cargo clippy --locked --manifest-path clients/Cargo.toml --workspace --all-targets -- -D warnings
           rustup run "$RUST_TOOLCHAIN" cargo test --locked --manifest-path clients/Cargo.toml 2>&1 | tee cargo.log || {
             grep -E "FAILED|panicked|^error" cargo.log | head -30 | while read -r l; do echo "::error title=cargo::$l"; done; exit 1; }
+      - name: Desks on the runner's Microsoft Edge (worker and client)
+        env:
+          FREEFALL_DESK_E2E: "1"
+        run: |
+          python -m pytest -p no:cacheprovider -q --no-header pc/tests/test_desk.py 2>&1 | tee desk.log || {
+            grep -E "^(FAILED|ERROR|E  )" desk.log | head -30 | while read -r l; do echo "::error title=desks::$l"; done; exit 1; }
       - name: End to end on the runner's desktop (fixture app, UI Automation, capture, hooks)
         env:
           FREEFALL_WINDOWS_E2E: "1"
