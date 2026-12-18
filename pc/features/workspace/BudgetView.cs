@@ -76,11 +76,7 @@ sealed class BudgetView : StackPanel {
             int index=plan.Selected;
             string snapshot="Selected row: "+plan.Label(index)+"\nProposal\n"+rows+"\nOriginal amounts\n"+
                 String.Join("\n",Enumerable.Range(0,plan.Count).Select(i=>plan.Label(i)+"\t"+BudgetPlan.Number(plan.Before(i))));
-            string next=ask(page,command.Text,QuestionWords.Budget+" | total N (adjust selected row)",snapshot,q=>{
-                var check=new BudgetPlan(rows);
-                check.Select(index);
-                return BudgetPlan.Accepts(q) && check.TryRequest(q)==null;
-            });
+            string next=ask(page,command.Text,QuestionWords.Budget+" | total N (adjust selected row)",snapshot,plan.CanPreview);
             if(next!=null && page.IsVisible && index==plan.Selected && rows==plan.Render())Ask(next);
         }));
     }

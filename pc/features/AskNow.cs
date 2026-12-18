@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -84,7 +83,7 @@ partial class Desktop {
             if(picker.Busy || sessionLocked || voice.Running)return;
             string text=source.Text;
             var selected=picker.Selection;
-            string material=text.Length==0?"Samples\n"+SampleCounts().Rows()+"\n"+BudgetPlan.Sample:QuantityTool.Material(text);
+            string material=text.Length==0?"Samples\n"+CountTable.SampleCounts().Rows()+"\n"+BudgetPlan.Sample:QuantityTool.Material(text);
             var request=Converse(page,field.Text,QuestionWords.Start,material,q=>QuestionWords.StartingPreview(q,text));
             if(request==null || selected!=picker.Selection || text!=source.Text)return;
             field.Text=request;ask();
@@ -112,11 +111,6 @@ partial class Desktop {
         page.Loaded+=delegate{field.Focus();};
         return panel;
     }
-    static CountTable SampleCounts(){
-        var week=VisitWeek.Sample();
-        return new CountTable("Day\tvisits\tschool visits\n"+String.Join("\n",Enumerable.Range(0,VisitWeek.Days)
-            .Select(i=>((DayOfWeek)((i+1)%7)).ToString()+"\t"+week.Total(i)+"\t"+week.School(i))));
-    }
     void ShowAnswer(Window owner,string request,string source,PointSelection selected=null){
         bool sample=source.Length==0;
         string origin=selected!=null?"Snapshot from "+selected.App:sample?"Sample data":"Pasted material";
@@ -124,7 +118,7 @@ partial class Desktop {
             selected==null?Task.FromResult(true):selected.Check(this,false,stop.Token);
         if(TimeQuestion.Accepts(request)){ShowTime(owner,request);return;}
         if(ChartSource.Question(request)){
-            var data=sample?SampleCounts():new CountTable(source);
+            var data=sample?CountTable.SampleCounts():new CountTable(source);
             var chart=PreviewPage(owner,"Ask selection",true);
             var view=QuestionChart(chart,data,origin+" · "+data.Count+" rows",request,data.InitialRow(request,-1));
             view.AddCopy(chart,check);
@@ -184,7 +178,7 @@ partial class Desktop {
         try{
             page.Content=QuestionPanel(page);
             page.Show();Snapshot("ask-on-this-pc",page);
-            var data=SampleCounts();
+            var data=CountTable.SampleCounts();
             int target,percent;ChartCommand.Intent intent;
             if(!ChartSource.Question(SampleQuestions[0]) ||
                data.Resolve(SampleQuestions[0],-1,out target,out percent,out intent)!=null ||

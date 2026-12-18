@@ -307,7 +307,7 @@ sealed partial class VisitPreview : StackPanel {
         render("visit-scenario");
         Interpret("Keep the groups. Just explain the spike.",false);
         if(control.Visibility==Visibility.Visible || caption.Text!=data.Caption(5))throw new Exception("Lost the pointed row");
-        Interpret("compare it with thursday",false);
+        Interpret("compare it with "+data.Name(3),false);
         if(Selected!=5 || caption.Text!=data.Caption(5,3))throw new Exception("Lost the spoken comparison");
         Interpret("what would that look like at half",false);
         if(stage!=Stage.Compare || share.Value!=50)throw new Exception("Missing follow-up");

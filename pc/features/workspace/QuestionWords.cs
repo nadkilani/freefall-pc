@@ -33,10 +33,12 @@ sealed class QuestionWords {
         try{return valid(request)?request:null;}
         catch(FormatException){return null;}
     }
-    public static bool ChartPreview(CountTable data,string request,int selected,bool adjusting){
+    public static bool ChartPreview(CountTable data,string request,int selected,bool adjusting,bool canShorten=false,int? comparing=null){
         int row,percent;int? baseline;ChartCommand.Intent intent;
         return data.Resolve(request,selected,out row,out percent,out intent,out baseline,adjusting)==null &&
-            intent!=ChartCommand.Intent.Discard;
+            intent!=ChartCommand.Intent.Discard &&
+            (intent!=ChartCommand.Intent.Move || row!=comparing) &&
+            (canShorten || (intent!=ChartCommand.Intent.Shorten && intent!=ChartCommand.Intent.Expand));
     }
     public static bool StartingPreview(string request,string source){
         if(QuantityTool.Accepts(request))return new QuantityTool(source).Parse(request);
@@ -45,7 +47,7 @@ sealed class QuestionWords {
         if(BudgetPlan.Accepts(request))
             return new BudgetPlan(source.Length==0?BudgetPlan.Sample:source).TryRequest(request)==null;
         if(!ChartSource.Question(request))return false;
-        var data=source.Length==0?new CountTable(VisitWeek.Sample()):new CountTable(source);
+        var data=source.Length==0?CountTable.SampleCounts():new CountTable(source);
         return ChartPreview(data,request,data.InitialRow(request,-1),false);
     }
     public static int Port(int vendor,string address){
