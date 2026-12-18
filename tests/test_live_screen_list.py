@@ -307,6 +307,27 @@ def test_a_name_written_after_a_hash_is_that_element():
     asyncio.run(run())
 
 
+def test_one_click_sent_again_under_another_spelling_is_not_run_twice():
+    a, _, act = agent([SEND, CANCEL])
+
+    async def run():
+        await a.refresh_list()
+        n = number(a, "Send")
+        first = await a.tool_act(['double #"Send"'])
+        again = await a.tool_act([f"double #{n}"])
+        other = await a.tool_act(['double @"Cancel"'])
+        a.user_inputs += 1  # the user asked again
+        asked = await a.tool_act([f"double #{n}"])
+        return first, again, other, asked
+
+    first, again, other, asked = asyncio.run(run())
+    assert first["ok"] and not first.get("repeated")
+    assert again.get("repeated") is True
+    assert other["ok"] and not other.get("repeated")
+    assert asked["ok"] and not asked.get("repeated")
+    assert [c.args[0][0] for c in act.await_args_list] == ["double 940 632", "double 840 632", "double 940 632"]
+
+
 def test_a_quoted_number_is_a_name_when_an_element_has_that_name():
     one = el("button", "1", 10, 10)  # centre 50 22, e.g. a page number
     a, _, _ = agent([SEND, one])
@@ -349,6 +370,24 @@ def test_a_number_whose_element_is_gone_fails_and_a_fresh_list_is_sent():
     assert result["ok"] is False and act.await_count == 0
     assert f'#{n} (button "Send") is no longer on screen; a new screen list was sent' == result["error"]
     assert len(a.backend.contexts) == 2 and "Send" not in a.backend.contexts[1]
+
+
+def test_a_number_the_pushed_table_lacks_is_asked_for_before_it_is_called_gone():
+    # Firefox on the Windows runner: the list held the page's button, the
+    # table the client had pushed did not, and the click failed in 5 ms.
+    store = ElementStore()
+    store.receive({"table": "t1", "frame_seq": 1, "frame": [1280, 831], "elements": [dict(SEND, n=7), dict(CANCEL, n=8)]})
+    a, calls, act = agent([SEND, CANCEL], store=store)
+
+    async def run():
+        await a.refresh_list()
+        n = number(a, "Send")
+        store.receive({"table": "t2", "frame_seq": 2, "frame": [1280, 831], "elements": [dict(CANCEL, n=8)]})
+        return await a.tool_act([f"click #{n}"])
+
+    result = asyncio.run(run())
+    assert result["ok"] is True, result
+    assert calls == [1] and act.await_args_list[0].args[0] == ["click 940 632"]
 
 
 def test_an_unknown_number_and_a_far_point_are_refused():

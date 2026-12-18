@@ -1061,6 +1061,38 @@ class Win:
     def foreground_hwnd(self):
         return self.user32.GetForegroundWindow()
 
+    def describe_front(self):
+        """The window in front as the client's window list would judge it:
+        title, class, rectangle, visible, minimized, cloaked, and whether
+        EnumWindows lists it. Evidence for a window the client does not read."""
+        ct, wt = self.ct, self.wt
+        h = self.user32.GetForegroundWindow()
+        if not h:
+            return "no window in front"
+        rect = wt.RECT()
+        self.user32.GetWindowRect(wt.HWND(h), ct.byref(rect))
+        cloaked = wt.DWORD(0)
+        try:
+            ct.windll.dwmapi.DwmGetWindowAttribute(wt.HWND(h), 14, ct.byref(cloaked), 4)
+        except OSError:
+            pass
+        listed = []
+
+        def each(hwnd, _):
+            if hwnd == h:
+                listed.append(1)
+            return True
+
+        self.user32.EnumWindows(self.enum_proc(each), 0)
+        pid = wt.DWORD(0)
+        self.user32.GetWindowThreadProcessId(wt.HWND(h), ct.byref(pid))
+        return (
+            f"title={self.title(h)!r} class={self.class_name(h)!r} pid={pid.value} "
+            f"rect=({rect.left},{rect.top},{rect.right},{rect.bottom}) "
+            f"visible={bool(self.user32.IsWindowVisible(h))} minimized={bool(self.user32.IsIconic(wt.HWND(h)))} "
+            f"cloaked={cloaked.value} in_EnumWindows={bool(listed)}"
+        )
+
     def foreground(self):
         h = self.user32.GetForegroundWindow()
         return self.title(h) if h else ""
@@ -1677,9 +1709,13 @@ def case_start(case, temp):
             return
         case.save(text)
         print("LIST start (first 15 lines):\n" + "\n".join(text.splitlines()[:16]), flush=True)
+        # The list has held only the taskbar's search box: what is in front?
+        case.step("front_after_win", True, detail=win().describe_front(), limit=320)
         typed = case.act("type", ['type "notepad"'])
         if not typed["ok"]:
             return
+        time.sleep(1.0)
+        case.step("front_after_typing", True, detail=win().describe_front(), limit=320)
 
         def results(t):
             # Lines that name Notepad, other than a search field holding what was typed.
@@ -1899,6 +1935,10 @@ def named_click(case, step, target, name):
     if case.left() < 15:
         case.step(step, True, detail="skipped: no time left for this app")
         return
+    # The list the click is resolved against: three runs clicked 445,182
+    # for "file 075" and no replay of the list saved after the click before
+    # it does that.
+    before = case.worker.newest_list(case.start) or ""
     r = case.worker.act([f'click @"{target}"'], wait_s=case.left(15.0), result_s=case.left(20))
     how = r.get("result") if r["ok"] else r.get("reason")
     case.step(step, True, r["ms"], f"found={'yes' if r['ok'] else 'no'}; act ms is the lookup, scroll and click; "
@@ -1915,7 +1955,8 @@ def named_click(case, step, target, name):
     try:
         case.lists_dir.mkdir(parents=True, exist_ok=True)
         (case.lists_dir / f"{case.name}-{step}.txt").write_text(
-            f"{target}\n{how}\n{lists_since(case.worker, r['index'])}\n{front_window()}\n{after}", encoding="utf-8")
+            f"{target}\n{how}\n{lists_since(case.worker, r['index'])}\n{front_window()}\n{after}"
+            f"\n--- the list before the click ---\n{before}", encoding="utf-8")
     except OSError:
         pass
     if got is not None:
@@ -1946,6 +1987,14 @@ def case_browser_out_of_view(case, temp, browser):
         click = case.act("click_button", ["click {button:Press me}"])
         if click["ok"]:
             case.seen("click_seen", lambda t: has(t, "button", "Pressed") or "Status: clicked" in t, click)
+        else:
+            # Firefox, two runs: the button was in the list and the click
+            # said it was no longer on screen. What was in front, and what
+            # did the newest list hold?
+            newest = case.worker.newest_list(case.start) or ""
+            case.step("click_failed_front", True, detail=win().describe_front(), limit=320)
+            case.step("click_failed_list", True, limit=400,
+                      detail=f"Press me listed={'Press me' in newest}; " + describe_list(newest, 6))
         text = case.worker.newest_list(case.start) or text
         far_click(case, text, lambda nm: bool(ROW.search(nm)),
                   # Firefox names a row with its bullet ("• List entry 40"); the page's

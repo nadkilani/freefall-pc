@@ -269,6 +269,7 @@ class Config:
     live_provider: str = "gemini-live:gemini-live-1"
     grounder: str = "gemini-computer-use:gemini-3.5-flash-lite"  # "" = AX only
     live_silence_ms: int = 700  # end-of-speech silence before the live model answers; 300 cut sentences at a half-second pause
+    live_semantic_turns: bool = False  # OpenAI Realtime only
     # How finely Gemini Live reads each screen frame: "low", "medium" or
     # "high" (the API's mediaResolution, set once per session). Medium reads
     # small text on a whole desktop that low blurs, at more tokens per frame.

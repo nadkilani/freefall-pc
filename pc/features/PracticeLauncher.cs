@@ -119,6 +119,10 @@ partial class Desktop {
             await PreparePractice(delegate{asked=true;return false;});
             if(!asked || !Demo || practiceWindow!=null)throw new Exception("Practice ignored a decline");
             Prompt.Text="My draft";
+            await RunDemo();
+            if(Prompt.Text!="My draft" || Busy)throw new Exception("Demo replaced the draft");
+            if(OfflineStart && (GoText.Text!="Run the demo first" || (string)TryFirst.Content!="Try a sample brief"))
+                throw new Exception("Offline start choices missing");
             await PreparePractice(delegate{throw new Exception("Prompted with a draft");});
             if(!Demo || Prompt.Text!="My draft")throw new Exception("Practice replaced the draft");
             Prompt.Clear();

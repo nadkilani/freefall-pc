@@ -220,6 +220,7 @@ partial class Desktop {
         Apps();
         Scope.SelectedIndex=identities.IndexOf(identity);
         UpdateFloat();
+        AddWatchChoice(menu,identity);
         foreach(int i in Enumerable.Range(0,identities.Count)){
             var item=new MenuItem{Header=Scope.Items[i].ToString().Replace("   ·   "," · "),IsChecked=i==Scope.SelectedIndex};
             item.Click+=delegate{Scope.SelectedIndex=i;UpdateFloat();};menu.Items.Add(item);
