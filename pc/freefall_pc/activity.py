@@ -121,6 +121,14 @@ class Activity:
             if self.discovery_sent:
                 return
             script, matches = control_plan(task, data["elements"], mode)
+            if "playbook_role" in self.controls:
+                from .features.playbooks import match
+                taught = match(task, self.controls["playbook_role"], data["elements"])
+                if not taught or not script.startswith(("press #", "point #")):
+                    script, matches = 'done "Control changed or ambiguous. Nothing pressed."\n', None
+                else:
+                    self.ctx.emit("playbook_match", taught[0], role=taught[1])
+                self.discovery_sent = True
             if matches is not None:
                 self.discovery_sent = True
                 # Only an explicit search preloads additional pages, never a guessed match.

@@ -132,6 +132,14 @@ Drag the companion to the top-left, top-centre or top-right of any display to do
 
 Guide pointers, marks and pinned answers appear on whichever display shows the shared app or the shared display, also at a negative position or at a different scaling from the primary display (for example 100% and 150%). Jump Master reads each display's position and scaling from Windows as it places them, so they follow a display change too.
 
+## Teach a playbook across apps
+
+In **Local commands**, choose Background. On the main window open **Playbooks → New playbook → Teach**. Choose a disposable app, say or type “Click” and an exact button name, then repeat with another app. The visible teaching counter includes only named presses Windows acknowledged. Jump Master does not record general mouse or keyboard activity. The actions you demonstrate are real.
+
+Choose **Stop teaching** to inspect, remove or discard steps. Give the sequence a name to save it in your Windows-encrypted settings. This retains app names, control labels and roles. Labels may be sensitive. Keep up to 20 playbooks of 12 steps each. Hiding the main window ends teaching.
+
+Choose a saved sequence and check each target instance. **Rehearse** looks up the controls in Guide without pressing them. It cannot reveal controls that require an earlier click. **Run steps** uses Background and checks each label and role again. A missing, duplicate or changed match stops the sequence. **Stop playbook** prevents further steps. Previous actions are not undone. Check the result in each app.
+
 ## Local commands
 
 While Local commands is selected, Jump Master keeps one worker ready for the next request. It uses memory while waiting. It starts no screen capture, client or microphone until a request arrives. Each worker handles one task and exits. The normal sharing and review prompts still apply.
