@@ -100,3 +100,21 @@ Excel never receives edits.
    and save an edit to it from Excel. Undo should now refuse to touch it.
 5. Repeat with the range selected instead of the chart. Try selecting a
    different sheet during approval. No late answer should appear.
+
+## Start without a key
+
+From the home window click **Ask**. Also try Ctrl + J with the companion
+focused. Leave the provider and any pending task unchanged. Use the four
+sample questions and check that each produces a different control. Close
+and reopen. Pasted text should be gone and no request should be sent.
+Repeat with the keyboard alone.
+
+- Paste “Please do not hesitate to call Sam at 15:30.” and ask to make it
+  less formal. Toggle the original, reject the replacement, then keep it.
+  Save the proposed text to a fresh file. Check the name and time.
+- Select the same text in a single visible Word or Notepad window. In
+  Local commands choose the app and ask the same question. Change the
+  selection before saving. No file should be created.
+- Compare New York and Berlin. Check the first highlighted start, then
+  move earlier. Verify both offsets, both dates and the exact UTC time in
+  a saved .ics draft. There should be no attendees or send operation.

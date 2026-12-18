@@ -124,6 +124,7 @@ partial class Desktop {
         foreach(var b in new[]{actionMode,target})b.FontSize=Theme.SizeSmall;
         hideBar.ToolTip=summon==""?"Hide the companion":"Hide the companion ("+summon+" opens it again)";
         bubble.PreviewKeyDown+=FindAppKey;
+        bubble.PreviewKeyDown+=QuestionKey;
         bubble.PreviewKeyDown+=async(s,e)=>{
             if(e.Key==Key.D && Keyboard.Modifiers==ModifierKeys.Control){e.Handled=true;if(!e.IsRepeat)ToggleTalk();}
             if(e.Key==Key.Enter && draft.IsKeyboardFocusWithin){e.Handled=true;if(!e.IsRepeat)await SubmitBar();}

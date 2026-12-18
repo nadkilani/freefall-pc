@@ -24,7 +24,7 @@ sealed class TimeQuestion {
         {"Dubai",new[]{"arabian standard time","asia/dubai"}}
     };
     public static string Options {get{return String.Join(", ",Cities.Keys.Select(Title));}}
-    static string Title(string key){return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(key.ToLowerInvariant());}
+    public static string Title(string key){return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(key.ToLowerInvariant());}
     static TimeZoneInfo Zone(string city){
         string[] ids;
         if(!Cities.TryGetValue(city,out ids))throw new FormatException("Choose a city from this list. "+Options);

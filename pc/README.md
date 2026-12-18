@@ -572,3 +572,19 @@ The date starts tomorrow in the first city. Weekends are included. Save a
 new tentative .ics file if useful. No invitation is sent. Supported cities
 are Berlin, London, Paris, New York, Chicago, Denver, Los Angeles, Tokyo,
 Singapore, Sydney, Mumbai and Dubai.
+
+### Try the whole idea without setup
+
+Choose **Ask** on the home screen, or press **Ctrl + J** while the main window
+or companion has focus. It works without a provider key. Click a question or
+type it. The question determines which controls appear. Try the Saturday
+question, then **keep half** and **wait, keep the numbers, just explain the
+spike**. Esc dismisses the current proposal and Esc again closes the answer.
+
+**Use your own text or rows** lets you paste material from another app.
+Clearing it switches back to fictional samples. This window never reads
+another app. Use **Local commands** for a live selection in a supported app.
+The microphone starts only when you choose **Speak once** inside a chart.
+Closing the question window discards the scratch text. Save a separate file
+to keep an answer. For reliable caption undo choose a local, writable folder.
+Cloud placeholders, links, read-only files and changed copies are excluded.
