@@ -153,7 +153,7 @@ partial class Desktop {
         // Start Live; End while Live runs or starts; Stop while a typed task runs or is paused.
         Go.Click += delegate {
             if(liveOn || livePending)StartOrEndLive();
-            else if(Busy || paused || taskLive)Stop();
+            else if(Busy || paused || taskLive || budgetCancel!=null)Stop();
             else if(OfflineStart)OpenKeyPage();   // features/FirstKey.cs
             else StartOrEndLive();
         };
@@ -327,7 +327,7 @@ partial class Desktop {
         if(Go==null)return;
         // Live from the moment the microphone opens (a start still waiting on the first-time
         // dialog is not Live yet); Go ends a start under way either way (Go.Click).
-        bool liveNow=liveOn, task=Busy || paused || taskLive, stop=liveNow || task;
+        bool liveNow=liveOn, task=Busy || paused || taskLive || budgetCancel!=null, stop=liveNow || task;
         bool hot=taskLive || liveNow;
         LiveMeter.Visibility=Show(liveOn);
         Headline.Text=liveNow?liveWord:paused?"Paused":task?(OfflineStart?"Running demo":"Working"):

@@ -24,6 +24,7 @@ partial class Desktop {
         reviewing=true;
         var cancel=budgetCancel=new CancellationTokenSource();
         try{
+            ShowHome();UpdateFloat();
             Status.Text="Checking the Excel selection";
             var scope=await ReadBudget(plan.Identity,null,cancel);
             if(!BudgetTarget(plan) || cancel.IsCancellationRequested)return;
@@ -45,7 +46,7 @@ partial class Desktop {
             if(!closing && !cancel.IsCancellationRequested)Add("Issue","Check the Excel window and select the same cells again. Keep the selection in place until the preview opens.");
         }finally{
             budgetCancel=null;budgetWindow=null;reviewing=false;
-            if(!closing){Status.Text="Local commands";UpdateFloat();}
+            if(!closing){ShowHome();Status.Text="Local commands";UpdateFloat();}
         }
     }
     // The first pass fetches only coordinates and names. Keep COM on an STA and

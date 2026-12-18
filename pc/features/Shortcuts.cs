@@ -240,7 +240,7 @@ partial class Desktop {
         if(e.Key!=Key.Escape || e.Handled || (sender!=win && (bubble==null || sender!=bubble)))return;
         // An active Settings search handles Escape before the draft guard.
         // Leave Esc on an open picker to the window's normal dropdown handling.
-        if(sender==win && Prefs.IsVisible && SettingsQuery.Text.Length>0 && !Busy){
+        if(sender==win && Prefs.IsVisible && SettingsQuery.Text.Length>0 && !Busy && budgetCancel==null){
             shortcutEsc=DateTime.MinValue;
             if(e.IsRepeat)e.Handled=true;
             return;
@@ -250,7 +250,7 @@ partial class Desktop {
         bool twice=!e.IsRepeat && sender==lastEscWindow && now-shortcutEsc<EscTwice;
         shortcutEsc=twice?DateTime.MinValue:now;lastEscWindow=sender;
         // Twice within a second always stops a running task.
-        if(Busy && twice){e.Handled=true;Stop();return;}
+        if((Busy || budgetCancel!=null) && twice){e.Handled=true;Stop();return;}
         // One Esc in a field that holds text closes nothing; a second one goes on as usual.
         if(!twice && HoldsText(window)){
             e.Handled=true;
@@ -332,6 +332,18 @@ partial class Desktop {
         if(expanded || draft.Text!="keep this draft")throw new Exception("Esc twice did not close the reply, or it cleared the draft");
         NewChat();
         Restore();
+
+        // A budget read can be stopped before any task worker exists.
+        shortcutEsc=DateTime.MinValue;
+        budgetCancel=new System.Threading.CancellationTokenSource();
+        try{
+            ShowHome();
+            if(GoText.Text!="Stop")throw new Exception("No stop control during the Excel read");
+            PressEsc(win);
+            if(budgetCancel.IsCancellationRequested)throw new Exception("One Esc stopped the read");
+            PressEsc(win);
+            if(!budgetCancel.IsCancellationRequested)throw new Exception("Esc twice missed the read");
+        }finally{budgetCancel.Dispose();budgetCancel=null;ShowHome();}
 
         // Esc twice within a second stops a running task, from the main window;
         // one Esc does not (the owner's 0.4.1 self-test, on this Esc handling).
