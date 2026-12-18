@@ -73,7 +73,9 @@ partial class Desktop {
                         page.Close();OpenNote(item.Note);
                         if(active!=null && active.Id==item.Note.Id && !Dirty()){
                             var matches=Agenda.From(new Notebook.Note{Body=editor.Text}).Where(x=>x.Text==item.Text).ToArray();
-                            var target=matches.Length==1?matches[0]:matches.FirstOrDefault(x=>x.Index==item.Index);
+                            bool unique=Agenda.From(item.Note).Count(x=>x.Text==item.Text)==1;
+                            var target=editor.Text==item.Note.Body?matches.FirstOrDefault(x=>x.Index==item.Index):
+                                unique && matches.Length==1?matches[0]:null;
                             if(target==null){Tell("The task changed. Check the current note.");return;}
                             editor.Focus();editor.Select(target.Index,target.Text.Length);
                             editor.ScrollToLine(editor.GetLineIndexFromCharacterIndex(target.Index));
