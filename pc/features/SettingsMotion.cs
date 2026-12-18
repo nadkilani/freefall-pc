@@ -25,11 +25,18 @@ partial class Desktop {
         win.PreviewKeyDown+=(s,e)=>{
             if(!Prefs.IsVisible)return;
             StopSettingsMotion();
-            if((openRecorder!=null && openRecorder.IsKeyboardFocusWithin) ||
-                Keyboard.Modifiers!=ModifierKeys.Control || e.IsRepeat)return;
-            if(e.Key==Key.F){e.Handled=true;SectionMenu();}
-            if(e.Key==Key.S){e.Handled=true;Store();}
+            if(Keyboard.Modifiers!=ModifierKeys.Control || (e.Key!=Key.F && e.Key!=Key.S))return;
+            e.Handled=true;
+            if(e.IsRepeat)return;
+            if(openRecorder!=null && openRecorder.IsKeyboardFocusWithin){
+                openNote.Text="Shortcut unchanged. Press Tab to leave this field before using Ctrl + S or Ctrl + F.";
+                openNote.Visibility=Visibility.Visible;
+                return;
+            }
+            if(e.Key==Key.F)SectionMenu();
+            else Store();
         };
+        win.Loaded+=delegate{if(openRecorder!=null)openRecorder.LostKeyboardFocus+=delegate{ShowOpenChoice();};};
         AppClosing+=StopSettingsMotion;
     }
     void SectionMenu(){
