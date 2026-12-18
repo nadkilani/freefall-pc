@@ -58,7 +58,7 @@ Runs: `runs/w3-a.jsonl`, `w3-b.jsonl` (3 s, interleaved), `w10.jsonl`, `w25.json
 - Task 29 goes from 0/10 to 5/5.
 - The model used a wait-for line in task 29 only (5 of 5 runs) and in no other task (0 of 145 runs). It did not start waiting where it should act.
 - Two tasks are at 4/5 where the default run was 9/10: task 15 (the first click was right; after "No, the other one" nothing was clicked) and task 24 (nothing was typed). One miss each, the same count as in the default run, so at n=5 this is not a drop. Every other task is at 5/5, including task 10 (8/10 by default) and task 20 (9/10).
-- No first-act time moved: all within 0.05 s of the default run.
+- No first-act time got slower: every task is within 0.03 s of the default run, except task 28, which was 0.10 s faster.
 
 ## Job 4. The client ends the turn itself (5b615d0, n=10)
 
