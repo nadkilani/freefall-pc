@@ -22,14 +22,14 @@ partial class Desktop {
 
     string MaskDraft(string text,bool emails=false){
         string value=text??"";
-        if(value.Length>65536)return "[text too long to check]";
+        if(value.Length>65536)return null;
         try{
             foreach(string key in (cfg.Keys??new string[0]).Concat(new[]{cfg.LiveKey}))
                 if(!String.IsNullOrWhiteSpace(key) && key.Trim().Length>=8)
                     value=value.Replace(key.Trim(),"[hidden]");
             value=CredentialText.Replace(value,"[hidden]");
             return emails?EmailText.Replace(value,"[email]"):value;
-        }catch(RegexMatchTimeoutException){return "[text could not be checked]";}
+        }catch(RegexMatchTimeoutException){return null;}
     }
     bool SensitiveText(string value){return !String.IsNullOrEmpty(value) && value!=MaskDraft(value);}
 
@@ -64,6 +64,10 @@ partial class Desktop {
         var box=(TextBox)sender;
         if(Busy || reviewing || live || recording || paused || String.IsNullOrWhiteSpace(box.Text))return;
         string original=box.Text,masked=MaskDraft(original,true);
+        if(masked==null){
+            Add("Issue","Could not check this draft. Nothing changed or sent.");
+            return;
+        }
         reviewing=true;
         try{
             bool replace=ApproveTask(masked,"Local preview of the request only",
@@ -78,6 +82,8 @@ partial class Desktop {
         bool saved=cfg.LocalTasksOnly;
         try{
             cfg.LocalTasksOnly=false;
+            string tooLong=new string('x',65537);
+            if(MaskDraft(tooLong,true)!=null || !SensitiveText(tooLong))throw new Exception("Unchecked draft was accepted");
             foreach(var token in new[]{"sk-"+new string('x',24),"AQ."+new string('Y',28),"password = two words",
                 "Bearer abcdefghijkl","api_key: sample-value"}){
                 plan.Task="Review "+token;

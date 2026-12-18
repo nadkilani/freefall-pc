@@ -241,6 +241,7 @@ partial class Desktop {
         // Live and in-place corrections have their own limits. Validate a
         // replacement before stopping the task it would replace.
         string submitted=draft.Text;
+        if(Busy && HoldPrivateReply(submitted))return;
         if(submitted.Trim().Length>3000){
             workTyping=Busy;
             draftWarning.Text=Busy?"No replacement sent. Shorten your task to 3,000 characters or fewer.":

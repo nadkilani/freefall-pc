@@ -158,7 +158,15 @@ partial class Desktop {
         text=(text??"").Trim();
         if(text.Length==0)return true;
         if(!Busy){CloseQuestion();return true;}
-        if(HoldPrivateReply(text))return true;
+        if(SensitiveText(text)){
+            const string problem="Possible key or password. Edit your answer and try again.";
+            if(questionFacts!=null)questionFacts.Text=problem;
+            if(questionBarFacts!=null)questionBarFacts.Text=problem;
+            if(Floating && !expanded)Expand(true);
+            var field=Floating && answerBar!=null?answerBar:answerBox;
+            if(field!=null && field.IsVisible)field.Focus();
+            return true;
+        }
         if(!TargetStillThere()){CloseQuestion();Add("Issue","The app closed, so the task stopped.");Stop();return true;}
         if(AnswerTooLong(text)){
             // Keep the question and its timer alive. A spoken reply can be
