@@ -176,7 +176,7 @@ class Activity:
         event = json.loads(msg)
         out, changed = await run_hooks(hooks.registry().brain_messages, self.ctx, event)
         for item in out:
-            if not await self.toolbar_ready(item):
+            if not await self.dispatch_ready(item):
                 return
             self.cursor(item)
             await self.ws.send(json.dumps(item) if changed else msg)
@@ -185,10 +185,28 @@ class Activity:
     async def deliver(self, msg):
         """A brain-to-client message from a feature: sent as is and projected."""
         event = json.loads(msg)
-        if not await self.toolbar_ready(event):
+        if not await self.dispatch_ready(event):
             return
         await self.ws.send(msg)
         self.project(event)
+
+    async def dispatch_ready(self, event):
+        """Check both command routes after any asynchronous toolbar work."""
+        if event.get("type") != "computer.commands":
+            return True
+        if self.ctx.stopping or not await self.toolbar_ready(event):
+            return False
+        # Let already queued control callbacks (including Stop) run before
+        # a model reply can dispatch. No fixed delay or retry.
+        await asyncio.sleep(0)
+        correction = self.ctx.state.get("correction", {})
+        if self.ctx.stopping or correction.get("frozen"):
+            return False
+        retired = correction.get("superseded_ids")
+        return not retired or not any(
+            isinstance(cmd, dict) and isinstance(cmd.get("cmd_id"), str) and cmd["cmd_id"] in retired
+            for cmd in (event.get("data") or {}).get("cmds", ())
+        )
 
     async def toolbar_ready(self, event):
         if (not self.ctx.request.get("avoid_toolbar") or self.ctx.request.get("mode") != "drive"
