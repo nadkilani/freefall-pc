@@ -577,6 +577,7 @@ partial class Desktop {
             RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8 };
     }
     async Task Run(bool resume=false,bool reviewPointer=false){
+        if(arranging)return;
         if(reviewPointer && (Demo || mode!=1 || live || liveStarting || recording || speechPending ||
             guideTargets.Count!=1 || !String.IsNullOrWhiteSpace(Prompt.Text)))return;
         if(WorkspaceHoldsRun(resume))return;
@@ -664,6 +665,10 @@ partial class Desktop {
             }
         }
         if(inSession && (!live || !ScopeAlive()))return;
+        if(vendor==7 && !liveRun && !reviewPointer && !inSession && WindowCommands.Parse(task)!=null){
+            if(mcpTaskId>0 || resume){Add("Issue","Request a window move directly from Jump Master.");return;}
+            await ArrangeSelected(plan);return;
+        }
         paused=false;
         if(!resume)completed="";
         runScope=scope;
