@@ -301,6 +301,10 @@ appears above the action row until the section changes. Keep all other edits in 
 Local commands offers two requests for inspecting controls. Selecting a suggested
 task replaces the draft as one undoable edit. It never sends a task.
 
+**18 December 2026. Companion editing.** Give the input more room next to voice controls.
+Shift + Enter adds a line. Empty submissions leave a running task alone. The reply
+opens the activity by keyboard or click.
+
 ## 10. Windows testing
 
 The development preview passed the desktop self-check and two-window practice check
