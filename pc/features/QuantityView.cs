@@ -68,6 +68,7 @@ sealed class QuantityView : StackPanel {
     }
     void Edit(){
         if(setting)return;
+        before.Text="Original · "+tool.Equation(false);
         askButton.IsEnabled=tool.Set(a.Text,b.Text);
         if(!askButton.IsEnabled){
             after.Text="Use up to nine digits and four decimal places with a period.";
@@ -76,10 +77,7 @@ sealed class QuantityView : StackPanel {
         setting=true;
         Scale(first,tool.Values[tool.Left],tool.A);
         Scale(second,tool.Values[tool.Right],tool.B);
-        setting=false;Report();
-    }
-    void Report(){
-        before.Text="Original · "+tool.Equation(false);
+        setting=false;
         after.Text="Preview · "+tool.Equation(true);
     }
     public void Check(){
@@ -88,6 +86,8 @@ sealed class QuantityView : StackPanel {
         a.Text="800";
         if(first.Value!=800 || !after.Text.EndsWith("14400"))throw new Exception("Limited to slider");
         b.Text="bad";
+        op.SelectedIndex=0;
+        if(!before.Text.EndsWith("120 + 18 = 138"))throw new Exception("Stale original operation");
         if(askButton.IsEnabled || after.Text.Contains("14400"))throw new Exception("Stale calculation");
         b.Text="18";
         op.SelectedIndex=3;second.Value=0;
