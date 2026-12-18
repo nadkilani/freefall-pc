@@ -326,6 +326,31 @@ def agrees_without_acting(reply: str) -> bool:
 
 
 _CLICK_LINE = re.compile(r"^(click|double)\s+-?\d+\s+-?\d+\s*$")
+
+
+def _target_name(found: list[Found | None]) -> str:
+    """The element name of a single-target pointer line, or empty string."""
+    if len(found) != 1 or found[0] is None:
+        return ""
+    rn = role_and_name(found[0].label)
+    return rn[1].strip() if rn is not None else ""
+
+
+def same_named_target(a: str, b: str) -> bool:
+    """Whether two element names refer to the same named control: identical
+    words, or one (at least two words) is a leading prefix of the other.
+    Settings lists both `button "Windows Update Last checked: 3 days ago"`
+    and `row "Windows Update"`."""
+    wa = re.findall(r"[a-z0-9]+", a.casefold())
+    wb = re.findall(r"[a-z0-9]+", b.casefold())
+    if not wa or not wb:
+        return False
+    if wa == wb:
+        return True
+    short, long = (wa, wb) if len(wa) <= len(wb) else (wb, wa)
+    return len(short) >= 2 and long[: len(short)] == short
+
+
 _SCROLL_BY = re.compile(r"\s*(-?\d+)\s+(-?\d+)\s*`*\s*$")
 
 
@@ -879,6 +904,9 @@ class LiveAgent:
         self._last_act: tuple[tuple[str, ...], int, int, float] | None = None
         # The lines of the last act that ran, as the client got them.
         self._last_resolved: tuple[str, ...] = ()
+        # (verb, element name) of the last single-click act, when the screen
+        # did not change after it.
+        self._last_click_target: tuple[str, str] | None = None
         self._lists_at_act = 0
         # Batches of two or more lines that ran since the person last spoke,
         # by key, with when: after a tool result the model sometimes replays
@@ -1928,6 +1956,7 @@ class LiveAgent:
         wait) are never changed: their text is what the user wants typed.
         `reveal` (an act): a click or double click on an element out of view
         scrolls it into view first."""
+        self._resolved_targets: list[Found | None] = []
         m_verb = _VERB.match(line)
         verb = VERB_ALIASES.get(m_verb.group(1).lower(), m_verb.group(1).lower()) if m_verb else ""
         resolved = line
@@ -1940,6 +1969,7 @@ class LiveAgent:
                 only_at=target_at if verb == "point" else None,
                 # point "instruction" is text for the pointer lane, never a target
                 bare=verb in POINTER,
+                found=self._resolved_targets,
                 reveal=reveal and verb in REVEAL_VERBS,
                 # What a scroll is aimed at is there already: no wait for
                 # it to appear (1.5 s before the page key otherwise).
@@ -2084,6 +2114,7 @@ class LiveAgent:
                 frame_before = self.s.ring.newest()
                 seq_before = frame_before.seq if frame_before is not None else -1
                 ran: list[str] = []
+                last_click_target: tuple[str, str] | None = None
                 for i, line in enumerate(batch):
                     if waits[i] is not None:
                         # Never sent to the client: the act waits here until
@@ -2097,24 +2128,38 @@ class LiveAgent:
                         continue
                     for attempt in range(STALE_RETRIES + 1):
                         before = self.s.ring.newest()
+                        self._resolved_targets = []
                         resolved, err = await self._resolve_line(line.strip(), **reveal)
                         if err:
                             return {"ok": False, "done": done, "error": err}
+                        click_m = _CLICK_LINE.match(resolved)
+                        cur_target = (click_m.group(1), _target_name(self._resolved_targets)) if click_m else None
+                        prev_target = getattr(self, "_last_click_target", None)
+                        same_name = (
+                            cur_target is not None
+                            and prev_target is not None
+                            and cur_target[0] == prev_target[0]
+                            and self._lists_sent() == getattr(self, "_lists_at_act", 0)
+                            and same_named_target(prev_target[1], cur_target[1])
+                        )
                         if (
-                            # One click sent again under another spelling:
-                            # `double #"beta-notes"` and then `double #36`
-                            # opened the same file twice in 2 of 10 tries.
-                            # The texts differ, the place and the verb do not.
+                            # One click sent again under another spelling
+                            # (`double #"beta-notes"` then `double #36`), or on
+                            # a second control with the same name while the
+                            # screen has not changed yet (Settings lists two
+                            # "Windows Update" entries).
                             len(batch) == 1
                             and attempt == 0
                             and last is not None
-                            and _CLICK_LINE.match(resolved)
-                            and getattr(self, "_last_resolved", ()) == (resolved,)
+                            and click_m is not None
+                            and (getattr(self, "_last_resolved", ()) == (resolved,) or same_name)
                             and last[2] == self.user_inputs
                             and self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S
                         ):
                             self._last_act = (last[0], last[1], last[2], self.s.clock.now())
                             return await self._repeated(batch)
+                        if len(batch) == 1 and cur_target is not None and cur_target[1]:
+                            last_click_target = cur_target
                         act_frame = self.s.ring.newest()
                         if act_frame is not None:
                             seq_before = act_frame.seq
@@ -2195,6 +2240,7 @@ class LiveAgent:
                     self._turn_acts, self._turn_acts_inputs = {}, self.user_inputs
                 self._turn_acts[key] = self.s.clock.now()
             self._last_resolved = tuple(ran)
+            self._last_click_target = None if post_diff is not None else last_click_target
             self._count_undoable(ran)
         if scrolled and not planned and self.resolver is not None and self.resolver.screen.last_text:
             # The list itself, in the result: the model reads a tool result
@@ -2263,6 +2309,7 @@ class LiveAgent:
             # then a new one, never skipped as a repeat of the undone one.
             self._last_act = None
             self._last_resolved = ()
+            self._last_click_target = None
             self.trace.append({"t": now, "undo": True, "line": line, "status": status})
             return {"ok": True, "line": line, "status": status, "remaining": self.acted_count}
 
