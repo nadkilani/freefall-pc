@@ -378,3 +378,59 @@ def test_a_key_pressed_again_between_other_steps_is_a_step_not_a_repeat():
     third, fifth = asyncio.run(run())
     assert third["note"] == ACT_DONE and fifth["note"] == ACT_DONE
     assert act.await_count == 7
+
+
+def places(a, act):
+    """Targets resolve to fixed places, as the screen list does."""
+    where = {
+        'click @"Update button"': "click 266 56",
+        'click @"Update row"': "click 266 126",
+        "click #21": "click 950 147",
+    }
+    a._resolve_line = AsyncMock(side_effect=lambda line, **_: (where.get(line, line), None))
+
+
+def test_a_place_already_clicked_since_the_user_spoke_is_not_clicked_again():
+    # gemini-live-1 at 400 ms: click #8, click #18, click #8 (Windows Update
+    # twice), and click #21, press pagedown, click #21 (a link twice).
+    a, act = agent()
+    places(a, act)
+
+    async def run():
+        await a.tool_act(['click @"Update button"'])
+        await a.tool_act(['click @"Update row"'])
+        third = await a.tool_act(['click @"Update button"'])
+        await a.tool_act(["click #21"])
+        await a.tool_act(["press pagedown"])
+        sixth = await a.tool_act(["click #21"])
+        return third, sixth
+
+    third, sixth = asyncio.run(run())
+    assert third.get("repeated") is True and sixth.get("repeated") is True
+    assert act.await_count == 4, "each place clicked once, and the page key"
+
+
+def test_the_same_place_is_clicked_again_after_new_input_or_an_undo():
+    a, act = agent()
+    places(a, act)
+
+    async def run():
+        await a.tool_act(['click @"Update button"'])
+        await a.tool_act(['click @"Update row"'])
+        a.user_inputs += 1  # the user asked again
+        return await a.tool_act(['click @"Update button"'])
+
+    assert asyncio.run(run())["note"] == ACT_DONE and act.await_count == 3
+
+
+def test_junk_after_a_list_number_is_dropped_and_the_click_runs():
+    # gemini-live-1: `click #1"`, `click #1”`, `click #1;`, `click #1&nbsp;` were
+    # refused; once the model did not send it again and nothing was typed.
+    for junk in ('"', "\u201d", ";", "&nbsp;", " ."):
+        a, act = agent()
+        out = asyncio.run(a.tool_act([f"click #1{junk}", 'type "Dear team"']))
+        assert out["note"] == ACT_DONE, junk
+        assert [c.args[0] for c in a._resolve_line.await_args_list][:1] == ["click #1"], junk
+    a, act = agent()
+    asyncio.run(a.tool_act(['type #1"']))
+    assert a._resolve_line.await_args_list[0].args[0] == 'type #1"', "text to type is never changed"

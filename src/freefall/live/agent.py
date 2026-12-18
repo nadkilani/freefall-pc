@@ -223,6 +223,11 @@ ACT_SCROLLED = (
     "number now. If it is not, press pagedown again (up to three times) before you say it is not there."
 )
 _ESCAPED_ONLY = re.compile(r'''^(\s*type\s+)\\"(.*)\\"\s*$''', re.S)
+# Junk after a numbered target and nothing else, seen from gemini-live-1:
+# `click #1"`, `click #1”`, `click #1;`, `click #1&nbsp;`. Each was refused
+# and usually sent again a second later; once it was not, and the dictation was
+# never typed.
+_NUMBER_JUNK = re.compile(r"^(\s*(?!type\b|say\b|note\b)[a-z]+\s+#\d{1,6})(?:\s|&nbsp;|[\"'`;,.\u201c\u201d\u2018\u2019])+$", re.I)
 
 
 def _unescape(m: re.Match) -> str:
@@ -1966,7 +1971,7 @@ class LiveAgent:
         denials = self._denials_at_queue()
         if isinstance(lines, str):
             lines = [l for l in lines.splitlines() if l.strip()]
-        lines = [_scroll_words(_ESCAPED_ONLY.sub(_unescape, str(l))) for l in lines]
+        lines = [_scroll_words(_NUMBER_JUNK.sub(r"\1", _ESCAPED_ONLY.sub(_unescape, str(l)))) for l in lines]
         if not lines:
             return {"ok": False, "error": "no lines"}
         # Refuse an oversized batch before taking the turn or sending a line.
@@ -2000,7 +2005,10 @@ class LiveAgent:
             nav = all(_NAV_LINE.match(line) for line in key)
             lines = {k for k in key if not _PLAIN_WAIT.match(k)}
             # Every line that ran since the user last spoke, while each act ran.
-            ran_since_input = getattr(self, "_ran_lines", frozenset()) if last is not None and last[2] == self.user_inputs else frozenset()
+            same_input = last is not None and last[2] == self.user_inputs
+            ran_since_input = getattr(self, "_ran_lines", frozenset()) if same_input else frozenset()
+            # The places clicked since the user last spoke, while each act ran.
+            clicked_since_input = getattr(self, "_clicked", frozenset()) if same_input else frozenset()
             if (
                 # An act that waits for its target is a new request each time:
                 # what it acts on is whatever appears next, so it is never
@@ -2078,11 +2086,15 @@ class LiveAgent:
                             # `double #"beta-notes"` and then `double #36`
                             # opened the same file twice in 2 of 10 tries.
                             # The texts differ, the place and the verb do not.
+                            # Also a place clicked earlier since the user last
+                            # spoke: `click #8`, `click #18`, `click #8` clicked
+                            # Windows Update twice, and `click #21`, `press
+                            # pagedown`, `click #21` opened a link twice.
                             len(batch) == 1
                             and attempt == 0
                             and last is not None
                             and _CLICK_LINE.match(resolved)
-                            and getattr(self, "_last_resolved", ()) == (resolved,)
+                            and (getattr(self, "_last_resolved", ()) == (resolved,) or resolved in clicked_since_input)
                             and last[2] == self.user_inputs
                             and self.s.clock.now() - last[3] < self.REPEAT_WINDOW_S
                         ):
@@ -2125,6 +2137,7 @@ class LiveAgent:
             self._lists_at_act = self._lists_sent()
             if lines:
                 self._ran_lines = ran_since_input | lines
+                self._clicked = clicked_since_input | {r for r in ran if _CLICK_LINE.match(r)}
                 self._last_act = (key, self.frames_out, self.user_inputs, self.s.clock.now())
             self._last_resolved = tuple(ran)
             self._count_undoable(ran)
