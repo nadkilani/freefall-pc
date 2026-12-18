@@ -14,20 +14,26 @@ static class WorkbookAudit {
         public override string ToString(){return (Error?"ERROR":"CHECK")+"   "+Source+"   /   "+Address+"\r\n"+Title+"   ·   "+Why;}
     }
     static readonly Regex Reference=new Regex(@"(?<![\w$.!])(\$?[A-Z]{1,3})(\$?)([1-9][0-9]{0,6})(?![\w(])");
+    static bool InGrid(Match m){
+        return ProjectEvidence.ColumnIndex(m.Groups[1].Value.TrimStart('$'))<=16384 &&
+            Int32.Parse(m.Groups[3].Value)<=1048576;
+    }
     static readonly Regex Sum=new Regex(@"^SUM\(([A-Z]{1,3})(\d{1,7}):\1(\d{1,7})\)$",RegexOptions.IgnoreCase);
     static string Pattern(Cell cell){
         if(cell==null || String.IsNullOrEmpty(cell.Formula) || cell.Formula.Contains("\"") ||
             cell.Formula.Contains("!") || cell.Formula.Contains("["))return null;
-        return Reference.Replace(cell.Formula,m=>m.Groups[2].Value=="$"?m.Value:
+        return Reference.Replace(cell.Formula,m=>!InGrid(m) || m.Groups[2].Value=="$"?m.Value:
             m.Groups[1].Value+"["+(Int32.Parse(m.Groups[3].Value)-cell.Row)+"]");
     }
     static string Column(Cell c){return c.Address.TrimEnd("0123456789".ToCharArray());}
     // Only expand unambiguous, same-sheet A1 formulas. Leave complex followers unknown.
     internal static string Translate(Cell master,int column,int row){
         string formula=master.Formula;
-        if(formula.IndexOfAny(new[]{'!', '"', '[', '…'})>=0)return "";
+        if(formula.IndexOfAny(new[]{'!', '"', '[', '…'})>=0 ||
+            Regex.IsMatch(formula,@"(?i)(?:[a-z]\s*:|:\s*\$?\d)"))return "";
         int shift=column-ProjectEvidence.ColumnIndex(Column(master));
         return Reference.Replace(formula,m=>{
+            if(!InGrid(m))return m.Value;
             string col=m.Groups[1].Value, absolute=m.Groups[2].Value;
             int r=Int32.Parse(m.Groups[3].Value)+(absolute==""?row-master.Row:0);
             if(!col.StartsWith("$")){
@@ -108,6 +114,10 @@ partial class Desktop {
     Task Check_WorkbookAudit(){
         var master=new Cell{Row=2,Address="D2",Formula="B2*$C2+A$1+$A$1"};
         if(WorkbookAudit.Translate(master,5,4)!="C4*$C4+B$1+$A$1")throw new Exception("Shared formula offset");
+        master.Formula="YTD2025+B2";
+        if(WorkbookAudit.Translate(master,5,4)!="YTD2025+C4")throw new Exception("Named range shifted");
+        master.Formula="SUM(A:A)";
+        if(WorkbookAudit.Translate(master,5,4)!="")throw new Exception("Whole column inferred");
         var data=ProjectEvidence.Read(new ProjectVault.Version(),CancellationToken.None);
         var tab=new ProjectEvidence.Sheet{File="sample.xlsx",Name="Regions"};
         data.Sheets.Add(tab);
