@@ -91,8 +91,8 @@ static partial class BudgetWorkbook {
     }
 }
 
-// Retain the checked bytes only while the preview is open. An exclusive
-// handle covers both comparison and undo, including the read-back.
+// Retain the checked bytes only while the preview is open. Stage a verified
+// sibling before moving the original. Never overwrite a racing destination.
 sealed class CaptionCopy {
     readonly byte[] withCaption,withoutCaption;
     readonly string path;
@@ -115,11 +115,41 @@ sealed class CaptionCopy {
         token.ThrowIfCancellationRequested();
         using(var file=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None))Write(file,withCaption);
     }
-    public bool Undo(){
-        using(var file=new FileStream(path,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){
-            if(!Matches(file,withCaption))return false;
-            Write(file,withoutCaption);
+    public string Recovery {get;private set;}
+    public bool Undo(){return Undo(null);}
+    bool Undo(Action beforeInstall){
+        if(Recovery!=null)throw new IOException();
+        string suffix="."+Guid.NewGuid().ToString("N");
+        string stage=path+suffix+".new",backup=path+suffix+".original";
+        bool created=false;
+        try{
+            using(var original=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete)){
+                if(!Matches(original,withCaption))return false;
+                using(var next=new FileStream(stage,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
+                    created=true;
+                    Write(next,withoutCaption);
+                }
+                File.Move(path,backup);
+                Recovery=backup;
+            }
+            using(var held=new FileStream(backup,FileMode.Open,FileAccess.Read,FileShare.Delete)){
+                if(!Matches(held,withCaption))return false;
+                if(beforeInstall!=null)beforeInstall();
+                using(var next=new FileStream(stage,FileMode.Open,FileAccess.Read,FileShare.Delete)){
+                    if(!Matches(next,withoutCaption))throw new IOException();
+                    File.Move(stage,path);created=false;
+                }
+                using(var check=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.None)){
+                    if(!Matches(check,withoutCaption))throw new IOException();
+                    File.Delete(backup);Recovery=null;
+                }
+            }
             return true;
+        }finally{
+            if(Recovery!=null && !File.Exists(path)){
+                try{File.Move(backup,path);Recovery=null;}catch(IOException){}catch(UnauthorizedAccessException){}
+            }
+            if(created)try{File.Delete(stage);}catch(IOException){}catch(UnauthorizedAccessException){}
         }
     }
     public static void Check(){
@@ -131,6 +161,9 @@ sealed class CaptionCopy {
         copy.Save(CancellationToken.None);
         try{
             try{copy.Save(CancellationToken.None);throw new Exception("Replaced an existing copy");}catch(IOException){}
+            try{copy.Undo(delegate{throw new IOException();});}catch(IOException){}
+            if(copy.Recovery!=null || !File.ReadAllBytes(path).SequenceEqual(copy.withCaption))
+                throw new Exception("Lost original after interrupted undo");
             if(!copy.Undo() || copy.Undo())throw new Exception("Undo did not check the copy");
             File.AppendAllText(path,"changed");
             if(copy.Undo())throw new Exception("Changed a stale copy");

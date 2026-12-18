@@ -59,6 +59,11 @@ sealed partial class VisitPreview {
                 status.Text="Removed the saved caption. Verified the chart and original rows.";
             }catch(Exception){
                 status.Text="Could not verify undo. Check the saved workbook before continuing.";
+            }finally{
+                if(saved!=null && saved.Recovery!=null){
+                    status.Text="Undo was interrupted. Check the original copy at "+saved.Recovery;
+                    undoFile.IsEnabled=false;
+                }
             }
         };
     }
