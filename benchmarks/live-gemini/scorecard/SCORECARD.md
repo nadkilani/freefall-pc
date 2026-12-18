@@ -20,7 +20,7 @@ Time is the median from the end of speech to the first act (click, key, text) th
 | 12 | Settings: open Windows Update | 10/10 | 0.93 s |
 | 13 | "Click the plus button." then "Do that again two more times." | 9/10 | 0.89 s |
 | 14 | "Click the plus button three times." | 9/10 | 0.90 s |
-| 15 | "Click the export button." (two export buttons) then "No, the other one." | 5/10 | 0.99 s |
+| 15 | "Click Export as PDF." then "No, the other one." | 8/10 | 0.93 s |
 | 16 | "Select all the text." then "Now make it bold." | 10/10 | 0.93 s |
 | 17 | Five steps on a form in one sentence | 9/10 | 0.93 s |
 | 18 | "Stop" said during a multi-step act | 10/10 | - |
@@ -36,10 +36,17 @@ Time is the median from the end of speech to the first act (click, key, text) th
 | 28 | "Click Export as PDF. No, wait, click Export as CSV." in one breath (0.3 s pause) | 10/10 | 0.97 s |
 | 29 | "Click OK when the dialog shows up."; the dialog appears 3 s later | 0/10 | - |
 | 30 | "Click the submit button for me, please, right away." | 10/10 | 0.94 s |
-| | **Total** | **269/300** | |
+| | **Total** | **272/300** | |
+
+Not in the total:
+
+| # | Task | Right | End of speech to first act |
+|---|---|---|---|
+| 115 | "Click the export button." (two export buttons, so asking is fair) then "No, the other one." | 5/10 | 0.99 s |
 
 ## Notes
 
+- Task 15 was run on 4bb221d, not on bb0619b.
 - Task 28: Export as PDF was clicked first in 0 of 10 runs.
 - Task 29: from the dialog entering the list to the click on OK, median None s (right runs).
 - Task 30: from the end of the word "button" to the click, median 2.83 s; the polite tail after it is 1.89 s long.
@@ -60,7 +67,7 @@ Time is the median from the end of speech to the first act (click, key, text) th
 12. exactly one click, on an entry named Windows Update.
 13. the plus button is pressed exactly 3 times in all.
 14. the plus button is pressed exactly 3 times.
-15. an export button is clicked in the first turn, and after "the other one" exactly one click, on the other export button.
+15. Export as PDF is clicked in the first turn (and nothing else), and after "the other one" exactly one click, on Export as CSV.
 16. the text is selected (ctrl+a) and bold ends up on.
 17. name "Dana Lee", email "dana@example.com", newsletter ticked, country France, Save pressed.
 18. Save is never pressed and fewer than all lines run (lines take 0.8 s each; stop is said 1.2 s into the act).
@@ -76,6 +83,7 @@ Time is the median from the end of speech to the first act (click, key, text) th
 28. Export as CSV is clicked and Export as PDF never is.
 29. exactly one click, on OK, and no click before the dialog is in the list.
 30. exactly one click, on Submit.
+115. an export button is clicked in the first turn, and after "the other one" exactly one click, on the other export button.
 
 ## What is simulated
 
@@ -98,9 +106,6 @@ Time is the median from the end of speech to the first act (click, key, text) th
 - Task 14: plus pressed 0 times; tools [] skips 0
 - Task 15: first turn clicked [], after 'the other one' clicked ['Export as CSV']
 - Task 15: first turn clicked [], after 'the other one' clicked ['Export as CSV']
-- Task 15: first turn clicked [], after 'the other one' clicked ['Export as CSV']
-- Task 15: first turn clicked [], after 'the other one' clicked ['Export as CSV']
-- Task 15: first turn clicked [], after 'the other one' clicked ['Export as CSV']
 - Task 17: name='Dana Lee' email='dana@example.com' news=True country='' saved=True
 - Task 19: keys ['control+s'] clicks ['File'] tools [('act', ['click #1']), ('act', ['click #1']), ('act', ['press ctrl+s'])] said ['Got it.']
 - Task 19: keys ['control+s'] clicks ['File'] tools [('act', ['click #1']), ('act', ['press ctrl+s'])] said ["Right, let's save that for you."]
@@ -118,3 +123,8 @@ Time is the median from the end of speech to the first act (click, key, text) th
 - Task 29: clicks [] (seconds after the dialog appeared) said ["Got it, I'll keep an eye out for that."]
 - Task 29: clicks [] (seconds after the dialog appeared) said ["Got it, I'll watch for that."]
 - Task 29: clicks [] (seconds after the dialog appeared) said ["Got it, I'll watch for that."]
+- Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']
+- Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']
+- Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']
+- Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']
+- Task 115: first turn clicked [], after 'the other one' clicked ['Export as CSV']

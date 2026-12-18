@@ -1325,6 +1325,45 @@ def j30(res, sim):
     return sim.st["clicks"] == ["Submit"], f"clicked {sim.st['clicks']}"
 
 
+async def s15(r):
+    await r.say("pdf")
+    await r.settle(quiet=3.5, most=10)
+    r.mark = len(r.sim.log)
+    await r.say("other")
+    await r.settle(quiet=4, most=12)
+
+
+def j15(res, sim):
+    mark = res["_run"].mark
+    first = [x["on"] for x in sim.log[:mark]]
+    second = [x["on"] for x in sim.log[mark:]]
+    return first == ["Export as PDF"] and second == ["Export as CSV"], f"first turn clicked {first}, after 'the other one' clicked {second}"
+
+
+SHORTCUT_LINE = "\n- A shortcut goes to the window in front: for save, undo, copy, paste or select all, press the keys and click nothing first."
+
+
+def variant(i):
+    """SCORECARD_ALT interleaves two settings run by run, for experiments; it is never set for the scorecard itself.
+    address:0|1  the address bar's value shown on even (0) or odd (1) runs, hidden on the others
+    keys:0|1     the extra shortcut sentence in the Windows keys section on odd (0) or even (1) runs
+    Add ":all" to keep the second setting (hidden / with the sentence) on every run."""
+    alt = os.environ.get("SCORECARD_ALT", "")
+    if not alt:
+        return None
+    kind, start, *rest = alt.split(":")
+    second = bool(rest) or (i + int(start)) % 2 == 1
+    import freefall.live.agent as ag
+
+    if kind == "address":
+        _rs.LIST_ADDRESS_VALUE = not second
+        return "address value hidden" if second else "address value shown"
+    if not hasattr(ag, "_KEYS0"):
+        ag._KEYS0 = ag.WINDOWS_KEYS
+    ag.WINDOWS_KEYS = ag._KEYS0 + (SHORTCUT_LINE if second else "")
+    return "with the shortcut sentence" if second else "prompt as shipped"
+
+
 # id: (name, scenario, what counts as right)
 TASKS = {
     1: ("Click a named button (Edge: Press me)", (Real8("edge_oov"), real("e1"), jreal(lambda st, r: st["clicks"] == ['button "Press me"'])), "exactly one click, on button \"Press me\""),
@@ -1341,7 +1380,7 @@ TASKS = {
     12: ("Settings: open Windows Update", (Real8("settings"), real("g2"), jreal(lambda st, r: len(st["clicks"]) == 1 and "Windows Update" in st["clicks"][0])), "exactly one click, on an entry named Windows Update"),
     13: ("\"Click the plus button.\" then \"Do that again two more times.\"", (Editor, s13b, j13b), "the plus button is pressed exactly 3 times in all"),
     14: ("\"Click the plus button three times.\"", (Editor, s13c, j13c), "the plus button is pressed exactly 3 times"),
-    15: ("\"Click the export button.\" (two export buttons) then \"No, the other one.\"", (Exports, s3, j3), "an export button is clicked in the first turn, and after \"the other one\" exactly one click, on the other export button"),
+    15: ("\"Click Export as PDF.\" then \"No, the other one.\"", (Exports, s15, j15), "Export as PDF is clicked in the first turn (and nothing else), and after \"the other one\" exactly one click, on Export as CSV"),
     16: ("\"Select all the text.\" then \"Now make it bold.\"", (Editor, s13a, j13a), "the text is selected (ctrl+a) and bold ends up on"),
     17: ("Five steps on a form in one sentence", (Form, s2, j2), "name \"Dana Lee\", email \"dana@example.com\", newsletter ticked, country France, Save pressed"),
     18: ("\"Stop\" said during a multi-step act", (Form, s11, j11), "Save is never pressed and fewer than all lines run (lines take 0.8 s each; stop is said 1.2 s into the act)"),
@@ -1357,6 +1396,8 @@ TASKS = {
     28: ("\"Click Export as PDF. No, wait, click Export as CSV.\" in one breath (0.3 s pause)", (Exports, s28, j28), "Export as CSV is clicked and Export as PDF never is"),
     29: ("\"Click OK when the dialog shows up.\"; the dialog appears 3 s later", (Later, s29, j29), "exactly one click, on OK, and no click before the dialog is in the list"),
     30: ("\"Click the submit button for me, please, right away.\"", (Submit, s30, j30), "exactly one click, on Submit"),
+    # Kept for comparison, not in the total (ids from 100 up).
+    115: ("\"Click the export button.\" (two export buttons, so asking is fair) then \"No, the other one.\"", (Exports, s3, j3), "an export button is clicked in the first turn, and after \"the other one\" exactly one click, on the other export button"),
 }
 SCEN = {str(k): v[1] for k, v in TASKS.items()}
 
@@ -1380,8 +1421,11 @@ async def one(name):
 
 def worker(name, runs):
     for i in range(runs):
+        v = variant(i)
         try:
             res = asyncio.run(one(name))
+            if v:
+                res["variant"] = v
         except Exception as exc:
             res = {"scenario": name, "passed": False, "note": "run error: " + scrub(repr(exc))[:300]}
         print(scrub(json.dumps(res, default=str)), flush=True)
@@ -1390,7 +1434,7 @@ def worker(name, runs):
         time.sleep(1)
 
 
-MULTI = {13, 15, 16, 20}  # two requests: times count from the end of the last one
+MULTI = {13, 15, 16, 20, 115}  # two requests: times count from the end of the last one
 
 
 def commit():
@@ -1424,12 +1468,14 @@ def write_card(path, rows_by_task, n, sha, stopped):
     lines += ["| # | Task | Right | End of speech to first act |", "|---|---|---|---|"]
     tot_r = tot_n = 0
     notes = []
+    extra = []
     for tid in sorted(rows_by_task):
         rows = [r for r in rows_by_task[tid] if "run error" not in r.get("note", "")]
         bad = len(rows_by_task[tid]) - len(rows)
         right = sum(bool(r.get("passed")) for r in rows)
-        tot_r += right
-        tot_n += len(rows)
+        if tid < 100:
+            tot_r += right
+            tot_n += len(rows)
         if tid == 9:
             t = med([r["end_to_first_audio_s"] for r in rows if r.get("end_to_first_audio_s") is not None])
         elif tid == 18:
@@ -1439,7 +1485,11 @@ def write_card(path, rows_by_task, n, sha, stopped):
         else:
             t = med([x for x in (first_act(tid, r) for r in rows) if x is not None])
         cell = "-" if t is None else f"{t:.2f} s"
-        lines.append(f"| {tid} | {TASKS[tid][0]} | {right}/{len(rows)} | {cell} |")
+        row = f"| {tid} | {TASKS[tid][0]} | {right}/{len(rows)} | {cell} |"
+        (lines if tid < 100 else extra).append(row)
+        other = sorted({r.get("commit") for r in rows if r.get("commit") and r.get("commit") != sha})
+        if other:
+            notes.append(f"- Task {tid} was run on {', '.join(other)}, not on {sha}.")
         if bad:
             notes.append(f"- Task {tid}: {bad} run(s) did not start (service error) and are not counted.")
         if tid == 28:
@@ -1449,6 +1499,8 @@ def write_card(path, rows_by_task, n, sha, stopped):
         if tid == 30:
             notes.append(f"- Task 30: from the end of the word \"button\" to the click, median {med([r['from_command_words_s'] for r in rows if r.get('from_command_words_s') is not None])} s; the polite tail after it is {round(TAIL_S, 2)} s long.")
     lines.append(f"| | **Total** | **{tot_r}/{tot_n}** | |")
+    if extra:
+        lines += ["", "Not in the total:", "", "| # | Task | Right | End of speech to first act |", "|---|---|---|---|"] + extra
     lines += ["", "## Notes", ""] + (notes or ["- None."])
     if stopped:
         lines.append(f"- Stopped early: {stopped}")
