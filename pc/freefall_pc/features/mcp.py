@@ -91,13 +91,17 @@ def _clean_routines(items):
     for item in items:
         if len(out) >= MAX_ROUTINES or not isinstance(item, dict):
             continue
-        name = clean(item.get("name"), MAX_ROUTINE_NAME).strip()
-        if not name or name.casefold() in seen:
+        raw = item.get("name")
+        if not isinstance(raw, str):
+            continue
+        raw_name = " ".join(raw.split())[:MAX_ROUTINE_NAME]
+        name = clean(raw_name, MAX_ROUTINE_NAME).strip()
+        if not raw_name or not name or raw_name.lower() in seen:
             continue
         raw_steps = item.get("steps")
         steps = [clean(s, 120).strip() for s in raw_steps[:20] if isinstance(s, str) and s.strip()] if isinstance(raw_steps, list) else []
-        seen.add(name.casefold())
-        out.append({"name": name, "steps": steps})
+        seen.add(raw_name.lower())
+        out.append({"name": name, "raw_name": raw_name, "steps": steps})
     return out
 
 
@@ -238,11 +242,15 @@ class Gateway:
             raise Refused("Give the exact name of a saved routine for this app.")
         if self.mode == "guide":
             raise Refused("Routines run only in Background or Dry run.")
-        want = " ".join(name.split()).casefold()
-        found = next((r for r in self.routines if r["name"].casefold() == want), None)
-        if found is None:
+        want = " ".join(name.split())
+        exact = [r for r in self.routines if r["name"] == want]
+        matches = exact if exact else [r for r in self.routines if r["name"].lower() == want.lower()]
+        if not matches:
             raise Refused("No saved routine with that name for " + self.app + ".")
-        return await self._dispatch("run " + found["name"], reader, routine=found["name"])
+        if len(matches) > 1:
+            raise Refused("More than one saved routine matches that name for " + self.app + ".")
+        found = matches[0]
+        return await self._dispatch("run " + found["raw_name"], reader, routine=found["raw_name"])
 
     async def run_task(self, text, reader=None):
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_TASK or "\0" in text:

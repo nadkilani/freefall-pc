@@ -470,4 +470,40 @@ def test_mcp_lists_and_runs_saved_routines_safely():
         guide_gw = mcp.Gateway("notepad", "guide", lambda *a, **k: None, routines=[{"name": "Export PDF", "steps": []}])
         with pytest.raises(mcp.Refused, match="Background or Dry run"):
             await guide_gw.call({"token": guide_gw.token, "tool": "freefall_run_routine", "args": {"name": "Export PDF"}})
+
+        # Unicode names that collapse under casefold() stay distinct like Routines.cs RoutineKey.
+        uni_emitted = []
+        uni_gw = mcp.Gateway(
+            "notepad",
+            "background",
+            lambda kind, text="", **attrs: uni_emitted.append((kind, text, attrs)),
+            routines=[
+                {"name": "Straße", "steps": ['Press button "A"']},
+                {"name": "Strasse", "steps": ['Press button "B"']},
+            ],
+        )
+        uni_list = await uni_gw.call({"token": uni_gw.token, "tool": "freefall_list_routines", "args": {}})
+        assert [r["name"] for r in uni_list["routines"]] == ["Straße", "Strasse"]
+        p2 = asyncio.ensure_future(uni_gw.call({"token": uni_gw.token, "tool": "freefall_run_routine", "args": {"name": "Strasse"}}))
+        await asyncio.sleep(0)
+        assert uni_emitted == [("mcp_task", "run Strasse", {"id": 1, "routine": "Strasse"})]
+        uni_gw.answer({"op": "answer", "id": 1, "outcome": "done"})
+        await p2
+
+        # A routine whose display name is redacted still dispatches the original name to the desktop app.
+        red_emitted = []
+        red_gw = mcp.Gateway(
+            "notepad",
+            "background",
+            lambda kind, text="", **attrs: red_emitted.append((kind, text, attrs)),
+            routines=[{"name": "Review cookie: chocolate chip", "steps": ['Press button "Open"']}],
+        )
+        red_list = await red_gw.call({"token": red_gw.token, "tool": "freefall_list_routines", "args": {}})
+        shown_name = red_list["routines"][0]["name"]
+        assert "chocolate" not in shown_name
+        p3 = asyncio.ensure_future(red_gw.call({"token": red_gw.token, "tool": "freefall_run_routine", "args": {"name": shown_name}}))
+        await asyncio.sleep(0)
+        assert red_emitted == [("mcp_task", "run Review cookie: chocolate chip", {"id": 1, "routine": "Review cookie: chocolate chip"})]
+        red_gw.answer({"op": "answer", "id": 1, "outcome": "done"})
+        await p3
     asyncio.run(run())
