@@ -47,6 +47,18 @@ def test_a_desk_is_a_background_task_with_no_app():
     assert cfg.dry_run is False and cfg.confirmations is True
 
 
+def test_only_a_desk_works_apart_from_the_one_agent_lock():
+    """Each desk is a worker of its own; the lock that keeps two agents off one
+    screen (freefall/safety/acting.py) would refuse every desk after the first."""
+    assert configure().own_surface is True
+    hooks.load_features()
+    plain = dict(vendor="openai-compatible", model="m", key="", base_url="http://127.0.0.1:9/v1", task="Type a note",
+                 context="", instructions="", desktop=True, mode="background", app="notepad", identity="12-34",
+                 approved=True)
+    assert request.configure(plain).own_surface is False
+    assert "own_surface" in request.GUARDED, "no other feature may claim it"
+
+
 @pytest.mark.parametrize("endpoint", [
     "ws://localhost:9222/devtools/browser/abc", "ws://10.0.0.7:9222/devtools/browser/abc",
     "wss://127.0.0.1:9222/devtools/browser/abc", "ws://127.0.0.1:9222/devtools/page/abc",
@@ -219,6 +231,20 @@ def test_an_answer_in_named_parts_reaches_the_app_whole(bridge, browser):
                          mode="background", desk={"endpoint": browser}, task="Find the price", time_limit=120)
         assert w.finish(timeout=120) == 0, (w.events, w.stderr)
         assert [e["text"] for e in w.events if e["kind"] == "summary"] == [answer], w.events
+
+
+def test_a_desk_works_while_another_agent_acts_on_the_screen(bridge, browser, monkeypatch):
+    """Three desks at once: two were refused with "Another Jump Master agent is
+    acting on this computer" (0.5.11), each worker's brain taking the one lock."""
+    from freefall.safety import acting
+    if os.name == "posix":  # the harness gives its workers this home folder
+        monkeypatch.setattr(acting, "lock_path", lambda: bridge.tmp / "home" / ".freefall" / acting.FILE_NAME)
+    with acting.acting(), MockModel(plan=['done "Found it"']) as m:
+        w = bridge.start(vendor="openai-compatible", model="m", key="", base_url=m.url, key_for=m.url,
+                         mode="background", desk={"endpoint": browser}, task="Find the price", time_limit=120)
+        assert w.finish(timeout=120) == 0, (w.events, w.stderr)
+        assert [e["text"] for e in w.events if e["kind"] == "summary"] == ["Found it"], w.events
+        assert not any("acting" in t for t in w.texts("error")), w.events
 
 
 def test_a_desk_whose_browser_is_gone_fails_plainly(bridge):

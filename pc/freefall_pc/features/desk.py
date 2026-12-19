@@ -47,6 +47,15 @@ def check_desk(value, req):
 hooks.request_field("desk", validate=check_desk)
 
 
+@hooks.on_core_config
+def apart(cfg, req):
+    """A desk posts nothing to the person's pointer, keyboard or windows, so it
+    does not take the lock that keeps two agents off one screen. Without this
+    the second desk was refused while the first one worked."""
+    if isinstance(req.get("desk"), dict):
+        cfg.own_surface = True
+
+
 def on_desk(ctx):
     return isinstance(ctx.request.get("desk"), dict)
 
