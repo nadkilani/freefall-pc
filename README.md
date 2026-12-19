@@ -87,6 +87,8 @@ We timed our Live code against the real Gemini Live service on 17 December 2026.
 
 Jump Master sends the model a short numbered list of what is on screen alongside the picture. The model answers with a number and Jump Master presses that control at once. Without the list, a second model has to find the control in the picture, and that costs about one more second.
 
+We ran the same kind of test against OpenAI Realtime (`gpt-realtime-2.1`) on 19 December 2026, also on a cloud machine with a simulated screen. "Click Export as PDF" reached the right button in 0.92 to 1.01 seconds in five runs. On the 30 spoken tasks of our scorecard, run twice each, it got 58 of 60 right. In one of the two misses the safety check declined a Send, and the model then pressed Enter and said the message was sent. In the app the safety check reads Enter as a press of whatever has focus, but we have not tried that case with OpenAI on a real mail window. We have not run OpenAI Realtime by hand on a Windows PC.
+
 Starting is quick too. On GitHub's Windows test machine, with a stand-in for the Live service, Live was on 30 milliseconds after the press and the first picture of the screen reached the model at 82 milliseconds (medians of 5 runs, 17 December 2026). Jump Master keeps a worker loaded in the background to get that. Without it the same start took 375 and 428 milliseconds. Connecting to the real Gemini service added about 0.35 seconds in our cloud test.
 
 We also ran Live's acting path against real apps on GitHub's Windows test machine on 17 December 2026. A script stood in for the model, and everything after the model was real: the screen list, the pointer and the keyboard.
