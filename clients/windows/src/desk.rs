@@ -489,6 +489,9 @@ function editor(el){
 /// included), and never what is in a field, a script, a style, a template or
 /// a list of options, nor anything not drawn (display none, visibility
 /// hidden, no size) or hidden from screen readers (aria-hidden).
+///
+/// Half a character (a name cut inside one, or one the page wrote) is left
+/// out of every string: the reader of this JSON would refuse the whole read.
 const READ_PAGE: &str = concat!(
     "(function(){",
     page_helpers!(),
@@ -639,7 +642,8 @@ function read(node,oy,shown,cell){
   if(block)gap(edge);
 }
 read(document.body||document.documentElement,0,true,false);
-return JSON.stringify({nodes:nodes,dialogs:dialogs,text:text.slice(0,TEXT_LIMIT)});
+function sound(k,v){return typeof v==='string'?v.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,''):v;}
+return JSON.stringify({nodes:nodes,dialogs:dialogs,text:text.slice(0,TEXT_LIMIT)},sound);
 })()"#
 );
 
@@ -947,7 +951,8 @@ impl Accessibility for DeskAx {
                    t==='INPUT'&&k==='checkbox'?'checkbox':t==='INPUT'&&k==='radio'?'radio':t==='TEXTAREA'||t==='INPUT'||el.isContentEditable?'field':(el.getAttribute('role')||'group');\
                  var name=el.getAttribute('aria-label')||(r==='field'||r==='combobox'?(el.labels&&el.labels.length?el.labels[0].innerText:el.placeholder||''):(el.innerText||el.value||''));\
                  var d=el.closest('dialog[open],[role=dialog],[role=alertdialog],[aria-modal=true]');\
-                 return JSON.stringify({r:r,t:(name||'').replace(/\\s+/g,' ').trim().slice(0,120),c:d?(d.innerText||'').replace(/\\s+/g,' ').trim().slice(0,200):'',i:el.id||'',m:t==='TEXTAREA'||el.isContentEditable});})()",
+                 return JSON.stringify({r:r,t:(name||'').replace(/\\s+/g,' ').trim().slice(0,120),c:d?(d.innerText||'').replace(/\\s+/g,' ').trim().slice(0,200):'',i:el.id||'',m:t==='TEXTAREA'||el.isContentEditable},\
+                   function(k,v){return typeof v==='string'?v.replace(/[\\uD800-\\uDBFF](?![\\uDC00-\\uDFFF])|(?<![\\uD800-\\uDBFF])[\\uDC00-\\uDFFF]/g,''):v;});})()",
             )
             .ok()?;
         let v: Value = serde_json::from_str(read.as_str().filter(|s| !s.is_empty())?).ok()?;

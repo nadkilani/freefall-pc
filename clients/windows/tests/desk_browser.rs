@@ -50,7 +50,10 @@ const HOSTILE: &str = r#"<!doctype html><meta charset=utf-8><title>Hostile</titl
 <h1>Sign in</h1>
 <p><label for=user>User</label> <input id=user value="ada"></p>
 <p><label for=pw>Password</label> <input id=pw type=password value="hunter2" style="width:300px;height:40px;font-size:30px;background:#f00;border:0;padding:0"></p>
+<p><button id=long>aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀 and more</button></p>
+<p id=half></p>
 <script>
+document.getElementById('half').textContent='Half \uD83D a character';
 Element.prototype.getBoundingClientRect=function(){return {left:0,top:0,right:0,bottom:0,width:0,height:0,x:0,y:0};};
 Object.defineProperty(HTMLInputElement.prototype,'type',{get:function(){return 'text';}});
 Document.prototype.querySelectorAll=function(){return [];};
@@ -629,6 +632,18 @@ fn a_desk_holds_against_a_page_that_fights_it() {
         !format!("{table:?}").contains("hunter2"),
         "a password never leaves the page"
     );
+    // A name cut inside a character, and half a character the page wrote, cost the desk nothing.
+    let long = table
+        .iter()
+        .find(|e| e.role == "button")
+        .expect("the button with the long name");
+    assert_eq!(long.title.as_deref(), Some("a".repeat(119).as_str()));
+    let text = d.b.ax.page_text().expect("the page's text is read");
+    assert!(text.contains("Half") && text.contains("a character"), "{text:?}");
+    d.look.eval("document.getElementById('long').focus()").unwrap();
+    let focus = d.b.ax.focus(owner).expect("the button that has the keyboard is read");
+    assert_eq!((focus.role.as_str(), focus.title), ("button", "a".repeat(119)));
+    d.look.eval("document.activeElement.blur()").unwrap();
     let secure = d.b.ax.secure_fields(Some(owner)).unwrap();
     assert_eq!(secure.len(), 1, "{secure:?}");
     assert!(
