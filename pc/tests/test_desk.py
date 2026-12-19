@@ -116,6 +116,13 @@ def test_the_client_is_bound_to_the_desk_and_may_follow_links():
     assert not any("Start menu" in n for n in notes), "a desk is not told it can open apps"
     # It reads answers from the page's text, and scrolls only past where the text reaches.
     assert any("the page's text" in n and "about 700 at a time" in n for n in notes), notes
+    # What a real model needed to be told (pc/DESKS.md, What was measured): a search page that
+    # answers a browser with no window, never to try a check for a person, and that the page is
+    # right where its own memory says otherwise.
+    note = next(n for n in notes if "desk" in n and 'open "https://' in n)
+    assert 'open "https://www.bing.com/search?q=' in note and "duckduckgo" not in note
+    assert "show that you are a person" in note and "do not try" in note
+    assert "as the page writes it" in note and "the page is right" in note
 
     class Plain:
         request = dict(desktop=True, mode="background", app="notepad")

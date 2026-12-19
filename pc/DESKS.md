@@ -98,6 +98,11 @@ boxes for you to read and change. No desk starts from a plan by itself.
   size (a transform) is not read, and is blacked out whole when it holds a password field.
 - **Answers in the wrong form.** An answer that is not in the form you asked for lands whole
   in the Notes column.
+- **A step that asks you first.** A desk asks before a step the safety review counts as
+  risky, as any task does, and stops when nobody answers within 45 seconds. With a real
+  model this ended desks on harmless controls whose names hold a word the review looks
+  for: a pricing page's "Pay monthly" switch, a link named "blog post". Answer on the
+  desk's tile, or run the desk again.
 - **Usage limit.** With a usage limit and several desks, each desk can send one request past
   the limit before it is stopped. The request is cut off as it starts.
 
@@ -106,6 +111,7 @@ boxes for you to read and change. No desk starts from a plan by itself.
 | What | Goes to |
 |---|---|
 | Each task, your custom instructions, pictures of the desk's page, its list of controls and its text | The model service chosen in Settings, and the step checker if one is set |
+| The words a desk searches for | The search site it opens. A desk is told to use Bing; the model may open another |
 | Your screen, your other apps, your files | Nobody. A desk cannot capture or read them |
 | The desk's profile (cookies, cache, anything a site stored) | `%LOCALAPPDATA%\FreefallPC\desks\`, deleted when the desk closes and swept at the next start |
 | Results | Memory, until you save or copy them or clear the list |
@@ -129,6 +135,15 @@ Measured on five desks at once and on one:
   All three finished in 5.5 to 6.0 seconds with 2 model requests each, in the form asked for,
   with the right capital and currency. The method is on the
   [benchmarks page](../docs/benchmarks.md).
+- The same model on the sentence desks were made for: 15 products, each one's free plan,
+  cheapest paid plan and monthly price, 5 desks at once, each finding its own way from an
+  empty page. On 0.5.12, 12 and 11 of the 15 answered in two runs. Most of the rest searched
+  with DuckDuckGo, were shown a check for a person in place of results, tried it, and were
+  stopped at its Submit button by the safety review. Told to search with Bing and to leave
+  such checks alone, and with an answer kept when the model got past a refused step, 14 and
+  13 of 15 answered, in a median of 16 to 17 seconds and 6 model requests each. Two runs
+  each way say little: the same desk can finish in one run and not in the next. Run on a
+  Linux machine in a data centre; search sites may treat a home connection differently.
 
 ## What makes it quick
 
