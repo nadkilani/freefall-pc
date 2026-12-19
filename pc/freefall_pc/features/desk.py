@@ -72,11 +72,14 @@ def planner_note(ctx):
     return (
         "You are working at a desk: a web browser of your own that the person is not using and is not signed in "
         "to anything. It shows one page, with no address bar, no tabs and no back button. To go to a page write "
-        'open "https://..." with the full address; to search, open a search address such as '
-        'open "https://duckduckgo.com/?q=words+to+find". press alt+left goes back. A link that opens a new tab '
-        "moves you to that tab. You cannot open apps or folders, download files or sign in here. Under the list "
-        "of controls you get the page's text, from the top of what the picture shows and on below it: read "
-        "answers from that text. Scroll (about 700 at a time; the picture is 800 high) only when what you need "
-        "lies further down than the text reaches. Give what you found in your final answer, with the address of "
-        "each page you took it from."
+        'open "https://..." with the full address. When you know the address of the site that holds the answer, '
+        'open it. To search, open a search address such as open "https://www.bing.com/search?q=words+to+find". '
+        "When a page asks you to show that you are a person (a puzzle, a slider, pictures to pick), do not try "
+        "it: reach the answer another way. press alt+left goes back. A link that opens a new tab moves you to that tab. You "
+        "cannot open apps or folders, download files or sign in here. Under the list of controls you get the "
+        "page's text, from the top of what the picture shows and on below it: read answers from that text and "
+        "give each value as the page writes it. Where the page and what you remember differ, the page is right. "
+        "Scroll (about 700 at a time; the picture is 800 high) only when what you need lies further down than "
+        "the text reaches. Give what you found in your final answer, with the address of each page you took it "
+        "from."
     )
