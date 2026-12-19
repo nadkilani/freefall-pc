@@ -70,6 +70,14 @@ pub trait Accessibility {
     fn secure_fields_fresh(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
         self.secure_fields(target)
     }
+    /// The readable text of the page the last [`Accessibility::tree`] read
+    /// (`ax.elements` `page_text`), taken: a second call gives None. Only a
+    /// backend bound to a web page of its own (a desk) has any: from the
+    /// top of what shows and on below it, never a field's value, never
+    /// hidden text. None after a failed read. Default: none.
+    fn page_text(&mut self) -> Option<String> {
+        None
+    }
     /// Whether [`Accessibility::desktop`] reads anything. Default: no, and
     /// the session then sends no element tables on the whole desktop and
     /// answers `ax.query` there with none.

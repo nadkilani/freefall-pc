@@ -220,6 +220,8 @@ pub struct Client<T: Transport> {
     /// The last table's `front_unread`: a table that differs only in it is
     /// sent in full, not as `unchanged`.
     last_front_unread: Option<FrontUnread>,
+    /// The last table's `page_text`, the same way.
+    last_page_text: Option<String>,
     table_serial: u32,
     arbiter: InputArbiter,
     /// Commands not finished yet, the running one first.
@@ -287,6 +289,15 @@ pub struct Client<T: Transport> {
     front_filling: bool,
 }
 
+/// A page's text as `ax.elements` carries it: at most [`MAX_PAGE_TEXT`]
+/// characters, so a backend that read more still sends a valid table.
+fn page_text_cap(text: String) -> String {
+    match text.char_indices().nth(MAX_PAGE_TEXT) {
+        Some((cut, _)) => text[..cut].to_string(),
+        None => text,
+    }
+}
+
 impl<T: Transport> Client<T> {
     pub fn new(cfg: ClientConfig, t: T, b: Backends) -> Self {
         let guard = FrameGuard::new(&cfg.scope);
@@ -307,6 +318,7 @@ impl<T: Transport> Client<T> {
             tables: VecDeque::new(),
             last_table: None,
             last_front_unread: None,
+            last_page_text: None,
             table_serial: 0,
             arbiter: InputArbiter::new(),
             queue: VecDeque::new(),
@@ -769,7 +781,9 @@ impl<T: Transport> Client<T> {
             Vec::new()
         });
         let (elements, truncated) = privacy::element_table(&tree, target, size);
-        self.publish_table(seq, size, elements, truncated, None)
+        // A desk's page text, read with the tree (None for every other backend).
+        let text = self.b.ax.page_text().filter(|t| !t.is_empty()).map(page_text_cap);
+        self.publish_table(seq, size, elements, truncated, None, text)
     }
 
     /// The whole desktop has element tables: no bound app, and a backend
@@ -996,11 +1010,11 @@ impl<T: Transport> Client<T> {
         let (elements, truncated, front, unread) = self.read_desktop(region, size);
         let same = self.last_table.as_ref().is_some_and(|(e, s)| *e == elements && *s == size);
         self.front_filling = !(front && same);
-        self.publish_table(seq, size, elements, truncated, unread)
+        self.publish_table(seq, size, elements, truncated, unread, None)
     }
 
     /// Send a table for frame `seq`: `unchanged` when it equals the last,
-    /// `front_unread` included.
+    /// `front_unread` and `page_text` included.
     fn publish_table(
         &mut self,
         seq: u32,
@@ -1008,9 +1022,11 @@ impl<T: Transport> Client<T> {
         elements: Vec<AxElement>,
         truncated: bool,
         front_unread: Option<FrontUnread>,
+        page_text: Option<String>,
     ) -> Result<(), String> {
         if self.last_table.as_ref() == Some(&(elements.clone(), size))
             && self.last_front_unread == front_unread
+            && self.last_page_text == page_text
             && let Some((table, _)) = self.tables.back()
         {
             let table = table.clone();
@@ -1036,6 +1052,7 @@ impl<T: Transport> Client<T> {
         }
         self.last_table = Some((elements.clone(), size));
         self.last_front_unread = front_unread;
+        self.last_page_text = page_text.clone();
         self.send(
             ev::AX_ELEMENTS,
             &AxElements {
@@ -1046,7 +1063,7 @@ impl<T: Transport> Client<T> {
                 truncated: truncated.then_some(true),
                 unchanged: None,
                 front_unread,
-                page_text: None,
+                page_text,
             },
         )
     }
