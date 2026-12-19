@@ -367,6 +367,8 @@ static class Program {
         Expect(DeskProof.Address("https://www.A.example/Pricing/#plans")==DeskProof.Address("http://a.example/Pricing") && DeskProof.Address("https://a.example/Pricing")=="a.example/Pricing" &&
             DeskProof.Address("https://a.example/pricing")!=DeskProof.Address("https://a.example/Pricing") && DeskProof.Address("https://a.example/p?x=1")!=DeskProof.Address("https://a.example/p?x=2") &&
             DeskProof.Address("https://a.example:8443/p")=="a.example:8443/p" && DeskProof.Address("https://en.wikipedia.org/wiki/S%C3%A3o_Tom%C3%A9")==DeskProof.Address("https://en.wikipedia.org/wiki/São_Tomé") &&
+            DeskProof.Address("https://a.example/s?q=tea%26sort%3Dprice")!=DeskProof.Address("https://a.example/s?q=tea&sort=price") && DeskProof.Address("https://a.example/a%2Fb")!=DeskProof.Address("https://a.example/a/b") &&
+            DeskProof.Address("https://a.example/s?q=a%2Bb")!=DeskProof.Address("https://a.example/s?q=a+b") && DeskProof.Address("https://a.example/%7Euser?q=%c3%a9")==DeskProof.Address("https://a.example/~user?q=\u00E9") &&
             DeskProof.Address("about:blank")=="" && DeskProof.Address(null)=="","two addresses of the same page are the same: "+DeskProof.Address("https://www.A.example/Pricing/#plans"));
     }
     static int Main(string[] argv){

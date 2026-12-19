@@ -128,6 +128,28 @@ static class DeskProof {
         if(!Uri.TryCreate(Link(url),UriKind.Absolute,out u))return "";
         string host=u.Host.ToLowerInvariant();
         if(host.StartsWith("www.",StringComparison.Ordinal))host=host.Substring(4);
-        return host+(u.IsDefaultPort?"":":"+u.Port)+Uri.UnescapeDataString(u.AbsolutePath).TrimEnd('/')+Uri.UnescapeDataString(u.Query);
+        return host+(u.IsDefaultPort?"":":"+u.Port)+Spelled(u.AbsolutePath).TrimEnd('/')+Spelled(u.Query);
+    }
+    // A path or a query in its one spelling: a letter, a digit or one of - . _ ~ is written
+    // plain, a letter beyond ASCII is escaped, and every other escaped byte stays escaped, so
+    // "%26" in one address is never the "&" of another.
+    static string Spelled(string part){
+        var b=new StringBuilder(part.Length);
+        for(int i=0;i<part.Length;i++){
+            char c=part[i];
+            if(c=='%' && i+2<part.Length && Uri.IsHexDigit(part[i+1]) && Uri.IsHexDigit(part[i+2])){
+                int v=Uri.FromHex(part[i+1])*16+Uri.FromHex(part[i+2]);
+                bool plain=v<128 && (Char.IsLetterOrDigit((char)v) || "-._~".IndexOf((char)v)>=0);
+                b.Append(plain?((char)v).ToString():"%"+v.ToString("X2"));
+                i+=2;
+            }
+            else if(c<128)b.Append(c);
+            else{
+                int n=Char.IsHighSurrogate(c) && i+1<part.Length?2:1;
+                foreach(byte x in Encoding.UTF8.GetBytes(part.Substring(i,n)))b.Append('%').Append(x.ToString("X2"));
+                i+=n-1;
+            }
+        }
+        return b.ToString();
     }
 }
