@@ -990,6 +990,8 @@ partial class Desktop {
         return table;
     }
     List<string[]> DeskTable(){return DeskResults().Flat();}
+    // Where Jump Master saves what it makes for the person: Documents\Jump Master.
+    static string JumpMasterDocuments(){return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"Jump Master");}
     // The table as a file in the person's documents, under a name that says when and what. Returns its path.
     string DeskSaveFile(bool slides,string folder){
         Directory.CreateDirectory(folder);
@@ -1005,7 +1007,7 @@ partial class Desktop {
         if(!desks.Any(d=>d.Ended && !d.Plan))return;
         string path;
         try{
-            path=DeskSaveFile(slides,deskOutFolder??Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"Jump Master"));
+            path=DeskSaveFile(slides,deskOutFolder??JumpMasterDocuments());
         }catch(IOException e){DeskSay((slides?"The presentation":"The spreadsheet")+" was not saved. "+e.Message);return;}
         catch(UnauthorizedAccessException e){DeskSay((slides?"The presentation":"The spreadsheet")+" was not saved. "+e.Message);return;}
         bool opened=testing;   // the self-test writes the file and opens no app

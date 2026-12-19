@@ -116,13 +116,20 @@ partial class Desktop {
     string ReportPreview(bool detailed){
         string body=detailed?reportDetailed:reportText;
         if(body==null)return null;
+        return body+VersionLines();
+    }
+    // This PC's versions, as the last lines of a report.
+    static string VersionLines(){
         var exe=System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(Desktop).Assembly.Location).FileVersion;
-        string build="unknown";
+        return "Jump Master: "+(String.IsNullOrEmpty(exe) || exe=="0.0.0.0"?"unknown":exe)+"\nWindows build: "+(WindowsValue("CurrentBuildNumber")??"unknown")+"\n";
+    }
+    // A text value of the Windows version key, or null.
+    static string WindowsValue(string name){
         try{
             using(var k=Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion"))
-                if(k!=null && k.GetValue("CurrentBuildNumber") is string)build=(string)k.GetValue("CurrentBuildNumber");
+                if(k!=null && k.GetValue(name) is string)return (string)k.GetValue(name);
         }catch(Exception){}
-        return body+"Jump Master: "+(String.IsNullOrEmpty(exe) || exe=="0.0.0.0"?"unknown":exe)+"\nWindows build: "+build+"\n";
+        return null;
     }
     static void WriteReport(string path,string text){
         File.WriteAllText(path,text,new UTF8Encoding(false));
