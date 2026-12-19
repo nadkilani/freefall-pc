@@ -944,6 +944,7 @@ partial class Desktop {
         if(browser!=null)browser.Close();
         DeskShow(d);
         DesksPump();
+        TestLogDesksEnded();   // the run's entry in the test log, once the last desk has ended (features/TestLog.cs)
     }
     void DeskRemove(Desk d){
         if(d.State!=DeskWaiting)return;

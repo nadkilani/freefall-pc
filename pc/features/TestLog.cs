@@ -106,6 +106,50 @@ partial class Desktop {
         }catch(Exception){TestLogFailure();return testLogWriting;}
     }
 
+    // Every desk of a run has ended (Desks.cs DeskEnd): the task, the lines, the columns, each
+    // desk's state, steps, time, result and problem, and the table, as one file.
+    void TestLogDesksEnded(){
+        if(!cfg.TestLog || desks.Any(d=>d.Active || d.State==DeskWaiting))return;
+        try{
+            var ended=desks.Where(d=>d.Ended && !d.Plan).ToList();
+            if(ended.Count==0)return;
+            var now=DateTime.Now;
+            string service=deskVendor>=0 && deskVendor<Names.Length?Names[deskVendor]:"unknown";
+            var s=new StringBuilder();
+            s.Append("Jump Master desks record\n");
+            s.Append("Ended: "+now.ToString("yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture)+"\n");
+            s.Append("Task: "+deskTopic+"\n");
+            s.Append("Mode: Background (each desk in a browser of its own)\n");
+            s.Append("Model service: "+service+"\n");
+            s.Append("Model: "+(String.IsNullOrEmpty(deskModel)?"unknown":deskModel)+"\n");
+            s.Append("Columns: "+(deskCols.Length==0?"none":String.Join(", ",deskCols))+"\n");
+            s.Append("Left out: screenshots and the pages\n");
+            s.Append("\nDesks ("+ended.Count+")\n");
+            foreach(var d in ended){
+                s.Append("Desk "+d.Number+" | "+d.State+" | "+(d.Steps==1?"1 step":d.Steps+" steps")+" | "+
+                    (d.Clock.ElapsedMilliseconds/1000.0).ToString("0.0",CultureInfo.InvariantCulture)+" s"+
+                    " | browser ready "+(d.BrowserMs>0?d.BrowserMs+" ms":"not measured")+
+                    " | first word "+(d.WordMs>0?d.WordMs+" ms":"not measured")+"\n");
+                s.Append("    line: "+(String.IsNullOrEmpty(d.Line)?"none":d.Line)+"\n");
+                if(!String.IsNullOrEmpty(d.Outcome))s.Append("    result: "+d.Outcome+"\n");
+                if(!String.IsNullOrEmpty(d.Problem))s.Append("    problem: "+d.Problem+"\n");
+            }
+            s.Append("\nTable\n"+DeskRules.Tabbed(DeskTable())+"\n\n");
+            string text=s.ToString()+VersionLines()+WindowsLine();
+            var line=TestLogLine(now,"desks","Background",service,String.IsNullOrEmpty(deskModel)?"unknown":deskModel,
+                ended.Count(d=>d.State==DeskFinished)+" of "+ended.Count+" finished",ended.Max(d=>d.Clock.ElapsedMilliseconds));
+            Func<IEnumerable<long>,object> median=v=>{
+                var known=v.Where(x=>x>0).OrderBy(x=>x).ToList();
+                return known.Count==0?null:(object)known[known.Count/2];
+            };
+            line["timings_ms"]=new Dictionary<string,object>{{"browser_ready",median(ended.Select(d=>d.BrowserMs))},
+                {"first_word",median(ended.Select(d=>d.WordMs))}};
+            line["steps"]=ended.Sum(d=>d.Steps);
+            line["problems"]=ended.Count(d=>!String.IsNullOrEmpty(d.Problem));
+            TestLogWrite(now,"desks",text,line,new List<Dictionary<string,object>>());
+        }catch(Exception){TestLogFailure();}
+    }
+
     // What the app saw of a task the worker sent no report for: a stopped task, or one that
     // ended before the worker could report. Typed text is left out: after a stop the app cannot
     // tell whether a step typed into a password field.
