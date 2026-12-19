@@ -1,0 +1,140 @@
+diff --git a/src/freefall/live/agent.py b/src/freefall/live/agent.py
+index bf79601..d3d3ed9 100644
+--- a/src/freefall/live/agent.py
++++ b/src/freefall/live/agent.py
+@@ -16,6 +16,7 @@ from __future__ import annotations
+ 
+ import asyncio
+ from asyncio import to_thread  # bound once: tests swap this module's asyncio for a clock
++import contextlib
+ import json
+ import re
+ import statistics
+@@ -455,6 +456,7 @@ class LiveMetrics:
+     started_t: float = 0.0
+     frames_sent: int = 0
+     frames_skipped: int = 0
++    frames_listed: int = 0  # changed frames not sent because the screen list stood in (resolve.LIVE_LIST_ONLY)
+     crops_sent: int = 0
+     audio_s: float = 0.0
+     tool_calls: list[dict] = field(default_factory=list)
+@@ -868,6 +870,9 @@ class LiveAgent:
+         self._list_t = -1e9
+         self._act_list_until = -1e9
+         self._list_tried = False
++        # Set once the first list was tried: with resolve.LIVE_LIST_ONLY the
++        # first picture waits for it, so the list can stand in from the start.
++        self._list_first = asyncio.Event()
+         self.agent_text = ""
+         self.user_text = ""
+         self.closed = False
+@@ -1047,6 +1052,9 @@ class LiveAgent:
+         ring = self.s.ring
+         # The last sent frame, as the thumbnail it is compared by, and its size.
+         last_seq, last_sent, prev, prev_size = 0, -1e9, None, None
++        # sent_any: a picture went out. withheld: the newest change was not
++        # sent because the list stood in, so a picture is owed once it no longer does.
++        sent_any = withheld = False
+         while True:
+             f = await ring.wait_for(lambda f, after=last_seq: f.seq > after, timeout=5)
+             if f is None:
+@@ -1055,7 +1063,7 @@ class LiveAgent:
+                 # While the client holds frames the newest one may be stale:
+                 # never resend it as if it were the screen now.
+                 held = getattr(self.s, "frames_held", None) is not None or (f is not None and self.frame_held(f))
+-                if f is not None and prev is not None and idle > self.keepalive_s and not held:
++                if f is not None and sent_any and idle > self.keepalive_s and not held and not self._list_stands_in():
+                     if await self._send_frame(f):  # keeps the 120 s idle timer away
+                         self.frames_out += 1
+                 continue
+@@ -1067,11 +1075,15 @@ class LiveAgent:
+             if self.frame_held(f):
+                 self.metrics.frames_skipped += 1
+                 continue
++            if resolve.LIVE_LIST_ONLY and self.lists_ok and not self._list_first.is_set():
++                with contextlib.suppress(TimeoutError):
++                    await asyncio.wait_for(self._list_first.wait(), self.LIST_FIRST_WAIT_S)
+             seen = await to_thread(self._examine, f, prev, prev_size)
+             if seen is None:
+                 continue
+             thumb, size, frac, box, crop = seen
+-            if box is None:
++            listed = self._list_stands_in()
++            if box is None and not (withheld and not listed):
+                 self.metrics.frames_skipped += 1
+                 continue
+             # A hold can start while the frame was examined: checked again,
+@@ -1079,8 +1091,17 @@ class LiveAgent:
+             if self.frame_held(f):
+                 self.metrics.frames_skipped += 1
+                 continue
++            if listed:
++                # The list stands in for the picture: none goes out, and the
++                # list follows the change as it would after a sent frame.
++                withheld = True
++                prev, prev_size = thumb, size
++                self.metrics.frames_listed += 1
++                last_sent = time.monotonic()
++                self._list_wake.set()
++                continue
+             send, note = f, ""
+-            if crop is not None:
++            if crop is not None and not withheld:
+                 send, note = crop
+                 self.metrics.crops_sent += 1
+             if await self._send_frame(send, note):
+@@ -1088,8 +1109,24 @@ class LiveAgent:
+                 self.metrics.frames_sent += 1
+                 last_sent = time.monotonic()
+                 prev, prev_size = thumb, size
++                sent_any, withheld = True, False
+                 self._list_wake.set()  # the elements may have changed with it
+ 
++    LIST_FIRST_WAIT_S = 1.0  # with LIVE_LIST_ONLY, the first picture waits this long for the first list
++
++    def _list_stands_in(self) -> bool:
++        """With resolve.LIVE_LIST_ONLY: the last list sent names enough of
++        the screen to go to the model instead of pictures."""
++        r = self.resolver
++        if not resolve.LIVE_LIST_ONLY or r is None or not self.lists_ok:
++            return False
++        text = r.screen.last_text
++        if text != self._counted[0]:
++            self._counted = (text, sum(1 for line in text.splitlines()[1:] if line.startswith("#")))
++        return self._counted[1] >= resolve.LIST_ONLY_MIN
++
++    _counted: tuple[str, int] = ("", 0)
++
+     # ------------------------------------------------------------ screen list
+     def _held(self) -> bool:
+         """The client holds frames, or the newest frame is from before a hold
+@@ -1119,6 +1156,8 @@ class LiveAgent:
+                 raise
+             except Exception as exc:
+                 self.metrics.errors.append(f"screen list: {type(exc).__name__}: {exc}"[:200])
++            finally:
++                self._list_first.set()
+ 
+     def _list_wait(self) -> float:
+         """Seconds until the next list may go out: the rest of LIST_GAP_S
+diff --git a/src/freefall/live/resolve.py b/src/freefall/live/resolve.py
+index 173b770..1886663 100644
+--- a/src/freefall/live/resolve.py
++++ b/src/freefall/live/resolve.py
+@@ -528,6 +528,16 @@ if os.environ.get("FREEFALL_LIVE_WAIT_FOR", "").strip() == "0":
+ LIVE_NUDGE = True
+ if os.environ.get("FREEFALL_LIVE_NUDGE", "").strip() == "0":
+     LIVE_NUDGE = False
++# Experiment, off: while the screen list has at least LIST_ONLY_MIN entries,
++# Live sends the model that list and no pictures of the screen; pictures go
++# out again as soon as the list is thinner (an app that lists nothing). Typed
++# requests to the real service clicked about 0.3 s sooner with the list alone
++# than with a picture in the session (benchmarks/live-gemini/README.md, D
++# against A). FREEFALL_LIVE_LIST_ONLY=1 turns it on (read once, here).
++LIVE_LIST_ONLY = False
++if os.environ.get("FREEFALL_LIVE_LIST_ONLY", "").strip() == "1":
++    LIVE_LIST_ONLY = True
++LIST_ONLY_MIN = 3
+ _ADDRESS_NAME = re.compile(r"\baddress\b", re.I)
+ _ADDRESS_VALUE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|[a-z]:[/\\]|www\.|[\w-]+(?:\.[\w-]+)+(?:[/:?#]|$))", re.I)
+ 
