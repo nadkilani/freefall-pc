@@ -344,7 +344,11 @@ remembered service. Stay paused and Stop both leave a new draft intact.
 **19 December 2026. Fewer settings.** Settings opens with six sections: Model, Live voice,
 the two shortcuts, Full access and Updates. The rest keep their defaults behind one quiet
 More settings button, closed each time Settings opens. Search, the section menu and a
-refused Save still reach every section.
+refused Save still reach every section. A second cut moved the finer choices out of two of
+the six. Live voice opens with the service, the key and Speak replies; the pause, the OpenAI
+turn choice and the headphones switch are in Live voice timing. Full access opens with Turn
+everything on and its report; the five switches are in Full access, one at a time. Both new
+sections sit right after their parent in order, behind More settings.
 
 ## 10. Windows testing
 

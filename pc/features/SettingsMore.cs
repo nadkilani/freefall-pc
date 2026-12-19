@@ -54,8 +54,14 @@ partial class Desktop {
         Func<int> menuItems=()=>{var menu=SectionMenu();int n=menu.Items.Count;menu.IsOpen=false;return n;};
         Action press=()=>moreToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         CheckLog("settings: "+essentials.Count+" essential sections of "+titled.Count);
-        if(!DesktopPreview && (essentials.Count!=6 || titled.Count!=21))
-            throw new Exception("Settings has "+essentials.Count+" essential sections of "+titled.Count+", want 6 of 21");
+        if(!DesktopPreview && (essentials.Count!=6 || titled.Count!=23))
+            throw new Exception("Settings has "+essentials.Count+" essential sections of "+titled.Count+", want 6 of 23");
+        // Live voice timing and the Full access switches one at a time are behind the button.
+        var timing=new FrameworkElement[]{liveSilenceBox,liveHeadphonesBox};
+        var switches=DesktopPreview?new FrameworkElement[0]:new FrameworkElement[]{accessAdmin,accessPrompts,accessMic,accessAwake,accessReady};
+        var moved=timing.Concat(switches).ToList();
+        Func<FrameworkElement,string> named=c=>c is CheckBox?Convert.ToString(((CheckBox)c).Content):AutomationProperties.GetName(c);
+        Func<string> movedShowing=()=>String.Join(", ",moved.Concat(new FrameworkElement[]{liveSemanticBox}).Where(c=>c.IsVisible).Select(named));
         Edit();await Settle();
         try{
             // Settings opens with the essentials, in their order, and the button after them.
@@ -64,11 +70,16 @@ partial class Desktop {
                 throw new Exception("The button for more settings is not a quiet one with the right words");
             int count=menuItems();
             if(count!=essentials.Count)throw new Exception("The section menu lists "+count+" sections with the rest hidden");
+            if(movedShowing()!="")throw new Exception("Settings opened with these showing: "+movedShowing());
+            if(!liveProviderBox.IsVisible || !liveKeyBox.IsVisible || !liveSpeakBox.IsVisible || (!DesktopPreview && !accessAll.IsVisible))
+                throw new Exception("Settings opened without the Live service, key, spoken replies or the button that turns everything on");
             // Pressing it shows every section, in order, and its words change.
             press();await Settle();
             if(shown()!=String.Join(", ",SettingsInPlace().Where(s=>!String.IsNullOrEmpty(s.Title)).Select(s=>s.Title)))
                 throw new Exception("More settings showed: "+shown());
             if((string)moreToggle.Content!="Fewer settings")throw new Exception("The open button says "+moreToggle.Content);
+            if(moved.Any(c=>!c.IsVisible))throw new Exception("More settings left hidden: "+String.Join(", ",moved.Where(c=>!c.IsVisible).Select(named)));
+            if(liveSemanticBox.IsVisible!=(liveProviderBox.SelectedIndex==2))throw new Exception("The OpenAI turn choice shows for another service");
             count=menuItems();
             if(count!=titled.Count)throw new Exception("The section menu lists "+count+" of "+titled.Count+" sections with the rest shown");
             press();await Settle();
@@ -97,6 +108,26 @@ partial class Desktop {
             if(!usageMinutesBox.IsVisible || !SettingsProblem.IsVisible || (string)moreToggle.Content!="Fewer settings")
                 throw new Exception("A refused save did not reveal its hidden field");
             usageMinutesBox.Text=minutes;
+            ReturnHome();
+            // A setting behind the button keeps its value through a save with the button closed.
+            Edit();await Settle();
+            bool headphones=liveHeadphonesBox.IsChecked==true;
+            int pause=liveSilenceBox.SelectedIndex, otherPause=pause==0?2:0;
+            liveHeadphonesBox.IsChecked=!headphones;liveSilenceBox.SelectedIndex=otherPause;
+            if(liveHeadphonesBox.IsVisible || moreSettings || !ReadyToStore())throw new Exception("A hidden Live timing change could not be saved");
+            var saved=json.Deserialize<Profile>(json.Serialize(cfg));
+            SaveSettings(saved);
+            if(saved.LiveHeadphones==headphones || saved.LiveSilence!=LiveRules.SilenceIndex(otherPause))
+                throw new Exception("A save with the rest hidden lost a hidden setting");
+            var before=cfg;
+            try{
+                cfg=saved;
+                ReturnHome();Edit();await Settle();
+                if(liveHeadphonesBox.IsChecked!=!headphones || liveSilenceBox.SelectedIndex!=otherPause)
+                    throw new Exception("Reopened settings did not read back a hidden setting");
+                press();await Settle();
+                if(!liveHeadphonesBox.IsVisible || liveHeadphonesBox.IsChecked!=!headphones)throw new Exception("More settings showed another value");
+            }finally{cfg=before;}
         }finally{ReturnHome();}
     }
 }

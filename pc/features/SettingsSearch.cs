@@ -22,10 +22,12 @@ partial class Desktop {
         switch(s.Title){
             case "Model":return "Service provider key api address server custom local commands offline demo gemini openai chatgpt codex sign in";
             case "Live voice":return "Voice microphone mic sound key api audio realtime gemini openai";
+            case "Live voice timing":return "Pause silence barge interrupt headphones turn end of speech semantic";
             case "Speech to text":return "Microphone mic dictate dictation language offline parakeet transcription download";
             case "Shortcut to talk":return "Keyboard hotkey mic microphone";
             case "Shortcut to open the companion":return "Keyboard hotkey floating bar tray";
             case "Full access":return "Permissions administrator admin microphone awake prompts";
+            case "Full access, one at a time":return "Permissions administrator admin elevated uac prompts sleep startup sign in tray";
             case "Apps Jump Master never shares":return "Privacy hidden apps exclude block screen sharing";
             case "Request privacy":return "Private sensitive secrets redact";
             case "Usage limit":return "Cost budget spend tokens money";

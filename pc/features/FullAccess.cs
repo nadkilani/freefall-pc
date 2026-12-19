@@ -264,6 +264,13 @@ partial class Desktop {
             accessAll=Ui.Secondary("Turn everything on","Turn everything on",delegate{TurnEverythingOn();});
             accessAll.HorizontalAlignment=HorizontalAlignment.Left;
             accessReport=Ui.Note("");accessReport.Visibility=Visibility.Collapsed;
+            var rows=Ui.Rows(accessAll,accessReport);
+            accessSection=rows;
+            return rows;
+        },delegate(Profile p){RefreshAccess();},null,null);
+        // The five switches one by one, behind More settings (SettingsMore.cs). Turn everything
+        // on and its report stay in Full access, which Settings opens with.
+        AddSettingsSection("Full access, one at a time",441,delegate{
             accessAdmin=Ui.Toggle("Run as administrator");
             accessAdmin.Click+=delegate{AdminClicked();};
             accessAdminNote=Ui.Note("");
@@ -277,10 +284,8 @@ partial class Desktop {
             accessAwake.Click+=delegate{if(!testing)Safely("Full access",delegate{WriteAccess("awake",accessAwake.IsChecked==true?"1":null);});};
             accessReady=Ui.Toggle("Start with Windows and stay ready in the system tray");
             accessReady.Click+=delegate{ReadyClicked();};
-            var rows=Ui.Rows(accessAll,accessReport,accessAdmin,accessAdminNote,accessPrompts,accessPromptsNote,accessMic,accessMicNote,accessAwake,accessReady);
-            accessSection=rows;
-            return rows;
-        },delegate(Profile p){RefreshAccess();},null,null);
+            return Ui.Rows(accessAdmin,accessAdminNote,accessPrompts,accessPromptsNote,accessMic,accessMicNote,accessAwake,accessReady);
+        },null,null,null);
         win.Activated+=delegate{if(Prefs.IsVisible && accessAdmin!=null && !accessBusy)RefreshAccess();};
         TaskStarting+=delegate(RunPlan plan){
             if(!testing && !awakeHeld && AccessOn("awake"))awakeHeld=FullAccessNative.Awake(true);

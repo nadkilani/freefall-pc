@@ -220,13 +220,13 @@ Windows English speech recognition runs locally. The provider gets accepted requ
 
 ## Live voice
 
-With OpenAI Realtime, choose **Let OpenAI judge when I finish speaking** to use [semantic turn detection](https://developers.openai.com/api/docs/guides/realtime-vad/) with low eagerness. The provider estimates when your sentence is complete. It can still interrupt or wait too long. This optional setting replaces the fixed pause for OpenAI only. Turn it off to resume your saved pause. Audio still goes to OpenAI.
+With OpenAI Realtime, choose **Let OpenAI judge when I finish speaking** in Settings, **Live voice timing** (under More settings), to use [semantic turn detection](https://developers.openai.com/api/docs/guides/realtime-vad/) with low eagerness. The provider estimates when your sentence is complete. It can still interrupt or wait too long. This optional setting replaces the fixed pause for OpenAI only. Turn it off to resume your saved pause. Audio still goes to OpenAI.
 
 **Mute** closes the microphone and clears audio still waiting in the app and worker when each receives the mute command. Audio already forwarded cannot be recalled. Screen sharing and typed requests continue. Choose **End** to stop the session.
 
 Starting **Live** uses your Live voice service even when **Local commands** is selected. It shares microphone audio and the chosen screen or app with that service, and the sharing notice names that service before the microphone starts. Local commands without Live stay offline.
 
-Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays. **Pause before acting** sets how long you can pause before the model answers: Quick (300 ms), Balanced (400 ms, the default) or Patient (1200 ms). A longer pause lets you stop mid-sentence without Live acting on half a request. If you start talking again before Live has acted, it waits until you stop and then acts once on everything you said, and an action that comes within 0.7 seconds of your last word (0.6 at Quick) first waits for that much quiet. With Gemini Live, Balanced acts at a median 0.91 seconds after a short request, against 0.98 at the old 700 ms, and a 0.6-second pause in the middle of a sentence stays one request in 12 of 12 tries ([method](../docs/benchmarks.md)). Patient adds about half a second. Gemini full duplex decides turns itself and ignores it.
+Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. The timing settings are in **Live voice timing**, under More settings. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays. **Pause before acting** sets how long you can pause before the model answers: Quick (300 ms), Balanced (400 ms, the default) or Patient (1200 ms). A longer pause lets you stop mid-sentence without Live acting on half a request. If you start talking again before Live has acted, it waits until you stop and then acts once on everything you said, and an action that comes within 0.7 seconds of your last word (0.6 at Quick) first waits for that much quiet. With Gemini Live, Balanced acts at a median 0.91 seconds after a short request, against 0.98 at the old 700 ms, and a 0.6-second pause in the middle of a sentence stays one request in 12 of 12 tries ([method](../docs/benchmarks.md)). Patient adds about half a second. Gemini full duplex decides turns itself and ignores it.
 
 Click **Live** on the home screen or in the companion, or press the talk shortcut once a Live key is set. It uses the mode and scope you chose, like a task. The first time for each service and kind of scope, Jump Master says what is shared and with whom, and remembers your answer. You can speak at once: the companion says **Listening** as soon as the microphone is open, and what you say while the session connects is kept on this PC and sent first when it is up (the last 15 seconds). With a Live key saved, Jump Master keeps the next worker loaded so Live starts sooner; it shares nothing and holds no microphone until you start Live. A session has no time limit. **Mute** stops sending your voice; **End**, Stop or Esc twice ends the session. Live voice is the only feature that sends your voice to a model.
 
@@ -236,7 +236,7 @@ Desks runs several tasks at once, each in a browser of its own, while you keep y
 
 ## Full access
 
-Settings, **Full access**, gathers what Jump Master can be allowed to use in one place: **Run as administrator** without a Windows prompt at every start (a task in the task scheduler starts Jump Master for your account), Windows permission prompts shown where Jump Master can see them (it still asks you first), the microphone for desktop apps, keeping the PC awake while a task runs, and starting with Windows in the tray. Without Run as administrator, Windows ignores clicks and typing from Jump Master in apps that run as administrator, and Esc twice is not heard there.
+Settings, **Full access**, gathers what Jump Master can be allowed to use in one place. **Turn everything on** turns on all of it and reports each step. To turn them on one by one, press More settings and use **Full access, one at a time**: **Run as administrator** without a Windows prompt at every start (a task in the task scheduler starts Jump Master for your account), Windows permission prompts shown where Jump Master can see them (it still asks you first), the microphone for desktop apps, keeping the PC awake while a task runs, and starting with Windows in the tray. Without Run as administrator, Windows ignores clicks and typing from Jump Master in apps that run as administrator, and Esc twice is not heard there.
 
 ## Pause and resume
 
@@ -302,13 +302,13 @@ When you ask a task to take information from one app to another ("take the dates
 - Background never moves your real mouse pointer; Drive does.
 - Live voice sends your microphone audio to the Live service while a session is on. Hands-free requests and dictation send only the text Windows or the offline model makes of your speech.
 - Hands-free requests and dictation use Windows English speech recognition.
-- With speakers, the microphone is not sent while a Live reply plays. Wear headphones and turn on **Headphones: talk over the reply** to interrupt.
-- A pause of close to a second in the middle of a sentence can end your request in Live. Set **Pause before acting** to Patient.
+- With speakers, the microphone is not sent while a Live reply plays. Wear headphones and turn on **Headphones: talk over the reply** (Settings, Live voice timing) to interrupt.
+- A pause of close to a second in the middle of a sentence can end your request in Live. Set **Pause before acting** (Settings, Live voice timing) to Patient.
 - Whether an app works depends on Windows screen capture, permissions, how well the app describes its controls to Windows, and your monitor layout. An app that exposes no controls cannot be pointed at by name.
 - In File Explorer, a partial filename can lead to the wrong item. Use the full filename.
 - Windows Terminal and Store apps that Windows draws inside a shared frame, such as Calculator and Settings, cannot be chosen as the shared app. Use Whole desktop with Drive.
 - Password fields are found only where an app marks them. Other secrets on screen can still be sent.
-- Esc twice is not heard in apps that run as administrator. Use Stop there. Turn on Run as administrator (Full access) only when you need Jump Master in those apps.
+- Esc twice is not heard in apps that run as administrator. Use Stop there. Turn on Run as administrator (Full access, one at a time, under More settings) only when you need Jump Master in those apps.
 - Desks start signed out and cannot work in Excel or PowerPoint. The [Desks guide](DESKS.md#limits) lists the rest.
 - The safety gate cannot guarantee that every model action is safe.
 - Full drawing tools and conversations that last between sessions are not included.
@@ -317,8 +317,8 @@ When you ask a task to take information from one app to another ("take the dates
 
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
-| Live voice does not hear you while it speaks | With speakers, the microphone is not sent while a reply plays | Wear headphones and turn on **Headphones: talk over the reply** in Settings, or wait until the reply ends |
-| Live voice acts before you finish a sentence | A pause of close to a second mid-sentence counted as the end of your request | In Settings, **Live voice**, set **Pause before acting** to Patient |
+| Live voice does not hear you while it speaks | With speakers, the microphone is not sent while a reply plays | Wear headphones and turn on **Headphones: talk over the reply** in Settings, **Live voice timing** (under More settings), or wait until the reply ends |
+| Live voice acts before you finish a sentence | A pause of close to a second mid-sentence counted as the end of your request | In Settings, press More settings, then in **Live voice timing** set **Pause before acting** to Patient |
 | Jump Master cannot click inside a window | The app runs as administrator, or it is minimized | Restore a minimized window first. For apps that run as administrator, see [Full access](#full-access) |
 | An app is missing from the app list | Windows Terminal and Store apps drawn in a shared frame (Calculator, Settings) cannot be chosen | Use **Whole desktop** with Drive |
 | Ctrl + Space does not open the companion | Another program owns that shortcut | The tray menu shows the shortcut in use. Choose another in Settings, **Shortcut to open the companion** |

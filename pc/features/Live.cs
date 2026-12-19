@@ -132,13 +132,7 @@ partial class Desktop {
         AddSettingsSection("Live voice",140,delegate{
             liveProviderBox=Ui.Choice("Live model service",LiveRules.ProviderNames);
             liveKeyBox=Ui.SecretField("Live key",1024);
-            liveSilenceBox=Ui.Choice("Pause before acting",LiveRules.SilenceNames);
-            liveSemanticBox=Ui.Toggle("Let OpenAI judge when I finish speaking");
-            liveSemanticBox.Visibility=Visibility.Collapsed;
-            liveSemanticBox.Checked+=delegate{UpdateTurnChoice();};
-            liveSemanticBox.Unchecked+=delegate{UpdateTurnChoice();};
             liveSpeakBox=Ui.Toggle("Speak replies");
-            liveHeadphonesBox=Ui.Toggle("Headphones: talk over the reply");
             liveKeyWhy=Ui.Note(LiveRules.KeyNeeded);
             Ui.Paint(liveKeyWhy,TextBlock.ForegroundProperty,Token.Ink);
             liveKeyWhy.Visibility=Visibility.Collapsed;
@@ -155,22 +149,37 @@ partial class Desktop {
             };
             var key=Ui.Field("Live key",liveKeyBox,Ui.Note("Switching between Gemini and OpenAI clears this field. Leave it empty to use the selected service’s saved key."));
             key.Children.Add(liveKeyWhy);
-            var pause=Ui.Field("Pause before acting",liveSilenceBox,Ui.Note("Longer pauses avoid cutting you off mid-sentence, but each reply starts that much later."));
-            return Ui.Rows(Ui.Field("Live model service",liveProviderBox),key,liveSemanticBox,pause,liveSpeakBox,liveHeadphonesBox);
+            return Ui.Rows(Ui.Field("Live model service",liveProviderBox),key,liveSpeakBox);
         },delegate(Profile p){
             liveProviderBox.SelectedIndex=LiveRules.ProviderIndex(p.LiveProvider);
             liveKeyBox.Password=p.LiveKey??"";
-            liveSilenceBox.SelectedIndex=LiveRules.SilenceIndex(p.LiveSilence);
-            liveSemanticBox.IsChecked=p.LiveSemantic;
-            UpdateTurnChoice();
-            liveSpeakBox.IsChecked=p.LiveSpeak;liveHeadphonesBox.IsChecked=p.LiveHeadphones;
+            liveSpeakBox.IsChecked=p.LiveSpeak;
             liveKeyWhy.Visibility=Visibility.Collapsed;
         },delegate(Profile p){
             p.LiveProvider=Math.Max(0,liveProviderBox.SelectedIndex);
             p.LiveKey=liveKeyBox.Password.Trim();
+            p.LiveSpeak=liveSpeakBox.IsChecked==true;
+        },null);
+        // When a turn ends and who may talk over whom: behind More settings (SettingsMore.cs).
+        // After Live voice in order, so the service is loaded before the turn choice reads it.
+        AddSettingsSection("Live voice timing",141,delegate{
+            liveSilenceBox=Ui.Choice("Pause before acting",LiveRules.SilenceNames);
+            liveSemanticBox=Ui.Toggle("Let OpenAI judge when I finish speaking");
+            liveSemanticBox.Visibility=Visibility.Collapsed;
+            liveSemanticBox.Checked+=delegate{UpdateTurnChoice();};
+            liveSemanticBox.Unchecked+=delegate{UpdateTurnChoice();};
+            liveHeadphonesBox=Ui.Toggle("Headphones: talk over the reply");
+            var pause=Ui.Field("Pause before acting",liveSilenceBox,Ui.Note("Longer pauses avoid cutting you off mid-sentence, but each reply starts that much later."));
+            return Ui.Rows(liveSemanticBox,pause,liveHeadphonesBox);
+        },delegate(Profile p){
+            liveSilenceBox.SelectedIndex=LiveRules.SilenceIndex(p.LiveSilence);
+            liveSemanticBox.IsChecked=p.LiveSemantic;
+            UpdateTurnChoice();
+            liveHeadphonesBox.IsChecked=p.LiveHeadphones;
+        },delegate(Profile p){
             p.LiveSilence=LiveRules.SilenceIndex(liveSilenceBox.SelectedIndex);
             p.LiveSemantic=liveSemanticBox.IsChecked==true;
-            p.LiveSpeak=liveSpeakBox.IsChecked==true;p.LiveHeadphones=liveHeadphonesBox.IsChecked==true;
+            p.LiveHeadphones=liveHeadphonesBox.IsChecked==true;
         },null);
 
         AddRequestFields(delegate(RunPlan plan,Dictionary<string,object> request){
@@ -773,6 +782,7 @@ partial class Desktop {
 
     // ---- self-test (JumpMaster.exe --check): no microphone, speaker or worker needed
     void UpdateTurnChoice(){
+        if(liveProviderBox==null || liveSemanticBox==null)return;   // the two sections are built one after the other
         bool supported=liveProviderBox.SelectedIndex==2;
         liveSemanticBox.Visibility=Show(supported);
         liveSilenceBox.IsEnabled=!supported || liveSemanticBox.IsChecked!=true;
