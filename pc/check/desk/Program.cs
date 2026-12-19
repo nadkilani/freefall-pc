@@ -159,6 +159,15 @@ static class Program {
             Expect(await link.Read("document.body.innerText")=="forged","the page's own script answers in the page's world");
             string apart=await link.ReadApart("document.body.innerText");
             Expect(apart.Contains("Count") && apart.Contains("entered") && !apart.Contains("forged"),"the page's text is read apart from the page's scripts: "+apart);
+            // The text a source is checked against has what the page shows inside a frame of its own site and a shadow root.
+            await link.Read("(function(){var f=document.createElement('iframe');f.srcdoc='<p>Inside the frame</p>';document.body.appendChild(f);"+
+                "var h=document.createElement('div');document.body.appendChild(h);h.attachShadow({mode:'open'}).innerHTML='<style>p{color:red}</style><p>Under the shadow</p>';return 1})()");
+            string whole="";
+            for(var waited=Stopwatch.StartNew();waited.ElapsedMilliseconds<5000 && !whole.Contains("Inside the frame");await Task.Delay(100))whole=await link.ReadApart(DeskProof.ReadText);
+            Expect(whole.Contains("Inside the frame") && whole.Contains("Under the shadow") &&
+                whole.Contains("Count") && !whole.Contains("color:red") && !whole.Contains("forged"),"a source's text has its frames and shadow roots: "+whole);
+            Expect(!(await link.ReadApart("document.body.innerText")).Contains("Inside the frame"),"the page's own text alone has neither");
+            await link.Read("(function(){var f=document.querySelector('iframe');f.parentNode.removeChild(f);return 1})()");
             // A new tab is followed, and closing it goes back to the one before.
             var made=await link.Call("Target.createTarget",DeskLink.Args("url","data:text/html,<title>Second tab</title>"),false);
             Expect(await Reads(link,"document.title","Second tab",8000),"the link followed a new tab");
@@ -363,6 +372,10 @@ static class Program {
             DeskProof.OnPage("15 pipelines",prices)==true && DeskProof.OnPage("10 per user",prices)==true,"an amount is found with its sign, never as a bare number elsewhere: "+prices);
         Expect(DeskProof.OnPage("$8.48",prices)==true && DeskProof.OnPage("$5",prices)==true && DeskProof.OnPage("5 USD",prices)==true && DeskProof.OnPage("US $7",prices)==true &&
             DeskProof.OnPage("$7",prices)==true && DeskProof.OnPage("12\u20AC",prices)==true && DeskProof.OnPage("\u20AC12",prices)==false && DeskProof.OnPage("$12",prices)==false,"a sign stays with its number however the page spaces them: "+prices);
+        string comma=" "+DeskProof.Flat("Ab \u20AC12,50 pro Monat. Team 1.234,5 \u20AC. Enterprise 8,10,12 seats. 10,639,726 users")+" ";
+        Expect(DeskProof.OnPage("\u20AC12",comma)==false && DeskProof.OnPage("50",comma)==false && DeskProof.OnPage("\u20AC12,50",comma)==true && DeskProof.OnPage("\u20AC12.50",comma)==true &&
+            DeskProof.OnPage("1.234,5 \u20AC",comma)==true && DeskProof.OnPage("234",comma)==false && DeskProof.OnPage("10 seats",comma)==true && DeskProof.OnPage("10,639,726",comma)==true,
+            "a decimal comma keeps an amount whole: "+comma);
         Expect(DeskProof.OnPage("20%",prices)==true && DeskProof.OnPage("20",prices)==true && DeskProof.OnPage("15%",prices)==false,"a per cent sign stays with its number");
         Expect(DeskProof.OnPage("",page)==null && DeskProof.OnPage("not found",page)==null && DeskProof.OnPage("Yes",page)==null && DeskProof.OnPage("no",page)==null,"a bare yes or no, or nothing, is not looked for");
         var names=new[]{"Capital","Population","Free plan"};
@@ -375,6 +388,8 @@ static class Program {
         Expect(DeskProof.Address("https://www.A.example/Pricing/#plans")==DeskProof.Address("http://a.example/Pricing") && DeskProof.Address("https://a.example/Pricing")=="a.example/Pricing" &&
             DeskProof.Address("https://a.example/pricing")!=DeskProof.Address("https://a.example/Pricing") && DeskProof.Address("https://a.example/p?x=1")!=DeskProof.Address("https://a.example/p?x=2") &&
             DeskProof.Address("https://a.example:8443/p")=="a.example:8443/p" && DeskProof.Address("https://en.wikipedia.org/wiki/S%C3%A3o_Tom%C3%A9")==DeskProof.Address("https://en.wikipedia.org/wiki/São_Tomé") &&
+            DeskProof.Address("https://a.example/s?q=tea%26sort%3Dprice")!=DeskProof.Address("https://a.example/s?q=tea&sort=price") && DeskProof.Address("https://a.example/a%2Fb")!=DeskProof.Address("https://a.example/a/b") &&
+            DeskProof.Address("https://a.example/s?q=a%2Bb")!=DeskProof.Address("https://a.example/s?q=a+b") && DeskProof.Address("https://a.example/%7Euser?q=%c3%a9")==DeskProof.Address("https://a.example/~user?q=\u00E9") &&
             DeskProof.Address("about:blank")=="" && DeskProof.Address(null)=="","two addresses of the same page are the same: "+DeskProof.Address("https://www.A.example/Pricing/#plans"));
     }
     static int Main(string[] argv){

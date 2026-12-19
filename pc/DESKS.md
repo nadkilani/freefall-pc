@@ -51,11 +51,12 @@ second model's summary of the first.
 
 **Each answer against its own source.** When a desk finishes, its browser reads the page
 the answer names as its source, and each reported value is looked for in that page's text
-as it was written. No model is asked. The row then says one of three things: how many
+as it was written: the page's own text, and what it shows inside its frames of the same
+site. No model is asked. The row then says one of three things: how many
 values were found on the source page; which were not there as written; or that the
 source is not a page the desk had open. A number is found whole, however its digits are
-grouped (10,639,726 and 10 639 726 are the same; 10.6 million is not), and an amount with
-its sign: $15 is not found on a page that says $10 and, elsewhere, "15 pipelines". The
+grouped (10,639,726 and 10 639 726 are the same; 10.6 million is not), an amount with its
+decimals (€12 is not found on a page that says €12,50), and with its sign: $15 is not found on a page that says $10 and, elsewhere, "15 pipelines". The
 words around a number are the model's own and are not looked for; a value without a
 number is looked for by its words. This says what is on the page, not what is true: a
 number the model rounded shows as not found as written, a bare yes or no is not looked
@@ -191,7 +192,7 @@ Looked at and left out:
 | A session bound to a real browser: read, click, type, keys, dialogs, password fields, new tabs, the page's text (never a field's value or hidden text) | `clients/windows/tests/desk_browser.rs` |
 | The same against a page that fights it: its scripts answer for the browser's and it removes what is added to it; a control scrolled out of a frame; an editor with formatted text; fields that take no text; Shift with digits, and each key coming up under the name it went down under; a page that moves to another site, where the browser starts a new process, read as itself and not as a frame inside it | `clients/windows/tests/desk_browser.rs` |
 | A reported value against a page's text, the address in a source cell, and two addresses of one page | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
-| A page's text read apart from the page's scripts, against a page whose script answers for the browser | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
+| A page's text read apart from the page's scripts, against a page whose script answers for the browser; with the text inside a frame of its own site and a shadow root | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
 | In the built app on Windows: a finished desk's source page is read by its own browser and the row says its value was found | `--check` (`Check_Desks` in `features/Desks.cs`) |
 | A desk that waited sends the key and the server address its batch started with; the request that uses the last of the usage limit goes through; the start button in the shortest window | `--check` (`Check_Desks` in `features/Desks.cs`) |
 | The request rules, and a scripted model working at a desk through bridge, brain and client | `pc/tests/test_desk.py` |

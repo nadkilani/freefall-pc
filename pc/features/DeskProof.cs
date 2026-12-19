@@ -10,6 +10,15 @@ using System.Text;
 static class DeskProof {
     public const int PageChars=600000;   // the most of a page's text that is read
     public const int WaitMs=6000;        // the longest a page gets to come back
+    // The script that reads a page's text: the page's own, then what the page shows from inside
+    // its open shadow roots and its frames of the same site, as the text a desk's model is
+    // given has all three. A frame of another site cannot be read from the page and is left out.
+    public static readonly string ReadText="(function(){var most="+PageChars+",text=document.body?document.body.innerText+'\\n':'';"+
+        "function read(root,deep){if(deep>8)return;var all=root.querySelectorAll('*');"+
+        "for(var i=0;i<all.length&&text.length<most;i++){var el=all[i],shadow=el.shadowRoot,inner=null;"+
+        "if(shadow){for(var k=0;k<shadow.children.length;k++){var c=shadow.children[k];if(c.tagName!=='STYLE'&&c.tagName!=='SCRIPT'&&c.tagName!=='TEMPLATE')text+=(c.innerText||'')+'\\n';}read(shadow,deep+1);}"+
+        "else if(el.tagName==='IFRAME'||el.tagName==='FRAME'){try{inner=el.contentDocument;}catch(e){}if(inner&&inner.body){text+=inner.body.innerText+'\\n';read(inner,deep+1);}}}}"+
+        "read(document,0);return text.slice(0,most);})()";
     public const string NotOpenedWords="Its source is not a page this desk had open";
     public static string FoundWords(int values){return values==1?"1 value found on its source page":values+" values found on its source page";}
     public static string MissingWords(IEnumerable<string> names){return "Not on its source page as written: "+String.Join(", ",names);}
@@ -24,13 +33,25 @@ static class DeskProof {
         while(at+n<text.Length && Char.IsDigit(text[at+n]))n++;
         return n==3;
     }
+    // A comma that is a decimal mark, as in 12,50: one or two digits follow, and it is not one
+    // of a list's ("8,10,12"). Two numbers listed with a comma and no space read as one
+    // amount, which names a value as missing sooner than it finds one that is not there.
+    static bool DecimalMark(string text,int at){
+        int n=0;
+        while(at+1+n<text.Length && Char.IsDigit(text[at+1+n]))n++;
+        if(n<1 || n>2)return false;
+        int after=at+1+n, before=at-1;
+        if(after+1<text.Length && text[after]==',' && Char.IsDigit(text[after+1]))return false;
+        while(before>=0 && Char.IsDigit(text[before]))before--;
+        return !(before>0 && text[before]==',' && Char.IsDigit(text[before-1]));
+    }
     // Signs that stay with their number.
     const string Money="$\u20AC\u00A3\u00A5\u20B9";
     static bool Sign(char c){return c=='%' || Money.IndexOf(c)>=0;}
     // Text as it is compared: lower case, every mark a space, and a number's digits together:
-    // "10,639,726" is 10639726 and "10.6" stays 10.6. A currency or per cent sign stays with
-    // its number however the two are spaced ("$12", "$ 12", "12 %"), and a word written against
-    // a number is a word of its own ("$5USD" is $5 usd).
+    // "10,639,726" is 10639726, "10.6" stays 10.6 and "12,50" is 12.50. A currency or per cent
+    // sign stays with its number however the two are spaced ("$12", "$ 12", "12 %"), and a word
+    // written against a number is a word of its own ("$5USD" is $5 usd).
     public static string Flat(string text){
         text=text??"";
         var b=new StringBuilder(text.Length);
@@ -42,7 +63,7 @@ static class DeskProof {
                 b.Append(Char.ToLowerInvariant(c));continue;
             }
             bool between=i>0 && i+1<text.Length && Char.IsDigit(text[i-1]) && Char.IsDigit(text[i+1]);
-            if(between && c=='.'){b.Append('.');continue;}
+            if(between && (c=='.' || (c==',' && DecimalMark(text,i)))){b.Append('.');continue;}
             if(between && (c==',' || c=='\u00A0' || c=='\u202F' || c=='\u2009') && Groups(text,i+1))continue;
             if(Money.IndexOf(c)>=0){
                 // Before its number: "$12", or "$" and "12" on two lines of a price tag.
@@ -116,6 +137,28 @@ static class DeskProof {
         if(!Uri.TryCreate(Link(url),UriKind.Absolute,out u))return "";
         string host=u.Host.ToLowerInvariant();
         if(host.StartsWith("www.",StringComparison.Ordinal))host=host.Substring(4);
-        return host+(u.IsDefaultPort?"":":"+u.Port)+Uri.UnescapeDataString(u.AbsolutePath).TrimEnd('/')+Uri.UnescapeDataString(u.Query);
+        return host+(u.IsDefaultPort?"":":"+u.Port)+Spelled(u.AbsolutePath).TrimEnd('/')+Spelled(u.Query);
+    }
+    // A path or a query in its one spelling: a letter, a digit or one of - . _ ~ is written
+    // plain, a letter beyond ASCII is escaped, and every other escaped byte stays escaped, so
+    // "%26" in one address is never the "&" of another.
+    static string Spelled(string part){
+        var b=new StringBuilder(part.Length);
+        for(int i=0;i<part.Length;i++){
+            char c=part[i];
+            if(c=='%' && i+2<part.Length && Uri.IsHexDigit(part[i+1]) && Uri.IsHexDigit(part[i+2])){
+                int v=Uri.FromHex(part[i+1])*16+Uri.FromHex(part[i+2]);
+                bool plain=v<128 && (Char.IsLetterOrDigit((char)v) || "-._~".IndexOf((char)v)>=0);
+                b.Append(plain?((char)v).ToString():"%"+v.ToString("X2"));
+                i+=2;
+            }
+            else if(c<128)b.Append(c);
+            else{
+                int n=Char.IsHighSurrogate(c) && i+1<part.Length?2:1;
+                foreach(byte x in Encoding.UTF8.GetBytes(part.Substring(i,n)))b.Append('%').Append(x.ToString("X2"));
+                i+=n-1;
+            }
+        }
+        return b.ToString();
     }
 }
