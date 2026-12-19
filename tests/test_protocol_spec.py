@@ -122,6 +122,15 @@ def test_ax_elements_front_unread_is_a_closed_word_and_optional():
     assert errors(envelope("ax.elements", {**table, "front_unread": True}))
 
 
+def test_ax_elements_page_text_is_optional_and_capped():
+    table = {"table": "t", "frame_seq": 1, "frame": [1, 1], "elements": []}
+    assert not errors(envelope("ax.elements", table))  # other and older clients leave it out
+    assert not errors(envelope("ax.elements", {**table, "page_text": "Capital | Lisbon"}))
+    assert not errors(envelope("ax.elements", {**table, "page_text": "x" * 8000}))
+    assert errors(envelope("ax.elements", {**table, "page_text": "x" * 8001}))
+    assert errors(envelope("ax.elements", {**table, "page_text": ["Capital", "Lisbon"]}))
+
+
 def test_media_header_and_modes_match_the_brain():
     media = SPEC["x-media"]
     assert media["header_struct"] == HEADER.format

@@ -272,6 +272,8 @@ pub struct AxElements {
     pub unchanged: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub front_unread: Option<FrontUnread>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_text: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

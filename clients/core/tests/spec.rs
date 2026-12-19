@@ -198,6 +198,7 @@ fn client_payloads_fit_the_spec() {
             truncated: Some(true),
             unchanged: None,
             front_unread: None,
+            page_text: None,
         },
     );
     keys_fit(

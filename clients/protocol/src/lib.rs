@@ -364,7 +364,16 @@ pub struct AxElements {
     /// list of the taskbar alone. `None` for every other reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub front_unread: Option<FrontUnread>,
+    /// Only from a desk (a web page of its own): the page's readable text
+    /// from the top of what shows and on below it, at most
+    /// [`MAX_PAGE_TEXT`] characters. Never a form field's value, never
+    /// hidden text. `None` from every other client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page_text: Option<String>,
 }
+
+/// The most characters `AxElements::page_text` holds.
+pub const MAX_PAGE_TEXT: usize = 8000;
 
 /// `AxElements::front_unread`: why the window in front gave no element.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
