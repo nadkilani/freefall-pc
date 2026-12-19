@@ -161,11 +161,20 @@ Looked at and left out:
 The two files were also opened with openpyxl and python-pptx and drawn by LibreOffice
 while this was built. They have not been opened in Excel or PowerPoint.
 
-Not checked yet: a real model on a desk (the checks script the model, so nothing here says
-how well a model researches on the web, whether its turns are enough, or how often it
-answers in the form it is asked for; an answer that is not in that form lands whole in
-the Notes column), a desk on a PC
-other than the runner, more than one display scale, and pages inside cross-origin frames
+A real model has been run at desks once, by hand, on 19 December 2026: gemini-3.5-flash at
+three desks at once on a Linux machine with Chromium, on the first example the window
+offers (the capital, population and currency of Portugal, Japan and Kenya, from
+Wikipedia). All three finished in 5.5 to 6.0 seconds with 2 model requests each, in the
+form asked for, with the right capital and currency. The same run on 0.5.11 finished 0 of
+3: two desks were refused by the one-agent lock, and the third had only a picture to read
+and ran out of turns scrolling. A desk working while another agent holds that lock is
+tested in `pc/tests/test_desk.py`.
+
+Not checked yet: a real model on a desk on Windows with Microsoft Edge, or on any task
+harder than reading one page (one run of one example says little about how well a model
+researches on the web, whether its turns are enough, or how often it answers in the form
+it is asked for; an answer that is not in that form lands whole in the Notes column), a
+desk on a PC other than the runner, more than one display scale, and pages inside cross-origin frames
 (their controls are not listed and their password fields are not blacked out). A frame
 drawn at another size (a transform) is not read either; it is blacked out whole when it
 holds a password field. With a usage limit and several desks, each desk can still send
