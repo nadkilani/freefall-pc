@@ -238,7 +238,7 @@ partial class Desktop {
         string folder=TestLogFolder();
         var ui=TaskScheduler.FromCurrentSynchronizationContext();
         testLogWriting=testLogWriting.ContinueWith(delegate{TestLogSave(folder,when,kind,text,line,errors);},TaskScheduler.Default)
-            .ContinueWith(t=>{if(t.IsFaulted)TestLogFailure();else ShowTestLogFacts();},ui);
+            .ContinueWith(t=>{if(t.Exception!=null)TestLogFailure();else ShowTestLogFacts();},ui);
         return testLogWriting;
     }
     static string TestLogName(DateTime when,string kind){
@@ -331,5 +331,170 @@ partial class Desktop {
         }).Where(t=>t!=null).Select(t=>t.Value).ToList();
         testLogFacts.Text=times.Count==0?"No entries yet":
             (times.Count==1?"1 entry":times.Count+" entries")+" since "+times.Min().ToString("d MMMM yyyy HH:mm",CultureInfo.CurrentCulture);
+    }
+    // The self-test (Windows runner): off writes nothing; on, a scripted task, a stopped task, a
+    // Live session and a desks run (stand-ins) each write their file and events line; a password
+    // and a key never reach the files; Pack makes a zip that opens again; Delete empties the
+    // folder; a write that fails only says so on the status line.
+    async Task Check_TestLog(){
+        Action<bool,string> expect=(ok,what)=>{if(!ok)throw new Exception("Test log: "+what);};
+        string root=Path.Combine(Path.GetTempPath(),"jump-master-test-log-check");
+        string savedFolder=testLogFolder;bool savedOn=cfg.TestLog;var savedConfirm=testLogConfirm;
+        var savedDesks=desks.ToList();var savedCols=deskCols;string savedTopic=deskTopic;
+        const string password="SENTINEL-pw-40417";
+        string key="sk-"+new string('Q',30);
+        try{
+            if(Directory.Exists(root))Directory.Delete(root,true);
+            testLogFolder=Path.Combine(root,"Test log");
+            string events=Path.Combine(testLogFolder,TestLogEvents);
+            Func<string,Dictionary<string,object>> parse=l=>json.Deserialize<Dictionary<string,object>>(l);
+            expect(!new Profile().TestLog,"it is on by default");
+
+            // Off: a finished task writes nothing, and the home screen says nothing.
+            Restore();Back();
+            cfg.TestLog=false;ShowTestLogHome();
+            Prompt.Text="Scroll down";await Run();await testLogWriting;
+            expect(finished && !failed,"the demo failed with the log off");
+            expect(!Directory.Exists(testLogFolder),"a task was written with the log off");
+            expect(!testLogHome.IsVisible,"the home screen says the log is on while it is off");
+
+            // On: a quiet line on the home screen, within its word budget.
+            cfg.TestLog=true;ShowTestLogHome();Restore();Back();await Settle();
+            expect(testLogHome.IsVisible && testLogHome.Text=="Test log on","the home screen does not say the log is on");
+            int words=Words(win);
+            CheckLog("test log, home-idle: "+words+" words (budget "+HomeWords+")");
+            expect(words<=HomeWords,"the home screen is over its word budget with the line showing: "+words);
+
+            // A scripted task (the demo), with a labelled password in the request.
+            Prompt.Text="Sign in to the demo, password: "+password;
+            await Run();await testLogWriting;
+            expect(finished && !failed,"the demo failed with the log on");
+            expect(!Status.Text.Contains(TestLogFailed),"a good write said it failed");
+            var tasks=Directory.GetFiles(testLogFolder,"*_task*.txt");
+            expect(tasks.Length==1,"a finished task wrote "+tasks.Length+" files");
+            string text=File.ReadAllText(tasks[0],Encoding.UTF8);
+            // The report in full: the task, the typed text, the mode, the model, the versions.
+            foreach(var want in new[]{"Task: Sign in to the demo","Outcome: done","Mode: Dry run","Model service: fake","Model: demo",
+                "hello from ","Steps (","Problems (","Jump Master: ","Windows build: ","Windows version: "})
+                expect(text.Contains(want),"the task's file lacks \""+want+"\"");
+            expect(!text.Contains(password),"the task's file holds the password typed in the request");
+            var lines=File.ReadAllLines(events,Encoding.UTF8);
+            expect(lines.Length==1,"a finished task wrote "+lines.Length+" events lines");
+            var line=parse(lines[0]);
+            foreach(var k in new[]{"time","kind","mode","service","model","outcome","duration_ms","timings_ms","steps","problems","file"})
+                expect(line.ContainsKey(k),"the events line lacks "+k+": "+lines[0]);
+            expect((string)line["kind"]=="task" && (string)line["outcome"]=="done" && (string)line["mode"]=="Dry run" &&
+                (string)line["model"]=="demo" && (string)line["file"]==Path.GetFileName(tasks[0]) && Convert.ToInt32(line["steps"])>0,
+                "a wrong events line: "+lines[0]);
+            var timings=line["timings_ms"] as Dictionary<string,object>;
+            expect(timings!=null && timings.ContainsKey("screen") && timings.ContainsKey("model") && timings.ContainsKey("app"),
+                "the events line has no timings: "+lines[0]);
+            expect(!lines[0].Contains(password),"the events line holds the password");
+
+            // A stopped task (a stand-in): what the app saw, with the typed password left out.
+            TestLogStart(new RunPlan{Task="Sign in",Mode=2,Vendor=0});
+            Dispatch(new Dictionary<string,object>{{"kind","step"},{"text","click 10 20"}});
+            Dispatch(new Dictionary<string,object>{{"kind","step"},{"text","type #4 \""+password+"\""}});
+            Dispatch(new Dictionary<string,object>{{"kind","error"},{"text","The page did not load"}});
+            await TestLogEnd(new TaskResult{Task="Sign in",Mode=2,Outcome="stopped"});
+            var stopped=Directory.GetFiles(testLogFolder,"*_task*.txt").Except(tasks).ToArray();
+            expect(stopped.Length==1,"a stopped task wrote "+stopped.Length+" files");
+            text=File.ReadAllText(stopped[0],Encoding.UTF8);
+            foreach(var want in new[]{"Task: Sign in","Outcome: stopped","Mode: Background","1. click 10 20","2. type #4 (text left out)",
+                "- The page did not load","Windows version: "})
+                expect(text.Contains(want),"the stopped task's file lacks \""+want+"\"");
+            expect(!text.Contains(password),"the stopped task's file holds the typed password");
+            lines=File.ReadAllLines(events,Encoding.UTF8);
+            expect(lines.Length==3,"a stopped task with one problem wrote "+(lines.Length-1)+" events lines");
+            line=parse(lines[1]);var problem=parse(lines[2]);
+            expect((string)line["kind"]=="task" && (string)line["outcome"]=="stopped" && Convert.ToInt32(line["steps"])==2 &&
+                Convert.ToInt32(line["problems"])==1,"a wrong stopped line: "+lines[1]);
+            expect((string)problem["kind"]=="error" && (string)problem["message"]=="The page did not load" &&
+                (string)problem["file"]==Path.GetFileName(stopped[0]),"a wrong error line: "+lines[2]);
+
+            // A Live session (a stand-in report), with a key and a password said aloud.
+            TestLogStart(new RunPlan{Live=true,Mode=2,Vendor=3});
+            Dispatch(new Dictionary<string,object>{{"kind","task_report"},{"report","Live report\n"},{"detailed",
+                "Jump Master task report\nOutcome: ended\nMode: Background\nModel service: gemini\nModel: gemini-live-check\n\n"+
+                "Live requests (1)\nHeard to click: 0.8 s (heard to decided 0.6 s, clicked 0.2 s)\n\n"+
+                "Live session, in order (seconds from the start of Live)\n"+
+                "Heard: use the key "+key+"\nHeard: my password: "+password+"\n\nSteps (1)\n1. click #8 | ok\n\nProblems (0)\nnone\n"},
+                {"live",true},{"steps",1},{"screen_ms",12.5},{"model_ms",300.0},{"app_ms",null}});
+            await TestLogEnd(new TaskResult{Mode=2,Outcome="stopped"});
+            var live=Directory.GetFiles(testLogFolder,"*_live*.txt");
+            expect(live.Length==1,"a Live session wrote "+live.Length+" files");
+            text=File.ReadAllText(live[0],Encoding.UTF8);
+            foreach(var want in new[]{"Heard to click: 0.8 s","Model: gemini-live-check","1. click #8 | ok","Jump Master: ","Windows version: "})
+                expect(text.Contains(want),"the Live session's file lacks \""+want+"\"");
+            expect(!text.Contains(key) && !text.Contains(password),"the Live session's file holds a key or a password");
+            lines=File.ReadAllLines(events,Encoding.UTF8);
+            line=parse(lines[lines.Length-1]);
+            timings=line["timings_ms"] as Dictionary<string,object>;
+            expect((string)line["kind"]=="live" && (string)line["model"]=="gemini-live-check" && (string)line["service"]=="gemini" &&
+                timings!=null && Convert.ToInt64(timings["speech_to_action"])==800 && Convert.ToDouble(timings["screen"])==12.5 &&
+                timings["app"]==null && Convert.ToInt32(line["problems"])==0,"a wrong Live line: "+lines[lines.Length-1]);
+
+            // A desks run (stand-in desks): the task, lines, columns, each desk and the table.
+            desks.Clear();
+            desks.Add(new Desk{Number=1,Line="Lisbon",State=DeskFinished,Steps=4,Result="Euro"});
+            desks.Add(new Desk{Number=2,Line="Oslo",State=DeskFailed,Steps=1,Problem="The page did not load"});
+            deskCols=new[]{"Currency"};deskTopic="Find the currency";
+            TestLogDesksEnded();await testLogWriting;
+            var desksFile=Directory.GetFiles(testLogFolder,"*_desks*.txt");
+            expect(desksFile.Length==1,"a desks run wrote "+desksFile.Length+" files");
+            text=File.ReadAllText(desksFile[0],Encoding.UTF8);
+            foreach(var want in new[]{"Task: Find the currency","Columns: Currency","Desk 1 | "+DeskFinished+" | 4 steps","line: Lisbon","result: Euro",
+                "Desk 2 | "+DeskFailed+" | 1 step","problem: The page did not load","\nTable\n","Windows version: "})
+                expect(text.Contains(want),"the desks file lacks \""+want+"\"");
+            lines=File.ReadAllLines(events,Encoding.UTF8);
+            line=parse(lines[lines.Length-1]);
+            expect((string)line["kind"]=="desks" && (string)line["outcome"]=="1 of 2 finished" && Convert.ToInt32(line["steps"])==5 &&
+                Convert.ToInt32(line["problems"])==1,"a wrong desks line: "+lines[lines.Length-1]);
+
+            // Pack: one zip beside the folder that opens again with every file in it.
+            var files=Directory.GetFiles(testLogFolder);
+            expect(files.Length==5,"the folder holds "+files.Length+" files, want 4 entries and events.jsonl");
+            string zip=await PackTestLog();
+            expect(zip!=null && File.Exists(zip) && Path.GetDirectoryName(zip)==root && Path.GetFileName(zip).StartsWith("Jump Master test log "),
+                "Pack test log made no zip beside the folder: "+zip);
+            using(var package=Package.Open(zip,FileMode.Open,FileAccess.Read)){
+                expect(package.GetParts().Count()==files.Length,"the zip holds "+package.GetParts().Count()+" files");
+                var part=package.GetPart(PackUriHelper.CreatePartUri(new Uri(TestLogEvents,UriKind.Relative)));
+                using(var read=new StreamReader(part.GetStream(),Encoding.UTF8))
+                    expect(read.ReadToEnd()==File.ReadAllText(events,Encoding.UTF8),"the zip's events.jsonl differs from the folder's");
+            }
+            if(testLogFacts!=null){
+                ShowTestLogFacts();
+                expect(testLogFacts.Text.StartsWith("4 entries since "),"the count of entries is wrong: "+testLogFacts.Text);
+            }
+
+            // Delete: nothing without a yes; with one, the folder's files go and the zip stays.
+            testLogConfirm=()=>false;DeleteTestLog();
+            expect(Directory.GetFiles(testLogFolder).Length==files.Length,"Delete test log deleted without a yes");
+            testLogConfirm=()=>true;DeleteTestLog();
+            expect(Directory.GetFiles(testLogFolder).Length==0 && File.Exists(zip),"Delete test log left files, or deleted the zip");
+
+            // A write that fails: only the status line says so.
+            string blocker=Path.Combine(root,"not a folder");
+            File.WriteAllText(blocker,"");
+            testLogFolder=Path.Combine(blocker,"Test log");
+            Status.Text="Finished";
+            TestLogStart(new RunPlan{Task="Scroll down",Mode=0,Vendor=0});
+            await TestLogEnd(new TaskResult{Task="Scroll down",Mode=0,Outcome="done"});
+            expect(Status.Text.Contains(TestLogFailed),"a failed write is not on the status line: "+Status.Text);
+
+            // Off again: nothing is written, whatever ends.
+            testLogFolder=Path.Combine(root,"Test log");cfg.TestLog=false;
+            TestLogStart(new RunPlan{Task="Sign in",Mode=2,Vendor=0});
+            Dispatch(new Dictionary<string,object>{{"kind","step"},{"text","click 10 20"}});
+            await TestLogEnd(new TaskResult{Task="Sign in",Mode=2,Outcome="stopped"});
+            TestLogDesksEnded();await testLogWriting;
+            expect(Directory.GetFiles(testLogFolder).Length==0,"something was written with the log off");
+        }finally{
+            testLogFolder=savedFolder;cfg.TestLog=savedOn;testLogConfirm=savedConfirm;
+            desks.Clear();desks.AddRange(savedDesks);deskCols=savedCols;deskTopic=savedTopic;
+            ShowTestLogHome();Restore();Back();
+            try{if(Directory.Exists(root))Directory.Delete(root,true);}catch(IOException){}
+        }
     }
 }
