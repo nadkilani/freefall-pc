@@ -496,6 +496,12 @@ const READ_PAGE: &str = concat!(
 var nodes=[],dialogs=[],dialogEls=[],LIMIT=400,W=window.innerWidth,H=window.innerHeight;
 function clean(s,n){return (s||'').replace(/\s+/g,' ').trim().slice(0,n);}
 function words(el,n){return clean(el.innerText||el.textContent,n);}
+function labelled(el,n){
+  // The first of a control's labels that has words: a switch is often a hidden box inside
+  // a label that holds only its drawing, with the words in a second label.
+  for(var i=0;el.labels&&i<el.labels.length;i++){var w=words(el.labels[i],n);if(w)return w;}
+  return '';
+}
 function role(el){
   var t=el.tagName,r=(el.getAttribute('role')||'').toLowerCase();
   if(r==='button'||r==='link'||r==='tab'||r==='menuitem'||r==='checkbox'||r==='radio'||r==='combobox'||r==='slider')return r;
@@ -585,7 +591,7 @@ function walk(root,ox,oy,doc,clip){
     n.e=!(el.matches(':disabled')||el.getAttribute('aria-disabled')==='true');
     if(el.id)n.i=clean(el.id,80);
     if(r==='field'||r==='combobox'||r==='slider'){
-      if(el.labels&&el.labels.length)n.l=words(el.labels[0],120);
+      var l=labelled(el,120);if(l)n.l=l;
       if(el.placeholder)n.p=clean(el.placeholder,120);
       if(el.tagName==='SELECT'){var o=el.options[el.selectedIndex];n.v=o?clean(o.text,200):'';}
       else n.v=clean(el.value!==undefined&&el.tagName!=='DIV'?String(el.value):el.innerText,200);
@@ -593,7 +599,7 @@ function walk(root,ox,oy,doc,clip){
     if(r==='checkbox'||r==='radio'){
       var c=el.getAttribute('aria-checked');
       n.v=el.indeterminate||c==='mixed'?'mixed':(el.checked||c==='true'?'on':'off');
-      if(!n.t&&el.labels&&el.labels.length)n.t=words(el.labels[0],120);
+      if(!n.t)n.t=labelled(el,120);
     }
     nodes.push(n);
   }
