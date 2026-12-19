@@ -66,6 +66,9 @@ partial class Desktop {
         var bar=foot==null?null:foot.Parent as Panel;
         if(bar!=null)bar.Children.Add(testLogHome);
         SettingsSaved+=ShowTestLogHome;
+        // While idle this line stands where "Nothing shared yet" does, so the home screen
+        // keeps to its word budget (DESIGN.md section 4). Any other status shows beside it.
+        System.ComponentModel.DependencyPropertyDescriptor.FromProperty(TextBlock.TextProperty,typeof(TextBlock)).AddValueChanged(Status,delegate{ShowTestLogHome();});
         ShowTestLogHome();
 
         TaskStarting+=TestLogStart;
@@ -74,7 +77,10 @@ partial class Desktop {
         On("task_report",e=>{if(testLogPlan!=null)testLogReport=e.Data;});
         TaskEnded+=r=>TestLogEnd(r);
     }
-    void ShowTestLogHome(){testLogHome.Visibility=Show(cfg.TestLog);}
+    void ShowTestLogHome(){
+        testLogHome.Visibility=Show(cfg.TestLog);
+        Status.Visibility=Show(!(cfg.TestLog && Status.Text==IdleStatus));
+    }
 
     void TestLogStart(RunPlan plan){
         testLogPlan=plan;testLogStarted=DateTime.Now;testLogClock.Restart();
@@ -356,11 +362,12 @@ partial class Desktop {
             Prompt.Text="Scroll down";await Run();await testLogWriting;
             expect(finished && !failed,"the demo failed with the log off");
             expect(!Directory.Exists(testLogFolder),"a task was written with the log off");
-            expect(!testLogHome.IsVisible,"the home screen says the log is on while it is off");
+            expect(!testLogHome.IsVisible && Status.Visibility==Visibility.Visible,"the home screen says the log is on while it is off, or its status is hidden");
 
             // On: a quiet line on the home screen, within its word budget.
             cfg.TestLog=true;ShowTestLogHome();Restore();Back();await Settle();
             expect(testLogHome.IsVisible && testLogHome.Text=="Test log on","the home screen does not say the log is on");
+            expect(!Status.IsVisible && Status.Text==IdleStatus,"the idle words still show beside the test log line");
             int words=Words(win);
             CheckLog("test log, home-idle: "+words+" words (budget "+HomeWords+")");
             expect(words<=HomeWords,"the home screen is over its word budget with the line showing: "+words);
