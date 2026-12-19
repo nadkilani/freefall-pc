@@ -54,10 +54,14 @@ the answer names as its source, and each reported value is looked for in that pa
 as it was written. No model is asked. The row then says one of three things: how many
 values were found on the source page; which were not there as written; or that the
 source is not a page the desk had open. A number is found whole, however its digits are
-grouped (10,639,726 and 10 639 726 are the same; 10.6 million is not). This says what is
-on the page, not what is true: a value the model reworded or rounded shows as not found
-as written, a bare yes or no is not looked for, and a page can be wrong. The browser goes
-nowhere the desk has not been.
+grouped (10,639,726 and 10 639 726 are the same; 10.6 million is not), and an amount with
+its sign: $15 is not found on a page that says $10 and, elsewhere, "15 pipelines". The
+words around a number are the model's own and are not looked for; a value without a
+number is looked for by its words. This says what is on the page, not what is true: a
+number the model rounded shows as not found as written, a bare yes or no is not looked
+for, and a page can be wrong. The page is read as the desk left it, so a price shown only
+after a switch the desk pressed and pressed back is not found. The browser goes nowhere
+the desk has not been.
 
 **Plan it for me.** Write what you want in a sentence ("compare the five most used
 invoicing tools for freelancers") and one desk plans the work: a task for each desk, the

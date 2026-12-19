@@ -340,7 +340,18 @@ static class Program {
         Expect(DeskProof.OnPage("Lisbon",page)==true && DeskProof.OnPage("lisbon.",page)==true && DeskProof.OnPage("Porto",page)==false,"a name is on the page or it is not");
         Expect(DeskProof.OnPage("10,639,726",page)==true && DeskProof.OnPage("10639726 (2023)",page)==true && DeskProof.OnPage("10.6 million",page)==false &&
             DeskProof.OnPage("639",page)==false,"a number is found whole, however its digits are grouped, and never as a part of another");
-        Expect(DeskProof.OnPage("12 USD a month",page)==false && DeskProof.OnPage("$12 a month",page)==true && DeskProof.OnPage("Euro, the EUR",page)==true,"every word that says something must be there");
+        Expect(DeskProof.OnPage("Euro, the EUR",page)==true && DeskProof.OnPage("Euro or dollar",page)==false,"without a number, every word that says something must be there");
+        Expect(DeskProof.OnPage("$12 a month",page)==true && DeskProof.OnPage("12 USD a month",page)==true && DeskProof.OnPage("$12 per user per month",page)==true &&
+            DeskProof.OnPage("13 USD a month",page)==false && DeskProof.OnPage("\u20AC12 a month",page)==false,"with a number, the numbers must be there and the words around them are the model's own");
+        // Seen with a real model: "$15 per user/month" given for a plan whose page said $10, and
+        // counted as found because the page also said "15 pipelines". An amount is looked for with
+        // its sign; a number given bare is found with or without one.
+        string prices=" "+DeskProof.Flat("Basic\n$10 per user/month\nBusiness\n$16 per user/month\nReleases\n15 pipelines\nStandard\n$\n8.48 per seat\nPremium $5USD\nSave 20% a year\nPro US$7 or 12 \u20AC")+" ";
+        Expect(DeskProof.OnPage("$15 per user/month",prices)==false && DeskProof.OnPage("$15",prices)==false && DeskProof.OnPage("$10 per user/month",prices)==true &&
+            DeskProof.OnPage("15 pipelines",prices)==true && DeskProof.OnPage("10 per user",prices)==true,"an amount is found with its sign, never as a bare number elsewhere: "+prices);
+        Expect(DeskProof.OnPage("$8.48",prices)==true && DeskProof.OnPage("$5",prices)==true && DeskProof.OnPage("5 USD",prices)==true && DeskProof.OnPage("US $7",prices)==true &&
+            DeskProof.OnPage("$7",prices)==true && DeskProof.OnPage("12\u20AC",prices)==true && DeskProof.OnPage("\u20AC12",prices)==false && DeskProof.OnPage("$12",prices)==false,"a sign stays with its number however the page spaces them: "+prices);
+        Expect(DeskProof.OnPage("20%",prices)==true && DeskProof.OnPage("20",prices)==true && DeskProof.OnPage("15%",prices)==false,"a per cent sign stays with its number");
         Expect(DeskProof.OnPage("",page)==null && DeskProof.OnPage("not found",page)==null && DeskProof.OnPage("Yes",page)==null && DeskProof.OnPage("no",page)==null,"a bare yes or no, or nothing, is not looked for");
         var names=new[]{"Capital","Population","Free plan"};
         Expect(DeskProof.Words(names,new[]{"Lisbon","10,639,726","yes"},page)=="2 values found on its source page","every value that can be looked for is there: "+DeskProof.Words(names,new[]{"Lisbon","10,639,726","yes"},page));

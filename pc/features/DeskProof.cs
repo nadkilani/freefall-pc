@@ -24,30 +24,67 @@ static class DeskProof {
         while(at+n<text.Length && Char.IsDigit(text[at+n]))n++;
         return n==3;
     }
+    // Signs that stay with their number.
+    const string Money="$\u20AC\u00A3\u00A5\u20B9";
+    static bool Sign(char c){return c=='%' || Money.IndexOf(c)>=0;}
     // Text as it is compared: lower case, every mark a space, and a number's digits together:
-    // "10,639,726" is 10639726 and "10.6" stays 10.6.
+    // "10,639,726" is 10639726 and "10.6" stays 10.6. A currency or per cent sign stays with
+    // its number however the two are spaced ("$12", "$ 12", "12 %"), and a word written against
+    // a number is a word of its own ("$5USD" is $5 usd).
     public static string Flat(string text){
         text=text??"";
         var b=new StringBuilder(text.Length);
         for(int i=0;i<text.Length;i++){
             char c=text[i];
-            if(Char.IsLetterOrDigit(c)){b.Append(Char.ToLowerInvariant(c));continue;}
+            char last=b.Length>0?b[b.Length-1]:' ';
+            if(Char.IsLetterOrDigit(c)){
+                if(last!=' ' && ((Char.IsLetter(c) && !Char.IsLetter(last)) || (Char.IsDigit(c) && last=='%')))b.Append(' ');
+                b.Append(Char.ToLowerInvariant(c));continue;
+            }
             bool between=i>0 && i+1<text.Length && Char.IsDigit(text[i-1]) && Char.IsDigit(text[i+1]);
             if(between && c=='.'){b.Append('.');continue;}
             if(between && (c==',' || c=='\u00A0' || c=='\u202F' || c=='\u2009') && Groups(text,i+1))continue;
-            if(b.Length>0 && b[b.Length-1]!=' ')b.Append(' ');
+            if(Money.IndexOf(c)>=0){
+                // Before its number: "$12", or "$" and "12" on two lines of a price tag.
+                int next=i+1;
+                while(next<text.Length && Char.IsWhiteSpace(text[next]))next++;
+                if(next<text.Length && Char.IsDigit(text[next])){
+                    if(last!=' ')b.Append(' ');
+                    b.Append(c);i=next-1;continue;
+                }
+            }
+            if(Sign(c)){
+                // After its number: "20%", "12 %".
+                if(last==' ' && b.Length>1 && Char.IsDigit(b[b.Length-2])){b.Length--;last=b[b.Length-1];}
+                if(Char.IsDigit(last)){b.Append(c);continue;}
+            }
+            if(last!=' ')b.Append(' ');
         }
         return b.ToString().Trim();
     }
+    // Flat text with the signs taken off its numbers.
+    static string Bare(string flat){
+        if(flat.IndexOf('%')<0 && flat.IndexOfAny(Money.ToCharArray())<0)return flat;
+        var b=new StringBuilder(flat.Length);
+        foreach(char c in flat)if(!Sign(c))b.Append(c);
+        return b.ToString();
+    }
     // Whether a reported value is in a page's text (given as Flat, with a space at each end):
-    // the value as a whole, or every word of it that says something. null when there is
-    // nothing to look for: an empty value, "not found", a bare yes or no.
+    // the value as a whole; or, when it holds numbers, every one of them (the words around a
+    // number are the model's own: "$12 per user per month" for a page's "$12 user / mo"); or,
+    // when it holds none, every word of it that says something. An amount given with a sign
+    // ("$15", "20%") is found only with that sign; a number given bare is found with or
+    // without one. null when there is nothing to look for: an empty value, "not found", a bare
+    // yes or no.
     public static bool? OnPage(string value,string page){
         string v=Flat(value);
         var words=v.Split(' ').Where(w=>w.Any(Char.IsDigit) || (w.Length>=3 && !Small.Contains(w))).Distinct().ToArray();
         if(words.Length==0)return null;
-        if(page.IndexOf(" "+v+" ",StringComparison.Ordinal)>=0)return true;
-        return words.All(w=>page.IndexOf(" "+w+" ",StringComparison.Ordinal)>=0);
+        string bare=Bare(page);
+        Func<string,bool> on=w=>(w.Any(Sign)?page:bare).IndexOf(" "+w+" ",StringComparison.Ordinal)>=0;
+        if(on(v))return true;
+        var numbers=words.Where(w=>w.Any(Char.IsDigit)).ToArray();
+        return (numbers.Length>0?numbers:words).All(on);
     }
     // What to say of a row whose source page was read. null when no value could be looked for.
     public static string Words(string[] names,string[] cells,string pageText){
