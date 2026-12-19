@@ -4,10 +4,10 @@
 
 Jump Master is an open-source alternative to OpenAI Skydive for Windows 11 x64. OpenAI's Skydive runs on the Mac inside ChatGPT Pro. Jump Master runs on Windows with your own Gemini or OpenAI key. This independent Windows edition builds on [Freefall](https://github.com/walidboulanouar/freefall/tree/4ddb9ab5ba59b7576f63ae4d8a7423344bd25bee). It has no affiliation with OpenAI.
 
-[**Windows installer · MSI**](https://github.com/nadkilani/jump-master/releases/download/v0.5.9/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.9/JumpMaster-Portable-x64.zip) · [Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.9/SHA256SUMS.txt) · [Release notes](https://github.com/nadkilani/jump-master/releases/tag/v0.5.9)
+[**Windows installer · MSI**](https://github.com/nadkilani/jump-master/releases/download/v0.5.12/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.12/JumpMaster-Portable-x64.zip) · [Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.12/SHA256SUMS.txt) · [Release notes](https://github.com/nadkilani/jump-master/releases/tag/v0.5.12)
 
 > [!WARNING]
-> **Version 0.5.9 is not signed.** Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first. Use it on work you can afford to redo.
+> **Version 0.5.12 is not signed.** Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first. Use it on work you can afford to redo.
 
 ![Jump Master during a Live session: it shows what you said, what it answered and the two steps it took, with End and Mute buttons](pc/screenshots/home-live.png)
 
@@ -17,7 +17,7 @@ Jump Master is an open-source alternative to OpenAI Skydive for Windows 11 x64. 
 
 You need a PC with Windows 11 (64-bit) and a microphone. Live voice needs a Gemini key, which Google gives at no charge with daily limits, or an OpenAI API key. The demo and Local commands need no key and no account.
 
-1. **Download it.** Open the [v0.5.9 release](https://github.com/nadkilani/jump-master/releases/tag/v0.5.9) and download `JumpMaster-Setup-x64.msi`. Open the file, then open **Jump Master** from the Start menu. If you had Freefall PC, the installer upgrades it and keeps your settings and keys. If you would rather not install anything, download `JumpMaster-Portable-x64.zip`, right-click it, choose **Extract All**, and open `JumpMaster.exe` in the new folder.
+1. **Download it.** Open the [v0.5.12 release](https://github.com/nadkilani/jump-master/releases/tag/v0.5.12) and download `JumpMaster-Setup-x64.msi`. Open the file, then open **Jump Master** from the Start menu. If you had Freefall PC, the installer upgrades it and keeps your settings and keys. If you would rather not install anything, download `JumpMaster-Portable-x64.zip`, right-click it, choose **Extract All**, and open `JumpMaster.exe` in the new folder.
 2. **Get past the Windows warning.** The installer is not signed, so Windows may show a blue box that says "Windows protected your PC". Choose **More info**, then **Run anyway**. Do this only for a file you downloaded from the link above. On a PC with Smart App Control turned on, Windows blocks unsigned apps and gives no way to allow one, so Jump Master will not run there.
 3. **Get a free key.** The first screen says **Add your Gemini key**. Click **Get a free key** and Google AI Studio opens in your browser. Sign in, accept Google's terms and copy the key it shows. Come back to Jump Master. It reads the copied key, checks it with Google and saves it encrypted on your PC. If nothing happens, click **Paste**. A ChatGPT Plus or Pro subscription does not include an API key.
 4. **Click Start Live and talk.** Say "open Notepad and type hello". Jump Master tells you once what it will share and with which service, then it starts. It keeps listening until you click **End**.
@@ -58,6 +58,7 @@ You can type a request too. Press **Ctrl + Space** to open the small companion w
 | **Background** | Acts inside one app you pick and leaves your pointer alone. |
 | **Guide** | Explains or points with arrows, circles, boxes and numbered steps. It touches nothing. |
 | **Dry run** | Lists the steps it would take. It touches nothing. |
+| **Desks** | Runs several web tasks at once, each in a browser of its own with no window, and puts the answers in one table. Your screen, pointer and keyboard stay yours. [How Desks works](pc/DESKS.md). |
 
 Jump Master asks before sending a message, deleting something, paying, or typing into a password field. You choose Allow once, Decline or Stop.
 
@@ -111,7 +112,7 @@ An app that starts for the first time on a fresh machine takes longer to show up
 
 We then gave those real screen lists to the real Gemini Live model with spoken requests such as "click Submit" and "tick the box". It chose the right control in 50 of 55 tries, and its first action came 0.70 to 0.99 seconds after the speech ended. The five misses were one request, "open the link" on a browser page, where it chose the address bar or one of the browser's own buttons every time.
 
-Since 18 December 2026 every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service. Version 0.5.6 got 269 of 300 right. Version 0.5.7 got 295 of 300, the 0.5.8 pre-release got 296 and version 0.5.9 got 291, with most first actions 0.9 to 1.0 seconds after the speech ended. "Click OK when the dialog shows up" went from 0 of 10 to 10 of 10, "save this" from 4 to 9, and "open the link" in Firefox from 6 to 10. The screen in this test is simulated from lists saved from real apps, so it measures what the model chooses and how fast, and it does not measure a real PC. The full table is at the top of the [release scorecard](pc/RELEASE_NOTES.md).
+Since 18 December 2026 every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service. Version 0.5.6 got 269 of 300 right. Version 0.5.7 got 295 of 300, the 0.5.8 pre-release got 296 and version 0.5.9 got 291, with most first actions 0.9 to 1.0 seconds after the speech ended. Version 0.5.12 has not had a full pass on Gemini yet, because the test key reached Google's daily limit. On 19 December 2026 a partial pass got 7 of 7 right on three of the tasks before the limit stopped it, and OpenAI Realtime got 58 of 60 on all 30 tasks at two tries each. "Click OK when the dialog shows up" went from 0 of 10 to 10 of 10, "save this" from 4 to 9, and "open the link" in Firefox from 6 to 10. The screen in this test is simulated from lists saved from real apps, so it measures what the model chooses and how fast, and it does not measure a real PC. The full table is at the top of the [release scorecard](pc/RELEASE_NOTES.md).
 
 Nobody has timed the whole chain, from a voice to a click, on a real Windows PC yet. The driver and the raw results for the Gemini test are on the [`bench/live`](https://github.com/nadkilani/jump-master/tree/bench/live) branch.
 
@@ -119,7 +120,7 @@ Nobody has timed the whole chain, from a voice to a click, on a real Windows PC 
 
 OpenAI released [Skydive](https://openai.com/index/meet-skydive/) on 14 December 2026. It does the same kind of job from inside the ChatGPT app for Mac.
 
-| | OpenAI Skydive | Jump Master 0.5.9 |
+| | OpenAI Skydive | Jump Master 0.5.12 |
 | --- | --- | --- |
 | Computer | Mac with macOS 26 or later. OpenAI says Windows is coming "soon". | Windows 11, 64-bit. |
 | What you pay | A ChatGPT Pro or Business Premium plan. ChatGPT Plus does not include it. | The app is free. A hosted model bills you for what you use. A model on your own PC costs nothing. |
@@ -139,7 +140,7 @@ OpenAI released [Skydive](https://openai.com/index/meet-skydive/) on 14 December
 
 The Skydive column comes from OpenAI's [announcement](https://openai.com/index/meet-skydive/) and its [help article](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac), read on 17 December 2026. OpenAI may have changed the product since then.
 
-Skydive is a finished product from a large team and it has been used by real people. Jump Master 0.5.9 has passed its automated tests, and version 0.5.7 before it has been used by hand on one PC. If you have a Mac and a ChatGPT Pro plan, use Skydive. Jump Master is for people on Windows, for people who want to pick the model or pay only for what they use, and for people who want to read and change the code.
+Skydive is a finished product from a large team and it has been used by real people. Jump Master 0.5.12 has passed its automated tests, and version 0.5.7 before it has been used by hand on one PC. If you have a Mac and a ChatGPT Pro plan, use Skydive. Jump Master is for people on Windows, for people who want to pick the model or pay only for what they use, and for people who want to read and change the code.
 
 ## What leaves your PC
 
