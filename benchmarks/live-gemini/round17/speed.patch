@@ -1,0 +1,225 @@
+diff --git a/src/freefall/config.py b/src/freefall/config.py
+index 133780b..a41f659 100644
+--- a/src/freefall/config.py
++++ b/src/freefall/config.py
+@@ -268,7 +268,12 @@ class Config:
+     # live mode (README: Live mode)
+     live_provider: str = "gemini-live:gemini-live-1"
+     grounder: str = "gemini-computer-use:gemini-3.5-flash-lite"  # "" = AX only
+-    live_silence_ms: int = 400  # end-of-speech silence before the live model answers (LiveRules.cs Balanced)
++    # End-of-speech silence the live service waits before it ends the turn. The
++    # agent then holds a first act until 0.8 s after the last words (SETTLE_S in
++    # live/agent.py), which is what keeps a pause from ending the request. On
++    # gemini-live-1, 100 ms acted about 0.06 to 0.12 s sooner than 400 (round 17
++    # on bench/live). The Windows app sends its own value (LiveRules.cs).
++    live_silence_ms: int = 100
+     live_semantic_turns: bool = False  # OpenAI Realtime only
+     # How finely Gemini Live reads each screen frame: "low", "medium" or
+     # "high" (the API's mediaResolution, set once per session). Medium reads
+diff --git a/src/freefall/live/agent.py b/src/freefall/live/agent.py
+index b0b28c3..80e8112 100644
+--- a/src/freefall/live/agent.py
++++ b/src/freefall/live/agent.py
+@@ -423,16 +423,20 @@ VOICE_NOW_S = 0.3
+ VOICE_MIN_RUN_S = 0.15
+ SPOKE_AGAIN_WITHIN_S = 5.0
+ SPOKE_AGAIN_MAX_S = 10.0
+-# An act that comes before any reply audio and sooner after the user's last
+-# words than the service's end-of-speech silence plus SETTLE_EXTRA_S (at most
+-# SETTLE_MAX_S, the old default, which longer settings wait anyway) first waits
+-# out that much quiet, so a pause that short is not the end of the request
+-# either. At 400 ms Gemini ended the turn inside a 0.6 s pause and its PDF click
+-# came before the second half began in 2 of 12 tries; 17 of 148 first acts came
+-# under 0.7 s, and with each of them waited to 0.7 s the median (0.92 s) and the
+-# quarter mark (0.79 s) were the same.
+-SETTLE_EXTRA_S = 0.3
+-SETTLE_MAX_S = 0.7
++# An act that comes before any reply audio and sooner than SETTLE_S after the
++# user's last words first waits out that much quiet, so a pause that short is
++# not the end of the request. At 400 ms Gemini ended the turn inside a 0.6 s
++# pause and its PDF click came before the second half began in 2 of 12 tries.
++# The wait no longer shrinks with a shorter end-of-speech silence (it was the
++# silence plus 0.3 s, at most 0.7 s): at 100 ms Gemini ends the turn inside any
++# breath, and the hold is what keeps a pause from ending the request. Measured
++# on gemini-live-1 (benchmarks/live-gemini/round17 on bench/live): at 100 ms
++# with no hold, "Click Export as PDF. [0.6 s] Wait, click Export as CSV."
++# clicked PDF in 3 of 4 tries; with the hold, 8 of 8 were right. That clip has
++# 0.72 s without voice between its halves, so the hold is 0.8 s, not 0.7. It
++# delays only acts that come within 0.8 s of the last voiced audio, which at
++# 100 ms was 3 of 24 first acts on the regular tasks.
++SETTLE_S = 0.8
+ # The agent's voice waits for the same quiet before it starts: a reply begun
+ # inside a pause talks over the rest of the request, and with speakers the app
+ # holds the microphone while the reply plays (it learns the reply's level from
+@@ -1028,11 +1032,11 @@ class LiveAgent:
+         # Full-duplex models (gemini-live-duplex-1) send no `interrupted` and
+         # cancel no tool calls: the agent does both when the user talks.
+         self.duplex = getattr(backend, "full_duplex", False) is True
+-        # The quiet an act waits for after the user's last words (SETTLE_EXTRA_S):
++        # The quiet an act waits for after the user's last words (SETTLE_S):
+         # none when the model decides turns itself or the silence is not known.
+         ms = getattr(backend, "silence_ms", None)
+         known = isinstance(ms, (int, float)) and not isinstance(ms, bool) and ms > 0
+-        self.settle_s = min(ms / 1000 + SETTLE_EXTRA_S, SETTLE_MAX_S) if known and not self.duplex else 0.0
++        self.settle_s = SETTLE_S if known and not self.duplex else 0.0
+         self.settled = 0  # acts that waited for that quiet and then ran
+         self.voice_held = 0  # replies whose voice waited for that quiet
+         self.voice_dropped = 0  # held replies dropped: the user was talking again
+@@ -2526,7 +2530,7 @@ class LiveAgent:
+ 
+     def _voice_waits(self, now: float) -> bool:
+         """A reply's voice would start inside a pause or over the user
+-        talking again (see the voice note under SETTLE_MAX_S): nothing
++        talking again (see the voice note under SETTLE_S): nothing
+         playing, and the user's last words sooner than settle_s ago."""
+         quiet = now - self.last_voice_t
+         return (
+@@ -2598,7 +2602,7 @@ class LiveAgent:
+         """The user is talking again after a pause as this act arrives (see
+         SPOKE_AGAIN): wait until they stop, then True. An act that comes before
+         any reply audio within settle_s of their last words first waits out
+-        that quiet (SETTLE_EXTRA_S). False otherwise. Never on a model that
++        that quiet (SETTLE_S). False otherwise. Never on a model that
+         decides turns itself, which may act while the user talks."""
+         if getattr(self, "duplex", False):
+             return False
+diff --git a/src/freefall/live/gemini.py b/src/freefall/live/gemini.py
+index c5333e8..cf53d48 100644
+--- a/src/freefall/live/gemini.py
++++ b/src/freefall/live/gemini.py
+@@ -74,7 +74,7 @@ class GeminiLiveBackend:
+         self.name = f"gemini-live:{self.model}"
+         self._key = api_key
+         self.base_url = base_url
+-        self.silence_ms = silence_ms  # the end-of-speech silence, also read by the agent (SETTLE_EXTRA_S)
++        self.silence_ms = silence_ms  # the end-of-speech silence, also read by the agent (SETTLE_S)
+         self.config = LiveSessionConfig(
+             input_audio_transcription=True,
+             silence_duration_ms=silence_ms,
+diff --git a/tests/test_live_context_backends.py b/tests/test_live_context_backends.py
+index d1854c5..4a61ce1 100644
+--- a/tests/test_live_context_backends.py
++++ b/tests/test_live_context_backends.py
+@@ -63,7 +63,7 @@ def test_the_end_of_speech_wait_comes_from_config(monkeypatch):
+     import freefall.live as live
+     from freefall.server.session import Session
+ 
+-    assert Config().live_silence_ms == 400
++    assert Config().live_silence_ms == 100
+     monkeypatch.setenv("FREEFALL_LIVE_SILENCE_MS", "180")
+     from freefall.config import load_config
+ 
+diff --git a/tests/test_live_spoke_again.py b/tests/test_live_spoke_again.py
+index ab35ed8..f3d41b5 100644
+--- a/tests/test_live_spoke_again.py
++++ b/tests/test_live_spoke_again.py
+@@ -161,7 +161,8 @@ def test_the_request_itself_still_arriving_holds_nothing():
+     assert asyncio.run(run())["note"] == ACT_DONE and act.await_count == 1
+ 
+ 
+-# The quiet floor (SETTLE_EXTRA_S): at 400 ms the act waits for 0.7 s of quiet.
++# The quiet floor (SETTLE_S): the act waits for 0.8 s of quiet, whatever the
++# end-of-speech silence.
+ 
+ 
+ def test_an_act_inside_the_pause_waits_and_is_held_when_the_user_goes_on():
+@@ -181,8 +182,8 @@ def test_an_act_inside_the_pause_waits_and_is_held_when_the_user_goes_on():
+ 
+ 
+ def test_a_second_half_that_starts_just_before_the_quiet_is_over_still_holds():
+-    # 0.65 s of pause against 0.7 s of floor: the voice is 0.05 s old when the
+-    # floor ends, too new to tell from a click, so the act waits to see.
++    # 0.64 s of pause against 0.8 s of floor: the second half begins before
++    # the floor ends, so the act waits to see.
+     a, act = agent(silence_ms=400)
+ 
+     async def run():
+@@ -209,7 +210,7 @@ def test_an_act_inside_the_pause_runs_once_the_quiet_is_long_enough():
+ 
+     out, waited = asyncio.run(run())
+     assert out["note"] == ACT_DONE and act.await_count == 1
+-    assert 0.15 <= waited < 0.6, f"waited until 0.7 s of quiet ({waited:.2f} s)"
++    assert 0.25 <= waited < 0.7, f"waited until 0.8 s of quiet ({waited:.2f} s)"
+     assert a.settled == 1 and any("settled_ms" in e for e in a.trace)
+ 
+ 
+@@ -224,7 +225,7 @@ def test_no_quiet_floor_after_long_quiet_voice_still_going_or_a_reply_already_pl
+         return out, waited
+ 
+     cases = {
+-        "quiet for 0.8 s": (agent(silence_ms=400), [(VOICE, 0.6), (QUIET, 1.0)], 0.6 + 0.8, None),
++        "quiet for 0.9 s": (agent(silence_ms=400), [(VOICE, 0.6), (QUIET, 1.0)], 0.6 + 0.9, None),
+         "voice still going": (agent(silence_ms=400), [(VOICE, 1.2)], 0.9, None),
+         "reply playing": (agent(silence_ms=400), [(VOICE, 0.6), (QUIET, 1.0)], 0.6 + 0.4, 2.0),
+         "silence not known": (agent(), [(VOICE, 0.6), (QUIET, 1.0)], 0.6 + 0.4, None),
+@@ -251,8 +252,8 @@ def test_the_model_that_decides_turns_itself_is_never_held():
+     assert asyncio.run(run())["note"] == ACT_DONE and act.await_count == 1
+ 
+ 
+-def test_gemini_live_keeps_the_silence_it_was_told_and_the_floor_follows_it():
+-    assert GeminiLiveBackend(api_key="k", silence_ms=400).silence_ms == 400
++def test_gemini_live_keeps_the_silence_it_was_told_and_the_floor_does_not_shrink_with_it():
++    assert GeminiLiveBackend(api_key="k", silence_ms=100).silence_ms == 100
+ 
+     def floor(ms):
+         return LiveAgent(
+@@ -262,13 +263,31 @@ def test_gemini_live_keeps_the_silence_it_was_told_and_the_floor_follows_it():
+             None,
+         ).settle_s
+ 
+-    # Quick 0.6 s, Balanced 0.7 s; 700 and Patient wait that long already.
+-    assert [round(floor(ms), 3) for ms in (300, 400, 700, 1200)] == [0.6, 0.7, 0.7, 0.7]
++    # 0.8 s at every setting: at 100 ms the floor was 0.4 s, shorter than the
++    # 0.72 s without voice in the 0.6 s pause clip.
++    assert [round(floor(ms), 3) for ms in (100, 300, 400, 700, 1200)] == [0.8, 0.8, 0.8, 0.8, 0.8]
+     assert floor(None) == 0
+ 
+ 
++def test_at_100_ms_an_act_inside_a_pause_of_0_7_s_waits_and_is_held_when_the_user_goes_on():
++    # At 100 ms Gemini ends the turn inside the pause and its click comes
++    # about 0.5 s after the last words; the second half starts 0.72 s after.
++    # With the floor at the silence plus 0.3 s (0.4 s) the click ran.
++    a, act = agent(silence_ms=100)
++
++    async def run():
++        talk = asyncio.create_task(mic(a, (VOICE, 1.0), (QUIET, 0.72), (VOICE, 0.8), (QUIET, 0.6)))
++        await asyncio.sleep(1.0 + 0.5)  # inside the pause
++        out = await a.tool_act(['click @"Export as PDF"'])
++        await talk
++        return out
++
++    assert asyncio.run(run()) == {"ok": False, "done": [], "error": SPOKE_AGAIN}
++    assert act.await_count == 0 and a.spoke_again == 1
++
++
+ # The agent's voice waits for the same quiet as an act (the voice note under
+-# SETTLE_MAX_S): a reply begun inside a pause talks over the rest of the
++# SETTLE_S): a reply begun inside a pause talks over the rest of the
+ # request, and with speakers the app holds the microphone while it plays.
+ REPLY = b"\1\0" * 2400  # 0.05 s of the agent's voice at 24 kHz
+ 
+@@ -306,7 +325,7 @@ def test_a_reply_inside_the_pause_waits_for_the_quiet_then_plays_whole_and_in_or
+     t0 = asyncio.run(run())
+     assert [pcm for _, pcm in heard] == [REPLY] * 4
+     first = heard[0][0] - t0
+-    assert 0.15 <= first < 0.5, f"played after 0.7 s of quiet ({first:.2f} s after it came)"
++    assert 0.25 <= first < 0.6, f"played after 0.8 s of quiet ({first:.2f} s after it came)"
+     assert a.voice_held == 1 and a.voice_dropped == 0 and a.playing_until > t0
+ 
+ 
+@@ -340,13 +359,13 @@ def test_voice_heard_here_makes_a_held_reply_wait_but_never_loses_it():
+ 
+     asyncio.run(run())
+     assert len(heard) == 4 and a.voice_dropped == 0
+-    # not before 0.7 s of quiet after the second run of voice (it ends 2.0 s in)
++    # not before 0.8 s of quiet after the second run of voice (it ends 2.0 s in)
+     assert heard[0][0] >= a._voice_run_t + 0.4 + 0.6
+ 
+ 
+ def test_no_wait_for_a_reply_after_long_quiet_one_already_playing_or_a_model_that_decides_turns():
+     cases = {
+-        "quiet for 0.8 s": (speaking(400), 0.8, False),
++        "quiet for 0.9 s": (speaking(400), 0.9, False),
+         "silence not known": (speaking(None), 0.4, False),
+         "model decides turns": (speaking(400, duplex=True), 0.4, False),
+         "a reply already playing": (speaking(400), 0.4, True),

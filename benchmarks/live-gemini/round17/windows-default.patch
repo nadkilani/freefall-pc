@@ -1,0 +1,78 @@
+diff --git a/pc/features/Live.cs b/pc/features/Live.cs
+index fe3cf89..915789d 100644
+--- a/pc/features/Live.cs
++++ b/pc/features/Live.cs
+@@ -66,7 +66,7 @@ partial class Desktop {
+         public int LiveProvider;              // LiveRules.Providers: 0 Gemini live
+         public string LiveKey="";             // "" uses the saved Gemini or OpenAI key
+         public bool LiveSpeak=true, LiveHeadphones;
+-        public int LiveSilence=1;             // LiveRules.SilenceMs: 1 Balanced (400 ms) unless chosen
++        public int LiveSilence=1;             // LiveRules.SilenceMs: 1 Balanced (100 ms) unless chosen
+         public bool LiveSemantic;
+     }
+ 
+diff --git a/pc/features/LiveRuleChecks.cs b/pc/features/LiveRuleChecks.cs
+index 7e8c239..9b8d55c 100644
+--- a/pc/features/LiveRuleChecks.cs
++++ b/pc/features/LiveRuleChecks.cs
+@@ -252,7 +252,7 @@ static class LiveRuleChecks {
+         LiveRules.AddLive(r,2,"gpt-x",false,"k",1200);
+         live=(Dictionary<string,object>)r["live"];
+         expect((string)live["provider"]=="openai-realtime" && (string)live["model"]=="gpt-x" && !(bool)live["speak"] && (int)live["silence_ms"]==1200,"a chosen model and pause are sent");
+-        expect(LiveRules.SilenceValue(0)==300 && LiveRules.SilenceValue(1)==400 && LiveRules.SilenceValue(2)==1200 && LiveRules.SilenceValue(99)==400,"pause choices fall back to the balanced 400 ms");
++        expect(LiveRules.SilenceValue(0)==300 && LiveRules.SilenceValue(1)==100 && LiveRules.SilenceValue(2)==1200 && LiveRules.SilenceValue(99)==100,"pause choices fall back to the balanced 100 ms");
+ 
+         LiveRules.AddLive(r,2,"",false,"k",700,true);
+         live=(Dictionary<string,object>)r["live"];
+diff --git a/pc/features/LiveRules.cs b/pc/features/LiveRules.cs
+index fa3def3..1b686be 100644
+--- a/pc/features/LiveRules.cs
++++ b/pc/features/LiveRules.cs
+@@ -23,13 +23,14 @@ static class LiveRules {
+     }
+ 
+     // Pause before acting (`live.silence_ms`, the provider's end-of-speech silence):
+-    // 0 Quick (300 ms), 1 Balanced (400 ms, the default), 2 Patient (1200 ms). The
++    // 0 Quick (300 ms), 1 Balanced (100 ms, the default), 2 Patient (1200 ms). The
+     // profile saves the index, so everyone on the default moves with Balanced. Against
+-    // the real Gemini Live service 400 ms acted about 0.07 s sooner than 700 (median
+-    // 0.91 against 0.98 s, 180 tries each); the agent holds an act that arrives once
+-    // the user is talking again, which 400 ms needs at a pause of half a second or more.
+-    public static readonly int[] SilenceMs={300,400,1200};
+-    public static readonly string[] SilenceNames={"Quick (300 ms)","Balanced (400 ms)","Patient (1200 ms)"};
++    // the real Gemini Live service 100 ms acted about 0.06 to 0.12 s sooner than 400
++    // (round 17 on bench/live); the agent holds a first act until 0.8 s after the last
++    // words (SETTLE_S in live/agent.py), which is what keeps a pause from ending the
++    // request. Quick is now slower than Balanced: rename or drop it.
++    public static readonly int[] SilenceMs={300,100,1200};
++    public static readonly string[] SilenceNames={"Quick (300 ms)","Balanced (100 ms)","Patient (1200 ms)"};
+     public static int SilenceIndex(int saved){return saved>=0 && saved<SilenceMs.Length?saved:1;}
+     public static int SilenceValue(int saved){return SilenceMs[SilenceIndex(saved)];}
+ 
+diff --git a/pc/freefall_pc/features/live.py b/pc/freefall_pc/features/live.py
+index 9ed6cf0..31fd666 100644
+--- a/pc/freefall_pc/features/live.py
++++ b/pc/freefall_pc/features/live.py
+@@ -145,7 +145,7 @@ class EarlyAudio:
+         return self.size / (RATE * 2)
+ 
+ 
+-MIN_SILENCE_MS = 200
++MIN_SILENCE_MS = 100  # Balanced (LiveRules.cs)
+ MAX_SILENCE_MS = 2000
+ 
+ 
+diff --git a/pc/tests/test_live_desktop.py b/pc/tests/test_live_desktop.py
+index 27d8b90..16089df 100644
+--- a/pc/tests/test_live_desktop.py
++++ b/pc/tests/test_live_desktop.py
+@@ -158,6 +158,8 @@ def test_live_silence_ms_is_validated_and_forwarded():
+     assert cfg.live_silence_ms == 700
+     cfg_patient = configure(dict(base, live={"provider": "openai-realtime", "speak": False, "silence_ms": 1200}))
+     assert cfg_patient.live_silence_ms == 1200
+-    for bad in (0, 100, 5000, True, "700", None):
++    cfg_balanced = configure(dict(base, live={"provider": "gemini-live", "speak": True, "silence_ms": 100}))
++    assert cfg_balanced.live_silence_ms == 100
++    for bad in (0, 50, 5000, True, "700", None):
+         with pytest.raises(ValueError, match="pause before acting"):
+             configure(dict(base, live={"provider": "gemini-live", "silence_ms": bad}))

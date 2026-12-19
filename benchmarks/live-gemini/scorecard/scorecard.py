@@ -144,11 +144,88 @@ def clip(name):
 
 class Tap(GeminiLiveBackend):
     def __init__(self, *a, **k):
+        # Experiment (round 17, lever c): the client ends the turn itself. Gemini's detection is off;
+        # an energy detector (the agent's own `voiced`) sends activityStart before the first voiced
+        # chunk (with the 2 chunks before it again as pre-roll) and activityEnd after client_vad_ms
+        # of unvoiced chunks. The agent gets the same activity events Gemini's voiceActivity gives.
+        self.cvad = k.pop("client_vad_ms", None)
         super().__init__(*a, **k)
+        if self.cvad:
+            self.config.disable_automatic_vad = True
+            self.config.silence_duration_ms = None  # refused next to disabled
+        self._cv_active, self._cv_last, self._cv_ring, self._cv_q = False, 0.0, [], asyncio.Queue()
         self.audio_t = []
         self.spoken = []
+        self.msgs = []  # (perf_counter, what): every server message, for the time breakdown (round 17)
+
+    async def connect(self, system, tools):
+        await super().connect(system, tools)
+        sess, orig = self.session, self.session.recv_message
+
+        async def recv():
+            m = await orig()
+            kinds = [k for k in m if k not in ("serverContent", "usageMetadata")]
+            sc = m.get("serverContent")
+            if isinstance(sc, dict):
+                for k, v in sc.items():
+                    if k == "modelTurn":
+                        parts = (v or {}).get("parts") or []
+                        kinds += ["thought" if p.get("thought") else "audio" if p.get("inlineData") else "text" for p in parts if isinstance(p, dict)]
+                    elif k == "inputTranscription":
+                        kinds.append("in_tx_final" if (v or {}).get("finished") else "in_tx")
+                    elif k != "outputTranscription":
+                        kinds.append(k if v is not False else "")
+            va = m.get("voiceActivity")
+            if isinstance(va, dict):
+                kinds.append("va_" + str(va.get("type") or va.get("voiceActivityType")))
+            self.msgs.append((time.perf_counter(), ",".join(sorted(set(k for k in kinds if k)))))
+            return m
+
+        sess.recv_message = recv
+
+    async def send_audio(self, pcm, rate):
+        if not self.cvad:
+            return await super().send_audio(pcm, rate)
+        from freefall.live.agent import voiced
+        from freefall.live.base import LiveEvent as _LE
+
+        now, v, js = time.perf_counter(), voiced(pcm), self.session._send_json
+        if v and not self._cv_active:
+            self._cv_active = True
+            await js({"realtimeInput": {"activityStart": {}}})
+            self._cv_q.put_nowait(_LE("activity", active=True))
+            for old in self._cv_ring:
+                await super().send_audio(old, rate)
+        if v:
+            self._cv_last = now
+        self._cv_ring = (self._cv_ring + [pcm])[-2:]
+        if self._cv_active:
+            await super().send_audio(pcm, rate)
+            if not v and now - self._cv_last >= self.cvad / 1000:
+                self._cv_active = False
+                await js({"realtimeInput": {"activityEnd": {}}})
+                self._cv_q.put_nowait(_LE("activity", active=False))
 
     async def events(self):
+        if self.cvad:
+            src = super().events()
+
+            async def pump():
+                async for ev in src:
+                    await self._cv_q.put(ev)
+                await self._cv_q.put(None)
+
+            task = asyncio.create_task(pump())
+            try:
+                while (ev := await self._cv_q.get()) is not None:
+                    if ev.kind == "audio_out":
+                        self.audio_t.append(time.perf_counter())
+                    elif ev.kind == "transcript_out" and ev.text:
+                        self.spoken.append(ev.text)
+                    yield ev
+            finally:
+                task.cancel()
+            return
         async for ev in super().events():
             if ev.kind == "audio_out":
                 self.audio_t.append(time.perf_counter())
@@ -205,8 +282,9 @@ class Run:
 
             def manual_setup(*x, **k):
                 m = orig_setup(*x, **k)
-                cfg_rt = m["setup"].setdefault("realtimeInputConfig", {})
-                cfg_rt["automaticActivityDetection"] = {"disabled": True}
+                if os.environ.get("SCORECARD_MANUAL_END_MS"):  # read per run: combo arms alternate it
+                    cfg_rt = m["setup"].setdefault("realtimeInputConfig", {})
+                    cfg_rt["automaticActivityDetection"] = {"disabled": True}
                 return m
 
             gl.build_setup_message = manual_setup
@@ -223,7 +301,32 @@ class Run:
 
             gl.build_setup_message = patched
             gl._patched = True
-        self.be = Tap(MODEL, api_key=KEY, silence_ms=silence)
+        if not getattr(gl, "_r17", False):
+            orig17 = gl.build_setup_message
+
+            def setup17(*x, **k):
+                m = orig17(*x, **k)
+                rt = m["setup"].setdefault("realtimeInputConfig", {})
+                if os.environ.get("FF_END_SENS2") or os.environ.get("FF_PAD_MS"):
+                    aad = rt.setdefault("automaticActivityDetection", {})
+                    if os.environ.get("FF_END_SENS2"):
+                        aad["endOfSpeechSensitivity"] = "END_SENSITIVITY_" + os.environ["FF_END_SENS2"]
+                    if os.environ.get("FF_PAD_MS"):
+                        aad["prefixPaddingMs"] = int(os.environ["FF_PAD_MS"])
+                if os.environ.get("FF_COVERAGE"):
+                    rt["turnCoverage"] = "TURN_INCLUDES_" + os.environ["FF_COVERAGE"]
+                return m
+
+            gl.build_setup_message = setup17
+            gl._r17 = True
+        kw17 = {}
+        if os.environ.get("FF_RES"):
+            kw17["media_resolution"] = "MEDIA_RESOLUTION_" + os.environ["FF_RES"]
+        if os.environ.get("FF_THINK"):
+            kw17["thinking_level"] = os.environ["FF_THINK"]
+        if os.environ.get("FF_CLIENT_VAD_MS"):
+            kw17["client_vad_ms"] = int(os.environ["FF_CLIENT_VAD_MS"])
+        self.be = Tap(MODEL, api_key=KEY, silence_ms=silence, **kw17)
         from freefall.elements import AxAnswer
 
         def clean(e):
@@ -257,6 +360,8 @@ class Run:
 
         s.emit_media = emit_media
         self.agent = LiveAgent(s, self.be, resolver, None, idle_gap_s=1.0, speak=self.speak)
+        if os.environ.get("FF_HOLD_S"):
+            self.agent.settle_s = float(os.environ["FF_HOLD_S"])
         self.ends = []
         self.starts = []
         self.speaking = False
@@ -335,7 +440,11 @@ class Run:
         def mid(t):
             return next((round(t - e, 2) for s0, e in spans if s0 + 0.05 < t < e), None)
 
+        # Server messages from 1 s before the end of speech to 4 s after, by kind (round 17).
+        server = [(round(t - t0p - end, 3), k) for t, k in self.be.msgs if -1.0 < t - t0p - end < 4.0 and k]
+        vad = [(round(e["t"] - end, 3), e["vad"]) for e in a.trace if "vad" in e and -2.0 < e["t"] - end < 4.0]
         return dict(
+            server=server, vad=vad, end_t=round(end, 3),
             spoke_mid=[x for x in (mid(t) for t in reply_starts) if x is not None],
             calls_mid=[x for x in (mid(c["t"]) for c in a.metrics.tool_calls) if x is not None],
             interrupts=a.metrics.interrupts,
@@ -1427,6 +1536,14 @@ def j15(res, sim):
 SHORTCUT_LINE = "\n- A shortcut goes to the window in front: for save, undo, copy, paste or select all, press the keys and click nothing first."
 
 
+# combo keys -> the environment each run reads (round 17). sil: silenceDurationMs; hold: the agent's
+# settle_s (s of quiet after the last voiced chunk before a first act runs); sens: endOfSpeechSensitivity
+# (LOW/HIGH); pad: prefixPaddingMs; cov: turnCoverage; res: mediaResolution (LOW/MEDIUM/HIGH); think:
+# thinkingLevel; manual: the old oracle end (ms after the clip's end); cvad: the client's own end of speech
+# (hangover ms, the product's client_vad_ms); fix: FF_FIX for switches inside the product code.
+COMBO_ENV = dict(sil="FF_SILENCE_MS", hold="FF_HOLD_S", sens="FF_END_SENS2", pad="FF_PAD_MS", cov="FF_COVERAGE", res="FF_RES", think="FF_THINK", manual="SCORECARD_MANUAL_END_MS", cvad="FF_CLIENT_VAD_MS", fix="FF_FIX")
+
+
 def variant(i):
     """SCORECARD_ALT interleaves two settings run by run, for experiments; it is never set for the scorecard itself.
     address:0|1  the address bar's value shown on even (0) or odd (1) runs, hidden on the others
@@ -1453,6 +1570,16 @@ def variant(i):
     if kind == "listonly":
         _rs.LIVE_LIST_ONLY = second
         return "list only" if second else "pictures as shipped"
+    if kind == "combo":  # combo:START:sil=100,hold=0.8/sil=400 - arms of several settings in turn (round 17)
+        arms = rest[0].split("/")
+        arm = arms[(i + int(start)) % len(arms)]
+        for k in COMBO_ENV.values():
+            os.environ.pop(k, None)
+        for kv in arm.split(","):
+            if kv:
+                k, v = kv.split("=", 1)
+                os.environ[COMBO_ENV[k]] = v
+        return arm
     if kind == "arms":  # arms:START:200,300,400 - any settings in turn, run by run
         vals = rest[0].split(",")
         ms = vals[(i + int(start)) % len(vals)]
@@ -1550,7 +1677,7 @@ async def one(name):
     except Exception as exc:
         ok, note = False, "judge error: " + repr(exc)
     del res["_run"]
-    res.update(scenario=name, passed=bool(ok), note=note, fix=os.environ.get("FF_FIX", ""), silence=os.environ.get("FF_SILENCE_MS", ""), sens=os.environ.get("FF_END_SENS", ""))
+    res.update(scenario=name, passed=bool(ok), note=note, fix=os.environ.get("FF_FIX", ""), silence=os.environ.get("FF_SILENCE_MS", ""), sens=os.environ.get("FF_END_SENS", ""), settle_s=getattr(r.agent, "settle_s", None))
     await r.close()
     return res
 

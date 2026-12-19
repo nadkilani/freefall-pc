@@ -95,6 +95,8 @@ It looks like `Gemini Live WebSocket closed (code=1011, reason=You exceeded your
 - Editing `scorecard.py` while a background pass is running: later workers start from the edited file. Edit a copy and swap it in afterwards.
 - `cd dir && ( long job ) &` puts the `cd` in the background too; the foreground then runs in the old directory.
 - `sed` buffers: use `sed -u` when you want to watch a file fill.
+- Round 17: without `--tasks` the full pass runs every task in `TASKS`, including the speed-options pause tasks (360 ... 28120), about 100 runs more than the 33 of the card. Pass `--tasks 1,2,...,30,115,129,200`.
+- Round 17: a worker that meets a quota answer sleeps and retries for up to 30 tries and prints nothing until it ends, so a stalled worker can be a quota wait. Its output is lost if it is killed.
 - Counting from memory in a report. Recount from the files; I had to correct three reports.
 - A foreground command over 10 minutes is killed or backgrounded; anything above about 250 runs must be started in the background.
 - send_message can sit behind a permission prompt for hours. Push the report first; the other session reads the branch.
