@@ -43,6 +43,18 @@ static class Program {
         Expect(DeskRules.Problem("Find it",Enumerable.Repeat("x",DeskRules.MostLines+1).ToArray())!=null,"too many lines");
         Expect(DeskRules.Problem("Find it",new[]{new string('x',DeskRules.LineChars+1)})!=null,"a long line");
         Expect(DeskRules.Problem(new string('x',DeskRules.TaskChars+1),new string[0])!=null,"a long task");
+        // A step that failed on the way to an answer is the model's to get past (seen with a real
+        // model: a press refused as stale while the page loaded, then the answer). It ends a desk
+        // only when no answer came.
+        string fault="c_000000000003 ok=false stale_target", other="c_000000000012 ok=false background_focus: focusing would steal the foreground";
+        Expect(DeskRules.StepFault(fault) && DeskRules.StepFault(other) && !DeskRules.StepFault("Stopped after 30 turns without finishing") &&
+            !DeskRules.StepFault("task stopped") && !DeskRules.StepFault("the step c_1 ok=false") && !DeskRules.StepFault(null),"a step's result told from a task's end");
+        Expect(DeskRules.Ending(true,0,"",fault,"Capital: Tokyo")==null,"an answer after a refused step is the desk's answer");
+        Expect(DeskRules.Ending(true,0,"",fault,"")==DeskRules.StaleWords && DeskRules.Ending(false,0,"",fault,"")==DeskRules.StaleWords,"no answer after a stale step");
+        Expect(DeskRules.Ending(false,0,"",other,"")==other,"another step's fault is said as it came");
+        Expect(DeskRules.Ending(true,0,"Stopped at your usage limit.",fault,"Capital: Tokyo")=="Stopped at your usage limit.","the task's own problem comes first");
+        Expect(DeskRules.Ending(false,0,"","","")==DeskRules.EndedEarlyWords && DeskRules.Ending(true,1,"","","Capital: Tokyo")==DeskRules.EndedEarlyWords,"a task that ended early");
+        Expect(DeskRules.Ending(true,0,"","","")==null && DeskRules.Ending(true,0,"","","Capital: Tokyo")==null,"a finished task");
         Expect(DeskRules.Endpoint("9222\n/devtools/browser/0a1b-2c3d\n")=="ws://127.0.0.1:9222/devtools/browser/0a1b-2c3d","the port file");
         foreach(var bad in new[]{"","9222","0\n/devtools/browser/a","70000\n/devtools/browser/a","9222\n/devtools/page/a","9222\n/devtools/browser/a/b",
             "9222\n@evil.example/devtools/browser/a","-1\n/devtools/browser/a","9222\n/devtools/browser/"})

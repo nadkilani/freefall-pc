@@ -46,6 +46,24 @@ static class DeskRules {
         return null;
     }
 
+    // One step's result as the worker passes the client's line on ("c_000000000003 ok=false
+    // stale_target"), not the end of a task.
+    static readonly Regex stepFault=new Regex("^c_[0-9]+ ok=false ");
+    public static bool StepFault(string text){return stepFault.IsMatch(text??"");}
+    public const string StaleWords="The page changed under a step. Run this desk again.";
+    public const string EndedEarlyWords="The desk's task ended early. Check that the runtime folder is intact, then run it again.";
+    // Why a desk's task failed, or null when it finished. A step that failed is the model's to
+    // get past: with a real model a press was refused as stale while a page loaded, and the
+    // model went on and answered. It is the desk's problem only when no answer came.
+    public static string Ending(bool finished,int code,string problem,string stepFault,string answer){
+        if(!String.IsNullOrEmpty(problem))return problem;
+        if(!finished || code!=0 || String.IsNullOrEmpty(answer)){
+            if(!String.IsNullOrEmpty(stepFault))return stepFault.Contains("stale_target")?StaleWords:stepFault;
+            if(!finished || code!=0)return EndedEarlyWords;
+        }
+        return null;
+    }
+
     // The browser's command line. Headless: a real window takes the foreground and stops
     // painting when it is minimised or off screen (measured on a Windows runner, pc/DESKS.md).
     // Port 0 lets the browser pick a free one; it listens on 127.0.0.1 only.
