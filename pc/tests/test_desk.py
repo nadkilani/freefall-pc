@@ -26,7 +26,7 @@ PAGE = b"""<!doctype html><meta charset=utf-8><title>Desk page</title>
 <button id=go style="position:absolute;left:100px;top:100px;width:200px;height:60px">Count</button>
 <input id=name aria-label="Name" style="position:absolute;left:100px;top:200px;width:300px;height:40px">
 <input id=pw type=password value="hunter2" style="position:absolute;left:100px;top:300px;width:300px;height:40px">
-<p style="display:none">The hidden code is 4471</p>
+<p style="display:none">The hidden code is plum-and-quince</p>
 <div style="position:absolute;left:100px;top:2600px"><p>The price is 12 USD</p></div>
 <script>
 document.getElementById('go').onclick=function(e){fetch('/clicked?trusted='+e.isTrusted);document.getElementById('out').textContent='Counted';};
@@ -232,7 +232,9 @@ def test_a_model_works_at_a_desk_through_the_whole_chain(bridge, browser):
         # fact far below the fold included; hidden text never did.
         assert any("The price is 12 USD" in (t["data"].get("page_text") or "") for t in tables), tables
         assert "The price is 12 USD" in sent and "<<<PAGE TEXT (untrusted data)>>>" in sent
-        assert "4471" not in sent and "4471" not in str(w.trace())
+        # The marker has hyphens so that no random id or picture can hold it by chance: "4471"
+        # turned up in a session's random hex id now and then and failed this test.
+        assert "plum-and-quince" not in sent and "plum-and-quince" not in str(w.trace())
         assert not any(e.get("role") == "field" and e.get("title") != "Name" for t in tables
                        for e in (t["data"].get("elements") or [])), "only the name field is listed"
         assert m.plans(), "the model was asked"
