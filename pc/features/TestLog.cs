@@ -48,10 +48,17 @@ partial class Desktop {
     void Init_TestLog(){
         AddSettingsSection("Test log",330,delegate{
             testLogToggle=Ui.Toggle("Keep a test log");
-            testLogFacts=Ui.FactLine();
+            testLogFacts=Ui.FactLine();testLogFacts.Margin=Theme.LabelGap;
+            var pack=Ui.Secondary("Pack test log","Pack the test log into one zip file and show it",delegate{var ignored=PackTestLogShown();});
+            pack.Margin=Theme.After;
+            var delete=Ui.Secondary("Delete test log","Delete every file in the test log",delegate{DeleteTestLog();});
+            var buttons=new StackPanel{Orientation=Orientation.Horizontal};
+            buttons.Children.Add(pack);buttons.Children.Add(delete);
+            var log=new StackPanel();
+            log.Children.Add(testLogFacts);log.Children.Add(buttons);
             return Ui.Rows(testLogToggle,
                 Ui.Note(@"Writes each task, Live session and desks run in full to Documents\Jump Master\Test log on this PC, leaving out screenshots, audio, password fields and likely keys. Nothing is uploaded."),
-                testLogFacts);
+                log);
         },p=>{testLogToggle.IsChecked=p.TestLog;ShowTestLogFacts();},p=>{p.TestLog=testLogToggle.IsChecked==true;},null);
         // A quiet line in the home screen's footer while it is on, so it is never forgotten.
         testLogHome=Ui.Text("Test log on",Theme.Small,Token.InkSoft);testLogHome.Margin=Theme.BeforeWide;
@@ -258,6 +265,57 @@ partial class Desktop {
     }
     void TestLogFailure(){
         Status.Text=Ui.Facts(Status.Text,TestLogFailed);
+    }
+
+    // ---- pack and delete
+    // One zip of the folder's files, next to the folder: Documents\Jump Master\Jump Master test log <when>.zip.
+    // Null when there is nothing to pack. Waits for the writes in progress.
+    async Task<string> PackTestLog(){
+        try{await testLogWriting;}catch(Exception){}
+        string folder=TestLogFolder();
+        return await Task.Run(delegate{
+            var files=Directory.Exists(folder)?Directory.GetFiles(folder):new string[0];
+            if(files.Length==0)return null;
+            string zip=DeskFiles.NewPath(Path.GetDirectoryName(folder),
+                "Jump Master test log "+DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss",CultureInfo.InvariantCulture)+".zip");
+            using(var package=Package.Open(zip,FileMode.CreateNew)){
+                foreach(var f in files.OrderBy(x=>x,StringComparer.Ordinal)){
+                    var part=package.CreatePart(PackUriHelper.CreatePartUri(new Uri(Path.GetFileName(f),UriKind.Relative)),
+                        "text/plain",CompressionOption.Normal);
+                    using(var from=File.OpenRead(f))using(var to=part.GetStream())from.CopyTo(to);
+                }
+            }
+            return zip;
+        });
+    }
+    // Pack test log: the zip, then File Explorer with it selected. The fact line says what happened.
+    async Task PackTestLogShown(){
+        string zip;
+        try{zip=await PackTestLog();}
+        catch(Exception e){testLogFacts.Text="The test log was not packed. "+e.Message;return;}
+        if(zip==null){testLogFacts.Text="Nothing to pack yet";return;}
+        if(!testing){
+            try{using(Process.Start(new ProcessStartInfo("explorer.exe","/select,\""+zip+"\""){UseShellExecute=false})){}}
+            catch(System.ComponentModel.Win32Exception){}
+            catch(InvalidOperationException){}
+        }
+        testLogFacts.Text="Packed as "+Path.GetFileName(zip);
+    }
+    // The self-test answers the question itself.
+    Func<bool> testLogConfirm;
+    // Delete test log: every file in the folder, after a yes. The zips beside it stay.
+    void DeleteTestLog(){
+        bool yes=testLogConfirm!=null?testLogConfirm():
+            MessageBox.Show(win,"Delete every file in the test log? Zip files you packed are kept.","Delete test log",
+                MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+        if(!yes)return;
+        try{
+            string folder=TestLogFolder();
+            if(Directory.Exists(folder))foreach(var f in Directory.GetFiles(folder))File.Delete(f);
+            ShowTestLogFacts();
+        }
+        catch(IOException e){testLogFacts.Text="Some of the test log was not deleted. "+e.Message;}
+        catch(UnauthorizedAccessException e){testLogFacts.Text="Some of the test log was not deleted. "+e.Message;}
     }
 
     // "4 entries since 19 December 2026 14:03", from the file names.
