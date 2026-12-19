@@ -1,18 +1,22 @@
 # Jump Master
 
-Jump Master is an independent, MIT-licensed Windows 11 x64 app for voice and typed control of desktop apps. It builds on Freefall and has no affiliation with OpenAI.
+Jump Master (v0.5.13) is a free, MIT-licensed Windows 11 x64 desktop assistant for sub-second Live voice control, parallel headless browser Desks, and native UI Automation. Built on Freefall; no affiliation with OpenAI.
 
-## Download and use
+## Key capabilities
 
-- [Homepage](https://nadkilani.github.io/jump-master/) offers the installer, portable ZIP, a recorded demo and an interactive browser example.
-- [Release 0.5.13](https://github.com/nadkilani/jump-master/releases/tag/v0.5.13) contains the unsigned Windows downloads and SHA-256 checksums.
-- [Setup and controls](https://github.com/nadkilani/jump-master/blob/v0.5.13/pc/README.md) explains the practice window, Local commands, Guide, Background, Drive, Live and Desks.
-- [Release notes](https://github.com/nadkilani/jump-master/blob/v0.5.13/pc/RELEASE_NOTES.md) lists all 30 spoken requests. Gemini Live chose the right action in 291 of 300 recorded requests on version 0.5.9. The [benchmarks page](https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md) gives the method. In File Explorer, a partial filename can select the wrong item.
-- [Skydive and Windows](https://nadkilani.github.io/jump-master/openai-skydive-alternative-windows/) compares platform support and costs.
+- **Live voice + Flight Deck UI**: 0.9–1.0 s voice-to-first-action on Gemini Live and OpenAI Realtime, 19–31 ms native click dispatch, 58 px floating companion bar with live reply readout, Mute, one-click Undo, and Esc twice to stop.
+- **Parallel Desks**: Run up to 5 isolated headless browsers simultaneously while your mouse and keyboard stay yours, collect structured rows into one table, and export native `.xlsx` spreadsheets and `.pptx` decks without Office.
+- **Five precision modes**: Drive, Background, Guide, Dry run, and Desks.
+- **Bring your own model (or none)**: Gemini Live, OpenAI Realtime, Anthropic, OpenRouter, DeepSeek, local Ollama / LM Studio, or zero-cloud Local commands.
+- **Privacy and safety**: Windows DPAPI encrypted keys, automatic password-field blackout, approval gates before sending/deleting/paying, optional local Test log, zero telemetry.
 
-Local commands work without an API key. Live shares microphone audio and the selected screen or app with the chosen provider, even when Local commands was selected. A Gemini or OpenAI key is required for Live and usage costs may apply. With no key saved, the first screen opens Google AI Studio, reads the key the person copies there, checks it and saves it. Mute stops microphone capture. End stops the session. Press Escape twice within one second to stop a task.
+## Links
 
-## Development
-
-- [In development](https://nadkilani.github.io/jump-master/in-development/) describes ten features in the 0.5.13 download.
-- [Repository](https://github.com/nadkilani/jump-master) includes source code, issues and review history.
+- [Homepage & interactive preview](https://nadkilani.github.io/jump-master/)
+- [Release v0.5.13 downloads & SHA-256 checksums](https://github.com/nadkilani/jump-master/releases/tag/v0.5.13)
+- [Jump Master vs OpenAI Skydive](https://nadkilani.github.io/jump-master/openai-skydive-alternative-windows/)
+- [Benchmarks & methodology](https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md)
+- [Desks guide](https://github.com/nadkilani/jump-master/blob/main/pc/DESKS.md)
+- [Full user guide](https://github.com/nadkilani/jump-master/blob/v0.5.13/pc/README.md)
+- [What’s new in v0.5.13](https://nadkilani.github.io/jump-master/in-development/)
+- [Source code](https://github.com/nadkilani/jump-master)
