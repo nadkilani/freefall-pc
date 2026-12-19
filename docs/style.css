@@ -111,8 +111,6 @@ h3 { font-size: 21px; line-height: 1.2; font-weight: 600; letter-spacing: -.015e
 /* Big numbers */
 .figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; margin-top: 72px; text-align: center }
 .figures.two { grid-template-columns: repeat(2, 1fr); max-width: 640px; margin-inline: auto }
-.ask { margin-top: 34px; font-size: clamp(21px, 2.6vw, 28px); font-weight: 600; letter-spacing: -.02em }
-.ask + .sheet { margin-top: 22px }
 .faq .actions { margin-top: 48px; justify-content: center }
 .figures strong { display: block; font-size: clamp(44px, 6.4vw, 72px); line-height: 1.05; font-weight: 600; letter-spacing: -.035em }
 .figures span { display: block; margin-top: 10px; color: var(--ink-2); font-size: 17px; line-height: 1.35; max-width: 15em; margin-inline: auto }
@@ -133,6 +131,15 @@ h3 { font-size: 21px; line-height: 1.2; font-weight: 600; letter-spacing: -.015e
 .sheet .working { color: var(--night-ink-2) }
 .sheet-foot { display: flex; gap: 10px; flex-wrap: wrap; padding: 16px 0 6px; border-top: 1px solid var(--night-line); font-size: 14px; color: var(--night-ink-2) }
 .sheet-foot span { border: 1px solid var(--night-line); border-radius: 980px; padding: 5px 14px; color: var(--night-ink) }
+/* A request and the table it gives back, in one card */
+.exchange {
+  margin: 56px auto 0; max-width: 820px; text-align: left; border-radius: 18px;
+  background: #1d1d1f; padding: 26px 28px 14px; font-size: 16px;
+}
+.exchange .label { margin: 0; font-size: 13px }
+.exchange .said { margin: 4px 0 24px; color: var(--night-ink); font-size: clamp(19px, 2.2vw, 24px); line-height: 1.25; font-weight: 600; letter-spacing: -.02em }
+.exchange .sheet { margin: 0; max-width: none; padding: 0; border-radius: 0; background: none }
+.exchange .sheet th { padding-top: 10px }
 
 /* Columns of plain text */
 .columns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 40px; margin-top: 64px; text-align: left }
@@ -243,6 +250,7 @@ footer nav a:hover { color: var(--ink); text-decoration: underline }
   .columns, .steps { gap: 30px }
   .split .shot { margin-top: 8px }
   .sheet { padding-inline: 18px; font-size: 15px }
+  .exchange { padding-inline: 18px; font-size: 15px }
   .sheet th:nth-child(4), .sheet td:nth-child(4) { display: none }
 }
 
