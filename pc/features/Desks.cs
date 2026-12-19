@@ -57,6 +57,8 @@ partial class Desktop {
         public string Line, Task, State=DeskWaiting, Step="", Result="", Said="", Problem="", StepFault="", Shape;
         public DeskBrowser Browser; public DeskLink Link; public Process Worker;
         public bool Stopping, Halted, Taken, Finished, CanAddTime, Unchecked;
+        // What its answer's own source page says of it (DeskProof), and whether that is still being read.
+        public string Proof; public bool Proving; public long ProofMs;
         public bool Plan;   // this desk plans the others: its answer fills the boxes and is no row of the table
         public Task<DeskLoaded> Ahead;      // its worker, loading while its browser starts
         public bool Spared, Unseen;         // it took the browser started ahead; its latest picture is not drawn yet
@@ -76,6 +78,7 @@ partial class Desktop {
 
     readonly List<Desk> desks=new List<Desk>();
     readonly SemaphoreSlim deskGate=new SemaphoreSlim(1,1);   // browsers start one after another
+    readonly List<DeskBrowser> deskProving=new List<DeskBrowser>();   // browsers of finished desks, kept while their source is read
     bool deskAhead=true;             // the self-test turns this off to time a start with nothing made ready
     Task<DeskBrowser> deskSpare;     // a browser started while the person reads what they agree to
     Task<DeskLoaded> deskSpareWorker;
@@ -396,11 +399,20 @@ partial class Desktop {
         catch(IOException){return null;}
         catch(ArgumentException){return null;}
     }
+    // What stands behind a finished desk's answer: what its source page says of it, or that nothing checked it.
+    static string DeskChecked(Desk d){
+        if(d.State!=DeskFinished)return "";
+        return d.Proving?"Reading its source":d.Proof??(d.Unchecked?DeskUncheckedWords:"");
+    }
+    static string DeskOutcome(Desk d){
+        string words=d.Proving?(d.Unchecked?DeskUncheckedWords:""):DeskChecked(d);
+        return words==""?d.State:d.State+". "+words;
+    }
     void DeskFacts(Desk d){
         if(d.Facts==null)return;
         string steps=d.Steps==0?"":d.Steps==1?"1 step":d.Steps+" steps";
         d.Facts.Text=Ui.Facts(DeskStateWords(d),d.State==DeskWaiting?"":DeskRules.Clock(d.Clock.Elapsed.TotalSeconds),steps,
-            d.State==DeskFinished && d.Unchecked?DeskUncheckedWords:"");
+            DeskChecked(d));
         if(d.TakeFacts!=null)d.TakeFacts.Text=Ui.Facts("Desk "+d.Number,d.State,d.State==DeskYours?"Click and type in the page":"",
             d.Link!=null && !String.IsNullOrEmpty(d.Link.LastDialog)?"The page asked: "+DeskShort(d.Link.LastDialog,80)+" It was answered no":"");
     }
@@ -585,7 +597,7 @@ partial class Desktop {
         DesksShow();
     }
     async Task DeskRun(Desk d){
-        d.Clock.Restart();d.Stopping=d.Halted=d.Finished=d.Unchecked=d.Spared=false;d.Problem=d.StepFault=d.Step=d.Result=d.Said="";d.Steps=0;d.Done.Clear();
+        d.Clock.Restart();d.Stopping=d.Halted=d.Finished=d.Unchecked=d.Proving=d.Spared=false;d.Proof=null;d.Problem=d.StepFault=d.Step=d.Result=d.Said="";d.Steps=0;d.Done.Clear();
         d.BrowserMs=d.WordMs=0;
         DeskShow(d);
         try{
@@ -803,10 +815,52 @@ partial class Desktop {
         }
         if(d.Stopping || d.Taken)DeskEnd(d,DeskStopped,null);
         else if(d.Halted)DeskEnd(d,DeskStopped,d.Problem!=""?d.Problem:null);
+        else if(DeskRules.Ending(d.Finished,code,d.Problem,d.StepFault,d.Outcome)!=null)DeskEnd(d,DeskFailed,DeskRules.Ending(d.Finished,code,d.Problem,d.StepFault,d.Outcome));
         else{
-            string why=DeskRules.Ending(d.Finished,code,d.Problem,d.StepFault,d.Outcome);
-            DeskEnd(d,why!=null?DeskFailed:DeskFinished,why);
+            // The answer is in the table at once. Its source page is read after that, by the desk's
+            // own browser, which closes when that is done.
+            var link=d.Link;var browser=d.Browser;
+            string[] columns=deskCols;
+            bool prove=!d.Plan && columns.Length>0 && link!=null && link.Open && browser!=null && !closing;
+            if(prove){d.Link=null;d.Browser=null;d.Proving=true;deskProving.Add(browser);link.AnswersDialogs=true;}
+            DeskEnd(d,DeskFinished,null);
+            if(!prove)return;
+            int run=d.Run;
+            string proof=null;
+            var took=Stopwatch.StartNew();
+            try{
+                var reading=DeskProve(d.Outcome,columns,link);
+                if(await Task.WhenAny(reading,Task.Delay(DeskProof.WaitMs+4000))==reading)proof=await reading;
+                else DeskLater(reading);
+            }catch(InvalidOperationException){}
+            catch(TimeoutException){}
+            finally{
+                link.Close();browser.Close();deskProving.Remove(browser);
+            }
+            if(d.Run!=run || d.State!=DeskFinished)return;
+            d.Proving=false;d.Proof=proof;d.ProofMs=took.ElapsedMilliseconds;
+            DeskShow(d);DesksShow();
         }
+    }
+    // A finished desk's answer against the page it named as its source, read by the desk's own
+    // browser. Nothing is asked of a model, and the browser goes nowhere the desk has not been.
+    // Returns what to say, or null when there was nothing to read or to look for.
+    static async Task<string> DeskProve(string answer,string[] columns,DeskLink link){
+        string rest;
+        var cells=DeskSheet.Cells(answer,columns.Concat(new[]{DeskSheet.SourceName}).ToArray(),out rest);
+        string source=DeskProof.Link(cells[columns.Length]), page=DeskProof.Address(source);
+        if(page=="")return null;
+        if(DeskProof.Address(link.Address)!=page){
+            if(!link.Had(source))return DeskProof.NotOpenedWords;
+            await link.Go(source);
+        }
+        var clock=Stopwatch.StartNew();
+        while(DeskProof.Address(link.Address)!=page || await link.ReadApart("document.readyState")!="complete"){
+            if(clock.ElapsedMilliseconds>DeskProof.WaitMs)return null;
+            await Task.Delay(100);
+        }
+        string text=await link.ReadApart("document.body?document.body.innerText.slice(0,"+DeskProof.PageChars+"):''");
+        return DeskProof.Words(columns,cells.Take(columns.Length).ToArray(),text);
     }
     static string DeskWord(Dictionary<string,object> data,string key){
         object v;
@@ -931,6 +985,8 @@ partial class Desktop {
             if(d.Link!=null){d.Link.Close();d.Link=null;}
             if(d.Browser!=null){d.Browser.Close();d.Browser=null;}
         }
+        foreach(var b in deskProving.ToArray())b.Close();
+        deskProving.Clear();
         DeskSpareDrop();
         if(deskWindow!=null)deskWindow.Close();
     }
@@ -991,7 +1047,7 @@ partial class Desktop {
         var table=new DeskSheet.Table{Columns=deskCols};
         foreach(var d in desks.Where(x=>x.Ended && !x.Plan))
             table.Rows.Add(DeskSheet.RowFor(String.IsNullOrEmpty(d.Line)?"Desk "+d.Number:d.Line,d.Outcome,d.Problem,
-                d.State==DeskFinished && d.Unchecked?d.State+". "+DeskUncheckedWords:d.State,d.State==DeskFinished,deskCols));
+                DeskOutcome(d),d.State==DeskFinished,deskCols));
         return table;
     }
     List<string[]> DeskTable(){return DeskResults().Flat();}
@@ -1289,7 +1345,7 @@ partial class Desktop {
                 string path=first.Length>1?first[1]:"";
                 lock(hits)hits.Add(path);
                 if(path=="/page")text="<title>Desk check</title><body style='margin:0'><button style='position:fixed;left:100px;top:100px;width:200px;height:60px' "+
-                    "onclick=\"fetch('/clicked');this.textContent='Counted'\">Count</button>";
+                    "onclick=\"fetch('/clicked');this.textContent='Counted to 1'\">Count</button>";
             }
             var data=Encoding.UTF8.GetBytes(text);
             const string eol="\r\n";
@@ -1348,11 +1404,17 @@ partial class Desktop {
                 var counted=DeskTable();
                 DeskExpect(counted[0].SequenceEqual(new[]{"Item","presses","Source","Notes","Outcome"}) && counted[1][0]=="Desk "+first.Number && counted[1][1]=="counted to 1" &&
                     counted[1][2]==server.Url+"/page","the desk's answer is not read into the table by name: "+String.Join(" | ",counted[1]));
-                DeskExpect(first.Unchecked && counted[1][4]==DeskFinished+". "+DeskUncheckedWords,"a result nothing checked is not marked as the model's report");
+                DeskExpect(first.Unchecked && (first.Proving || first.Proof!=null) && (first.Proof!=null || counted[1][4]==DeskFinished+". "+DeskUncheckedWords),
+                    "a result nothing checked yet is not marked as the model's report: "+counted[1][4]);
                 DeskExpect(first.Frame!=null && DeskImage(first.Frame)!=null,"the desk left no picture");
                 DeskExpect(first.Browser==null && first.Link==null && first.Worker==null,"a finished desk kept its browser");
                 DeskExpect(usage.Requests>0,"the desk's model requests were not counted");
                 long finished=clock.ElapsedMilliseconds;
+                // Its source page is read by its own browser, with no model: what it reported is on the page it named.
+                DeskExpect(await DeskUntil(()=>!first.Proving,20000),"reading a finished desk's source did not end");
+                DeskExpect(first.Proof==DeskProof.FoundWords(1) && DeskTable()[1][4]==DeskFinished+". "+DeskProof.FoundWords(1),"an answer that is on its source page is not said to be: "+first.Proof+" / "+DeskTable()[1][4]);
+                DeskExpect(deskProving.Count==0,"the browser kept to read a source did not close");
+                CheckLog("desks: reading the answer's source page took "+first.ProofMs+" ms: "+first.Proof);
                 DeskExpect(first.Spared && deskSpare==null && deskSpareWorker==null && first.Ahead==null,"the desk did not take the browser and the worker made ready for it");
                 DeskExpect(await Task.Run(()=>readied.WaitForExit(15000)),"the browser made ready ahead outlived its desk");
 

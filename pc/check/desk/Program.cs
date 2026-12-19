@@ -154,6 +154,11 @@ static class Program {
             await asked;
             var told=link.Read("alert('Saved')||'told'");
             Expect(await told=="told" && link.LastDialog=="Leave?","a page's notice was accepted");
+            // The page's text is read apart from the page's scripts: a page that answers for the browser changes nothing.
+            await link.Read("Object.defineProperty(HTMLElement.prototype,'innerText',{get:function(){return 'forged'}}),1");
+            Expect(await link.Read("document.body.innerText")=="forged","the page's own script answers in the page's world");
+            string apart=await link.ReadApart("document.body.innerText");
+            Expect(apart.Contains("Count") && apart.Contains("entered") && !apart.Contains("forged"),"the page's text is read apart from the page's scripts: "+apart);
             // A new tab is followed, and closing it goes back to the one before.
             var made=await link.Call("Target.createTarget",DeskLink.Args("url","data:text/html,<title>Second tab</title>"),false);
             Expect(await Reads(link,"document.title","Second tab",8000),"the link followed a new tab");
@@ -340,9 +345,42 @@ static class Program {
         }
     }
 
+    // A reported value against the text of the page it came from: no model, only what is written.
+    static void Proof(){
+        Expect(DeskProof.Flat("Population: 10,639,726 (2023)\n10.6 million; 1 234 567")=="population 10639726 2023 10.6 million 1234567","text is compared flat: "+DeskProof.Flat("Population: 10,639,726 (2023)\n10.6 million; 1 234 567"));
+        string page=" "+DeskProof.Flat("Portugal. Capital: Lisbon. Population 10,639,726 (2023 estimate). Currency: Euro (EUR). Plans start at $12 a month.")+" ";
+        Expect(DeskProof.OnPage("Lisbon",page)==true && DeskProof.OnPage("lisbon.",page)==true && DeskProof.OnPage("Porto",page)==false,"a name is on the page or it is not");
+        Expect(DeskProof.OnPage("10,639,726",page)==true && DeskProof.OnPage("10639726 (2023)",page)==true && DeskProof.OnPage("10.6 million",page)==false &&
+            DeskProof.OnPage("639",page)==false,"a number is found whole, however its digits are grouped, and never as a part of another");
+        Expect(DeskProof.OnPage("Euro, the EUR",page)==true && DeskProof.OnPage("Euro or dollar",page)==false,"without a number, every word that says something must be there");
+        Expect(DeskProof.OnPage("$12 a month",page)==true && DeskProof.OnPage("12 USD a month",page)==true && DeskProof.OnPage("$12 per user per month",page)==true &&
+            DeskProof.OnPage("13 USD a month",page)==false && DeskProof.OnPage("\u20AC12 a month",page)==false,"with a number, the numbers must be there and the words around them are the model's own");
+        // Seen with a real model: "$15 per user/month" given for a plan whose page said $10, and
+        // counted as found because the page also said "15 pipelines". An amount is looked for with
+        // its sign; a number given bare is found with or without one.
+        string prices=" "+DeskProof.Flat("Basic\n$10 per user/month\nBusiness\n$16 per user/month\nReleases\n15 pipelines\nStandard\n$\n8.48 per seat\nPremium $5USD\nSave 20% a year\nPro US$7 or 12 \u20AC")+" ";
+        Expect(DeskProof.OnPage("$15 per user/month",prices)==false && DeskProof.OnPage("$15",prices)==false && DeskProof.OnPage("$10 per user/month",prices)==true &&
+            DeskProof.OnPage("15 pipelines",prices)==true && DeskProof.OnPage("10 per user",prices)==true,"an amount is found with its sign, never as a bare number elsewhere: "+prices);
+        Expect(DeskProof.OnPage("$8.48",prices)==true && DeskProof.OnPage("$5",prices)==true && DeskProof.OnPage("5 USD",prices)==true && DeskProof.OnPage("US $7",prices)==true &&
+            DeskProof.OnPage("$7",prices)==true && DeskProof.OnPage("12\u20AC",prices)==true && DeskProof.OnPage("\u20AC12",prices)==false && DeskProof.OnPage("$12",prices)==false,"a sign stays with its number however the page spaces them: "+prices);
+        Expect(DeskProof.OnPage("20%",prices)==true && DeskProof.OnPage("20",prices)==true && DeskProof.OnPage("15%",prices)==false,"a per cent sign stays with its number");
+        Expect(DeskProof.OnPage("",page)==null && DeskProof.OnPage("not found",page)==null && DeskProof.OnPage("Yes",page)==null && DeskProof.OnPage("no",page)==null,"a bare yes or no, or nothing, is not looked for");
+        var names=new[]{"Capital","Population","Free plan"};
+        Expect(DeskProof.Words(names,new[]{"Lisbon","10,639,726","yes"},page)=="2 values found on its source page","every value that can be looked for is there: "+DeskProof.Words(names,new[]{"Lisbon","10,639,726","yes"},page));
+        Expect(DeskProof.Words(names,new[]{"Lisbon","10.6 million","no"},page)=="Not on its source page as written: Population","a value that is not there as written is named");
+        Expect(DeskProof.Words(names,new[]{"Lisbon","","not found"},page)=="1 value found on its source page" && DeskProof.Words(names,new[]{"","not found","yes"},page)==null,"one value, and none");
+        Expect(DeskProof.Link("see https://a.example/p?x=1 (pricing).")=="https://a.example/p?x=1" && DeskProof.Link("<https://a.example/p>.")=="https://a.example/p" &&
+            DeskProof.Link("(https://en.wikipedia.org/wiki/Mercury_(planet))")=="https://en.wikipedia.org/wiki/Mercury_(planet)" && DeskProof.Link("(https://a.example/p).")=="https://a.example/p" &&
+            DeskProof.Link("the pricing page")=="" && DeskProof.Link("file:///c:/users")=="" && DeskProof.Link("javascript:alert(1)")=="","the address in a source cell: "+DeskProof.Link("see https://a.example/p?x=1 (pricing)."));
+        Expect(DeskProof.Address("https://www.A.example/Pricing/#plans")==DeskProof.Address("http://a.example/Pricing") && DeskProof.Address("https://a.example/Pricing")=="a.example/Pricing" &&
+            DeskProof.Address("https://a.example/pricing")!=DeskProof.Address("https://a.example/Pricing") && DeskProof.Address("https://a.example/p?x=1")!=DeskProof.Address("https://a.example/p?x=2") &&
+            DeskProof.Address("https://a.example:8443/p")=="a.example:8443/p" && DeskProof.Address("https://en.wikipedia.org/wiki/S%C3%A3o_Tom%C3%A9")==DeskProof.Address("https://en.wikipedia.org/wiki/São_Tomé") &&
+            DeskProof.Address("about:blank")=="" && DeskProof.Address(null)=="","two addresses of the same page are the same: "+DeskProof.Address("https://www.A.example/Pricing/#plans"));
+    }
     static int Main(string[] argv){
         Rules();
         Sheet();
+        Proof();
         if(argv.Length>0){
             var one=new OneThread();
             SynchronizationContext.SetSynchronizationContext(one);
