@@ -6,7 +6,8 @@ hand with "desk_real" ticked (Actions, windows, Run workflow): it passes the
 repository secret GEMINI_API_KEY under that name, so nothing else in the build
 reads it. A push or a pull request never sets it, so the regular checks stay
 offline. It calls the Gemini API and opens pages on the web, so each run costs
-a little: three tasks of at most 9 model requests each.
+a little: three tasks of at most 9 model requests each (2 each when it was
+last run by hand, since a desk reads its page's text).
 
 What runs is what the Desks window runs: the packaged worker (bridge.py in the
 stage's runtime), the native client bound to a headless Microsoft Edge with a
@@ -42,6 +43,7 @@ SECONDS = 180          # each desk's time limit: 9 model requests at the worker'
 TASK = "Find the capital city, the population and the currency of this country on en.wikipedia.org."
 COLUMNS = ["Capital", "Population", "Currency"]
 # Each line, and what its capital and currency must contain to count as right.
+STEP_FAULT = re.compile(r"c_\d+ ok=false ")   # one step's result, as the worker passes it on
 LINES = {"Portugal": ("lisbon", "euro"), "Japan": ("tokyo", "yen"), "Kenya": ("nairobi", "shilling")}
 
 
@@ -120,10 +122,17 @@ def start_browser(exe, profile):
     raise RuntimeError("the browser opened no DevTools port")
 
 
+def outcome(finished, problem, step_fault):
+    """How a desk ended, and why. A step that failed on the way to an answer is not a failure:
+    the model went on and answered. It is the reason only when the task ended without one."""
+    problem = problem or ("" if finished else step_fault)
+    return ("finished" if finished and not problem else "stopped" if problem else "ended early"), problem
+
+
 def desk(line, exe, command, cwd, fields, secret, rows):
     """One desk from its browser's start to its worker's end. Adds one row."""
     row = {"line": line, "outcome": "did not start", "steps": [], "requests": 0, "seconds": 0.0, "answer": "",
-           "problem": "", "asked_first": 0, "browser_s": 0.0}
+           "problem": "", "step_fault": "", "asked_first": 0, "browser_s": 0.0}
     rows.append(row)
     profile = tempfile.mkdtemp(prefix="desk-real-")
     browser = worker = None
@@ -154,7 +163,8 @@ def desk(line, exe, command, cwd, fields, secret, rows):
             elif kind == "summary":
                 row["answer"] = text
             elif kind == "error":
-                row["problem"] = row["problem"] or (text.replace(secret, "<key>") if secret else text)[:300]
+                which = "step_fault" if STEP_FAULT.match(text) else "problem"
+                row[which] = row[which] or (text.replace(secret, "<key>") if secret else text)[:300]
             elif kind == "review":
                 row["asked_first"] += 1   # nobody answers here, so the step is declined after 45 s
             elif kind == "done":
@@ -162,7 +172,7 @@ def desk(line, exe, command, cwd, fields, secret, rows):
         killer.cancel()
         worker.wait(timeout=30)
         row["seconds"] = round(time.monotonic() - started, 1)
-        row["outcome"] = "finished" if finished and not row["problem"] else "stopped" if row["problem"] else "ended early"
+        row["outcome"], row["problem"] = outcome(finished, row["problem"], row["step_fault"])
     except Exception as exc:  # noqa: BLE001 - this test reports, it never fails a build
         row["problem"] = (type(exc).__name__ + ": " + str(exc))[:300]
         if secret:

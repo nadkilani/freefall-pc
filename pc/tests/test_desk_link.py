@@ -99,6 +99,21 @@ def test_the_real_model_check_runs_the_first_example_a_new_person_is_offered():
             assert real.cells(written, nested) == {name: "value %d" % n for n, name in enumerate(nested)}, written
 
 
+def test_a_step_that_failed_on_the_way_to_an_answer_is_not_the_desks_failure():
+    """Seen with a real model: 3 of 16 desks had one step refused as stale (the page was still
+    loading), went on and answered. The check had counted them as stopped."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("desk_real_test", PC / "desk_real_test.py")
+    real = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(real)
+    fault = "c_000000000003 ok=false stale_target"
+    assert real.STEP_FAULT.match(fault) and not real.STEP_FAULT.match("Stopped after 30 turns without finishing")
+    assert real.outcome(True, "", fault) == ("finished", "")
+    assert real.outcome(False, "", fault) == ("stopped", fault)
+    assert real.outcome(True, "Stopped at your usage limit.", fault) == ("stopped", "Stopped at your usage limit.")
+    assert real.outcome(False, "", "") == ("ended early", "")
+
+
 def test_the_real_model_check_never_runs_on_a_push():
     """Tests stay offline: only a run a person starts by hand, with the box ticked, gets the key."""
     workflow = (PC.parent / ".github" / "workflows" / "windows.yml").read_text(encoding="utf-8")
