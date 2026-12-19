@@ -4,7 +4,7 @@
 
 Jump Master is an open-source alternative to OpenAI Skydive for Windows 11 x64. OpenAI's Skydive runs on the Mac inside ChatGPT Pro. Jump Master runs on Windows with your own Gemini or OpenAI key. This independent Windows edition builds on [Freefall](https://github.com/walidboulanouar/freefall/tree/4ddb9ab5ba59b7576f63ae4d8a7423344bd25bee). It has no affiliation with OpenAI.
 
-[**Windows installer · MSI**](https://github.com/nadkilani/jump-master/releases/download/v0.5.12/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.12/JumpMaster-Portable-x64.zip) · [Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.12/SHA256SUMS.txt) · [Release notes](https://github.com/nadkilani/jump-master/releases/tag/v0.5.12)
+[**Windows installer · MSI**](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Portable-x64.zip) · [Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/SHA256SUMS.txt) · [Release notes](https://github.com/nadkilani/jump-master/releases/tag/v0.5.13)
 
 > [!NOTE]
 > The installer is not signed yet, so Windows shows a warning the first time you open it. Step 2 below gets you past it.
@@ -17,7 +17,7 @@ Jump Master is an open-source alternative to OpenAI Skydive for Windows 11 x64. 
 
 You need a PC with Windows 11 (64-bit) and a microphone. Live voice needs a Gemini key, which Google gives at no charge with daily limits, or an OpenAI API key. The demo and Local commands need no key and no account.
 
-1. **Download it.** Open the [v0.5.12 release](https://github.com/nadkilani/jump-master/releases/tag/v0.5.12) and download `JumpMaster-Setup-x64.msi`. Open the file, then open **Jump Master** from the Start menu. If you had Freefall PC, the installer upgrades it and keeps your settings and keys. If you would rather not install anything, download `JumpMaster-Portable-x64.zip`, right-click it, choose **Extract All**, and open `JumpMaster.exe` in the new folder.
+1. **Download it.** Open the [v0.5.13 release](https://github.com/nadkilani/jump-master/releases/tag/v0.5.13) and download `JumpMaster-Setup-x64.msi`. Open the file, then open **Jump Master** from the Start menu. If you had Freefall PC, the installer upgrades it and keeps your settings and keys. If you would rather not install anything, download `JumpMaster-Portable-x64.zip`, right-click it, choose **Extract All**, and open `JumpMaster.exe` in the new folder.
 2. **Get past the Windows warning.** The installer is not signed, so Windows may show a blue box that says "Windows protected your PC". Choose **More info**, then **Run anyway**. Do this only for a file you downloaded from the link above. On a PC with Smart App Control turned on, Windows blocks unsigned apps and gives no way to allow one, so Jump Master will not run there.
 3. **Get a free key.** The first screen says **Add your Gemini key**. Click **Get a free key** and Google AI Studio opens in your browser. Sign in, accept Google's terms and copy the key it shows. Come back to Jump Master. It reads the copied key, checks it with Google and saves it encrypted on your PC. If nothing happens, click **Paste**. A ChatGPT Plus or Pro subscription does not include an API key.
 4. **Click Start Live and talk.** Say "open Notepad and type hello". Jump Master tells you once what it will share and with which service, then it starts. It keeps listening until you click **End**.
@@ -98,7 +98,7 @@ The scores come from recorded speech played to the real services. [How Jump Mast
 
 OpenAI released [Skydive](https://openai.com/index/meet-skydive/) on 14 December 2026. It does the same kind of job from inside the ChatGPT app for Mac.
 
-| | OpenAI Skydive | Jump Master 0.5.12 |
+| | OpenAI Skydive | Jump Master 0.5.13 |
 | --- | --- | --- |
 | Computer | Mac with macOS 26 or later. OpenAI says Windows is coming "soon". | Windows 11, 64-bit. |
 | What you pay | A ChatGPT Pro or Business Premium plan. ChatGPT Plus does not include it. | The app is free. A hosted model bills you for what you use. A model on your own PC costs nothing. |

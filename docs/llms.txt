@@ -5,14 +5,14 @@ Jump Master is an independent, MIT-licensed Windows 11 x64 app for voice and typ
 ## Download and use
 
 - [Homepage](https://nadkilani.github.io/jump-master/) offers the installer, portable ZIP, a recorded demo and an interactive browser example.
-- [Release 0.5.12](https://github.com/nadkilani/jump-master/releases/tag/v0.5.12) contains the unsigned Windows downloads and SHA-256 checksums.
-- [Setup and controls](https://github.com/nadkilani/jump-master/blob/v0.5.12/pc/README.md) explains the practice window, Local commands, Guide, Background, Drive, Live and Desks.
-- [Release notes](https://github.com/nadkilani/jump-master/blob/v0.5.12/pc/RELEASE_NOTES.md) lists all 30 spoken requests. Gemini Live chose the right action in 291 of 300 recorded requests on version 0.5.9. The [benchmarks page](https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md) gives the method. In File Explorer, a partial filename can select the wrong item.
+- [Release 0.5.13](https://github.com/nadkilani/jump-master/releases/tag/v0.5.13) contains the unsigned Windows downloads and SHA-256 checksums.
+- [Setup and controls](https://github.com/nadkilani/jump-master/blob/v0.5.13/pc/README.md) explains the practice window, Local commands, Guide, Background, Drive, Live and Desks.
+- [Release notes](https://github.com/nadkilani/jump-master/blob/v0.5.13/pc/RELEASE_NOTES.md) lists all 30 spoken requests. Gemini Live chose the right action in 291 of 300 recorded requests on version 0.5.9. The [benchmarks page](https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md) gives the method. In File Explorer, a partial filename can select the wrong item.
 - [Skydive and Windows](https://nadkilani.github.io/jump-master/openai-skydive-alternative-windows/) compares platform support and costs.
 
 Local commands work without an API key. Live shares microphone audio and the selected screen or app with the chosen provider, even when Local commands was selected. A Gemini or OpenAI key is required for Live and usage costs may apply. With no key saved, the first screen opens Google AI Studio, reads the key the person copies there, checks it and saves it. Mute stops microphone capture. End stops the session. Press Escape twice within one second to stop a task.
 
 ## Development
 
-- [In development](https://nadkilani.github.io/jump-master/in-development/) describes ten features in the 0.5.12 download.
+- [In development](https://nadkilani.github.io/jump-master/in-development/) describes ten features in the 0.5.13 download.
 - [Repository](https://github.com/nadkilani/jump-master) includes source code, issues and review history.
