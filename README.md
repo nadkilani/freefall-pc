@@ -4,7 +4,7 @@
 
 Jump Master is a free, MIT open-source desktop assistant for **Windows 11 x64**. Speak naturally to control any desktop app in under a second, steer from a 58 px floating companion bar, or spin up parallel browser **Desks** that research the web and export straight to Excel and PowerPoint—while your screen stays yours.
 
-[**Download for Windows (MSI)**](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Portable-x64.zip) · [**Website & Interactive Demo**](https://nadkilani.github.io/jump-master/) · [Release v0.5.13](https://github.com/nadkilani/jump-master/releases/tag/v0.5.13) · [SHA-256 Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/SHA256SUMS.txt)
+[**Download for Windows (MSI)**](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Portable-x64.zip) · [**Website**](https://nadkilani.github.io/jump-master/) · [Release v0.5.13](https://github.com/nadkilani/jump-master/releases/tag/v0.5.13) · [SHA-256 Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/SHA256SUMS.txt)
 
 ![Jump Master Flight Deck UI during a Live voice session showing user speech, reply, executed steps, End and Mute controls](pc/screenshots/home-live.png)
 

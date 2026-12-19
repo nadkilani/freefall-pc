@@ -72,7 +72,7 @@
       <p class="meta">Free and open source. <a href="https://github.com/nadkilani/jump-master/releases/tag/v0.5.13">Version 0.5.13</a> for Windows 11.</p>
     </div>
     <div class="stage">
-      <a class="stage-shot" href="assets/jump-master-demo.mp4" data-open-clip="reel" aria-label="Watch the 20-second film">
+      <a class="stage-shot" href="assets/jump-master-demo.mp4" data-open-clip="reel" aria-label="Watch the film">
         <img src="assets/app-live-light.png" width="720" height="471" alt="The Jump Master window during a Live session. It shows what you said, what it answered, the two steps it took, and the End and Mute buttons.">
       </a>
     </div>
@@ -139,30 +139,7 @@
     </div>
   </section>
 
-  <section id="try" class="section tint">
-    <div class="wrap split">
-      <div>
-        <h2>Try it here.</h2>
-        <div class="commands">
-          <button type="button" data-request="guide" aria-pressed="true"><span>Guide</span>“Show me Add star”</button>
-          <button type="button" data-request="press" aria-pressed="false"><span>Background</span>“Click Add star”</button>
-          <button type="button" data-request="review" aria-pressed="false"><span>Asks first</span>“Click Send”</button>
-        </div>
-        <noscript>Open Jump Master and choose Try real controls to try these on your PC.</noscript>
-      </div>
-      <div class="practice" data-state="guide">
-        <div class="practice-head"><span>Practice window</span><button type="button" id="reset">Reset</button></div>
-        <div class="practice-body">
-          <div><span class="star" aria-hidden="true">★</span> <strong id="count">0 stars</strong></div>
-          <div class="mock-controls" aria-hidden="true"><span>Add star</span><span>Send</span></div>
-        </div>
-        <div id="review" hidden><span>Send a practice receipt?</span><button id="decline">Decline</button><button id="accept">Allow once</button></div>
-        <p id="result" role="status">Guide highlights Add star on screen without clicking it.</p>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="setup">
+  <section class="section tint" id="setup">
     <div class="wrap center">
       <h2>Three steps.</h2>
       <div class="steps">
@@ -186,7 +163,7 @@
     </div>
   </section>
 
-  <section class="section tint" id="questions">
+  <section class="section" id="questions">
     <div class="wrap faq">
       <h2>Questions.</h2>
       <details>
@@ -212,7 +189,7 @@
 <dialog id="film" aria-labelledby="video-title">
   <div class="movie-top">
     <div class="movie-tabs" role="tablist" aria-label="Choose recording">
-      <button type="button" role="tab" data-clip="reel" aria-selected="true" id="video-title">Overview, 0:20</button>
+      <button type="button" role="tab" data-clip="reel" aria-selected="true" id="video-title">Overview, 0:28</button>
       <button type="button" role="tab" data-clip="raw" aria-selected="false">Excel and Word, unedited, 0:45</button>
     </div>
     <form method="dialog"><button class="movie-close" aria-label="Close video">×</button></form>
@@ -220,7 +197,7 @@
   <video controls playsinline preload="metadata" width="1280" height="720" src="assets/jump-master-demo.mp4">
     <track default kind="captions" label="English" srclang="en" src="assets/jump-master-demo.vtt">
   </video>
-  <p id="video-note">Jump Master 0.5.13: Live voice, the companion bar and Desks.</p>
+  <p id="video-note">Made from screenshots of Jump Master 0.5.13. The second recording is unedited.</p>
 </dialog>
 
 <section class="notes" aria-label="Notes">

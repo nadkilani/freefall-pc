@@ -21,5 +21,5 @@ The site should read like a finished product from a company that cares about det
 
 1. Point every download and checksum link at the latest public release tag.
 2. Replace the three screenshots from the newest Windows run if the app's look changed.
-3. Open `docs/index.html` at desktop and phone widths: the film opens and both recordings play, and the three practice requests work.
+3. Open `docs/index.html` at desktop and phone widths. The film opens and both recordings play.
 4. Keep `docs/llms.txt`, `README.md`, `docs/index.html` and the comparison page on the same version and the same numbers.
