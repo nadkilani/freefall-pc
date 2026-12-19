@@ -2076,6 +2076,7 @@ class Brain:
             elements=table.lines(self.space, tag_untrusted=True) if table else None,
             elements_truncated=bool(table and table.truncated),
             front_not_answering=bool(table and table.front_unread),
+            page_text=table.page_text if table else None,
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
             now=self.local_now(),

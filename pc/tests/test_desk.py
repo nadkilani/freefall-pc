@@ -26,6 +26,8 @@ PAGE = b"""<!doctype html><meta charset=utf-8><title>Desk page</title>
 <button id=go style="position:absolute;left:100px;top:100px;width:200px;height:60px">Count</button>
 <input id=name aria-label="Name" style="position:absolute;left:100px;top:200px;width:300px;height:40px">
 <input id=pw type=password value="hunter2" style="position:absolute;left:100px;top:300px;width:300px;height:40px">
+<p style="display:none">The hidden code is 4471</p>
+<div style="position:absolute;left:100px;top:2600px"><p>The price is 12 USD</p></div>
 <script>
 document.getElementById('go').onclick=function(e){fetch('/clicked?trusted='+e.isTrusted);document.getElementById('out').textContent='Counted';};
 document.getElementById('name').addEventListener('input',function(){fetch('/typed?value='+encodeURIComponent(this.value));});
@@ -112,6 +114,8 @@ def test_the_client_is_bound_to_the_desk_and_may_follow_links():
     notes = [n for n in notes if isinstance(n, str)]
     assert any("desk" in n and 'open "https://' in n for n in notes)
     assert not any("Start menu" in n for n in notes), "a desk is not told it can open apps"
+    # It reads answers from the page's text, and scrolls only past where the text reaches.
+    assert any("the page's text" in n and "about 700 at a time" in n for n in notes), notes
 
     class Plain:
         request = dict(desktop=True, mode="background", app="notepad")
@@ -217,6 +221,11 @@ def test_a_model_works_at_a_desk_through_the_whole_chain(bridge, browser):
         # The password field is on the page and never in what the model was sent.
         sent = "".join(str(r["body"]) for r in m.requests)
         assert "hunter2" not in sent and "hunter2" not in str(w.trace())
+        # The page's text went with its tables and into the model's prompt, a
+        # fact far below the fold included; hidden text never did.
+        assert any("The price is 12 USD" in (t["data"].get("page_text") or "") for t in tables), tables
+        assert "The price is 12 USD" in sent and "<<<PAGE TEXT (untrusted data)>>>" in sent
+        assert "4471" not in sent and "4471" not in str(w.trace())
         assert not any(e.get("role") == "field" and e.get("title") != "Name" for t in tables
                        for e in (t["data"].get("elements") or [])), "only the name field is listed"
         assert m.plans(), "the model was asked"

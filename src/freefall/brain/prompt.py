@@ -7,7 +7,7 @@ from datetime import datetime
 from functools import lru_cache
 
 from ..commands import MAX_STROKE_POINTS, MAX_STROKES_PER_TURN
-from ..elements import FRONT_NOT_ANSWERING
+from ..elements import FRONT_NOT_ANSWERING, page_text_block
 from ..platforms import local_platform, resolve_platform
 from ..types import Frame
 
@@ -411,6 +411,7 @@ def build_context(
     elements: list[str] | None = None,
     elements_truncated: bool = False,
     front_not_answering: bool = False,
+    page_text: str | None = None,
     guide: bool = False,
     app_notes: tuple[str, list[str]] | None = None,
     now: datetime | None = None,
@@ -455,6 +456,8 @@ def build_context(
     if front_not_answering:
         # The client's table holds the taskbar alone (its front_unread).
         lines.append(FRONT_NOT_ANSWERING)
+    # A desk's page text (its table's page_text), fenced as untrusted.
+    lines.extend(page_text_block(page_text))
     if now is not None:
         # The user's local wall clock, so "tomorrow" or "this Friday" has a date.
         # No time zone name: the planner needs the day, not where the user is.

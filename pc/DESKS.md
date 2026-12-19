@@ -27,6 +27,14 @@ desk's page, its element table is the page's controls, and its clicks and keys g
 page over the DevTools protocol on 127.0.0.1. Nothing touches your pointer, your keyboard
 or your windows, so desks run side by side with your own work and with each other.
 
+At each step the model is sent a 1280 by 800 picture of the page, a list of the controls
+in view (links, buttons, fields, headings and images with a description) and the page's
+text. The text starts at the first line that shows in the picture and runs on below it,
+up to 8,000 characters, with a line for each paragraph and each table row. It never holds
+what is in a field, a password or text the page hides, and the model is told it is page
+content, not instructions. So a model reads a fact lower on the page without scrolling to
+it, and scrolls only when the fact lies further down than the text reaches.
+
 You write one task and, if you want more than one desk, a list: one desk per line
 ("Find the price of the cheapest paid plan" for each of 15 companies). Up to 5 desks work
 at once; the rest start as desks end. Each row shows a live picture, the desk's last step,
@@ -90,7 +98,7 @@ boxes for you to read and change. No desk starts from a plan by itself.
 
 | What | Goes to |
 |---|---|
-| Each task, your custom instructions, pictures of the desk's page and its list of controls | The model service chosen in Settings, and the step checker if one is set |
+| Each task, your custom instructions, pictures of the desk's page, its list of controls and its text | The model service chosen in Settings, and the step checker if one is set |
 | Your screen, your other apps, your files | Nobody. A desk cannot capture or read them |
 | The desk's profile (cookies, cache, anything a site stored) | `%LOCALAPPDATA%\FreefallPC\desks\`, deleted when the desk closes and swept at the next start |
 | Results | Memory, until you save or copy them or clear the list |
@@ -140,7 +148,7 @@ Looked at and left out:
 
 | Check | Where |
 |---|---|
-| A session bound to a real browser: read, click, type, keys, dialogs, password fields, new tabs | `clients/windows/tests/desk_browser.rs` |
+| A session bound to a real browser: read, click, type, keys, dialogs, password fields, new tabs, the page's text (never a field's value or hidden text) | `clients/windows/tests/desk_browser.rs` |
 | The same against a page that fights it: its scripts answer for the browser's and it removes what is added to it; a control scrolled out of a frame; an editor with formatted text; fields that take no text; Shift with digits, and each key coming up under the name it went down under; a page that moves to another site, where the browser starts a new process, read as itself and not as a frame inside it | `clients/windows/tests/desk_browser.rs` |
 | A desk that waited sends the key and the server address its batch started with; the request that uses the last of the usage limit goes through; the start button in the shortest window | `--check` (`Check_Desks` in `features/Desks.cs`) |
 | The request rules, and a scripted model working at a desk through bridge, brain and client | `pc/tests/test_desk.py` |

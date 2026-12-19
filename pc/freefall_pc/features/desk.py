@@ -74,7 +74,9 @@ def planner_note(ctx):
         "to anything. It shows one page, with no address bar, no tabs and no back button. To go to a page write "
         'open "https://..." with the full address; to search, open a search address such as '
         'open "https://duckduckgo.com/?q=words+to+find". press alt+left goes back. A link that opens a new tab '
-        "moves you to that tab. You cannot open apps or folders, download files or sign in here. Read what the "
-        "task asks for from the pages, and give what you found in your final answer, with the address of each "
-        "page you took it from."
+        "moves you to that tab. You cannot open apps or folders, download files or sign in here. Under the list "
+        "of controls you get the page's text, from the top of what the picture shows and on below it: read "
+        "answers from that text. Scroll (about 700 at a time; the picture is 800 high) only when what you need "
+        "lies further down than the text reaches. Give what you found in your final answer, with the address of "
+        "each page you took it from."
     )
