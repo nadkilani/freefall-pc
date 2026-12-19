@@ -19,6 +19,14 @@ from tests.test_live_screen_list import CANCEL, SEND, TO, agent, number
         ('click #1"', ["click #1"]),
         ("click #1}", ["click #1"]),
         ('click #1\\"', ["click #1"]),
+        # gemini-live-1 wrote these too; each was refused, and once the model
+        # did not send it again and the dictation was never typed.
+        ("click #1;", ["click #1"]),
+        ("click #1&nbsp;", ["click #1"]),
+        ("click #1 &nbsp;", ["click #1"]),
+        ("click #1\u201d", ["click #1"]),
+        ("click #1 .", ["click #1"]),
+        ("click #1`", ["click #1"]),
         ('click #1, type "hello world"', ["click #1", 'type "hello world"']),
         ('click #1,type "hello world"', ["click #1", 'type "hello world"']),
         ('wait @"France" 10,click @"France"', ['wait @"France" 10', 'click @"France"']),
@@ -115,3 +123,14 @@ def test_the_switch_turns_it_off(monkeypatch):
     n = number(a, "Send")
     result = asyncio.run(a.tool_act([f'click #{n}"']))
     assert result["ok"] is False and act.await_count == 0
+
+
+def test_a_long_run_of_spaces_after_a_number_is_read_at_once():
+    # The model's line is read on the event loop. With two patterns that both
+    # took spaces, "click #1", 20,000 spaces and a letter took 6 to 7 s here.
+    import time
+
+    t0 = time.perf_counter()
+    tidy_line("click #1" + " " * 20000 + "x")
+    assert time.perf_counter() - t0 < 1.0
+    assert tidy_line("click #1" + " " * 20000 + ";") == ["click #1"]

@@ -682,3 +682,87 @@ def test_a_draw_with_no_step_on_an_element_passes_no_rectangles():
 
     assert asyncio.run(run())["ok"] is True
     assert act.await_args.kwargs == {}
+
+
+# ------------------------------------------------- the app in front is not answering
+NOT_ANSWERING = (
+    "The app in front is not answering yet, so its controls are not listed. Wait a moment before the next step."
+)
+START = el("button", "Start", 600, 780)
+
+
+def busy_table(store, seq, elements, unread="not_responding"):
+    data = {"table": f"t{seq}", "frame_seq": seq, "frame": [1280, 831]}
+    data["elements"] = [dict(e, n=i) for i, e in enumerate(elements, 1)]
+    if unread:
+        data["front_unread"] = unread
+    store.receive(data)
+
+
+def test_the_list_says_when_the_app_in_front_is_not_answering_and_stops_once_it_answers():
+    store = ElementStore()
+    busy_table(store, 1, [SEND, START], unread=None)
+    a, _, _ = agent([], store=store)
+
+    async def run():
+        await a.refresh_list()
+        busy_table(store, 2, [START])  # the app in front stops answering: the taskbar alone
+        await a.refresh_list()
+        busy_table(store, 3, [SEND, START], unread=None)
+        await a.refresh_list()
+
+    asyncio.run(run())
+    first, busy, back = a.backend.contexts
+    assert NOT_ANSWERING not in first
+    assert busy.splitlines()[:2] == [LIST_HEADER, NOT_ANSWERING] and '"Start"' in busy
+    assert NOT_ANSWERING not in back and '"Send"' in back
+
+
+def test_the_line_alone_is_news_and_goes_with_a_list_of_changes(monkeypatch):
+    from freefall.live import resolve
+    from freefall.live.resolve import DIFF_HEADER
+
+    monkeypatch.setattr(resolve, "LIST_DIFFS", True)
+    screen = ScreenList()
+    base = [el("button", f"Item {i}", 10, 10 + i * 30) for i in range(20)]
+    full, entries = screen.build(base)
+    screen.record(full, entries, 0.0)
+    # Same controls, now not answering: the whole list, with the line.
+    busy, entries = screen.build(base, not_answering=True)
+    assert busy != full and screen.format_update(busy, entries) == busy
+    screen.record(busy, entries, 1.0)
+    # Still not answering and one control changed: the changes keep the line.
+    changed, entries = screen.build([el("button", "Saved", 300, 10), *base[1:]], not_answering=True)
+    wire = screen.format_update(changed, entries)
+    assert wire.splitlines()[:2] == [DIFF_HEADER, NOT_ANSWERING]
+    screen.record(changed, entries, 2.0, is_diff=True)
+    # Answering again: the whole list, without it.
+    calm, entries = screen.build([el("button", "Saved", 300, 10), *base[1:]])
+    assert screen.format_update(calm, entries) == calm and NOT_ANSWERING not in calm
+
+
+def test_a_control_not_found_while_the_app_in_front_is_not_answering_says_so(monkeypatch):
+    import freefall.live.agent as agent_mod
+
+    monkeypatch.setattr(agent_mod, "GONE_RECHECK_S", 0)
+    store = ElementStore()
+    busy_table(store, 1, [SEND, START], unread=None)
+    screen = [SEND, START]
+    a, _, act = agent(screen, store=store)
+
+    async def run():
+        await a.refresh_list()
+        n = number(a, "Send")
+        busy_table(store, 2, [START])
+        screen.remove(SEND)
+        by_number = await a.tool_act([f"click #{n}"])
+        by_name = await a._resolve_line('click @"the send button"')
+        return n, by_number, by_name
+
+    n, by_number, (resolved, why) = asyncio.run(run())
+    assert by_number["ok"] is False and act.await_count == 0
+    assert by_number["error"] == (
+        f'#{n} (button "Send") is not listed now: the app in front is not answering yet, '
+        "so its controls are not listed; wait a moment and try again"
+    )
+    assert resolved is None and "the app in front is not answering yet" in why, why

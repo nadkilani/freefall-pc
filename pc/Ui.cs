@@ -30,7 +30,8 @@ static class Ui {
             Paint(b,Control.ForegroundProperty,role==RoleLive?Token.OnSignal:Token.Ground);
             b.BorderThickness=Theme.NoBorder;b.FontWeight=FontWeights.SemiBold;
         }else{
-            b.Background=Brushes.Transparent;
+            if(role==RoleSecondary)Paint(b,Control.BackgroundProperty,Token.Raised);
+            else b.Background=Brushes.Transparent;
             Paint(b,Control.ForegroundProperty,Token.Ink);
             Paint(b,Control.BorderBrushProperty,Token.Line);
             b.BorderThickness=role==RoleSecondary?Theme.Hairline:Theme.NoBorder;

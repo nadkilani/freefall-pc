@@ -74,6 +74,7 @@ class GeminiLiveBackend:
         self.name = f"gemini-live:{self.model}"
         self._key = api_key
         self.base_url = base_url
+        self.silence_ms = silence_ms  # the end-of-speech silence, also read by the agent (SETTLE_EXTRA_S)
         self.config = LiveSessionConfig(
             input_audio_transcription=True,
             silence_duration_ms=silence_ms,

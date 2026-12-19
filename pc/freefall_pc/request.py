@@ -29,7 +29,7 @@ LIVE_PROVIDERS = {"gemini-live": "gemini", "gemini-duplex": "gemini", "openai-re
 # Config fields a feature's on_config hook may not change (or, for dry_run,
 # may only turn on). Checked after every hook.
 GUARDED = ("provider", "decider", "confirmations", "drive_allowed", "log_sessions", "app_notes",
-           "key_envs", "allowed_providers", "allowed_deciders", "runs_dir", "data_dir")
+           "key_envs", "allowed_providers", "allowed_deciders", "runs_dir", "data_dir", "own_surface")
 
 
 def control_script(text, elements, mode):

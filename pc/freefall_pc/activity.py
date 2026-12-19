@@ -174,9 +174,15 @@ class Activity:
             await self.ws.send(msg)
             return
         event = json.loads(msg)
+        # Hooks track sent IDs for future correction and confirmation.
+        # A Stop already in the pipe must not add a phantom history entry.
+        if event.get("type") == "computer.commands":
+            channel = self.ctx.control_channel
+            if self.ctx.stopping or (channel is not None and not await channel.before_commands(self.ctx)):
+                return
         out, changed = await run_hooks(hooks.registry().brain_messages, self.ctx, event)
         for item in out:
-            if not await self.toolbar_ready(item):
+            if not await self.dispatch_ready(item):
                 return
             self.cursor(item)
             await self.ws.send(json.dumps(item) if changed else msg)
@@ -185,10 +191,43 @@ class Activity:
     async def deliver(self, msg):
         """A brain-to-client message from a feature: sent as is and projected."""
         event = json.loads(msg)
-        if not await self.toolbar_ready(event):
+        if not await self.dispatch_ready(event):
             return
         await self.ws.send(msg)
         self.project(event)
+
+    async def commands_enabled(self):
+        channel = self.ctx.control_channel
+        if channel is None:
+            await asyncio.sleep(0)  # allow already queued callbacks without a pipe
+        elif not await channel.before_commands(self.ctx):
+            return False
+        return not self.ctx.stopping
+
+    async def dispatch_ready(self, event):
+        if event.get("type") != "computer.commands":
+            return True
+        if await self.batch_current(event):
+            return True
+        from .features.correction import withdrawn
+
+        withdrawn(self.ctx, event)
+        return False
+
+    async def batch_current(self, event):
+        """Check both command routes after any asynchronous toolbar work."""
+        if self.ctx.stopping or not await self.toolbar_ready(event):
+            return False
+        if not await self.commands_enabled():
+            return False
+        correction = self.ctx.state.get("correction", {})
+        if correction.get("frozen"):
+            return False
+        retired = correction.get("superseded_ids")
+        return not retired or not any(
+            isinstance(cmd, dict) and isinstance(cmd.get("cmd_id"), str) and cmd["cmd_id"] in retired
+            for cmd in (event.get("data") or {}).get("cmds", ())
+        )
 
     async def toolbar_ready(self, event):
         if (not self.ctx.request.get("avoid_toolbar") or self.ctx.request.get("mode") != "drive"

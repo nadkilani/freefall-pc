@@ -10,6 +10,8 @@ Save the HTML file and open it in a browser. Everything runs in that page. The p
 
 ## From study to Windows
 
+[Try the Windows experience](windows-checks.md) with [the fictional workbook](question.xlsx). The guide separates automatic checks from the physical tests that still need a person.
+
 The study describes the code at [fd73a24](https://github.com/nadkilani/jump-master/tree/fd73a2452e8dce47dd70eb8ba7ed27d804914d20), including the 0.5.7 benchmark. See the [release notes](../../pc/RELEASE_NOTES.md) for subsequent builds. The cost scenarios and timing goals are illustrative. External references document intended behavior. The PDF includes the research limitations on page 20.
 
 | Work | Test before expanding |

@@ -268,7 +268,7 @@ class Config:
     # live mode (README: Live mode)
     live_provider: str = "gemini-live:gemini-live-1"
     grounder: str = "gemini-computer-use:gemini-3.5-flash-lite"  # "" = AX only
-    live_silence_ms: int = 700  # end-of-speech silence before the live model answers; 300 cut sentences at a half-second pause
+    live_silence_ms: int = 400  # end-of-speech silence before the live model answers (LiveRules.cs Balanced)
     live_semantic_turns: bool = False  # OpenAI Realtime only
     # How finely Gemini Live reads each screen frame: "low", "medium" or
     # "high" (the API's mediaResolution, set once per session). Medium reads
@@ -315,6 +315,12 @@ class Config:
     # #1220, safety/egress.keep_local); `kept_local` says what that changed.
     named: frozenset[str] = field(default_factory=frozenset, repr=False, compare=False)
     kept_local: list[str] = field(default_factory=list, repr=False, compare=False)
+    # `own_surface`: this run's input goes to a surface of its own (a desk's
+    # browser, over the DevTools protocol), never to the person's pointer,
+    # keyboard or windows, so it does not take the acting lock
+    # (safety/acting.py) and several such runs work at once. Only the host
+    # that binds the client to that surface sets it (pc/freefall_pc/features/desk.py).
+    own_surface: bool = field(default=False, repr=False)
 
     # ---- secrets (never stored, read from env at call time) ----
     def api_key(self, vendor: str) -> str | None:
@@ -421,7 +427,7 @@ def _checked_ollama(value: Any) -> dict[str, Any]:
     return dict(value)
 
 
-INTERNAL_FIELDS = frozenset({"named", "kept_local"})
+INTERNAL_FIELDS = frozenset({"named", "kept_local", "own_surface"})
 
 
 def _apply(cfg: Config, data: dict[str, Any]) -> set[str]:

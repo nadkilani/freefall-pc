@@ -4,7 +4,7 @@
 use crate::open::OpenTarget;
 use crate::plan::PlannedEvent;
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
-use crate::protocol::{AxElement, DisplayInfo, Mode, Point};
+use crate::protocol::{AxElement, DisplayInfo, FrontUnread, Mode, Point};
 
 /// One encoded frame.
 #[derive(Debug, Clone)]
@@ -69,6 +69,14 @@ pub trait Accessibility {
     /// before the grab (a backend that reuses scans scans again here).
     fn secure_fields_fresh(&mut self, target: Option<TargetBinding>) -> Result<Vec<[f64; 4]>, String> {
         self.secure_fields(target)
+    }
+    /// The readable text of the page the last [`Accessibility::tree`] read
+    /// (`ax.elements` `page_text`), taken: a second call gives None. Only a
+    /// backend bound to a web page of its own (a desk) has any: from the
+    /// top of what shows and on below it, never a field's value, never
+    /// hidden text. None after a failed read. Default: none.
+    fn page_text(&mut self) -> Option<String> {
+        None
     }
     /// Whether [`Accessibility::desktop`] reads anything. Default: no, and
     /// the session then sends no element tables on the whole desktop and
@@ -204,6 +212,10 @@ pub struct DesktopTree {
     /// Automation ran out of time on a busy app). Local only: it can name
     /// nothing, and it never goes to the brain.
     pub front_refused: Option<String>,
+    /// What the brain may be told of it (`ax.elements` `front_unread`):
+    /// only that the app in front is not answering. None for every other
+    /// reason, and when the window in front was read.
+    pub front_unread: Option<FrontUnread>,
 }
 
 /// The focused element as `client.state` reports it (`ax_focus`): its role,

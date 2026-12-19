@@ -73,6 +73,16 @@ Windows yet is skipped by name in `tests/conftest.py` with its reason and
 issue, never the whole job.
 
 
+## Pull requests
+
+One purpose per pull request, small enough to read in one sitting, with the evidence in the
+description. The [template](.github/pull_request_template.md) asks for what a reviewer needs:
+what and why, how it was checked and where, what was not checked, the risk and how to undo it.
+
+Coding agents, and people working with one, also follow [AGENTS.md](AGENTS.md): how to size
+and split a change, what counts as evidence, and what an agent may not do. `CLAUDE.md` only
+points at that file.
+
 ## Rules
 
 1. **Tests stay offline.** No network, no real screen injection. Use `providers/fake.py`, `decide/fake.py`, `httpx.MockTransport` and synthetic frames.

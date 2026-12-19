@@ -1,10 +1,10 @@
-Jump Master 0.5.9 is an unsigned release for Windows 11 x64. Its main change is the first minute. With no key saved, the first screen has one button, **Get a free key**, which opens Google AI Studio in your browser. You copy the key there, come back, and Jump Master reads it, checks it with Google and turns the screen to **Start Live**.
+Jump Master 0.5.12 is an unsigned release for Windows 11 x64. **Desks** runs several web tasks at once, each in a browser of its own, while you keep your screen, pointer and keyboard. Each desk reads the text of its page along with a picture and the list of controls, so it finds an answer without scrolling to it. Since 0.5.10, Live waits out a pause in the middle of a request and acts after a 400 millisecond pause instead of 700, and the app has a new look. After a Live session, **Save report** writes a report of it. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first.
 
-Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The key check was run against Google on 18 December 2026: a real key was accepted in 1.5 seconds and made-up keys were refused in under 0.1 seconds. The new first screen was checked by the app's own self-test on the Windows test machine, with a stand-in for the browser and the clipboard. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Use this build on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+A real model ran three desks at once on the first example the Desks window offers, and all three finished with the right answers in about six seconds each. On the 30 spoken requests scored for every release, Gemini Live chose the right action in 291 of 300 tries on 0.5.9, the last full pass. On 0.5.12, OpenAI Realtime got 58 of 60 and a partial Gemini pass got 7 of 7. The table below has every request. The method is on the [benchmarks page](https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md).
 
-### How this build scored
+### How the last scored build did
 
-Every release is scored on the same 30 short spoken requests, ten tries each, against the real Gemini Live service (gemini-live-1). Version 0.5.6 got 269 of 300 right, 0.5.7 got 295 and 0.5.8 got 296. This one got 291. The test plays a recorded voice to Live's own code on a cloud machine. The screen is simulated from the lists a Windows test machine saved from real apps, so the score says what the model chooses and how fast it acts, and it does not say how a real PC behaves. The time is the median from the end of speech to the first action.
+Every release is scored on the same 30 short spoken requests, ten tries each, against Gemini Live (gemini-live-1). Version 0.5.6 got 269 of 300 right, 0.5.7 got 295, 0.5.8 got 296 and 0.5.9 got 291. On 0.5.12, OpenAI Realtime (gpt-realtime-2.1) ran all 30 requests twice and got 58 of 60, with a median of 1.04 seconds to the first action, and a partial Gemini pass got 7 of 7, with first actions at 0.71 to 0.94 seconds. The table below is the 0.5.9 pass. The time is the median from the end of speech to the first action. The [benchmarks page](https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md) has the method.
 
 | Request | Right | Time |
 |---|---|---|
@@ -39,7 +39,7 @@ Every release is scored on the same 30 short spoken requests, ten tries each, ag
 | "Click OK when the dialog shows up" | 10/10 | 3.04 s |
 | "Click the submit button for me, please, right away." | 10/10 | 0.97 s |
 
-The table was taken on the commit `e872aaa`. Two things in Live changed after it. The note for a silent turn, described below, is off in the release, and it was not sent in any of these 300 tries. Small slips in how the model writes a step are now tidied before the step runs, and that change has its own tests and no pass of this table yet. In "click OK when the dialog shows up" the dialog appears 3 seconds after the request, and the click came 0.03 seconds after it was listed.
+The table was taken on the commit `e872aaa`. Three things in Live changed after it. The note for a silent turn, described below, is off in the release, and it was not sent in any of these 300 tries. Small slips in how the model writes a step are now tidied before the step runs, and that change has its own tests and no pass of this table yet. The assistant's name in the model's instructions is now Jump Master, also without a pass yet. In "click OK when the dialog shows up" the dialog appears 3 seconds after the request, and the click came 0.03 seconds after it was listed.
 
 The three passes since 0.5.8 came to 291, 290 and 291, which is 5 below 0.5.8. Three of those 5 are one request, the first in the list below.
 
@@ -58,6 +58,81 @@ What the passes turned up about silent turns:
 - The same note was tried on speech meant for someone else in the room. It went out in 20 of 20 tries and Live then spoke in 19 of them. With the note off Live stayed quiet in 20 of 20. A reply to every remark in the room is worse than one silent turn in a hundred, so the note is off in this release.
 
 The driver, the recordings and every run are in [`benchmarks/live-gemini/scorecard`](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) on the `bench/live` branch.
+
+### Fixed since 0.5.11
+
+- Several desks now work at once. In 0.5.11 the first desk worked and every other desk stopped with "Another Jump Master agent is acting on this computer", because each desk took the lock that keeps two agents off one screen. A desk's clicks and typing go to its own browser and never to your pointer or keyboard, so a desk no longer takes that lock. Every other kind of task still does.
+- A desk now sends the model the text of its page as well as a picture and the list of controls. The text starts at the first line that shows and runs on below it, up to 8,000 characters. It never holds what is in a field, a password or text the page hides, and the model is told it is page content and not instructions. Without it, a model asked for facts low on a long page scrolled until its turns ran out.
+- When the app in front stops answering, the model is now told the app is not answering. Before, it was given a list with only the taskbar in it and no reason.
+
+### New since 0.5.10
+
+Desks, new:
+
+- **Desks** on the home screen, once a model is chosen, opens a window where you write one task and a list, one desk for each line. Each desk is a copy of Microsoft Edge with no window and an empty profile, signed in to nothing. Up to 5 work at once and the rest start as desks end.
+- Each desk shows a live picture, its last step, its time and its result. Name what every desk should report and the answers fill one table, with the address each came from.
+- **Open spreadsheet** and **Open presentation** save the table as a workbook or as slides in `Documents\Jump Master`. **Plan it for me** turns a sentence into a task, a list and columns for you to read before anything starts.
+- **Take over** gives you a desk's page at full size and **Hand back** returns it. A step that sends, deletes, pays or types into a password field asks first in the desk's row.
+- Esc twice within a second stops every desk, as it stops any other task. **Stop all desks** and closing the window do the same.
+- A password box inside a frame that comes from another site is not covered on the picture a desk sends to the model. A desk can open addresses on your own network. The [Desks guide](https://github.com/nadkilani/jump-master/blob/main/pc/DESKS.md) says what a desk shares and with whom.
+
+Live:
+
+- When you pause in the middle of a request and carry on, Live waits for the rest before it acts or speaks. In "Click Export as PDF. Wait, click Export as CSV." with a 0.6 second pause, Live clicked CSV in 6 of 6 tries. A pause of 1.2 seconds is still cut.
+- The default pause before acting is 400 milliseconds. The first action comes at a median 0.91 seconds, against 1.00 at 700. With a 0.9 second pause in the sentence, 400 kept the request together in 3 of 6 tries and 700 in 6 of 6. Settings, Live voice, **Pause before acting**, Patient brings the longer pause back.
+- The companion bar shows Jump Master's reply while it speaks, and when spoken replies are off.
+- The companion bar has an **Undo** button after a step that can be undone.
+- A request typed while Live is still starting is kept and sent when Live is ready.
+- Three more cases of a step running twice are stopped: a timed wait between two copies, typing that already ran, and a second click on a place already clicked since you last spoke. The same text typed into the next field of a form still runs.
+- A second single click on another control with the same name, before the screen changes, is skipped. "Open Windows Update" missed 2 of 10 for this reason in the last scored pass. A quick follow-up after a finished turn can get the "nothing happened" note.
+- More slips in how the model writes a step are read the first time.
+- In File Explorer, asking for a file by part of its name now clicks the file. It clicks the row in view. Earlier builds clicked the Name column header.
+- A row that was scrolled into view under a list's column headers is scrolled one line further before the click.
+- Screen frames are examined on a worker thread.
+
+The look:
+
+- A slate ground in the dark palette and a chalk ground in the light one, a hairline under the header, and secondary buttons with a filled face. The signal colour stays amber and still shows only while something is live.
+
+Workspace:
+
+- Select text in another app and press Ctrl + Alt + J to ask about it. The selection is read once through Windows' accessibility interface.
+- Ask a question in your own words and a model on this PC (Ollama or LM Studio at 127.0.0.1) proposes one of the built-in previews. Nothing is sent off the PC for this.
+- A preview of whether selected text fits one page, with a PDF you can save.
+- Dictate a question or a correction once and review the words before they are used. Typing interrupts dictation.
+- Build an adjustable calculation from the numbers in a selected passage, with exact values outside the slider's first range.
+- Compare two rows of a chart, meet a budget target while one expense stays fixed, shorten a proposed caption, and present only the approved comparison.
+- "What needs me?" lists open decisions and risks with the line each came from.
+- A queued **Stop** now wins over a step that has not been delivered yet.
+
+### New since 0.5.9
+
+Live:
+
+- The report after a Live session lists the session in order, with the seconds from the start: what was heard and said, each action the model asked for, whether it worked and how long it took, the notes the app sent the model, waits and spoken stops. A session where nothing got done has a report too.
+- By default the report has no words in it, only verbs, numbers and outcomes. Tick **Include the task, spoken and typed text, key names and labels** and it also has the words and what each numbered element on screen was, for example `#8 was button "Windows Update"`. Nothing is written until you pick a place and save, and nothing is uploaded.
+- **Save report** is offered after **End**. It was hidden before, because End counts as a stop and a stopped task has no report.
+- When a key reaches its usage limit, the message says to wait a minute and start again, and that a key with billing set up has higher limits.
+- While Live is muted, both windows say the microphone is off and what is still shared. The Mute button keeps its width when it changes to Unmute.
+- While Live starts, the hint under the main button names the stage it is at: starting, connecting to the screen, connecting to the service.
+- A long Live turn wraps on the home screen, and its tooltip shows all of it.
+
+The first screen and the companion:
+
+- A key check that is taking long can be stopped with **Stop check**. Opening Settings during a check cancels it. The line under the key field reads "Google checks pasted keys".
+- In the companion, Enter and Ctrl + Enter send and Shift + Enter starts a new line. An empty draft sends nothing.
+- A draft you have not sent stays where it is through a pause, and **Resume** continues the task that was paused.
+- Resuming a paused task after choosing a different app asks **Resume here** first.
+- A pasted key from another service switches the service to match.
+- The worker for typed tasks stays ready between tasks, so the next one starts sooner.
+
+Workspace, all early:
+
+- **Ask** in the header opens a window that answers a question about pasted or sample rows without a key.
+- Select rows in a Workspace note and ask about them to get a chart you can adjust.
+- With a chart or a range selected in Excel, a "What if" preview reads the selection once, after asking, and can save a copy as a new workbook. It can show a temporary mark on the Excel chart.
+- Select a passage in Notepad, Word or WordPad and ask for a wording change to see the two versions side by side.
+- A question about a time in two cities gets a two-city time strip, and can save a calendar file.
 
 ### New since 0.5.8
 

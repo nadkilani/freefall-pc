@@ -190,6 +190,19 @@ def _check_acked(s):
         s["acked"].set()
 
 
+def withdrawn(ctx, event):
+    """Command delivery was cancelled before the batch reached the socket."""
+    s = ctx.state.get("correction")
+    if not s or not s.get("sent"):
+        return
+    for cmd in (event.get("data") or {}).get("cmds", ()):
+        if isinstance(cmd, dict) and isinstance(cmd.get("cmd_id"), str):
+            line = s["sent"].pop(cmd["cmd_id"], None)
+            if line is not None:
+                _keep(s["not_started"], line)
+    _check_acked(s)
+
+
 @hooks.on_client_message("computer.command.results")
 def results(ctx, event):
     s = _state(ctx)

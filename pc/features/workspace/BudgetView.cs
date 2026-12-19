@@ -70,6 +70,16 @@ sealed class BudgetView : StackPanel {
         };
         Refresh();
     }
+    public void AddConversation(Window page,AskInWords ask){
+        controls.Children.Add(Ui.Plain("Ask in your words","Review a question for a local model",delegate{
+            string rows=plan.Render();
+            int index=plan.Selected;
+            string snapshot="Selected row: "+plan.Label(index)+"\nProposal\n"+rows+"\nOriginal amounts\n"+
+                String.Join("\n",Enumerable.Range(0,plan.Count).Select(i=>plan.Label(i)+"\t"+BudgetPlan.Number(plan.Before(i))));
+            string next=ask(page,command.Text,QuestionWords.Budget+" | total N (adjust selected row)",snapshot,plan.CanPreview);
+            if(next!=null && page.IsVisible && index==plan.Selected && rows==plan.Render())Ask(next);
+        }));
+    }
     public void AddPresentation(Func<Window> create){
         var present=Ui.Secondary("Present totals","Open a separate window to present just the totals",delegate{
             if(!commit.IsEnabled)return;
@@ -86,9 +96,11 @@ sealed class BudgetView : StackPanel {
     }
     public void Ask(string text){command.Text=text;Request();}
     void Request(){
-        string issue=plan.TryRequest(command.Text);
+        string note;
+        string issue=plan.TryRequest(command.Text,out note);
         if(issue!=null){hint.Text=issue;command.Focus();return;}
         command.Clear();Refresh();
+        if(note!=null)hint.Text=note;
     }
     void Refresh(bool moveSlider=true){
         syncing=true;
@@ -103,7 +115,7 @@ sealed class BudgetView : StackPanel {
             if(moveSlider)scale.Value=(double)Math.Min(200,Decimal.Round(percent));
             detail.Text=String.Format("{0} · {1} to {2} · ",plan.Label(i),BudgetPlan.Number(before),BudgetPlan.Number(value))+
                 (before==0?"Use a request to set an amount.":percent>200?"Above the slider range.":String.Format("{0:0.##}% of original",percent));
-            hint.Text=String.Format("Try “cut {0} by 10%”, “set {0} to 500” or “total 2800”. Total adjusts this row only.",plan.Label(i));
+            hint.Text=String.Format("Try “set {0} to 500” or “total 2800” for this row. To adjust the other rows, try “get to 2700 without changing {0}”.",plan.Label(i));
             undo.IsEnabled=plan.CanUndo;reset.IsEnabled=plan.CanUndo;
             UpdateActions();
             DrawRows();
@@ -155,6 +167,14 @@ sealed class BudgetView : StackPanel {
     public static void Check(){
         var plan=new BudgetPlan(BudgetPlan.Sample);
         var view=new BudgetView(plan,"Sample","Review",delegate{},delegate{});
+        view.Ask("get to 2700 without changing rent");
+        if(!view.commit.IsEnabled || !view.export.IsEnabled || !view.hint.Text.Contains("1800.00") || plan.Total!=2700)
+            throw new Exception("Missing allocation preview");
+        view.Ask("get to 1000 without changing rent");
+        if(plan.Total!=2700 || view.export.IsEnabled || view.commit.IsEnabled)throw new Exception("Invalid allocation");
+        view.command.Clear();
+        view.undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(plan.Changed || plan.CanUndo || view.commit.IsEnabled)throw new Exception("Partial allocation undo");
         view.command.Text="cut travel by 10%";view.Request();
         if(plan.Total!=2940 || !view.commit.IsEnabled || !view.export.IsEnabled || view.choice.SelectedIndex!=1)throw new Exception("Budget request");
         view.dragging=true;
@@ -209,6 +229,7 @@ partial class Desktop {
                 page.DialogResult=true;
                 Tell(exact?"Draft updated. Use Ctrl + Z to undo before saving.":"Could not verify the draft. Check the note before saving.");
             },delegate{host.ReviewBudgetFile(page,plan,"Workspace draft");});
+            if(!standalone)preview.AddConversation(page,host.Converse);
             preview.AddPresentation(delegate{return host.PreviewPage(page,"Budget totals",true);});
             if(request!=null)preview.Ask(request);
             page.Content=ScrollArea(preview);

@@ -315,6 +315,7 @@ fn on_the_whole_desktop_only_the_window_in_front_is_listed_out_of_view() {
         ],
         hidden: Vec::new(),
         front_refused: None,
+        front_unread: None,
     }));
     h.out_of_view.borrow_mut().extend([
         below(node("row", "Zebra settings", front, [120, 1400, 300, 24])),

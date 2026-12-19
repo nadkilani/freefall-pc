@@ -1,12 +1,12 @@
-# Jump Master • 0.5.9 • Windows 11 x64
+# Jump Master • 0.5.12 • Windows 11 x64
 
-This guide describes Jump Master 0.5.9, an unsigned release for Windows 11 x64. Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there.
+This guide describes Jump Master 0.5.12, an unsigned release for Windows 11 x64.
 
 Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
 ## Quick navigation
 
-- **Getting started:** [First run](#first-run) · [Models and services](#models-and-services) · [Live voice](#live-voice) · [The floating companion](#the-floating-companion) · [Keyboard shortcuts](#keyboard-shortcuts)
+- **Getting started:** [First run](#first-run) · [Models and services](#models-and-services) · [Live voice](#live-voice) · [Desks](#desks) · [The floating companion](#the-floating-companion) · [Keyboard shortcuts](#keyboard-shortcuts)
 - **Safety and control:** [Drive](#drive) · [Hidden apps and password fields](#hidden-apps-and-password-fields) · [Usage and the usage limit](#usage-and-the-usage-limit) · [Time limit](#time-limit) · [Full access](#full-access)
 - **Workflows:** [Local commands](#local-commands) · [Routines](#routines) · [Carry items to another app](#carry-items-to-another-app) · [Local MCP client](#local-mcp-client) · [Jump Master workspace preview](#jump-master-workspace-preview)
 - **Help and building:** [Troubleshooting](#troubleshooting) · [Limits](#limits) · [Developer rebuild](#developer-rebuild)
@@ -15,7 +15,7 @@ Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) 
 
 | Shortcut | Where | What it does |
 | --- | --- | --- |
-| **Esc twice** (within 1 s) | While a task or Live runs | Stops the task or ends the Live session. It may not work over an administrator window |
+| **Esc twice** (within 1 s) | While a task or Live runs | Stops the task or ends the Live session. It does not work over an administrator window |
 | **Ctrl + Space** | Anywhere while Jump Master runs | Opens the companion. Settings can change the shortcut |
 | **Ctrl + K** | Main window or companion | Jump to an open app by process name or ID without losing your draft |
 | **Ctrl + L** | Empty task box, Local commands | Lists the controls of the chosen app |
@@ -36,21 +36,21 @@ Close the old app before installing Jump Master. The per-user MSI replaces the p
 The demo needs no key. Choose **Run the demo** under More options on the first screen. It uses a simulated screen, simulated input and a fixed script, and sends nothing. **Use another service** opens Settings, where the steps below apply. Versions up to 0.5.8 opened on the demo and had the key field in Settings under Live voice.
 
 4. To use another model, click the service name at the bottom of the window or the gear to open Settings. **Local commands** handles simple tasks with no model and no network. For tasks that need ordinary language or reading the screen, choose OpenAI, Anthropic, Google Gemini, OpenRouter, DeepSeek, Vercel AI Gateway, Ollama, LM Studio, a custom server or your ChatGPT plan (see Models and services). Replace the suggested ID with a model that can read images and that your account or server actually serves. Hosted models need their own API key and may charge you. Local servers use localhost on port 11434 for Ollama or 1234 for LM Studio.
-5. Choose what to share. Open an app with nothing private in it, click refresh, and select it in the list. The number beside the name is its process ID. Sharing one app can include every visible window of that app. If several copies are open, Jump Master keeps to the copy you selected, and a closed or replaced copy is never swapped for another. Restore a minimized window before sharing it. Windows Terminal cannot be chosen. Store apps that Windows draws inside a shared frame, such as Calculator and Settings, cannot be chosen yet. **Whole desktop** shares the display with the window in front, on any of your displays, including other applications.
+5. Choose what to share. Open an app with nothing private in it, click refresh, and select it in the list. The number beside the name is its process ID. Sharing one app can include every visible window of that app. If several copies are open, Jump Master keeps to the copy you selected, and a closed or replaced copy is never swapped for another. Restore a minimized window before sharing it. Windows Terminal cannot be chosen. Store apps that Windows draws inside a shared frame, such as Calculator and Settings, cannot be chosen. **Whole desktop** shares the display with the window in front, on any of your displays, including other applications.
 6. To be careful, start with **Dry run** and a request like “Find the Name field and show me the steps to fill it.” Read the sharing dialog before you approve it. A real session can send screen images, the text of the app's controls and your request to the provider you chose, even in Dry run. Keep sensitive windows closed. Password fields are blacked out in every screen image and their values are left out of the text, but only in apps that mark them as password fields. Other secrets on screen can still be sent (see Hidden apps and password fields).
-7. Move on to Guide or Background when you are ready. **Guide** explains and points, and never types or clicks. **Background** can type and press controls in the one app you selected without moving your mouse, and it asks for permission for each task. **Drive** uses your real mouse pointer and keyboard, on the whole desktop or in one app (see Drive). When a step needs your approval, a review window appears beside the app. It shows the step, where it goes (recipient, address or path, when Jump Master can tell) and the visible fields, never password values. If the app is minimized or not on the main screen, the review appears by Jump Master's own window instead and says so. Check the step and the fields against the app, then choose Allow once, Decline or Stop task. A changed screen or an expired review needs a fresh request. Test in documents you can throw away. The safety gate cannot guarantee that every model action is safe.
+7. Move on to Guide or Background when you are ready. **Guide** explains and points, and never types or clicks. **Background** can type and press controls in the one app you selected without moving your mouse, and it asks for permission for each task. **Drive** uses your real mouse pointer and keyboard, on the whole desktop or in one app (see Drive). When a step needs your approval, a review window appears beside the app. It shows the step, where it goes (recipient, address or path, when Jump Master can tell) and the visible fields, never password values. If the app is minimized or not on the main screen, the review appears by Jump Master's own window instead and says so. Check the step and the fields against the app, then choose Allow once, Decline or Stop task. A changed screen or an expired review needs a fresh request.
 
-In the preview, choose Local commands and an app. Try **List controls** or **Find controls save**. Selecting an example fills the task field. Press **Ctrl + Z** before sending to restore your previous draft.
+Choose Local commands and an app. Try **List controls** or **Find controls save**. Selecting an example fills the task field. Press **Ctrl + Z** before sending to restore your previous draft.
 
 ## Find a setting
 
-In the development preview, open Settings, press **Ctrl + F** and try “mic”, “pointer marks” or “budget”. Jump Master searches section names, field labels and related words on this PC. The search skips text you entered, including keys, instructions and notes.
+Open Settings, press **Ctrl + F** and try “mic”, “pointer marks” or “budget”. Jump Master searches section names, field labels and related words on this PC. The search skips text you entered, including keys, instructions and notes.
 
 Press **Enter** or **Down** to reach the first matching control. **Esc** clears a search and takes you back to your previous position. With search clear, **Esc** has the same effect as **Cancel**. **Ctrl + S** saves all settings, including changes outside the search results.
 
 ## Models and services
 
-- **Choose a model** lists suggested IDs marked not checked. For OpenRouter and Vercel AI Gateway it can also load the provider's public model list, only when you ask. That request sends no key, task or screen, and the list is saved with its date for offline use. A model is marked tested with Jump Master only after someone has run a task with it. No model has that mark in this build.
+- **Choose a model** lists suggested IDs marked not checked. For OpenRouter and Vercel AI Gateway it can also load the provider's public model list, only when you ask. That request sends no key, task or screen, and the list is saved with its date for offline use. A model is marked tested with Jump Master only after someone has run a task with it.
 - **Custom server** takes an OpenAI-compatible address: https://, or http:// on this PC only. A key is saved for the address it was entered with. If the address changes, enter the key again. Keys are never sent to another host, and redirects are not followed.
 - **Model speed** set to Fast asks Claude models that document the setting to think less. Other models run at their default. It does not change how fast Jump Master clicks or types.
 - **Step checks by** chooses who checks each step and whether the task is done. The offline check is the default. A model can only make Jump Master ask you more often, never less. A model on another service receives your task and screenshots, and the sharing dialog names its host before the task starts.
@@ -77,7 +77,7 @@ Settings, **Check setup**, checks what a task needs before anything is shared: t
 
 New Google Gemini profiles start with `gemini-3.5-flash`. If your saved `gemini-2.5-flash` returns a model error, open **Choose a model**, select `gemini-3.5-flash`, then use **Test model connection** before saving. Jump Master keeps your existing selection until you change it. The direct Gemini setting is separate from OpenRouter and Live voice.
 
-An app that runs as administrator is marked "administrator" in the app list. Jump Master refuses a Background task in it, because Windows blocks its clicks and typing there and Esc twice may not be heard. Dry run and Guide still work.
+An app that runs as administrator is marked "administrator" in the app list. Jump Master refuses a Background task in it, because Windows blocks its clicks and typing there and Esc twice is not heard. Dry run and Guide still work.
 
 ## Notes for one app
 
@@ -92,6 +92,8 @@ After you stop a Background or Drive task, the main window and expanded companio
 For an unchanged request in a single app, **Edit in dry run** puts the request back in the empty task box and switches to Dry run. Nothing runs until you submit it. Check the app and remove any steps already completed. Starting another task, changing apps, saving settings or clearing activity discards the offer.
 
 After a task finishes or fails, the home screen shows how long it took on one line: screen to model, model to first step, and app response ("not known" when nothing measured it). **Save report** shows the report first, then saves one text file where you choose. It lists the steps, problems, mode, model service, model name, versions and the timing of each step. By default it leaves out the task, typed text, key names, labels and window titles; tick the box to include the task and the steps in full. Screenshots are never in it. Nothing is written until you save, and nothing is uploaded. A stopped task has no report.
+
+A Live session has a report too, offered after **End**. It lists the session in order, with the seconds from the start: what was heard and said, each action the model asked for, whether it worked, the notes the app sent the model, waits and spoken stops. By default the words are left out. With the box ticked it has what was heard and said, the steps in full and what each numbered element on screen was.
 
 ## When Jump Master asks a question
 
@@ -210,7 +212,7 @@ Windows English speech recognition runs locally. The provider gets accepted requ
 
 ## Drive
 
-**Drive** is the fourth mode. It moves your real mouse pointer and types with your real keyboard, on the whole desktop or in the one app you chose. A marker shows where the next click goes. The review window for a step that needs your approval does not take the focus from the app being driven. Sending, deleting, paying and entering a password still ask every time. Esc twice or Stop ends it. Use Drive for apps that Background cannot reach, and try it on a copy of your work first.
+**Drive** is the fourth mode. It moves your real mouse pointer and types with your real keyboard, on the whole desktop or in the one app you chose. A marker shows where the next click goes. The review window for a step that needs your approval does not take the focus from the app being driven. Sending, deleting, paying and entering a password still ask every time. Esc twice or Stop ends it. Use Drive for apps that Background cannot reach.
 
 ## Live voice
 
@@ -220,9 +222,13 @@ With OpenAI Realtime, choose **Let OpenAI judge when I finish speaking** to use 
 
 Starting **Live** uses your Live voice service even when **Local commands** is selected. It shares microphone audio and the chosen screen or app with that service, and the sharing notice names that service before the microphone starts. Local commands without Live stay offline.
 
-Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays. **Pause before acting** sets how long you can pause before the model answers: Quick (300 ms), Balanced (700 ms, the default) or Patient (1200 ms). A longer pause lets you stop mid-sentence without Live acting on half a request. In our test with Gemini Live a short request took about 0.15 seconds longer at Balanced than at Quick (0.96 against 0.80 seconds, ten tries each), and Patient added about half a second. Gemini full duplex decides turns itself and ignores it.
+Live voice is a spoken conversation with a realtime model that hears your microphone, watches what you share, acts while you talk and can answer aloud. Set it up in Settings, **Live voice**: choose the service (Gemini live, Gemini full duplex or OpenAI realtime) and a key, or leave the key empty to use your saved Gemini or OpenAI key. **Speak replies** plays its answers. **Headphones: talk over the reply** keeps the microphone open while it speaks; with speakers the microphone is not sent while a reply plays. **Pause before acting** sets how long you can pause before the model answers: Quick (300 ms), Balanced (400 ms, the default) or Patient (1200 ms). A longer pause lets you stop mid-sentence without Live acting on half a request. If you start talking again before Live has acted, it waits until you stop and then acts once on everything you said, and an action that comes within 0.7 seconds of your last word (0.6 at Quick) first waits for that much quiet. With Gemini Live, Balanced acts at a median 0.91 seconds after a short request, against 0.98 at the old 700 ms, and a 0.6-second pause in the middle of a sentence stays one request in 12 of 12 tries ([method](../docs/benchmarks.md)). Patient adds about half a second. Gemini full duplex decides turns itself and ignores it.
 
 Click **Live** on the home screen or in the companion, or press the talk shortcut once a Live key is set. It uses the mode and scope you chose, like a task. The first time for each service and kind of scope, Jump Master says what is shared and with whom, and remembers your answer. You can speak at once: the companion says **Listening** as soon as the microphone is open, and what you say while the session connects is kept on this PC and sent first when it is up (the last 15 seconds). With a Live key saved, Jump Master keeps the next worker loaded so Live starts sooner; it shares nothing and holds no microphone until you start Live. A session has no time limit. **Mute** stops sending your voice; **End**, Stop or Esc twice ends the session. Live voice is the only feature that sends your voice to a model.
+
+## Desks
+
+Desks runs several tasks at once, each in a browser of its own, while you keep your screen, pointer and keyboard. Open it from **Desks** on the home screen, which is there once a model is chosen, or from the tray. Write one task and a list, one desk for each line, and name what each desk should report. The answers fill one table that you can save as a workbook or as slides. Each desk is a copy of Microsoft Edge with no window and an empty profile, so it is signed in to nothing. Esc twice within a second stops every desk. The [Desks guide](DESKS.md) covers the first ten minutes, what a desk shares, and its limits.
 
 ## Full access
 
@@ -248,7 +254,7 @@ Jump Master opens only an app the Start menu lists, by its name; a folder on thi
 
 ## Controls
 
-- Ctrl + Enter runs your request. Press Stop, use the tray menu, or press Esc twice within a second during a real task, in any app or in Jump Master's own windows. One Esc in a text box that holds text closes nothing and clears nothing: press Esc again to close. The Esc shortcut can fail while an elevated window has focus. Use Stop in that case.
+- Ctrl + Enter runs your request. Press Stop, use the tray menu, or press Esc twice within a second during a real task, in any app or in Jump Master's own windows. One Esc in a text box that holds text closes nothing and clears nothing: press Esc again to close. Esc twice is not heard while an elevated window has focus. Use Stop in that case.
 - Hold the shortcut shown by the mic (Ctrl + Alt + Space, with V or F as fallback keys) or hold the dashboard mic button to dictate using the installed Windows desktop speech recognizer. Release, check the text, then run it. Windows needs a supported speech language and microphone access. Change the shortcut, enable local spoken replies, or opt into sign-in launch in Settings.
 - Minimize hides the window in the tray. Double-click the tray icon to reopen. Close the main window or choose Exit to quit.
 - Settings and keys are encrypted with Windows user data protection in %LOCALAPPDATA%\FreefallPC\settings.dat. To forget a provider key, clear it and save. To reset all settings, turn off sign-in launch, exit, and remove that file. The installer leaves preferences in place. Each task starts a new session and the activity feed is held in memory.
@@ -257,7 +263,7 @@ Jump Master opens only an app the Start menu lists, by its name; a folder on thi
 
 Settings, Updates shows the version you have. Jump Master checks for a newer version only when you press Check for updates, or once a day if you turn on "Check for updates once a day" (off by default). It reads only this project's releases on GitHub (github.com/nadkilani/jump-master).
 
-This build trusts no update key yet, so a check says "Updates are not set up in this build", sends nothing and offers nothing. Get new versions from the releases page until a signed release says otherwise.
+This build trusts no update key, so a check says "Updates are not set up in this build", sends nothing and offers nothing. Get new versions from the releases page until a signed release says otherwise.
 
 What a check sends, exactly: one HTTPS GET to api.github.com for `/repos/nadkilani/jump-master/releases?per_page=20` with three headers, `Host`, `Accept` and `User-Agent: Freefall-update-check`. No cookies, no sign-in, no body, no identifier, no settings and not your version. If a newer release is listed, two more GETs with the same headers fetch its manifest and signature from github.com, which redirects to GitHub's download host. GitHub sees your IP address and the secure connection names the host, as with any web request. Nothing else is sent and nothing is stored except, with the daily check on, the time of the last check in %LOCALAPPDATA%\FreefallPC\update-check.txt.
 
@@ -277,7 +283,7 @@ Settings, **Usage limit**, takes a number of model requests and a number of minu
 
 ## Find a moment in a video
 
-With the Windows Media Player app chosen as the app, the home screen offers **Find a moment in this video** (the tray menu offers it for any app). Describe what to find, such as "the settings dialog", and optionally a time range like 1:30 to 4:00. The search runs in Background with the usual review: Jump Master pauses the video, clicks its timeline up to 18 times and asks the model about up to 16 frames, one at a time. That can be more screenshots than a usual task, and the review says so. No frame is saved. It leaves the video paused at the earliest match with the time and a short reason, or puts it back where it was (and playing, if it was) and says it found no reliable match. **Back to** and **Go to** move the video again, each after its own review. Stop and the usage limit end the search at once and leave the video where it is; the row then offers to move it back. A moment shorter than about a twelfth of the range can be missed: choose a narrower range for short moments. The player must show its position and length as text beside its timeline; this has not yet been checked with the real app.
+With the Windows Media Player app chosen as the app, the home screen offers **Find a moment in this video** (the tray menu offers it for any app). Describe what to find, such as "the settings dialog", and optionally a time range like 1:30 to 4:00. The search runs in Background with the usual review: Jump Master pauses the video, clicks its timeline up to 18 times and asks the model about up to 16 frames, one at a time. That can be more screenshots than a usual task, and the review says so. No frame is saved. It leaves the video paused at the earliest match with the time and a short reason, or puts it back where it was (and playing, if it was) and says it found no reliable match. **Back to** and **Go to** move the video again, each after its own review. Stop and the usage limit end the search at once and leave the video where it is; the row then offers to move it back. A moment shorter than about a twelfth of the range can be missed: choose a narrower range for short moments. The player must show its position and length as text beside its timeline.
 
 ## Turn that on, after Guide points
 
@@ -289,14 +295,26 @@ When you ask a task to take information from one app to another ("take the dates
 
 ## Limits
 
-Background never moves your real mouse pointer; Drive does. It has passed automated tests and has been used by hand on one PC. Live voice sends your microphone audio to the Live service while a session is on; hands-free requests and dictation send only the text Windows or the offline model makes of your speech. Full drawing tools and conversations that last between sessions are outside this build. Whether an app works depends on Windows screen capture, permissions, how well the app describes its controls to Windows, and your monitor layout. Password fields are found only where an app marks them. Turn on Run as administrator (Full access) only when you need Jump Master in apps that run as administrator. Drive, Live voice, Full access, hosted models, a physical microphone and monitors at different scaling have not been checked by hand for this version.
+- Background never moves your real mouse pointer; Drive does.
+- Live voice sends your microphone audio to the Live service while a session is on. Hands-free requests and dictation send only the text Windows or the offline model makes of your speech.
+- Hands-free requests and dictation use Windows English speech recognition.
+- With speakers, the microphone is not sent while a Live reply plays. Wear headphones and turn on **Headphones: talk over the reply** to interrupt.
+- A pause of close to a second in the middle of a sentence can end your request in Live. Set **Pause before acting** to Patient.
+- Whether an app works depends on Windows screen capture, permissions, how well the app describes its controls to Windows, and your monitor layout. An app that exposes no controls cannot be pointed at by name.
+- In File Explorer, a partial filename can lead to the wrong item. Use the full filename.
+- Windows Terminal and Store apps that Windows draws inside a shared frame, such as Calculator and Settings, cannot be chosen as the shared app. Use Whole desktop with Drive.
+- Password fields are found only where an app marks them. Other secrets on screen can still be sent.
+- Esc twice is not heard in apps that run as administrator. Use Stop there. Turn on Run as administrator (Full access) only when you need Jump Master in those apps.
+- Desks start signed out and cannot work in Excel or PowerPoint. The [Desks guide](DESKS.md#limits) lists the rest.
+- The safety gate cannot guarantee that every model action is safe.
+- Full drawing tools and conversations that last between sessions are not included.
 
 ## Troubleshooting
 
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
 | Live voice does not hear you while it speaks | With speakers, the microphone is not sent while a reply plays | Wear headphones and turn on **Headphones: talk over the reply** in Settings, or wait until the reply ends |
-| Live voice acts before you finish a sentence | A pause mid-sentence counted as the end of your request | In Settings, **Live voice**, set **Pause before acting** to Balanced or Patient |
+| Live voice acts before you finish a sentence | A pause of close to a second mid-sentence counted as the end of your request | In Settings, **Live voice**, set **Pause before acting** to Patient |
 | Jump Master cannot click inside a window | The app runs as administrator, or it is minimized | Restore a minimized window first. For apps that run as administrator, see [Full access](#full-access) |
 | An app is missing from the app list | Windows Terminal and Store apps drawn in a shared frame (Calculator, Settings) cannot be chosen | Use **Whole desktop** with Drive |
 | Ctrl + Space does not open the companion | Another program owns that shortcut | The tray menu shows the shortcut in use. Choose another in Settings, **Shortcut to open the companion** |
@@ -468,6 +486,13 @@ Use a decimal point and omit currency signs and thousands separators.
 
 Type **cut travel by 10%** or **set travel to 500** using the exact row name.
 Select a row and try **total 2800** to reach a target by changing that row alone.
+To spread the change, try **Get to 2700 without changing rent**. This keeps
+the current rent for that request and divides the rest in proportion to the
+other amounts in the preview. With the sample, travel becomes 450, supplies
+300 and software 150. Zero rows stay at zero. The largest fractional cents
+receive the spare pennies, with ties going to earlier rows. Undo reverses
+the whole split in one step.
+
 The two bars show the original and proposed amounts. Percentages always refer to
 the original amount. Undo steps back, Reset returns to the source and Esc closes
 the preview. **Review draft** shows both versions before you apply the change.
@@ -499,6 +524,63 @@ display clears the figures. A cleared window cannot restart. If using a call,
 share only that window and stop sharing before closing it. Jump Master does
 not start a call, share a screen or detect who is watching.
 
+### Fit a selection on one page
+
+In **Ask on this PC**, choose **Fit this on one page** with a selection or
+up to 8,000 pasted characters. With neither, try the sample. Move the line
+spacing control. The preview keeps the text at 12 points and uses US Letter
+paper. If it overflows, check the start of page two and adjust the spacing
+or shorten the source. Saving stays disabled until the whole text fits.
+
+**Save one page** writes a new unencrypted image PDF using the exact image
+you reviewed. The copy preserves the layout, loses selectable text and
+omits the original formatting. No printer or document editor is used.
+
+### Dictate a question or interrupt a reply
+
+Choose **Dictate** in Ask or **Ask in your words**. Windows English speech
+recognition listens for one question for up to 12 seconds. A recognized
+phrase replaces the draft. Check it before pressing **Try** or **Ask model**.
+Dictation alone cannot send a request or approve a change. Typing, switching
+apps, **Stop** or Esc cancels the microphone. Dictating while waiting for a
+model stops that request first. A late reply cannot replace the new draft.
+
+### Ask in your words
+
+**Try** still runs the built-in previews without a model. For other questions,
+set up Ollama or LM Studio on this PC and select a local model in Settings.
+Choose **Ask in your words** from Ask, a chart or a budget. Check the service
+and expand the material before choosing **Ask model**. Each request sends
+the displayed snapshot, your question and up to four previous turns from
+this dialog to that loopback service. Check its retention and forwarding
+settings first. No desktop capture, model key or background task goes along.
+
+You can ask a follow-up or clarify a reference. For example, ask how Saturday
+would look without school visits, open the proposed preview, then ask how
+Friday compares. The current chart row, slider or draft goes with the chart.
+A budget includes both columns of amounts. A model reply is unverified text.
+Only a recognized suggestion offers **Preview**. The app calculates the
+result locally. The model cannot accept a caption, write a file or send input.
+**Stop** cancels the local worker and ignores any late reply. Closing the
+dialog drops its conversation. The local service may continue processing.
+
+### Point to text in another app
+
+Open **Ask on this PC**. Choose **Point to a selection**, switch to the
+other app, select text and point inside the selection. Press **Ctrl + Alt + J**
+within 30 seconds to read it once. Check the app and the imported text before
+asking. **Clear source** releases it. The shortcut exists only while armed.
+
+This works with a visible text selection exposed through Windows UI Automation,
+including plain paragraphs and tab-separated rows. It reads up to 8,000
+characters. Hidden apps, password controls and selections without a matching
+visible rectangle are refused. Paste the rows yourself if the app cannot
+provide them. Use the Excel tool below for a native chart.
+
+The preview uses a snapshot. Keep that selection in place. Before writing a
+new copy, Ask checks the window, control, location and text again. A change
+or a failed check blocks the save. Ask never types into the source app.
+
 ### Ask about selected work
 
 In Workspace, select complete tab-separated rows or leave the draft unselected
@@ -506,15 +588,40 @@ to use the whole note. Choose **Ask selection**. The question determines which
 controls appear. **Cut travel by 10%** opens the budget comparison. For counts,
 paste [this example](../research/interaction/question.tsv) including its headings.
 Try **What if Saturday had no school visits?** The ring identifies the source.
-Try **keep half** or **keep 25%**, then **Wait, keep the numbers. Just explain
-the spike.** The slider disappears. The proposed caption uses the original
-values and compares the previous row. Cancel the proposal with Esc.
+Try **keep half** or **keep 25%**. Type **What about Sunday?** to try that
+same percentage on Sunday. Type or say **previous row** to return to Saturday,
+then **Wait, keep the numbers. Just explain the spike.** The slider disappears.
+The proposed caption uses the original values and compares the previous row.
+**Next row** now proposes a caption for Sunday. Esc discards the proposal.
+Speech uses fixed phrases. Type row names exactly as they appear in the table.
+
+To compare two specific rows, type **Compare Saturday with Thursday**. In the
+sample, Saturday had 970 more visits. School visits account for 600 of the
+difference and other visits for 370. The figures describe the original
+counts. The table cannot tell us what caused the change. **What about Sunday?** keeps
+Thursday for comparison. **Compare with Monday** changes the comparison row.
+The proposed caption names both rows. **Explain this** returns to the usual
+comparison with the preceding row.
+
+Before **Add caption**, choose **Shorten** or say **make it shorter** to
+keep just the two labels and signed differences. **Show details** restores
+the original figures. If you move to another row, the differences update.
+The format you approve carries through to the saved copy.
+
+**Present chart** opens a blank window after **Add caption**. By default a
+selection chart shows its heading, the caption and only the named labels
+and totals. Check **Include all** to also show every other label and total
+once. The seven-day Visit chart continues to show all seven days. Position
+the blank window before **Show for one minute**. If someone joins, press Esc
+or **Hide now**. Moving the window clears a live chart or budget. This is
+a manual privacy control. The app cannot see who is present and starts no
+screen sharing.
 
 You can use your own headings. Select 2 to 31 uniquely labelled rows under
 three distinct headings. The second column is the total and the third counts
 a subset of it. Use whole numbers. Try **what if west had no returns?** for
 a table of region, orders and returns. Click another point or use the row
-list to redirect the question. When peaks tie, choose one explicitly.
+list to start a fresh question. When peaks tie, choose one explicitly.
 
 **From Excel.** In **Local commands** choose Excel and Guide. Select the three
 columns with headers, or select an embedded Excel line or clustered column

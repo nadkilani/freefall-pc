@@ -73,6 +73,10 @@ sealed class TextStyle {
 }
 
 static class Theme {
+    // Print at fixed contrast regardless of the display palette.
+    public static readonly Brush PaperBackground=Brushes.White,PaperInk=Brushes.Black;
+    public static readonly Thickness PaperPadding=new Thickness(72);
+    public const double PaperText=16;
     // ---- look and palette
     // A: Checklist, amber signal (default). B: Margin note, warm paper and a teal pen.
     // C: Windows native, system fonts and the person's Windows accent colour.
@@ -83,18 +87,19 @@ static class Theme {
     // The self-test forces each one with Use().
     public static Func<string> Startup=delegate{return AppsUseLightTheme()?"light":"dark";};
 
-    // Look A, from DESIGN.md section 3: token, dark, light.
-    // InkFaint is lighter (dark) and darker (light) than first written so that
-    // placeholder text passes 4.5 to 1 (DESIGN.md section 9, 17 December 2026).
+    // Look A ("Flight Deck"), from DESIGN.md section 3: token, dark, light.
+    // Dark uses machined Cockpit Slate neutrals with Aviation Signal Amber;
+    // Light uses architectural Instrument Chalk with Signal Vermilion-Amber.
+    // Every text pair passes WCAG 4.5:1 in both palettes (pc/tests/test_tokens.py).
     static readonly string[,] LookA={
-        {"Ground",   "#111210", "#FAFAF7"},
-        {"Raised",   "#191A18", "#FFFFFF"},
-        {"Line",     "#2B2D29", "#DDDED7"},
-        {"Ink",      "#ECEDE8", "#171814"},
-        {"InkSoft",  "#A4A79F", "#5B5E56"},
-        {"InkFaint", "#8A8D84", "#6F7269"},
-        {"Signal",   "#FF9F1A", "#C2410C"},
-        {"OnSignal", "#111210", "#FFFFFF"},
+        {"Ground",   "#0D0F12", "#F5F5F0"},
+        {"Raised",   "#16191F", "#FFFFFF"},
+        {"Line",     "#262C35", "#DADAD0"},
+        {"Ink",      "#F1F3F6", "#121417"},
+        {"InkSoft",  "#9AA3B0", "#525962"},
+        {"InkFaint", "#858F9D", "#606873"},
+        {"Signal",   "#FF9F10", "#C2410C"},
+        {"OnSignal", "#0D0F12", "#FFFFFF"},
     };
     // Look B overrides: warm paper and ink, the teal pen as the signal.
     static readonly string[,] LookB={
@@ -210,7 +215,9 @@ static class Theme {
     // ---- spacing scale, shape, motion
     public const double S1=4, S2=8, S3=12, S4=16, S6=24, S8=32;
     // RadiusBar: the companion bar while it works. RadiusSurface also rounds the large buttons and the task field.
-    public static readonly CornerRadius RadiusControl=new CornerRadius(4), RadiusSurface=new CornerRadius(8), RadiusBar=new CornerRadius(10);
+    public static readonly CornerRadius RadiusControl=new CornerRadius(6), RadiusSurface=new CornerRadius(10), RadiusBar=new CornerRadius(14);
+    // A tick box is 16 across, so the control radius would round it into a circle, which reads as a choice of one.
+    public static readonly CornerRadius RadiusCheck=new CornerRadius(4);
     public static readonly Thickness Hairline=new Thickness(1), NoBorder=new Thickness(0), Rule=new Thickness(0,0,0,1),
         FocusLine=new Thickness(2), FocusGap=new Thickness(-3);
     public static readonly TimeSpan Motion=TimeSpan.FromMilliseconds(120);
@@ -237,35 +244,39 @@ static class Theme {
         // A text-only button whose words line up with the edge of the column it sits in
         // (Clear activity, Save report, the Workspace's note list): no side padding.
         LinkPad=new Thickness(0,S1,0,S1),
-        // The home screen (the 17 December mock-up): heading, Start Live, the task field, Try, the footer.
-        HeadingGap=new Thickness(0,S8,0,0), PageGap=new Thickness(0,S6,0,0), StartGap=new Thickness(0,S6,0,0), LiveStartGap=new Thickness(0,S4,0,0),
+        // Architectural chrome dividers (Flight Deck): top header, Live dialogue rule, Settings & Approval footers, Companion telemetry strip.
+        HeaderPad=new Thickness(0,0,0,S3), SaidBorderPad=new Thickness(0,0,0,S3),
+        SettingsHeadPad=new Thickness(0,0,0,S3), SettingsFootPad=new Thickness(0,S3,0,0),
+        CompanionFootPad=new Thickness(0,S2,0,0), ApprovalFootPad=new Thickness(0,S4,0,0),
+        // The home screen: heading, Start Live, the task field, Try, the footer.
+        HeadingGap=new Thickness(0,S6,0,0), PageGap=new Thickness(0,S4,0,0), StartGap=new Thickness(0,S6,0,0), LiveStartGap=new Thickness(0,S4,0,0),
         FieldGap=new Thickness(0,S6,0,0), FieldInset=new Thickness(S4,0,S2,0), TryGap=new Thickness(0,S6,0,0),
         TryLabelGap=new Thickness(0,0,0,S1/2), TryPad=new Thickness(0,S1,0,S1), SaidGap=new Thickness(0,S6-S1,0,0),
-        FeedGap=new Thickness(0,S4,0,0), FootGap=new Thickness(0,S4,0,0), FootPad=new Thickness(0,S1,0,0),
+        FeedGap=new Thickness(0,S4,0,0), FootGap=new Thickness(0,S4,0,0), FootPad=new Thickness(0,S2,0,0),
         Beside=new Thickness(S1,0,S1,0), BeforeWide=new Thickness(S4,0,0,0), GlyphGap=new Thickness(0,0,S3,0),
         LargePad=new Thickness(S4+S1,0,S6,0), LargeTextPad=new Thickness(S6,0,S6,0),
         MeterGap=new Thickness(0,0,S4,0), MeterBarGap=new Thickness(0,0,S1,0),
         // The companion bar while it works, and room around it for its one shadow.
-        WorkPad=new Thickness(S4,0,S2+S1/2,0), WorkGap=new Thickness(0,0,S3,0), ShadowRoom=new Thickness(S3),
+        WorkPad=new Thickness(S4,0,S2+S1/2,0), WorkGap=new Thickness(0,0,S3,0), ShadowRoom=new Thickness(S4),
         // The pointer's label: beside and below the ring.
         PillPad=new Thickness(S2,S1,S2,S1), PillAt=new Thickness(S1,S4,0,0),
         // Settings: the gap above a section heading. The row above it ends with FieldRowPad's
         // 16, or with a check box row's 6 and CheckTail's 10, so every gap is 32.
         SectionTail=new Thickness(0,0,0,S4-S3/2);
-    public const double ControlHeight=36, PromptHeight=72, AreaHeight=72, MenuMax=270, CheckSize=16, ScrollWidth=S2+S1/2,
+    public const double ControlHeight=36, PromptHeight=72, AreaHeight=72, MenuMax=270, CheckSize=16, ScrollWidth=S2,
         DotSize=8, RowLabelWidth=100, FeedMinHeight=148, PageWidth=630, CompanionWidth=480, ReplyMax=104, DraftMax=104, TaskMax=96,
         SettingsNavWidth=208, DialogWidth=460, MarkRing=28, MarkStroke=1.5, MarkLabelMax=220, MarkWidth=340, MarkHeight=96,
         ReviewWidth=398, ReviewMax=210,
         StepBadge=20, MarkEdge=1, MarkOutset=4, MarkPad=32, CardWidth=320, CardMaxHeight=280, PracticeWidth=560, PracticeHeight=320,
-        // The home screen and the Live meter (the 17 December mock-up).
-        HeadingLine=39, LargeHeight=54, FieldHeight=46, SendSize=30, SaidLabel=RowLabelWidth-S3, TranscriptMax=48, ActivityLine=20, ReplyLine=23, FootHeight=28,
+        // The home screen and the Live meter.
+        HeadingLine=39, LargeHeight=54, FieldHeight=48, SendSize=32, SaidLabel=RowLabelWidth-S3, TranscriptMax=48, ActivityLine=20, ReplyLine=23, FootHeight=28,
         WorkToggleWidth=88, VoiceToggleWidth=108,
         MeterHeight=34, BarMeterHeight=26, MeterBar=5, MeterMin=6, CompanionBarHeight=58, WorkWhatMin=150,
         // Desks (features/Desks.cs): the window, a desk's tile (three fit the window) with its
         // live picture (a desk's page is 1280 x 800, so 272 x 170), and the window that shows
         // one desk at full size.
         DeskWidth=960, DeskHeight=760, DeskTileWidth=288, DeskPictureWidth=272, DeskPictureHeight=170, TakeoverWidth=1344, TakeoverHeight=960,
-        ShadowBlur=10, ShadowDepth=2, ShadowOpacity=.18;
+        ShadowBlur=14, ShadowDepth=3, ShadowOpacity=.22;
 
     // Every token as an application resource: brushes by token name, every
     // public double, Thickness and CornerRadius by field name, fonts as FontSans,

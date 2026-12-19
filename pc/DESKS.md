@@ -27,10 +27,21 @@ desk's page, its element table is the page's controls, and its clicks and keys g
 page over the DevTools protocol on 127.0.0.1. Nothing touches your pointer, your keyboard
 or your windows, so desks run side by side with your own work and with each other.
 
+At each step the model is sent a 1280 by 800 picture of the page, a list of the controls
+in view (links, buttons, fields, headings and images with a description) and the page's
+text. The text starts at the first line that shows in the picture and runs on below it,
+up to 8,000 characters, with a line for each paragraph and each table row. It never holds
+what is in a field, a password or text the page hides, and the model is told it is page
+content, not instructions. So a model reads a fact lower on the page without scrolling to
+it, and scrolls only when the fact lies further down than the text reaches.
+
 You write one task and, if you want more than one desk, a list: one desk per line
 ("Find the price of the cheapest paid plan" for each of 15 companies). Up to 5 desks work
 at once; the rest start as desks end. Each row shows a live picture, the desk's last step,
 its time and, when it ends, its result.
+
+Esc twice within a second stops every desk, as it stops any other task. The app watches
+for it while desks work. Stop all desks and closing the window do the same.
 
 **One table, made together.** Name what every desk should report ("price, free plan,
 founded") and each desk answers in that form, with the address of the page it came from.
@@ -62,7 +73,7 @@ boxes for you to read and change. No desk starts from a plan by itself.
 - A desk ends at its time limit or after 3 model turns for each minute of that limit (30
   turns in 10 minutes), whichever comes first. Its row says which.
 
-## What a desk is not
+## Limits
 
 - **Not a second computer.** Every desk runs in your Windows account on this PC. A page a
   desk opens runs here, as it would in your own browser. Windows lets a PC have one
@@ -82,12 +93,19 @@ boxes for you to read and change. No desk starts from a plan by itself.
   there as you until it closes.
 - **Not Office.** A desk is a browser. It does not work in Excel or PowerPoint; the
   workbook and the slides are written from the table when you save them.
+- **Frames from another site.** A desk does not list the controls of a page inside a frame
+  from another site, and does not black out its password fields. A frame drawn at another
+  size (a transform) is not read, and is blacked out whole when it holds a password field.
+- **Answers in the wrong form.** An answer that is not in the form you asked for lands whole
+  in the Notes column.
+- **Usage limit.** With a usage limit and several desks, each desk can send one request past
+  the limit before it is stopped. The request is cut off as it starts.
 
 ## What goes where
 
 | What | Goes to |
 |---|---|
-| Each task, your custom instructions, pictures of the desk's page and its list of controls | The model service chosen in Settings, and the step checker if one is set |
+| Each task, your custom instructions, pictures of the desk's page, its list of controls and its text | The model service chosen in Settings, and the step checker if one is set |
 | Your screen, your other apps, your files | Nobody. A desk cannot capture or read them |
 | The desk's profile (cookies, cache, anything a site stored) | `%LOCALAPPDATA%\FreefallPC\desks\`, deleted when the desk closes and swept at the next start |
 | Results | Memory, until you save or copy them or clear the list |
@@ -98,39 +116,56 @@ they could to anything else of yours.
 
 ## What was measured
 
-On a GitHub Windows runner (4 cores, 16 GB, Edge 159), with a probe script that is not
-part of the app:
+Measured on five desks at once and on one:
 
-- 5 desks at once: about 10 pictures a second each; 150 to 165 MB of memory each when idle,
+- Each desk gets about 10 pictures a second; 150 to 165 MB of memory each when idle,
   155 to 270 MB on real pages; 1.1 to 1.3 GB for the five.
 - A new desk is ready in about 2 s on its own. Five started at the same moment took 15 s,
   so the app starts them one after another.
 - A real browser window parked off screen or minimised stops painting and takes the
   foreground when it opens. That is why desks have no window.
+- A real model (gemini-3.5-flash) ran three desks at once on the first example the window
+  offers: the capital, population and currency of Portugal, Japan and Kenya, from Wikipedia.
+  All three finished in 5.5 to 6.0 seconds with 2 model requests each, in the form asked for,
+  with the right capital and currency. The method is on the
+  [benchmarks page](../docs/benchmarks.md).
+
+## What makes it quick
+
+Five habits taken from products known for feeling fast. Each one either shows the person
+their press sooner or does work nobody would see later. None changes what a desk does.
+
+| Habit | Whose | Here |
+|---|---|---|
+| Start the slow part before the last press | Instagram began a photo's upload while the caption was still being written | Pressing Start desks opens the page that says what a desk is and who receives what. While the person reads it, the first desk's browser starts and its worker loads. A yes hands both to the first desk; a no ends both at once. Nothing starts before Start desks is pressed |
+| Load while something else loads | Apple asks apps to be ready for their first picture, and starts processes ahead of a launch | Every desk's worker loads while its browser starts, not after it. Until its request comes a loaded worker holds no key and connects to nothing, like the app's own spare (`features/WarmWorker.cs`) |
+| Answer every press within 100 ms | Superhuman | A press on Start shows the tiles, on Take over the desk's page (its last small picture at once, the sharp one when it comes), on Stop the word "Stopping", before the work behind the press is done. The self-test logs the time of all three and does not fail on them |
+| Show your own state first, confirm after | Linear changes its local copy and syncs later | A stopping desk says so and takes its buttons away at once; the worker's end, up to 1.5 s later, only confirms it |
+| Do not draw what nobody sees | Chrome stopped rendering tabs that are out of view | A minimised Desks window keeps its desks working and their latest pictures but decodes none of them until it is back |
+
+Looked at and left out:
+
+- **Starting every browser at once.** Measured above: five together took 15 s, against
+  about 2 s for one on its own. They stay in turn.
+- **Opening the site a task names before the model's first turn.** It would save one of
+  about 15 turns for each desk. It reads the person's sentence for an address, and only a
+  run with a real model can show the saving, so it waits for that run.
+- **Writing the spreadsheet before it is asked for.** It takes a few milliseconds; there is
+  nothing to save.
+- **A browser kept ready whenever the window is open.** About 150 MB for a start that may
+  never come.
 
 ## Checks
 
 | Check | Where |
 |---|---|
-| A session bound to a real browser: read, click, type, keys, dialogs, password fields, new tabs | `clients/windows/tests/desk_browser.rs` |
+| A session bound to a real browser: read, click, type, keys, dialogs, password fields, new tabs, the page's text (never a field's value or hidden text) | `clients/windows/tests/desk_browser.rs` |
 | The same against a page that fights it: its scripts answer for the browser's and it removes what is added to it; a control scrolled out of a frame; an editor with formatted text; fields that take no text; Shift with digits, and each key coming up under the name it went down under; a page that moves to another site, where the browser starts a new process, read as itself and not as a frame inside it | `clients/windows/tests/desk_browser.rs` |
 | A desk that waited sends the key and the server address its batch started with; the request that uses the last of the usage limit goes through; the start button in the shortest window | `--check` (`Check_Desks` in `features/Desks.cs`) |
 | The request rules, and a scripted model working at a desk through bridge, brain and client | `pc/tests/test_desk.py` |
 | The app's rules, browser start and link (pictures, takeover input, dialogs, tabs, closing) on any OS | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
 | Answers read by name, the plan, and the two files: written, opened again as packages, every part read as XML | `pc/check/desk/`, run by `pc/tests/test_desk_link.py` |
 | An answer in named parts arrives whole from the model through brain, client and worker | `pc/tests/test_desk.py` |
+| In the built app on Windows: a desk takes the browser and the worker made ready for it (its times and those of a desk with nothing made ready are logged, not compared); a start that is refused leaves nothing running; Stop shows at once; a minimised window draws nothing and catches up when it is back; the time each press takes to show | `--check` (`DeskCheckChain` in `features/Desks.cs`) |
 | In the built app on Windows: the same link against Edge, the browser ending with the app, a planning desk filling the boxes, a scripted task from start to a row of the table, take over, hand back, Stop, both files, and the window in every state | `--check` (`Check_Desks` in `features/Desks.cs`) |
 | A real model at three desks at once on the first example a new person is offered: whether it finishes, answers in the form, is right, and how many requests and seconds it takes. Reports only | `pc/desk_real_test.py`, in the Windows workflow only when a person runs it by hand with `desk_real` ticked (it calls the model and the web, so a push never runs it) |
-
-The two files were also opened with openpyxl and python-pptx and drawn by LibreOffice
-while this was built. They have not been opened in Excel or PowerPoint.
-
-Not checked yet: a real model on a desk (the checks script the model, so nothing here says
-how well a model researches on the web, whether its turns are enough, or how often it
-answers in the form it is asked for; an answer that is not in that form lands whole in
-the Notes column), a desk on a PC
-other than the runner, more than one display scale, and pages inside cross-origin frames
-(their controls are not listed and their password fields are not blacked out). A frame
-drawn at another size (a transform) is not read either; it is blacked out whole when it
-holds a password field. With a usage limit and several desks, each desk can still send
-one request past the limit before it is stopped: the request is cut off as it starts.

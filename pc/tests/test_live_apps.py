@@ -208,6 +208,11 @@ def test_browser_command_lines(tmp_path):
     assert args == ["ff.exe", "-profile", str(tmp_path / "f"), "-no-remote", "-new-window", "file:///p.html"]
     assert 'browser.shell.checkDefaultBrowser", false' in (tmp_path / "f" / "user.js").read_text()
     assert not firefox.force_retry and chrome.force_retry
+    # Chromium starts again with forced accessibility; Firefox starts again as it is, since
+    # on the test machine it sometimes opens "New Tab" and never goes to its address.
+    assert [(s, f) for s, f, _ in chrome.attempts()] == [("", False), ("_forced", True)]
+    assert [(s, f) for s, f, _ in firefox.attempts()] == [("", False), ("_again", False)]
+    assert sum(w for _, _, w in firefox.attempts()) < lat.APP_TIMEOUT_S + lat.CASE_EXTRA_S["firefox"] - 20
     if sys.platform != "win32":
         assert lat.find_exe("no-such-browser.exe", "Nowhere") is None
 

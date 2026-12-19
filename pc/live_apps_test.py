@@ -84,7 +84,9 @@ BEAT_MAX = 80  # messages named per beat (the rest are counted)
 # Extra seconds for the apps that are opened twice (warm against cold).
 # explorer_oov: two clicks by name after the far click; still within the
 # switch-on pass's OUT_OF_VIEW_S.
-CASE_EXTRA_S = {"explorer": 35.0, "settings": 30.0, "extra_app": 30.0, "explorer_oov": 25.0}
+CASE_EXTRA_S = {"explorer": 35.0, "settings": 30.0, "extra_app": 30.0, "explorer_oov": 25.0,
+                # Room for Firefox's second start (Browser.attempts) and the steps after it.
+                "firefox": 30.0, "firefox_oov": 30.0}
 NO_WINDOW = ldt.NO_WINDOW
 
 # ------------------------------------------------------------ act templates
@@ -1241,6 +1243,17 @@ class Browser:
         self.name, self.image, self.folders = name, image, folders
         self.chromium, self.force_retry = chromium, force_retry
 
+    def attempts(self):
+        """(step suffix, forced accessibility, seconds to wait for the page), in order.
+        Chromium is started again with forced accessibility when the page is in no
+        list. Firefox on the test machine sometimes opens "New Tab" on a new profile
+        and never goes to the address it was started with (twice in the oov pass,
+        once in the plain one; a page that does load shows within 21 s), so it is
+        started once more, on another new profile."""
+        if self.force_retry:
+            return [("", False, 30), ("_forced", True, 20)]
+        return [("", False, 25), ("_again", False, 30)]
+
     def exe(self):
         return find_exe(self.image, *self.folders)
 
@@ -1273,23 +1286,23 @@ BROWSERS = {
 
 
 def open_page(case, temp, browser, exe, before):
-    """Start the browser on the test page (again with forced accessibility
-    when the page is in no list): the first list that names the page's
+    """Start the browser on the test page (a second time when the page is in
+    no list, see Browser.attempts): the first list that names the page's
     button, or None."""
     page = temp / f"jm {browser.name} page.html"  # a space in the path, as real paths have
     page.write_text(page_html(), encoding="utf-8")
     url = page.as_uri()
     listed = lambda t: has(t, "button", "Press me")  # noqa: E731
-    for force in (False, True) if browser.force_retry else (False,):
+    for suffix, force, wait in browser.attempts():
         t0 = time.monotonic()
         after = case.worker.count()
-        profile = temp / f"{browser.name}-profile{'-forced' if force else ''}{case.profile_suffix}"
+        profile = temp / f"{browser.name}-profile{suffix.replace('_', '-')}{case.profile_suffix}"
         proc = subprocess.Popen(browser.args(exe, url, profile, force), stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, shell=False)
         track(proc)
-        case.step("launch_forced" if force else "launch", True, detail=f"{exe} {url}")
-        found = case.worker.wait_list(listed, after=after, timeout=case.left(20 if force else 30))
-        step = "page_in_list_forced" if force else "page_in_list"
+        case.step("launch" + suffix, True, detail=f"{exe} {url}")
+        found = case.worker.wait_list(listed, after=after, timeout=case.left(wait))
+        step = "page_in_list" + suffix
         if found is not None:
             _, t, text = found
             case.save(text)
@@ -1316,7 +1329,12 @@ def case_browser(case, temp, browser):
             return
         click = case.act("click_button", ["click {button:Press me}"])
         if click["ok"]:
-            case.seen("click_seen", lambda t: has(t, "button", "Pressed") or "Status: clicked" in t, click)
+            # Firefox on the test machine can stop answering UI Automation for more
+            # than ten seconds after this click (the client logs "uia: not
+            # responding" and lists only the taskbar), then carries on.
+            case.seen("click_seen", lambda t: has(t, "button", "Pressed") or "Status: clicked" in t, click, timeout=30)
+        # The next step needs a list that holds the page again, not the taskbar's.
+        case.worker.wait_list(lambda t: has(t, "field", "Your name"), after=click.get("index") or case.start, timeout=case.left(20))
         typed = case.act("type_field", ["click {field:Your name}", 'type "Jump test 42"'])
         if typed["ok"]:
             case.seen("type_seen", lambda t: "Jump test 42" in t, typed)

@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use freefall_protocol::brain::*;
-use freefall_protocol::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN};
+use freefall_protocol::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, FrontUnread, MAX_PAGE_TEXT};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -212,6 +212,41 @@ fn unknown_fields_and_wrong_directions_are_refused() {
             task_id: TaskId::Str("7".into())
         })
     );
+}
+
+#[test]
+fn ax_elements_front_unread_is_optional_and_closed() {
+    let table = json!({"table": "t1", "frame_seq": 1, "frame": [1, 1], "elements": []});
+    let ClientEvent::AxElements(old) = ClientEvent::decode("ax.elements", table.clone()).unwrap() else {
+        panic!("not ax.elements")
+    };
+    assert_eq!(old.front_unread, None, "older clients leave it out");
+    let mut busy = table.clone();
+    busy["front_unread"] = json!("not_responding");
+    let ClientEvent::AxElements(busy) = ClientEvent::decode("ax.elements", busy).unwrap() else {
+        panic!("not ax.elements")
+    };
+    assert_eq!(busy.front_unread, Some(FrontUnread::NotResponding));
+    let mut other = table;
+    other["front_unread"] = json!("excluded");
+    assert!(ClientEvent::decode("ax.elements", other).is_err());
+}
+
+#[test]
+fn ax_elements_page_text_is_optional_and_capped_as_the_spec_says() {
+    let table = json!({"table": "t1", "frame_seq": 1, "frame": [1, 1], "elements": []});
+    let ClientEvent::AxElements(old) = ClientEvent::decode("ax.elements", table.clone()).unwrap() else {
+        panic!("not ax.elements")
+    };
+    assert_eq!(old.page_text, None, "other and older clients leave it out");
+    let mut desk = table;
+    desk["page_text"] = json!("Capital | Lisbon");
+    let ClientEvent::AxElements(desk) = ClientEvent::decode("ax.elements", desk).unwrap() else {
+        panic!("not ax.elements")
+    };
+    assert_eq!(desk.page_text.as_deref(), Some("Capital | Lisbon"));
+    let cap = &spec()["$defs"]["AXElements"]["properties"]["page_text"]["maxLength"];
+    assert_eq!(cap.as_u64(), Some(MAX_PAGE_TEXT as u64));
 }
 
 #[test]

@@ -205,6 +205,9 @@ class BrainConfig:
     # refused here before the safety gate or the client sees it. A turn that
     # does not ask to inspect ends the run: the user acts next.
     guide: bool = False
+    # Input goes to a surface of the run's own, never to the person's screen
+    # (Config.own_surface): the run takes no acting lock.
+    own_surface: bool = False
     # The client's OS from session.create: macos, windows or linux. The
     # planner prompt names ctrl shortcuts instead of cmd off macOS.
     platform: str | None = None  # None: the brain's own OS (platforms.py)
@@ -2072,6 +2075,8 @@ class Brain:
             space=self.space,
             elements=table.lines(self.space, tag_untrusted=True) if table else None,
             elements_truncated=bool(table and table.truncated),
+            front_not_answering=bool(table and table.front_unread),
+            page_text=table.page_text if table else None,
             guide=self.cfg.guide,
             app_notes=self.app_notes.for_app(self.notes_app()) if self.app_notes else None,
             now=self.local_now(),
@@ -2746,9 +2751,11 @@ class Brain:
                 raise
 
     def acting(self):
-        """The acting lock when this brain posts real input (not Dry-run or
-        Guide); AgentActing when another run holds it."""
-        return acting() if not self.cfg.dry_run and not self.cfg.guide else nullcontext()
+        """The acting lock when this brain posts input to the person's screen
+        (not Dry-run or Guide, and not a run whose input goes to a surface of
+        its own, cfg.own_surface); AgentActing when another run holds it."""
+        cfg = self.cfg
+        return acting() if not cfg.dry_run and not cfg.guide and not cfg.own_surface else nullcontext()
 
     async def _run(self, task: str) -> RunResult:
         self.task = task

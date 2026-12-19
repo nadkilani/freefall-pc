@@ -2,6 +2,11 @@ using System;
 
 static partial class Program {
     static void CheckArrivals(){
+        Expect(ArrivalModel.Starts("What happens here if both school buses arrive at ten?"));
+        Expect(!ArrivalModel.Starts("Open the side entrance instead") && !ArrivalModel.Starts("Open the side entrance now"));
+        Expect(ArrivalModel.Follow("Keep the arrivals. Open the side entrance instead.")==ArrivalModel.Action.Split);
+        Expect(ArrivalModel.Follow("Move the second bus six minutes later")==ArrivalModel.Action.Stagger);
+        Expect(ArrivalModel.Follow("Send a staffing request")==ArrivalModel.Action.Unknown);
         Expect(new ArrivalModel(32,0,4,false).Overflow==24);
         Expect(new ArrivalModel(32,6,4,false).Overflow==0);
         for(int riders=1;riders<=40;riders++)

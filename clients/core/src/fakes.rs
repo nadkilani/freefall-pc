@@ -151,6 +151,11 @@ pub struct FakeAccessibility {
     /// Where the `item_names` walk is, and how many steps it took.
     pub item_walk: Rc<RefCell<usize>>,
     pub item_steps: Rc<RefCell<u32>>,
+    /// The page text a tree read finds with the tree, as a desk's does.
+    /// None (the default): none, as every other backend.
+    pub page_text: Rc<RefCell<Option<String>>>,
+    /// What the last tree read found of it, until `page_text` takes it.
+    pub text_read: Option<String>,
 }
 
 impl FakeAccessibility {
@@ -167,12 +172,17 @@ impl Accessibility for FakeAccessibility {
     fn tree(&mut self, target: TargetBinding, _region: [f64; 4], _frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
         self.reads.borrow_mut().push(target);
         self.read_once();
+        self.text_read = None;
         let mut fail = self.fail_trees.borrow_mut();
         if *fail > 0 {
             *fail -= 1;
             return Err("UIA: element not available (0x80040201) at C:\\Users\\me (fake)".into());
         }
+        self.text_read = self.page_text.borrow().clone();
         Ok(self.tree.borrow().clone())
+    }
+    fn page_text(&mut self) -> Option<String> {
+        self.text_read.take()
     }
     fn act(&mut self, _target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
         let name = element.title.clone().or(element.label.clone()).unwrap_or_default();
@@ -410,6 +420,7 @@ pub struct FakeHandles {
     pub items: Rc<RefCell<Vec<AxNode>>>,
     pub items_asked: Rc<RefCell<Vec<String>>>,
     pub item_steps: Rc<RefCell<u32>>,
+    pub page_text: Rc<RefCell<Option<String>>>,
 }
 
 /// Fake backends. `target` makes the fake capture report frames from that
@@ -467,6 +478,7 @@ pub fn backends(target: Option<TargetBinding>) -> (Backends, FakeHandles) {
         items: ax.items.clone(),
         items_asked: ax.items_asked.clone(),
         item_steps: ax.item_steps.clone(),
+        page_text: ax.page_text.clone(),
     };
     (
         Backends {

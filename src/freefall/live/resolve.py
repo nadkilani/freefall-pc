@@ -24,7 +24,7 @@ from typing import Any, Awaitable, Callable
 
 from ..capture.ring import FrameRing
 from ..commands import POINTER, Command, element_name, element_role, parse_line, quote
-from ..elements import ACTIONABLE, PROMPT_VALUE_CHARS, ElementStore, ElementTable
+from ..elements import ACTIONABLE, FRONT_NOT_ANSWERING, PROMPT_VALUE_CHARS, ElementStore, ElementTable
 from ..providers.base import Message
 from ..types import Frame
 
@@ -170,6 +170,10 @@ def candidate_text(c: dict) -> str:
     return " ".join(str(c.get(k) or "") for k in ("title", "label", "placeholder", "id", "value"))
 
 
+def _visible_text(c: dict) -> str:
+    return " ".join(str(c.get(k) or "") for k in ("title", "label", "placeholder", "value"))
+
+
 def describe(c: dict) -> str:
     name = next((c[k] for k in ("title", "label", "placeholder", "id") if c.get(k)), "")
     return f"{c.get('role', '')} '{name}'".strip()
@@ -198,15 +202,21 @@ for _group in _SYNONYM_GROUPS:
 def score_candidate(target_words: list[str], roles: set[str] | None, c: dict, synonyms: bool = False) -> float:
     if c.get("w", 1) <= 0 or c.get("h", 1) <= 0:
         return 0.0
-    cw = _word_set(candidate_text(c))
+    vis = _word_set(_visible_text(c))
+    idw = _word_set(str(c.get("id") or "")) if c.get("id") else frozenset()
     if not target_words:
         s = 0.6 if roles else 0.0
     else:
         hit = 0.0
         for w in target_words:
-            if w in cw or any(x.startswith(w) or w.startswith(x) for x in cw if len(x) > 2):
+            if w in vis or any(x.startswith(w) or w.startswith(x) for x in vis if len(x) > 2):
                 hit += 1.0
-            elif synonyms and _SYNONYMS.get(w, set()) & cw:
+            elif idw and (w in idw or any(x.startswith(w) or w.startswith(x) for x in idw if len(x) > 2)):
+                # Internal AutomationId (e.g. System.FileName on Explorer's Name
+                # header) ranks below visible text so a 1-of-2 id match cannot
+                # beat or mask a visible row.
+                hit += 0.85
+            elif synonyms and _SYNONYMS.get(w, set()) & (vis | idw):
                 hit += 0.85
         s = hit / len(target_words)
     role = c.get("role", "")
@@ -299,17 +309,14 @@ def weak_row(target: str, c: dict) -> bool:
     name = element_name(c)
     if c.get("role") in ITEM_ROLES:
         return score_candidate(content, None, {"role": "row", "title": name}) < 1.0
-    # A row's cell listed as a field: File Explorer's details view gives
-    # `field "Name" = "jm-file-140.txt"` for each row. "file 075" matched
-    # the first of those on its one shared word, and the click landed on
-    # the column header above it. Weak when the words were found in the
-    # value, not the name, and not all of them.
-    value = c.get("value")
-    if not isinstance(value, str) or not value or value == name:
-        return False
+    # A control matched only in part through its value, help text (label) or
+    # automation id rather than its visible name: File Explorer's details view
+    # gives `field "Name" = "jm-file-140.txt"` for each row and `button "Name"`
+    # with a file-name id/label on the header. Weak when the words came from
+    # those extra fields, not the name, and not all of them matched.
     by_name = score_candidate(content, None, {"role": "row", "title": name})
-    by_value = score_candidate(content, None, {"role": "row", "title": value})
-    return by_name < by_value < 1.0
+    by_all = score_candidate(content, None, {**c, "role": "row"})
+    return by_name < by_all < 1.0
 
 
 def tied_rows(target: str, best: dict, candidates: list[dict]) -> list[str]:
@@ -768,13 +775,16 @@ class ScreenList:
                     out[int(head)] = line
         return out
 
-    def build(self, elements: list[dict]) -> tuple[str, dict[int, ListEntry]]:
+    def build(self, elements: list[dict], *, not_answering: bool = False) -> tuple[str, dict[int, ListEntry]]:
         """The list text for these elements, and its entries by number.
         Numbers are reused for an element seen before (same role, name and
         occurrence); new ones count up. With LIST_OUT_OF_VIEW on, what an
         ax.query answer holds out of view follows everything on screen,
         nearest first in the room the list has left, so it never pushes an
-        element on screen out."""
+        element on screen out. `not_answering`: the app in front did not
+        answer the client (its table's `front_unread`), so the list holds
+        the taskbar alone; one line under the header says so, and the model
+        waits instead of acting on the taskbar or calling a control gone."""
         lines: list[str] = []
         entries: dict[int, ListEntry] = {}
         size = len(LIST_HEADER)
@@ -824,7 +834,8 @@ class ScreenList:
             # A long session: keep the numbers of what was listed lately.
             keep = {e.key for s in self.sent for e in s.entries.values()} | {e.key for e in entries.values()}
             self.numbers = {k: v for k, v in self.numbers.items() if k in keep}
-        return "\n".join([LIST_HEADER, *(lines or [LIST_EMPTY])]), entries
+        head = [LIST_HEADER, FRONT_NOT_ANSWERING] if not_answering else [LIST_HEADER]
+        return "\n".join([*head, *(lines or [LIST_EMPTY])]), entries
 
     def format_update(self, full_text: str, entries: dict[int, ListEntry]) -> str:
         """Return a compact `[Screen changes]` diff when the previous list was
@@ -849,9 +860,14 @@ class ScreenList:
         for n in self._last_lines:
             if n not in now_lines:
                 changes.append(f"- #{n}")
+        # The app in front stopped or started answering: the whole list, so
+        # the line that says so goes out or is gone with it.
+        busy = FRONT_NOT_ANSWERING in full_text.splitlines()
+        if busy != (FRONT_NOT_ANSWERING in self.last_text.splitlines()):
+            return full_text
         if not changes:
             return full_text
-        diff_text = "\n".join([DIFF_HEADER, *changes])
+        diff_text = "\n".join([DIFF_HEADER, *([FRONT_NOT_ANSWERING] if busy else []), *changes])
         return diff_text if len(diff_text) < len(full_text) * 0.6 else full_text
 
     def record(self, text: str, entries: dict[int, ListEntry], t: float, *, is_diff: bool = False) -> None:

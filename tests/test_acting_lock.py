@@ -119,6 +119,40 @@ def test_dry_run_and_guide_do_not_take_it(cfg):
         asyncio.run(brain.run("look"))
 
 
+def test_a_run_on_a_surface_of_its_own_does_not_take_it():
+    """A desk's browser (pc/freefall_pc/features/desk.py): its input never reaches
+    the person's screen, so it works while another agent acts and holds nothing."""
+    seen = []
+    brain, _, _, _ = make('click 10 10\ndone "x"\n', dry_run=False, app_response_timeout_s=0.01)
+    brain.cfg.own_surface = True
+    execute = brain.executor.execute
+
+    async def check_then_execute(cmd, frame):
+        try:
+            with acting.acting():
+                seen.append("free")
+        except AgentActing:
+            seen.append("held by the other agent")
+        return await execute(cmd, frame)
+
+    brain.executor.execute = check_then_execute
+    with acting.acting():  # another agent acts: this run is not refused
+        asyncio.run(brain.run("click it"))
+    assert seen and set(seen) == {"held by the other agent"}, seen
+    del seen[:]
+    asyncio.run(brain.run("click it"))
+    assert seen and set(seen) == {"free"}, seen  # and it held nothing while it worked alone
+
+
+def test_a_config_file_the_environment_or_a_flag_cannot_claim_a_surface_of_its_own(tmp_path, monkeypatch):
+    from freefall.config import load_config
+
+    path = tmp_path / "config.toml"
+    path.write_text("own_surface = true\n")
+    monkeypatch.setenv("FREEFALL_OWN_SURFACE", "1")
+    assert load_config(path, overrides={"own_surface": True}).own_surface is False
+
+
 def test_an_unwritable_home_refuses_with_a_plain_message(tmp_path, monkeypatch, capsys):
     blocked = tmp_path / "not-a-folder"
     blocked.write_text("a file where the lock folder would go")
