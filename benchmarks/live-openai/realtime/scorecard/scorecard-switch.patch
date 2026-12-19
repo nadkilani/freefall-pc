@@ -1,0 +1,58 @@
+--- b/benchmarks/live-gemini/scorecard/scorecard.py	2026-12-19 04:08:03.000000000 +0000
++++ sc/scorecard.py	2026-12-19 04:15:56.782534827 +0000
+@@ -20,7 +20,7 @@
+ SRC = os.environ.get("FREEFALL_SRC", os.path.normpath(os.path.join(HERE, "..", "..", "..", "src")))
+ CLIPS = os.path.join(HERE, "clips")
+ LISTS = LISTS8 = os.path.join(HERE, "lists")
+-MODEL = os.environ.get("SCORECARD_MODEL", "gemini-live-1")
++MODEL = os.environ.get("SCORECARD_MODEL", "gpt-realtime-2.1")
+ sys.path.insert(0, SRC)
+ import certifi
+ 
+@@ -33,7 +33,7 @@
+ from freefall.commands import Command, parse_line
+ from freefall.config import Config
+ from freefall.live.agent import LiveAgent
+-from freefall.live.gemini import GeminiLiveBackend
++from freefall.live.openai import OpenAIRealtimeBackend as GeminiLiveBackend
+ from freefall.live.resolve import Resolver
+ from freefall.types import Frame
+ import freefall.providers.gemini_live as gl
+@@ -42,7 +42,7 @@
+ if os.environ.get("FF_LIST_DIFFS") and hasattr(_rs, "LIST_DIFFS"):
+     _rs.LIST_DIFFS = True
+ 
+-KEY = os.environ.get("GEMINI_API_KEY", "")
++KEY = os.environ.get("OPENAI_API_KEY", "")
+ W, H = 1280, 800
+ STEP = 960 * 2
+ scrub = lambda t: str(t).replace(KEY, "[KEY]")
+@@ -223,7 +223,7 @@
+ 
+             gl.build_setup_message = patched
+             gl._patched = True
+-        self.be = Tap(MODEL, api_key=KEY, silence_ms=silence)
++        self.be = Tap(MODEL, api_key=KEY)
+         from freefall.elements import AxAnswer
+ 
+         def clean(e):
+@@ -1481,8 +1481,10 @@
+ def worker(name, runs):
+     for i in range(runs):
+         v = variant(i)
++        t_w = time.monotonic()
+         try:
+             res = asyncio.run(one(name))
++            res["session_s"] = round(time.monotonic() - t_w, 1)
+             if v:
+                 res["variant"] = v
+         except Exception as exc:
+@@ -1617,7 +1619,7 @@
+     stopped = ""
+     if not a.render:
+         if not KEY:
+-            sys.exit("GEMINI_API_KEY is not set")
++            sys.exit("OPENAI_API_KEY is not set")
+         os.makedirs(os.path.dirname(out), exist_ok=True)
+         pending, running = list(ids), []
+         with open(out, "a", encoding="utf-8") as f:
