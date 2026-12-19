@@ -126,7 +126,7 @@ With a hosted model, Jump Master sends pictures of what you share, the text of i
 
 Jump Master removes what is typed in password fields from the control text and blacks those fields out in the pictures, in apps that mark them as password fields. A password that is visible anywhere else on screen can still appear in a picture. You can list apps that Jump Master must never share.
 
-Your API keys and settings are stored encrypted on your PC. Jump Master keeps no history of your tasks on disk.
+Your API keys and settings are stored encrypted on your PC. Jump Master keeps no history of your tasks on disk unless you turn on **Keep a test log** in Settings. That writes each task, without screenshots, audio, passwords or keys, to `Documents\Jump Master\Test log` until you delete it.
 
 ## Limits
 

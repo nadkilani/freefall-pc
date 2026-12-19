@@ -1,6 +1,6 @@
-# Jump Master • 0.5.12 • Windows 11 x64
+# Jump Master • 0.5.13 • Windows 11 x64
 
-This guide describes Jump Master 0.5.12, an unsigned release for Windows 11 x64.
+This guide describes Jump Master 0.5.13, an unsigned release for Windows 11 x64.
 
 Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
 
@@ -94,6 +94,10 @@ For an unchanged request in a single app, **Edit in dry run** puts the request b
 After a task finishes or fails, the home screen shows how long it took on one line: screen to model, model to first step, and app response ("not known" when nothing measured it). **Save report** shows the report first, then saves one text file where you choose. It lists the steps, problems, mode, model service, model name, versions and the timing of each step. By default it leaves out the task, typed text, key names, labels and window titles; tick the box to include the task and the steps in full. Screenshots are never in it. Nothing is written until you save, and nothing is uploaded. A stopped task has no report.
 
 A Live session has a report too, offered after **End**. It lists the session in order, with the seconds from the start: what was heard and said, each action the model asked for, whether it worked, the notes the app sent the model, waits and spoken stops. By default the words are left out. With the box ticked it has what was heard and said, the steps in full and what each numbered element on screen was.
+
+### Test log
+
+Turn on **Keep a test log** in Settings to record how Jump Master works on your PC. While it is on, the home screen says "Test log on", and each task, Live session and desks run is written in full to `Documents\Jump Master\Test log`, with one line for each in `events.jsonl`. Screenshots, audio, password fields and likely keys are left out. **Pack test log** makes one zip next to the folder and shows it in File Explorer, ready to send with a bug report. **Delete test log** removes the folder's files. Nothing is uploaded.
 
 ## When Jump Master asks a question
 

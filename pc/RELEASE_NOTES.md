@@ -1,4 +1,6 @@
-Jump Master 0.5.12 is an unsigned release for Windows 11 x64. **Desks** runs several web tasks at once, each in a browser of its own, while you keep your screen, pointer and keyboard. Each desk reads the text of its page along with a picture and the list of controls, so it finds an answer without scrolling to it. Since 0.5.10, Live waits out a pause in the middle of a request and acts after a 400 millisecond pause instead of 700, and the app has a new look. After a Live session, **Save report** writes a report of it. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first.
+Jump Master 0.5.13 is an unsigned release for Windows 11 x64. It adds an optional **test log**. Turn on **Keep a test log** in Settings and each task, Live session and desks run is written to a folder on your PC, without screenshots, audio, passwords or keys. **Pack test log** makes one zip of it to send with a bug report. Nothing is uploaded.
+
+**Desks** runs several web tasks at once, each in a browser of its own, while you keep your screen, pointer and keyboard. Each desk reads the text of its page along with a picture and the list of controls, so it finds an answer without scrolling to it. Since 0.5.10, Live waits out a pause in the middle of a request and acts after a 400 millisecond pause instead of 700, and the app has a new look. After a Live session, **Save report** writes a report of it. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first.
 
 A real model ran three desks at once on the first example the Desks window offers, and all three finished with the right answers in about six seconds each. On the 30 spoken requests scored for every release, Gemini Live chose the right action in 291 of 300 tries on 0.5.9, the last full pass. On 0.5.12, OpenAI Realtime got 58 of 60 and a partial Gemini pass got 7 of 7. The table below has every request. The method is on the [benchmarks page](https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md).
 
@@ -58,6 +60,12 @@ What the passes turned up about silent turns:
 - The same note was tried on speech meant for someone else in the room. It went out in 20 of 20 tries and Live then spoke in 19 of them. With the note off Live stayed quiet in 20 of 20. A reply to every remark in the room is worse than one silent turn in a hundred, so the note is off in this release.
 
 The driver, the recordings and every run are in [`benchmarks/live-gemini/scorecard`](https://github.com/nadkilani/jump-master/tree/bench/live/benchmarks/live-gemini/scorecard) on the `bench/live` branch.
+
+### New since 0.5.12
+
+- **Test log.** A switch in Settings, off by default. While it is on, the home screen says "Test log on" and each task, Live session and desks run is written in full to `Documents\Jump Master\Test log`, with one line for each in `events.jsonl`: the mode, the model, the outcome, how long it took and the main timings. **Pack test log** makes one zip and shows it in File Explorer. **Delete test log** clears the folder.
+- **Save report** leaves out text typed into a password field, in the detailed copy too.
+- The README and the guides say what the app does in fewer words, and the test method has its own [benchmarks page](https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md).
 
 ### Fixed since 0.5.11
 
