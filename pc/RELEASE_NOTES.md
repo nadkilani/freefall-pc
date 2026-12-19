@@ -1,4 +1,6 @@
-Jump Master 0.5.13 is an unsigned release for Windows 11 x64. It adds an optional **test log**. Turn on **Keep a test log** in Settings and each task, Live session and desks run is written to a folder on your PC, without screenshots, audio, passwords or keys. **Pack test log** makes one zip of it to send with a bug report. Nothing is uploaded.
+Jump Master 0.5.14 is an unsigned release for Windows 11 x64. Settings now opens with six sections: Model, Live voice, the two shortcuts, Full access and Updates. **More settings** at the bottom shows the other seventeen. The app checks for a new version once a day on its own, and the switch for that is gone. Live works as it did in 0.5.13.
+
+Since 0.5.13 there is an optional **test log**. Turn on **Keep a test log** in Settings and each task, Live session and desks run is written to a folder on your PC, without screenshots, audio, passwords or keys. **Pack test log** makes one zip of it to send with a bug report. Nothing is uploaded.
 
 **Desks** runs several web tasks at once, each in a browser of its own, while you keep your screen, pointer and keyboard. Each desk reads the text of its page along with a picture and the list of controls, so it finds an answer without scrolling to it. Since 0.5.10, Live waits out a pause in the middle of a request and acts after a 400 millisecond pause instead of 700, and the app has a new look. After a Live session, **Save report** writes a report of it. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first.
 
