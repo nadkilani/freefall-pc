@@ -24,7 +24,7 @@ from typing import Any, Awaitable, Callable
 
 from ..capture.ring import FrameRing
 from ..commands import POINTER, Command, element_name, element_role, parse_line, quote
-from ..elements import ACTIONABLE, PROMPT_VALUE_CHARS, ElementStore, ElementTable
+from ..elements import ACTIONABLE, FRONT_NOT_ANSWERING, PROMPT_VALUE_CHARS, ElementStore, ElementTable
 from ..providers.base import Message
 from ..types import Frame
 
@@ -775,13 +775,16 @@ class ScreenList:
                     out[int(head)] = line
         return out
 
-    def build(self, elements: list[dict]) -> tuple[str, dict[int, ListEntry]]:
+    def build(self, elements: list[dict], *, not_answering: bool = False) -> tuple[str, dict[int, ListEntry]]:
         """The list text for these elements, and its entries by number.
         Numbers are reused for an element seen before (same role, name and
         occurrence); new ones count up. With LIST_OUT_OF_VIEW on, what an
         ax.query answer holds out of view follows everything on screen,
         nearest first in the room the list has left, so it never pushes an
-        element on screen out."""
+        element on screen out. `not_answering`: the app in front did not
+        answer the client (its table's `front_unread`), so the list holds
+        the taskbar alone; one line under the header says so, and the model
+        waits instead of acting on the taskbar or calling a control gone."""
         lines: list[str] = []
         entries: dict[int, ListEntry] = {}
         size = len(LIST_HEADER)
@@ -831,7 +834,8 @@ class ScreenList:
             # A long session: keep the numbers of what was listed lately.
             keep = {e.key for s in self.sent for e in s.entries.values()} | {e.key for e in entries.values()}
             self.numbers = {k: v for k, v in self.numbers.items() if k in keep}
-        return "\n".join([LIST_HEADER, *(lines or [LIST_EMPTY])]), entries
+        head = [LIST_HEADER, FRONT_NOT_ANSWERING] if not_answering else [LIST_HEADER]
+        return "\n".join([*head, *(lines or [LIST_EMPTY])]), entries
 
     def format_update(self, full_text: str, entries: dict[int, ListEntry]) -> str:
         """Return a compact `[Screen changes]` diff when the previous list was
@@ -856,9 +860,14 @@ class ScreenList:
         for n in self._last_lines:
             if n not in now_lines:
                 changes.append(f"- #{n}")
+        # The app in front stopped or started answering: the whole list, so
+        # the line that says so goes out or is gone with it.
+        busy = FRONT_NOT_ANSWERING in full_text.splitlines()
+        if busy != (FRONT_NOT_ANSWERING in self.last_text.splitlines()):
+            return full_text
         if not changes:
             return full_text
-        diff_text = "\n".join([DIFF_HEADER, *changes])
+        diff_text = "\n".join([DIFF_HEADER, *([FRONT_NOT_ANSWERING] if busy else []), *changes])
         return diff_text if len(diff_text) < len(full_text) * 0.6 else full_text
 
     def record(self, text: str, entries: dict[int, ListEntry], t: float, *, is_diff: bool = False) -> None:

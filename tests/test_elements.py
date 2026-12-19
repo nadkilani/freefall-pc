@@ -186,6 +186,46 @@ def test_prompt_lists_elements_in_the_models_space():
     assert 'statictext "result-label" = "No search yet"' in t.state_text()
 
 
+def test_a_table_says_when_the_app_in_front_is_not_answering():
+    assert table(FIELD).front_unread is None  # older clients leave it out
+    busy = parse_table(dict(payload(FIELD), front_unread="not_responding"))
+    assert busy.front_unread == "not_responding"
+    # A word the protocol does not know is dropped, never shown.
+    assert parse_table(dict(payload(FIELD), front_unread="an excluded app")).front_unread is None
+    # An unchanged table keeps the word of the table it names.
+    store = ElementStore()
+    store.receive(dict(payload(FIELD, seq=1), front_unread="not_responding"))
+    store.receive(dict(table="t1", frame_seq=2, frame=[W, H], unchanged=True))
+    assert store.latest.front_unread == "not_responding"
+    store.receive(payload(FIELD, table="t2", seq=3))
+    assert store.latest.front_unread is None
+
+
+def test_the_typed_task_prompt_says_the_app_in_front_is_not_answering():
+    f = Frame(jpeg=b"", width=W, height=H, t=0.0)
+    parts = dict(task="x", frame=f, turn=1, max_turns=2, held="none", confirmed=[], feedback=[])
+    line = "The app in front is not answering yet, so its controls are not listed. Wait a moment before the next step."
+    assert line not in build_context(**parts, elements=['#1 button "Start" @10,10'])
+    assert line in build_context(**parts, elements=['#1 button "Start" @10,10'], front_not_answering=True)
+
+
+def test_the_planner_is_told_when_the_app_in_front_is_not_answering(monkeypatch):
+    planner = FakeProvider(script=['done "waited"\n'])
+    monkeypatch.setattr("freefall.server.session.get_provider", lambda *_: planner)
+
+    async def run():
+        async with client(decider="fake") as (ws, s):
+            previous = s.elements.latest
+            await send(ws, "ax.elements", **payload(SEARCH), front_unread="not_responding")
+            await asyncio.wait_for(s.elements.next_table(previous), 3)
+            await send(ws, "input.text.append", text="search for Jev")
+            await until(ws, "computer.commands")
+            return planner.calls[0]["messages"][1].content
+
+    prompt = asyncio.run(run())
+    assert '#2 button "Search"' in prompt and "The app in front is not answering yet" in prompt
+
+
 def test_store_waits_for_a_table_of_the_frame():
     async def run():
         s = ElementStore()
