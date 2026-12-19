@@ -82,10 +82,9 @@
   <section class="section tint" id="live">
     <div class="wrap center">
       <h2>You stop talking.<br>It starts working.</h2>
-      <div class="figures">
-        <div><strong>0.9 s</strong><span>to the first action on Gemini Live<sup><a href="#note-1">1</a></sup></span></div>
-        <div><strong>1.0 s</strong><span>on OpenAI Realtime<sup><a href="#note-1">1</a></sup></span></div>
-        <div><strong>297</strong><span>of 300 spoken requests done right<sup><a href="#note-2">2</a></sup></span></div>
+      <div class="figures two">
+        <div><strong>0.9 s</strong><span>from your last word to its first action<sup><a href="#note-1">1</a></sup></span></div>
+        <div><strong>297</strong><span>of 300 spoken requests it got right in our test<sup><a href="#note-2">2</a></sup></span></div>
       </div>
     </div>
   </section>
@@ -93,6 +92,7 @@
   <section class="section tint" style="padding-top:0">
     <div class="wrap center">
       <h2>Then it gets out of the way.</h2>
+      <p class="lede">While it works, it shrinks to a small bar at the edge of your screen.</p>
       <div class="figure">
         <img src="assets/companion-live-light.png" width="576" height="138" loading="lazy" alt="The companion bar: a sound meter, the word Listening, the last words it heard, and Mute and End buttons.">
       </div>
@@ -102,15 +102,16 @@
   <section class="section night" id="desks">
     <div class="wrap center">
       <h2>Five browsers.<br>One table.</h2>
-      <p class="lede">Give Desks a question and a list. Each item gets a browser of its own, off your screen.</p>
-      <div class="sheet" role="img" aria-label="An example Desks table with three companies and their price, free plan and source, one of them still working.">
+      <p class="lede">Ask one question about a list of things. Jump Master looks each one up in a hidden browser of its own.</p>
+      <p class="ask">“Find the cheapest paid plan.”</p>
+      <div class="sheet" role="img" aria-label="An example table with four companies and their price, free plan and source.">
         <table>
           <thead><tr><th>Item</th><th>Price</th><th>Free plan</th><th>Source</th></tr></thead>
           <tbody>
             <tr><td>Acme</td><td>9 USD a month</td><td>No</td><td>acme.example/pricing</td></tr>
             <tr><td>Globex</td><td>15 USD a month</td><td>Yes, one project</td><td>globex.example/plans</td></tr>
             <tr><td>Initech</td><td>12 USD a month</td><td>Yes, for 3 users</td><td>initech.example/pricing</td></tr>
-            <tr><td>Hooli</td><td class="working">Working</td><td></td><td></td></tr>
+            <tr><td>Hooli</td><td>18 USD a month</td><td>No</td><td>hooli.example/pricing</td></tr>
           </tbody>
         </table>
       </div>
@@ -135,7 +136,7 @@
   <section class="section">
     <div class="wrap center">
       <h2>Your keys. Your models. Your PC.</h2>
-      <p class="lede">There is no account and no subscription. Use Gemini, OpenAI, Anthropic or a model on your own PC.</p>
+      <p class="lede">Jump Master is free, with no account. It runs on the AI service you choose, with your own key from Google, OpenAI or Anthropic, or on a model on your own PC.</p>
     </div>
   </section>
 
@@ -149,11 +150,11 @@
         </div>
         <div>
           <h3>Add a key</h3>
-          <p>Press <strong>Get a free key</strong> and copy one from Google.</p>
+          <p>Press <strong>Get a free key</strong>. Google gives you one, and Jump Master picks it up.</p>
         </div>
         <div>
-          <h3>Start Live</h3>
-          <p>Say what you want done.</p>
+          <h3>Talk</h3>
+          <p>Press <strong>Start Live</strong> and say what you want done.</p>
         </div>
       </div>
       <div class="actions">
@@ -203,7 +204,7 @@
 <section class="notes" aria-label="Notes">
   <div class="wrap">
     <ol>
-      <li id="note-1">Median time from the end of a spoken request to the first action. <a href="https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md">Benchmarks</a>.</li>
+      <li id="note-1">Median time from the end of a spoken request to the first action, on Gemini Live. OpenAI Realtime measured 1.0 seconds. <a href="https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md">Benchmarks</a>.</li>
       <li id="note-2">Thirty requests, ten tries each, on Gemini Live with version 0.5.13.</li>
     </ol>
   </div>

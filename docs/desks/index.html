@@ -40,8 +40,8 @@
   <section class="hero">
     <div class="wrap center">
       <p class="product">Desks</p>
-      <h1>One question.<br>A browser for every line.</h1>
-      <p class="lede">Write a task and a list. Jump Master works through the list in browsers you never see, and you keep your screen.</p>
+      <h1>Ask once.<br>Get a table.</h1>
+      <p class="lede">Write one question and a list of things. Jump Master looks each one up in a hidden browser of its own, called a desk, while you keep your screen.</p>
     </div>
     <div class="hero-end"></div>
   </section>
@@ -49,18 +49,18 @@
   <section class="section night">
     <div class="wrap center">
       <h2>The answers land in one table.</h2>
-      <p class="lede">Name what you want back. Every desk answers in that form and gives the page it came from.</p>
-      <div class="sheet" role="img" aria-label="An example Desks table with three companies and their price, free plan and source, one of them still working.">
+      <p class="lede">Each row says which page the answer came from.</p>
+      <p class="ask">“Find the cheapest paid plan.”</p>
+      <div class="sheet" role="img" aria-label="An example table with four companies and their price, free plan and source.">
         <table>
           <thead><tr><th>Item</th><th>Price</th><th>Free plan</th><th>Source</th></tr></thead>
           <tbody>
             <tr><td>Acme</td><td>9 USD a month</td><td>No</td><td>acme.example/pricing</td></tr>
             <tr><td>Globex</td><td>15 USD a month</td><td>Yes, one project</td><td>globex.example/plans</td></tr>
             <tr><td>Initech</td><td>12 USD a month</td><td>Yes, for 3 users</td><td>initech.example/pricing</td></tr>
-            <tr><td>Hooli</td><td class="working">Working</td><td></td><td></td></tr>
+            <tr><td>Hooli</td><td>18 USD a month</td><td>No</td><td>hooli.example/pricing</td></tr>
           </tbody>
         </table>
-        <div class="sheet-foot"><span>Open spreadsheet</span><span>Open presentation</span></div>
       </div>
     </div>
   </section>
@@ -70,12 +70,12 @@
       <h2>Three steps.</h2>
       <div class="steps">
         <div>
-          <h3>Write the task</h3>
-          <p>“Find the price of the cheapest paid plan.”</p>
+          <h3>Write the question</h3>
+          <p>“Find the cheapest paid plan.”</p>
         </div>
         <div>
           <h3>Add the list</h3>
-          <p>One line for each desk. Or write a sentence and press <strong>Plan it for me</strong>.</p>
+          <p>One line for each thing to look up.</p>
         </div>
         <div>
           <h3>Open the table</h3>
@@ -89,39 +89,32 @@
     <div class="wrap center">
       <h2>Five at once.</h2>
       <div class="figures">
-        <div><strong>5</strong><span>desks working at the same time</span></div>
-        <div><strong>6 s</strong><span>for each of three desks in our test<sup><a href="#note-1">1</a></sup></span></div>
+        <div><strong>5</strong><span>lookups running at the same time</span></div>
+        <div><strong>6 s</strong><span>to finish each lookup in our test<sup><a href="#note-1">1</a></sup></span></div>
         <div><strong>0</strong><span>windows on your screen</span></div>
       </div>
     </div>
   </section>
 
   <section class="section">
-    <div class="wrap center">
-      <h2>Every answer is checked<br>against its source.</h2>
-      <p class="lede">When a desk finishes, its browser reads the source page again and looks for each value as written. The row says what it found.</p>
-    </div>
-  </section>
-
-  <section class="section tint">
     <div class="wrap split">
       <div>
         <h2>You stay in charge.</h2>
         <ul class="points">
           <li><strong>Esc twice stops every desk.</strong></li>
           <li><strong>A desk asks before it sends, deletes or pays.</strong></li>
-          <li><strong>Take over a desk and hand it back.</strong></li>
+          <li><strong>Step in on any desk, then hand it back.</strong></li>
         </ul>
       </div>
       <ul class="points">
-        <li><strong>Signed out.</strong>Each desk starts in a new, empty browser profile, deleted when it closes.</li>
+        <li><strong>Signed out.</strong>Each desk starts signed out of every site and is wiped when it closes.</li>
         <li><strong>Off your screen.</strong>A desk cannot see your screen, your apps or your files.</li>
         <li><strong>No downloads.</strong>A desk reads pages. It saves nothing to your PC until you open the table.</li>
       </ul>
     </div>
   </section>
 
-  <section class="section" id="questions">
+  <section class="section tint" id="questions">
     <div class="wrap faq">
       <h2>Questions.</h2>
       <details>
@@ -137,10 +130,13 @@
         <p>No. A desk is a browser. Jump Master writes the spreadsheet and the slides from the table when you open them.</p>
       </details>
       <details>
-        <summary>Is a desk a sandbox?</summary>
+        <summary>Is a desk cut off from my PC?</summary>
         <p>No. Every desk runs in your Windows account on your PC. A page it opens runs there as it would in your own browser.</p>
       </details>
-      <p class="hint"><a class="more" href="https://github.com/nadkilani/jump-master/blob/main/pc/DESKS.md">Read the full Desks guide</a></p>
+      <div class="actions">
+        <a class="button" href="https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Setup-x64.msi">Download for Windows</a>
+        <a class="more" href="https://github.com/nadkilani/jump-master/blob/main/pc/DESKS.md">Read the full Desks guide</a>
+      </div>
     </div>
   </section>
 </main>
