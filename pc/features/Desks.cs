@@ -54,7 +54,7 @@ partial class Desktop {
     }
     class Desk {
         public int Number, Steps, Run;
-        public string Line, Task, State=DeskWaiting, Step="", Result="", Said="", Problem="", Shape;
+        public string Line, Task, State=DeskWaiting, Step="", Result="", Said="", Problem="", StepFault="", Shape;
         public DeskBrowser Browser; public DeskLink Link; public Process Worker;
         public bool Stopping, Halted, Taken, Finished, CanAddTime, Unchecked;
         public bool Plan;   // this desk plans the others: its answer fills the boxes and is no row of the table
@@ -585,7 +585,7 @@ partial class Desktop {
         DesksShow();
     }
     async Task DeskRun(Desk d){
-        d.Clock.Restart();d.Stopping=d.Halted=d.Finished=d.Unchecked=d.Spared=false;d.Problem=d.Step=d.Result=d.Said="";d.Steps=0;d.Done.Clear();
+        d.Clock.Restart();d.Stopping=d.Halted=d.Finished=d.Unchecked=d.Spared=false;d.Problem=d.StepFault=d.Step=d.Result=d.Said="";d.Steps=0;d.Done.Clear();
         d.BrowserMs=d.WordMs=0;
         DeskShow(d);
         try{
@@ -763,7 +763,7 @@ partial class Desktop {
         timer.Start();
     }
     async Task DeskWork(Desk d,string context){
-        d.State=DeskWorking;d.Stopping=d.Halted=d.Finished=false;d.Problem="";d.Run++;
+        d.State=DeskWorking;d.Stopping=d.Halted=d.Finished=false;d.Problem=d.StepFault="";d.Run++;
         d.Link.AnswersDialogs=false;d.Link.LastDialog=null;
         string request=json.Serialize(DeskRequest(d,context));
         int code=-1;
@@ -803,8 +803,10 @@ partial class Desktop {
         }
         if(d.Stopping || d.Taken)DeskEnd(d,DeskStopped,null);
         else if(d.Halted)DeskEnd(d,DeskStopped,d.Problem!=""?d.Problem:null);
-        else if(d.Problem!="" || !d.Finished || code!=0)DeskEnd(d,DeskFailed,d.Problem!=""?d.Problem:"The desk's task ended early. Check that the runtime folder is intact, then run it again.");
-        else DeskEnd(d,DeskFinished,null);
+        else{
+            string why=DeskRules.Ending(d.Finished,code,d.Problem,d.StepFault,d.Outcome);
+            DeskEnd(d,why!=null?DeskFailed:DeskFinished,why);
+        }
     }
     static string DeskWord(Dictionary<string,object> data,string key){
         object v;
@@ -821,7 +823,9 @@ partial class Desktop {
             case "error":
                 // The client's last word on a task the brain stopped names no reason; the reason came just before it.
                 if(text=="task stopped" && d.Problem!="")break;
-                d.Problem=text.Contains("stale_target")?"The page changed under a step. Run this desk again.":text;break;
+                // One step's failure is kept apart: it is the desk's problem only when no answer comes (DeskRules.Ending).
+                if(DeskRules.StepFault(text)){if(d.StepFault=="")d.StepFault=text;break;}
+                d.Problem=text;break;
             case "done": d.Finished=true;break;
             case "task_report":
                 // The model said it was done and nothing checked that: the row and the table say so.
@@ -968,7 +972,7 @@ partial class Desktop {
         // Run again is checked against Settings as they are now, so it runs with them: an address or
         // a key corrected since the desks started is the one used. The other desks keep theirs.
         d.Use=DeskUseNow();
-        d.State=DeskWaiting;d.Problem=d.Step=d.Result=d.Said="";d.Steps=0;d.Frame=null;d.Clock.Reset();
+        d.State=DeskWaiting;d.Problem=d.StepFault=d.Step=d.Result=d.Said="";d.Steps=0;d.Frame=null;d.Clock.Reset();
         if(d.Picture!=null)d.Picture.Source=null;
         DeskShow(d);
         DesksPump();
@@ -1693,6 +1697,11 @@ partial class Desktop {
             DeskEvent(failed,new Dictionary<string,object>{{"kind","error"},{"text","Stopped after 15 turns without finishing"}});
             DeskEvent(failed,new Dictionary<string,object>{{"kind","error"},{"text","task stopped"}});
             DeskExpect(failed.Problem=="Stopped after 15 turns without finishing" && failed.Text.Text==failed.Problem,"a stopped desk lost the reason it stopped");
+            // One step's failure is kept apart from the desk's problem: the model may get past it and answer.
+            DeskEvent(waiting,new Dictionary<string,object>{{"kind","error"},{"text","c_000000000003 ok=false stale_target"}});
+            DeskEvent(waiting,new Dictionary<string,object>{{"kind","summary"},{"text","Price: 12 USD"}});
+            DeskExpect(waiting.Problem=="" && waiting.StepFault!="" && DeskRules.Ending(true,0,waiting.Problem,waiting.StepFault,waiting.Outcome)==null,"a step the model got past became the desk's problem");
+            waiting.StepFault=waiting.Result="";DeskShow(waiting);
             // Stop all: waiting desks never start, and nothing is left working.
             working.State=DeskStopped;yours.State=DeskStopped;working.ReviewId=null;
             // Esc twice within a second is Stop all desks; one press, or two a while apart, is not.
