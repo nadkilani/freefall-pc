@@ -30,6 +30,7 @@ const HOME: &str = r#"<!doctype html><meta charset=utf-8><title>Desk home</title
 <p><label for=pw>Password</label> <input id=pw type=password value="hunter2"></p>
 <p><label><input id=agree type=checkbox> I agree</label></p>
 <p><select id=pick aria-label="Colour"><option>Red<option selected>Green</select></p>
+<p><label for=yearly style="display:inline-block;width:36px;height:20px;background:#ccc"><input id=yearly type=checkbox checked style="position:absolute;width:1px;height:1px;opacity:0"><span></span></label> <label for=yearly>Billed yearly</label></p>
 <div style="height:1500px"></div>
 <p><button id=far>Far below</button></p>
 <script>
@@ -414,6 +415,9 @@ fn a_desk_reads_and_drives_a_real_browser() {
         ("button", "Count"),
         ("button", "Ask"),
         ("checkbox", "I agree"),
+        // A switch as a real pricing page builds it: a hidden box inside a label with no
+        // words, and its words in a second label. Nameless, a real model pressed it 17 times.
+        ("checkbox", "Billed yearly"),
         ("text", "Ready"),
     ] {
         assert!(
@@ -428,6 +432,7 @@ fn a_desk_reads_and_drives_a_real_browser() {
     );
     assert_eq!(d.find("combobox", "Colour").value.as_deref(), Some("Green"));
     assert_eq!(d.find("checkbox", "I agree").value.as_deref(), Some("off"));
+    assert_eq!(d.find("checkbox", "Billed yearly").value.as_deref(), Some("on"));
     assert_eq!(
         table.iter().filter(|e| e.role == "field").count(),
         1,
