@@ -217,6 +217,9 @@ pub struct Client<T: Transport> {
     guard: FrameGuard,
     tables: VecDeque<(String, Vec<AxElement>)>,
     last_table: Option<(Vec<AxElement>, [u32; 2])>,
+    /// The last table's `front_unread`: a table that differs only in it is
+    /// sent in full, not as `unchanged`.
+    last_front_unread: Option<FrontUnread>,
     table_serial: u32,
     arbiter: InputArbiter,
     /// Commands not finished yet, the running one first.
@@ -303,6 +306,7 @@ impl<T: Transport> Client<T> {
             guard,
             tables: VecDeque::new(),
             last_table: None,
+            last_front_unread: None,
             table_serial: 0,
             arbiter: InputArbiter::new(),
             queue: VecDeque::new(),
@@ -765,7 +769,7 @@ impl<T: Transport> Client<T> {
             Vec::new()
         });
         let (elements, truncated) = privacy::element_table(&tree, target, size);
-        self.publish_table(seq, size, elements, truncated)
+        self.publish_table(seq, size, elements, truncated, None)
     }
 
     /// The whole desktop has element tables: no bound app, and a backend
@@ -776,11 +780,12 @@ impl<T: Transport> Client<T> {
 
     /// The whole desktop's table for the frame that shows `region` at
     /// `size`: the window in front and the taskbar. Also says whether the
-    /// window in front gave any element. A failed read gives an empty
-    /// table, so the brain never keeps the last window's.
-    fn read_desktop(&mut self, region: [f64; 4], size: [u32; 2]) -> (Vec<AxElement>, bool, bool) {
-        let (elements, truncated, front, _) = self.read_desktop_of(region, size);
-        (elements, truncated, front)
+    /// window in front gave any element, and when it gave none because its
+    /// app is not answering, that (`front_unread`). A failed read gives an
+    /// empty table, so the brain never keeps the last window's.
+    fn read_desktop(&mut self, region: [f64; 4], size: [u32; 2]) -> (Vec<AxElement>, bool, bool, Option<FrontUnread>) {
+        let (elements, truncated, front, _, unread) = self.read_desktop_of(region, size);
+        (elements, truncated, front, unread)
     }
 
     /// [`Client::read_desktop`], and the app instance of the window in
@@ -789,7 +794,7 @@ impl<T: Transport> Client<T> {
         &mut self,
         region: [f64; 4],
         size: [u32; 2],
-    ) -> (Vec<AxElement>, bool, bool, Option<TargetBinding>) {
+    ) -> (Vec<AxElement>, bool, bool, Option<TargetBinding>, Option<FrontUnread>) {
         match self.b.ax.desktop(region, size) {
             Ok(tree) => {
                 if let Some(why) = &tree.front_refused {
@@ -797,11 +802,14 @@ impl<T: Transport> Client<T> {
                 }
                 let (elements, truncated, front_rows) = privacy::desktop_table(&tree.roots, &tree.hidden, size);
                 let owner = tree.roots.iter().find(|r| r.front).map(|r| r.owner);
-                (elements, truncated, front_rows > 0, owner)
+                // Only when the table holds nothing of it: a window that
+                // answered in part has its controls listed.
+                let unread = tree.front_unread.filter(|_| front_rows == 0);
+                (elements, truncated, front_rows > 0, owner, unread)
             }
             Err(why) => {
                 self.log.push(format!("no table: {why}"));
-                (Vec::new(), false, false, None)
+                (Vec::new(), false, false, None, None)
             }
         }
     }
@@ -827,7 +835,7 @@ impl<T: Transport> Client<T> {
             }
             (Some(_), None) => (Vec::new(), None, false, None),
             (None, Some(m)) if self.desktop_elements() => {
-                let (elements, _, front, owner) = self.read_desktop_of(m.region, m.frame);
+                let (elements, _, front, owner, _) = self.read_desktop_of(m.region, m.frame);
                 (elements, Some(m.frame), !front, owner)
             }
             (None, _) => (Vec::new(), None, true, None),
@@ -985,21 +993,24 @@ impl<T: Transport> Client<T> {
     }
 
     fn send_desktop_table(&mut self, seq: u32, region: [f64; 4], size: [u32; 2]) -> Result<(), String> {
-        let (elements, truncated, front) = self.read_desktop(region, size);
+        let (elements, truncated, front, unread) = self.read_desktop(region, size);
         let same = self.last_table.as_ref().is_some_and(|(e, s)| *e == elements && *s == size);
         self.front_filling = !(front && same);
-        self.publish_table(seq, size, elements, truncated)
+        self.publish_table(seq, size, elements, truncated, unread)
     }
 
-    /// Send a table for frame `seq`: `unchanged` when it equals the last.
+    /// Send a table for frame `seq`: `unchanged` when it equals the last,
+    /// `front_unread` included.
     fn publish_table(
         &mut self,
         seq: u32,
         size: [u32; 2],
         elements: Vec<AxElement>,
         truncated: bool,
+        front_unread: Option<FrontUnread>,
     ) -> Result<(), String> {
         if self.last_table.as_ref() == Some(&(elements.clone(), size))
+            && self.last_front_unread == front_unread
             && let Some((table, _)) = self.tables.back()
         {
             let table = table.clone();
@@ -1023,6 +1034,7 @@ impl<T: Transport> Client<T> {
             self.tables.pop_front();
         }
         self.last_table = Some((elements.clone(), size));
+        self.last_front_unread = front_unread;
         self.send(
             ev::AX_ELEMENTS,
             &AxElements {
@@ -1032,7 +1044,7 @@ impl<T: Transport> Client<T> {
                 elements: Some(elements),
                 truncated: truncated.then_some(true),
                 unchanged: None,
-                front_unread: None,
+                front_unread,
             },
         )
     }

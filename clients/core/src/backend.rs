@@ -4,7 +4,7 @@
 use crate::open::OpenTarget;
 use crate::plan::PlannedEvent;
 use crate::privacy::{AxNode, CapturePlan, ProcessProbe, TargetBinding, WindowInfo};
-use crate::protocol::{AxElement, DisplayInfo, Mode, Point};
+use crate::protocol::{AxElement, DisplayInfo, FrontUnread, Mode, Point};
 
 /// One encoded frame.
 #[derive(Debug, Clone)]
@@ -204,6 +204,10 @@ pub struct DesktopTree {
     /// Automation ran out of time on a busy app). Local only: it can name
     /// nothing, and it never goes to the brain.
     pub front_refused: Option<String>,
+    /// What the brain may be told of it (`ax.elements` `front_unread`):
+    /// only that the app in front is not answering. None for every other
+    /// reason, and when the window in front was read.
+    pub front_unread: Option<FrontUnread>,
 }
 
 /// The focused element as `client.state` reports it (`ax_focus`): its role,

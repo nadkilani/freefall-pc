@@ -94,6 +94,7 @@ fn notepad() -> DesktopTree {
         ],
         hidden: Vec::new(),
         front_refused: None,
+        front_unread: None,
     }
 }
 
@@ -229,6 +230,59 @@ fn ax_query_on_the_whole_desktop_answers_from_the_window_in_front() {
     brain.expect("media.frame.meta");
     let table = brain.expect("ax.elements");
     assert_eq!(table["elements"], json!([]));
+}
+
+#[test]
+fn a_window_in_front_that_is_not_answering_is_said_with_the_table_and_cleared_after() {
+    let (mut c, mut brain, h, _) = desktop_session(Some(notepad()));
+    let mut frame = |brain: &mut Brain| {
+        assert!(c.capture_once().unwrap());
+        brain.expect("media");
+        brain.expect("media.frame.meta");
+        brain.expect("ax.elements")
+    };
+    let first = frame(&mut brain);
+    assert!(first.get("front_unread").is_none(), "{first}");
+    // The app in front stops answering: the taskbar alone, said why.
+    let mut busy = notepad();
+    busy.roots.remove(0);
+    busy.front_refused = Some("uia: not responding".into());
+    busy.front_unread = Some(FrontUnread::NotResponding);
+    *h.desktop.borrow_mut() = Some(Ok(busy.clone()));
+    let table = frame(&mut brain);
+    assert_eq!(table["front_unread"], json!("not_responding"));
+    assert_eq!(titles(&table), ["Start", "Notepad - 1 running window"]);
+    // Still not answering: the same table holds, as before.
+    let same = frame(&mut brain);
+    assert_eq!(
+        (same["table"].clone(), same["unchanged"].clone()),
+        (table["table"].clone(), json!(true))
+    );
+    // The same elements, now for another reason (an excluded app): not the
+    // same table, and nothing said of it.
+    let mut excluded = busy.clone();
+    excluded.front_refused = Some("an app on the exclusion list".into());
+    excluded.front_unread = None;
+    *h.desktop.borrow_mut() = Some(Ok(excluded));
+    let quiet = frame(&mut brain);
+    assert_ne!(quiet["table"], table["table"]);
+    assert!(quiet.get("unchanged").is_none(), "{quiet}");
+    assert!(quiet.get("front_unread").is_none(), "{quiet}");
+    assert_eq!(titles(&quiet), titles(&table));
+    // Not answering again, then answering: its controls, and no word of it.
+    *h.desktop.borrow_mut() = Some(Ok(busy.clone()));
+    assert_eq!(frame(&mut brain)["front_unread"], json!("not_responding"));
+    *h.desktop.borrow_mut() = Some(Ok(notepad()));
+    let back = frame(&mut brain);
+    assert!(back.get("front_unread").is_none(), "{back}");
+    assert_eq!(titles(&back)[..2], ["File", "Text editor"]);
+    // A window that answered in part has its controls listed: nothing said.
+    let mut part = notepad();
+    part.front_refused = Some("uia: not responding: no answer from a window after 2010 ms".into());
+    part.front_unread = Some(FrontUnread::NotResponding);
+    *h.desktop.borrow_mut() = Some(Ok(part));
+    let partly = frame(&mut brain);
+    assert!(partly.get("front_unread").is_none(), "{partly}");
 }
 
 #[test]

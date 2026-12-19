@@ -18,6 +18,7 @@
 //! focused element as for one app, never an excluded app's or this app's.
 
 use freefall_client_core::privacy::AxNode;
+use freefall_client_core::protocol::FrontUnread;
 
 use crate::mask;
 use crate::winlist::{self, RawWindow};
@@ -28,6 +29,17 @@ pub const EXCLUDED: &str = "an app on the exclusion list";
 pub const OFF_FRAME: &str = "not on the frame";
 pub const TASKBAR: &str = "the taskbar, read as the taskbar";
 pub const NOT_RESPONDING: &str = "not responding";
+
+/// What the brain is told of a window in front that was not read
+/// (`ax.elements` `front_unread`), from the reason `win::ax` gives: only
+/// that its app is not answering ("uia: not responding", Windows calls it
+/// hung or UI Automation ran out of time). Every other reason (no window,
+/// an excluded app, this app's own window, an app that exited) says nothing.
+pub fn front_unread(why: &str) -> Option<FrontUnread> {
+    why.strip_prefix("uia: ")
+        .is_some_and(|w| w.starts_with(NOT_RESPONDING))
+        .then_some(FrontUnread::NotResponding)
+}
 
 /// The taskbars: the primary display's and each other display's.
 pub const TASKBAR_CLASSES: [&str; 2] = ["Shell_TrayWnd", "Shell_SecondaryTrayWnd"];
@@ -383,5 +395,28 @@ mod tests {
             any(r"C:\Windows\SystemApps\StartMenuExperienceHost.exe"),
             Some("startmenuexperiencehost".into())
         );
+    }
+
+    #[test]
+    fn only_an_app_that_does_not_answer_is_told_to_the_brain() {
+        // As win::ax gives them: hung, and out of time.
+        for why in [
+            "uia: not responding",
+            "uia: not responding: no answer from a window after 2010 ms: x",
+        ] {
+            assert_eq!(front_unread(why), Some(FrontUnread::NotResponding), "{why}");
+        }
+        // Another failed read, and every reason the plan refuses one.
+        for why in [
+            "uia: no answer from a window after 12 ms: access denied",
+            "the app exited",
+            NO_WINDOW,
+            OWN_WINDOW,
+            EXCLUDED,
+            OFF_FRAME,
+            TASKBAR,
+        ] {
+            assert_eq!(front_unread(why), None, "{why}");
+        }
     }
 }
