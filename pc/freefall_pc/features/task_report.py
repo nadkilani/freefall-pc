@@ -24,6 +24,13 @@ wrong hearing.
 Timings: the brain's six clocks per step (`clock.report`, milliseconds, on
 time.perf_counter) and the worker's own step-to-result time, also on
 time.perf_counter. A value nobody measured is written "unknown", never 0.
+
+Passwords: text a step types into a password field is left out of both
+copies, and of every other line of the detailed copy that repeats it. A
+field is a password field when the client reports it focused with a secure
+role (client.state `ax_focus`, the Windows client's `securefield`), or the
+step names an element of a table whose role is secure or whose name says
+secret (review.SECRET: "Password", "PIN", "One-time code").
 """
 import platform
 import re
@@ -44,6 +51,9 @@ _NUMBER = re.compile(r"#?-?\d+(?:\.\d+)?")
 _WORD_VERBS = {"type", "write", "say", "done", "finish", "note", "task", "open", "answer",
                "press", "key", "hotkey", "keypress", "hold", "release"}
 _QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'')
+# Verbs that type text, and the tables kept to tell whether a step's element is a password field.
+_TYPING = {"type", "write", "el_type"}
+MAX_TABLES = 8
 
 
 def safe_step(line):
@@ -88,6 +98,55 @@ def _state(ctx):
         "started": time.perf_counter(), "wall": time.time(), "steps": [], "by_id": {}, "errors": [], "ended": None})
 
 
+def secret_field(el):
+    """A password field, or a field whose name says its value is secret."""
+    from freefall.safety.gate import secure_field
+
+    from freefall_pc.features.review import SECRET
+    if not isinstance(el, dict):
+        return False
+    name = " ".join(str(el.get(k) or "") for k in ("title", "label", "placeholder"))
+    return secure_field(el) or bool(SECRET.search(name))
+
+
+def typed_text(line):
+    """The quoted text of a typing step, as written in the line and with its spaces
+    run together as full_text writes it."""
+    out = []
+    for quoted in _QUOTED.findall(str(line)):
+        inner = quoted[1:-1]
+        out += [inner, " ".join(inner.split())]
+    return [t for t in out if len(t) >= 3]
+
+
+@hooks.on_client_message("client.state")
+def focus(ctx, event):
+    f = (event.get("data") or {}).get("ax_focus")
+    if isinstance(f, dict):
+        _state(ctx)["secret_focus"] = secret_field(f)
+
+
+@hooks.on_client_message("ax.elements")
+def table(ctx, event):
+    data = event.get("data") or {}
+    if not isinstance(data.get("table"), str) or not isinstance(data.get("elements"), list):
+        return
+    tables = _state(ctx).setdefault("tables", {})
+    tables[data["table"]] = {el.get("n") for el in data["elements"] if secret_field(el)}
+    while len(tables) > MAX_TABLES:
+        del tables[next(iter(tables))]
+
+
+def secret_step(s, cmd):
+    """A step that types into a password field: by its element, else by the focus."""
+    if str(cmd.get("line", "")).split(" ", 1)[0] not in _TYPING:
+        return False
+    el = cmd.get("element")
+    if isinstance(el, dict) and el.get("n") in s.get("tables", {}).get(el.get("table"), ()):
+        return True
+    return bool(s.get("secret_focus"))
+
+
 @hooks.on_start
 def start(ctx):
     _state(ctx)
@@ -103,6 +162,9 @@ def commands(ctx, event):
             continue
         step = {"id": cmd.get("cmd_id"), "line": str(cmd.get("line", "")), "frame": cmd.get("frame_seq"),
                 "sent": now, "result": None, "ok": None, "clocks": {}}
+        if secret_step(s, cmd):
+            step["secret"] = True
+            s.setdefault("secrets", set()).update(typed_text(step["line"]))
         s["steps"].append(step)
         if isinstance(step["id"], str):
             s["by_id"][step["id"]] = step
@@ -299,7 +361,7 @@ def render(ctx, outcome, detailed):
     if not s["steps"]:
         out.append("none")
     for i, step in enumerate(s["steps"], 1):
-        line = full_text(step["line"]) if detailed else safe_step(step["line"])
+        line = full_text(step["line"]) if detailed and not step.get("secret") else safe_step(step["line"])
         state = "not checked" if step["ok"] is None else "ok" if step["ok"] else "failed" + (" (" + step["code"] + ")" if step.get("code") else "")
         c = step["clocks"]
         times = ", ".join(name + " " + ms(c.get(key)) for key, name in CLOCKS)
@@ -307,7 +369,11 @@ def render(ctx, outcome, detailed):
     out += ["", f"Problems ({len(s['errors'])})"]
     out += [("- " + (full_text(e) if detailed else safe_error(e))) for e in s["errors"]] or ["none"]
     out += ["", "Times are milliseconds from this PC's high-resolution clock. Unknown means it was not measured."]
-    return "\n".join(out) + "\n"
+    text = "\n".join(out) + "\n"
+    # What went into a password field is left out wherever else it shows (the Live calls, a problem).
+    for secret in sorted(s.get("secrets", ()), key=len, reverse=True):
+        text = text.replace(secret, LEFT_OUT)
+    return text
 
 
 def emit(ctx, outcome):

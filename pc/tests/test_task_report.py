@@ -178,3 +178,52 @@ def test_ending_live_is_a_stop_and_the_report_still_goes_out():
     plain = SimpleNamespace(state={}, request={"mode": "background"}, emit=lambda *a, **k: sent.append("task"))
     task_report.end(plain, "stopped")
     assert len(sent) == 1
+
+
+PASSWORD = "SENTINEL-pw-90417"
+
+
+def password_ctx():
+    from types import SimpleNamespace
+    return SimpleNamespace(state={}, request={"mode": "background", "vendor": "fake", "model": "demo",
+                                              "task": "Sign in"})
+
+
+def send(ctx, cmd_id, line, **extra):
+    from freefall_pc.features import task_report
+    task_report.commands(ctx, {"data": {"cmds": [dict(cmd_id=cmd_id, line=line, frame_seq=1, **extra)]}})
+
+
+def test_text_typed_into_a_password_field_is_left_out_of_both_copies():
+    from freefall_pc.features import task_report
+    ctx = password_ctx()
+    # The client reports focus on a password field: the next typing step is a secret.
+    task_report.focus(ctx, {"data": {"ax_focus": {"role": "securefield", "title": "Password"}}})
+    send(ctx, "c1", f'type "{PASSWORD}"')
+    task_report.focus(ctx, {"data": {"ax_focus": {"role": "field", "title": "User name"}}})
+    send(ctx, "c2", 'type "sam"')
+    # A field named like a password in the element table, typed by number.
+    task_report.table(ctx, {"data": {"table": "t3", "frame_seq": 2, "elements": [
+        {"n": 4, "role": "field", "label": "PIN", "x": 0, "y": 0, "w": 9, "h": 9},
+        {"n": 5, "role": "field", "label": "City", "x": 0, "y": 0, "w": 9, "h": 9}]}})
+    send(ctx, "c3", 'type #4 "SENTINEL-pin-5521"', element={"table": "t3", "n": 4})
+    send(ctx, "c4", 'type #5 "Lisbon"', element={"table": "t3", "n": 5})
+    # The same text again where the report repeats it (a problem the brain sent).
+    task_report.error(ctx, {"data": {"message": f"Could not type {PASSWORD} into the box"}})
+    full, plain = task_report.render(ctx, "done", True), task_report.render(ctx, "done", False)
+    for text in (full, plain):
+        assert PASSWORD not in text and "SENTINEL-pin-5521" not in text
+    assert "1. type (text left out) |" in full and "3. type #4 (text left out) |" in full
+    # Other typing stays in full in the detailed copy.
+    assert '2. type "sam" |' in full and '4. type #5 "Lisbon" |' in full
+    assert "Could not type (text left out) into the box" in full
+
+
+def test_a_password_in_a_live_call_is_left_out_of_the_detailed_copy():
+    from freefall_pc.features import task_report
+    ctx = live_ctx([{"t": 2.0, "ms": 12, "tool": "act", "args": {"lines": ["click #3", f'type "{PASSWORD}"']},
+                     "result": {"ok": True, "done": [f'type "{PASSWORD}" (ok)']}}])
+    task_report.focus(ctx, {"data": {"ax_focus": {"role": "securefield", "title": ""}}})
+    send(ctx, "c1", f'type "{PASSWORD}"')
+    full = task_report.render(ctx, "ended", True)
+    assert PASSWORD not in full and "Call act | ok" in full and "click #3" in full
