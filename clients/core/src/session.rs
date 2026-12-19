@@ -1012,6 +1012,7 @@ impl<T: Transport> Client<T> {
                     elements: None,
                     truncated: None,
                     unchanged: Some(true),
+                    front_unread: None,
                 },
             );
         }
@@ -1031,6 +1032,7 @@ impl<T: Transport> Client<T> {
                 elements: Some(elements),
                 truncated: truncated.then_some(true),
                 unchanged: None,
+                front_unread: None,
             },
         )
     }

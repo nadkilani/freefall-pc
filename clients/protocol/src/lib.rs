@@ -359,6 +359,20 @@ pub struct AxElements {
     pub truncated: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub unchanged: Option<bool>,
+    /// Only on the whole desktop, when the window in front gave no element:
+    /// why, so the brain can tell the model to wait instead of reading a
+    /// list of the taskbar alone. `None` for every other reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front_unread: Option<FrontUnread>,
+}
+
+/// `AxElements::front_unread`: why the window in front gave no element.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FrontUnread {
+    /// Its app does not answer the accessibility reader yet (the OS calls
+    /// it not responding, or the read ran out of time).
+    NotResponding,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]

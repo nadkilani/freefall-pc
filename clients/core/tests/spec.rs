@@ -197,6 +197,7 @@ fn client_payloads_fit_the_spec() {
             elements: Some(els.clone()),
             truncated: Some(true),
             unchanged: None,
+            front_unread: None,
         },
     );
     keys_fit(

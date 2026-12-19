@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, Envelope, Mode, NackScope, ev};
+use crate::{BRAIN_TO_CLIENT, CLIENT_TO_BRAIN, Envelope, FrontUnread, Mode, NackScope, ev};
 
 // ------------------------------------------------------------------ client -> brain
 
@@ -270,6 +270,8 @@ pub struct AxElements {
     pub truncated: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unchanged: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub front_unread: Option<FrontUnread>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
