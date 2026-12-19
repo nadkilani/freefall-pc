@@ -110,6 +110,10 @@ h3 { font-size: 21px; line-height: 1.2; font-weight: 600; letter-spacing: -.015e
 
 /* Big numbers */
 .figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; margin-top: 72px; text-align: center }
+.figures.two { grid-template-columns: repeat(2, 1fr); max-width: 640px; margin-inline: auto }
+.ask { margin-top: 34px; font-size: clamp(21px, 2.6vw, 28px); font-weight: 600; letter-spacing: -.02em }
+.ask + .sheet { margin-top: 22px }
+.faq .actions { margin-top: 48px; justify-content: center }
 .figures strong { display: block; font-size: clamp(44px, 6.4vw, 72px); line-height: 1.05; font-weight: 600; letter-spacing: -.035em }
 .figures span { display: block; margin-top: 10px; color: var(--ink-2); font-size: 17px; line-height: 1.35; max-width: 15em; margin-inline: auto }
 
