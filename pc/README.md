@@ -1,8 +1,8 @@
-# Jump Master • 0.5.13 • Windows 11 x64
+# Jump Master · v0.5.13 · Windows 11 x64
 
-This guide describes Jump Master 0.5.13, an unsigned release for Windows 11 x64.
+Complete user and developer guide for **Jump Master v0.5.13** — sub-second Live voice control, a 58 px floating companion bar, parallel browser Desks, and native Windows 11 UI Automation.
 
-Jump Master is based on [Freefall](https://github.com/walidboulanouar/freefall) at 4ddb9ab. The build is unsigned, so Windows may warn you when you open it. Signed releases are built with pc/release.ps1 (pc/RELEASING.md). Use the build you trust and keep Windows protections enabled.
+Built on [Freefall](https://github.com/walidboulanouar/freefall) (`4ddb9ab`) and released under the MIT license. Community builds are currently unsigned (click **More info → Run anyway** on SmartScreen after verifying `SHA256SUMS.txt`; signed builds use `pc/release.ps1`, see [pc/RELEASING.md](RELEASING.md)).
 
 ## Quick navigation
 
