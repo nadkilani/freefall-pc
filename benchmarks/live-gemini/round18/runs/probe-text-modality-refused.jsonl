@@ -1,0 +1,1 @@
+{"scenario": "1", "passed": false, "note": "run error: ProviderError('Gemini Live WebSocket closed (code=1007, reason=The requested combination of response modalities (TEXT) is not supported by the model. models/gemini-live-1 accepts the fol)')"}

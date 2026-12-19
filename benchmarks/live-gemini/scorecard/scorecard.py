@@ -142,6 +142,9 @@ def clip(name):
         return w.readframes(w.getnframes())
 
 
+BARE_SYSTEM = "You control a PC. Call the tool to do what the user says."
+
+
 class Tap(GeminiLiveBackend):
     def __init__(self, *a, **k):
         # Experiment (round 17, lever c): the client ends the turn itself. Gemini's detection is off;
@@ -149,6 +152,7 @@ class Tap(GeminiLiveBackend):
         # chunk (with the 2 chunks before it again as pre-roll) and activityEnd after client_vad_ms
         # of unvoiced chunks. The agent gets the same activity events Gemini's voiceActivity gives.
         self.cvad = k.pop("client_vad_ms", None)
+        self.bare = k.pop("bare", False)
         super().__init__(*a, **k)
         if self.cvad:
             self.config.disable_automatic_vad = True
@@ -159,6 +163,10 @@ class Tap(GeminiLiveBackend):
         self.msgs = []  # (perf_counter, what): every server message, for the time breakdown (round 17)
 
     async def connect(self, system, tools):
+        if self.bare:  # round 18, job C: the floor of the service with nothing of ours in the context
+            from freefall.live.agent import TOOLS as _T
+
+            system, tools = BARE_SYSTEM, [t for t in _T if t.name == "act"]
         await super().connect(system, tools)
         sess, orig = self.session, self.session.recv_message
 
@@ -182,6 +190,21 @@ class Tap(GeminiLiveBackend):
             return m
 
         sess.recv_message = recv
+
+    async def send_frame(self, frame, note=""):
+        if self.bare:
+            return False
+        return await super().send_frame(frame, note)
+
+    async def send_context(self, text):
+        if self.bare:
+            return True
+        return await super().send_context(text)
+
+    async def send_text(self, text):
+        if self.bare:
+            return None
+        return await super().send_text(text)
 
     async def send_audio(self, pcm, rate):
         if not self.cvad:
@@ -313,6 +336,10 @@ class Run:
                         aad["endOfSpeechSensitivity"] = "END_SENSITIVITY_" + os.environ["FF_END_SENS2"]
                     if os.environ.get("FF_PAD_MS"):
                         aad["prefixPaddingMs"] = int(os.environ["FF_PAD_MS"])
+                if os.environ.get("FF_TEXT"):  # round 18: no audio answers (responseModalities TEXT)
+                    m["setup"]["generationConfig"]["responseModalities"] = ["TEXT"]
+                if os.environ.get("FF_MAXTOK"):  # round 18: the shortest reply the API takes (maxOutputTokens)
+                    m["setup"]["generationConfig"]["maxOutputTokens"] = int(os.environ["FF_MAXTOK"])
                 if os.environ.get("FF_COVERAGE"):
                     rt["turnCoverage"] = "TURN_INCLUDES_" + os.environ["FF_COVERAGE"]
                 return m
@@ -326,7 +353,12 @@ class Run:
             kw17["thinking_level"] = os.environ["FF_THINK"]
         if os.environ.get("FF_CLIENT_VAD_MS"):
             kw17["client_vad_ms"] = int(os.environ["FF_CLIENT_VAD_MS"])
-        self.be = Tap(MODEL, api_key=KEY, silence_ms=silence, **kw17)
+        # Round 18: model= picks the Live model for this run (combo arms alternate it); bare=1 sends the service
+        # nothing but a one-sentence instruction and the act tool (no screen frame, no screen text, no notes).
+        self.model = os.environ.get("FF_MODEL") or MODEL
+        self.bare = bool(os.environ.get("FF_BARE"))
+        self.aend_pc = None
+        self.be = Tap(self.model, api_key=KEY, silence_ms=silence, bare=self.bare, **kw17)
         from freefall.elements import AxAnswer
 
         def clean(e):
@@ -404,6 +436,7 @@ class Run:
                 self.agent.feed_audio(b"\0" * STEP)
                 await asyncio.sleep(0.04)
             await asyncio.sleep(0.05)  # let the queued audio go out before the mark
+            self.aend_pc = time.perf_counter()
             await self.be.session._send_json({"realtimeInput": {"activityEnd": {}}})
         self.speaking = False
         return self.ends[-1]
@@ -443,7 +476,12 @@ class Run:
         # Server messages from 1 s before the end of speech to 4 s after, by kind (round 17).
         server = [(round(t - t0p - end, 3), k) for t, k in self.be.msgs if -1.0 < t - t0p - end < 4.0 and k]
         vad = [(round(e["t"] - end, 3), e["vad"]) for e in a.trace if "vad" in e and -2.0 < e["t"] - end < 4.0]
+        # Round 18: from the moment the client sent activityEnd (manual arms) to the first toolCall message.
+        aend_off = round(self.aend_pc - t0p - end, 3) if self.aend_pc else None
+        tc = next((t for t, k in self.be.msgs if self.aend_pc and t >= self.aend_pc and "toolCall" in k.split(",")), None)
         return dict(
+            model=self.model, bare=self.bare, aend_off_s=aend_off,
+            aend_to_toolcall_s=round(tc - self.aend_pc, 3) if tc else None,
             server=server, vad=vad, end_t=round(end, 3),
             spoke_mid=[x for x in (mid(t) for t in reply_starts) if x is not None],
             calls_mid=[x for x in (mid(c["t"]) for c in a.metrics.tool_calls) if x is not None],
@@ -1541,7 +1579,7 @@ SHORTCUT_LINE = "\n- A shortcut goes to the window in front: for save, undo, cop
 # (LOW/HIGH); pad: prefixPaddingMs; cov: turnCoverage; res: mediaResolution (LOW/MEDIUM/HIGH); think:
 # thinkingLevel; manual: the old oracle end (ms after the clip's end); cvad: the client's own end of speech
 # (hangover ms, the product's client_vad_ms); fix: FF_FIX for switches inside the product code.
-COMBO_ENV = dict(sil="FF_SILENCE_MS", hold="FF_HOLD_S", sens="FF_END_SENS2", pad="FF_PAD_MS", cov="FF_COVERAGE", res="FF_RES", think="FF_THINK", manual="SCORECARD_MANUAL_END_MS", cvad="FF_CLIENT_VAD_MS", fix="FF_FIX")
+COMBO_ENV = dict(sil="FF_SILENCE_MS", hold="FF_HOLD_S", sens="FF_END_SENS2", pad="FF_PAD_MS", cov="FF_COVERAGE", res="FF_RES", think="FF_THINK", manual="SCORECARD_MANUAL_END_MS", cvad="FF_CLIENT_VAD_MS", fix="FF_FIX", model="FF_MODEL", bare="FF_BARE", text="FF_TEXT", maxtok="FF_MAXTOK")
 
 
 def variant(i):
@@ -1687,14 +1725,15 @@ def worker(name, runs):
 
     for i in range(runs):
         v = variant(i)
-        for attempt in range(30):  # a per-minute quota error: wait it out and run again
+        tries = 1 if os.environ.get("SCORECARD_NO_QUOTA_RETRY") else 30  # round 18 sets it: one session per try, no waiting
+        for attempt in range(tries):  # a per-minute quota error: wait it out and run again
             try:
                 res = asyncio.run(one(name))
                 if v:
                     res["variant"] = v
             except Exception as exc:
                 res = {"scenario": name, "passed": False, "note": "run error: " + scrub(repr(exc))[:300]}
-            if "quota" not in json.dumps(res).lower() or attempt == 29:
+            if "quota" not in json.dumps(res).lower() or attempt == tries - 1:
                 break
             time.sleep(45 + random.uniform(0, 60))
         print(scrub(json.dumps(res, default=str)), flush=True)
