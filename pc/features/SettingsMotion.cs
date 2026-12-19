@@ -46,23 +46,27 @@ partial class Desktop {
         win.Loaded+=delegate{if(openRecorder!=null)openRecorder.LostKeyboardFocus+=delegate{ShowOpenChoice();};};
         AppClosing+=StopSettingsMotion;
     }
-    void SectionMenu(){
+    // The visible sections: the essentials, and every section while More settings is open.
+    ContextMenu SectionMenu(){
         var menu=new ContextMenu{PlacementTarget=SectionPicker,Placement=PlacementMode.Bottom};
-        foreach(var section in sections.OrderBy(x=>x.Order)){
+        foreach(var section in SettingsInPlace()){
             if(String.IsNullOrEmpty(section.Title) || section.View==null || !section.View.IsVisible)continue;
             var item=new MenuItem{Header=section.Title,IsChecked=section.Title==currentSection};
             item.Click+=delegate{JumpSettings(section,true);};
             menu.Items.Add(item);
         }
         menu.IsOpen=true;
+        return menu;
     }
     void JumpSettings(SettingsSection s,bool animate){
-        if(s.View==null || !s.View.IsVisible)return;
+        if(s.View==null)return;
+        RevealSection(s);
+        if(!s.View.IsVisible)return;
         ScrollSettings(s.View.TranslatePoint(new Point(),(UIElement)Prefs.Content).Y,animate?Theme.Motion.TotalMilliseconds:0);
     }
     void RefreshSection(){
-        var current=sections.Where(s=>!String.IsNullOrEmpty(s.Title) && s.View!=null && s.View.IsVisible)
-            .OrderBy(s=>s.Order).LastOrDefault(s=>s.View.TranslatePoint(new Point(),Sections).Y<=Prefs.VerticalOffset+1 ||
+        var current=SettingsInPlace().Where(s=>!String.IsNullOrEmpty(s.Title) && s.View!=null && s.View.IsVisible)
+            .LastOrDefault(s=>s.View.TranslatePoint(new Point(),Sections).Y<=Prefs.VerticalOffset+1 ||
                 (Prefs.ScrollableHeight>0 && Prefs.VerticalOffset>=Prefs.ScrollableHeight-1));
         currentSection=current==null?"Sections":current.Title;
         if(sectionCaption.Text!=currentSection){

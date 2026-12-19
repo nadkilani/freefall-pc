@@ -37,10 +37,10 @@ partial class Desktop {
         SettingsProblem.Text=problem;
         SettingsProblem.Visibility=Visibility.Visible;
         Prefs.UpdateLayout();
-        JumpSettings(group,false);
+        JumpSettings(group,false);   // opens More settings first when the section is behind it
         if(field!=null && field.IsVisible && field.IsEnabled){
             field.Focus();
-            field.BringIntoView();
+            ShowSetting(field);
         }else group.View.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
         return false;
     }

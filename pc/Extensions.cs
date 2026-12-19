@@ -85,10 +85,15 @@ partial class Desktop {
     class SettingsSection {
         public FrameworkElement View;
         public string Title,SearchLabels; public int Order;
+        public bool Essential;   // shown when Settings opens; the rest wait behind More settings
         public Func<FrameworkElement> Build; public Action<Profile> Load, Save; public Func<string> Validate;
     }
     readonly List<SettingsSection> sections=new List<SettingsSection>();
     bool sectionsBuilt;
+    // The sections Settings opens with, by title. Every other section keeps its default and
+    // sits below More settings (features/SettingsMore.cs). A section without a title goes
+    // with the titled one before it.
+    static readonly string[] EssentialSettings={"Model","Live voice","Shortcut to talk","Shortcut to open the companion","Full access","Updates"};
     // Add a block to the settings page. build: its controls (once). load: profile -> controls
     // when Settings opens. save: controls -> the profile about to be saved. validate: an error
     // to show, or null. Lower order comes first; the core uses 100 to 420. Call from Init_*.
@@ -96,11 +101,25 @@ partial class Desktop {
         if(sectionsBuilt)throw new InvalidOperationException("Add settings sections from an Init_ method.");
         sections.Add(new SettingsSection{Title=title,Order=order,Build=build,Load=load,Save=save,Validate=validate});
     }
+    // The sections as the page shows them: the essentials, then the rest, each in order.
+    IEnumerable<SettingsSection> SettingsInPlace(){
+        return sections.OrderBy(x=>!x.Essential).ThenBy(x=>x.Order);
+    }
     void BuildSettings(){
         sectionsBuilt=true;
+        bool essential=false;
+        foreach(var s in sections.OrderBy(x=>x.Order)){
+            if(!String.IsNullOrEmpty(s.Title))essential=EssentialSettings.Contains(s.Title);
+            s.Essential=essential;
+        }
         bool first=true;
         StackPanel previous=null;
-        foreach(var s in sections.OrderBy(x=>x.Order)){
+        foreach(var s in SettingsInPlace()){
+            if(!s.Essential && moreToggle==null){
+                if(previous!=null && Ui.EndsWithToggle(previous))previous.Margin=Theme.SectionTail;
+                Sections.Children.Add(MoreSettingsToggle());
+                previous=null;
+            }
             var built=Ui.Section(s.Title,first,s.Build());
             s.View=built;
             s.SearchLabels=String.Join(" ",Ui.SettingsCaptions(built));
@@ -109,6 +128,7 @@ partial class Desktop {
             Sections.Children.Add(built);
             previous=built;first=false;
         }
+        ShowMoreSettings(false);
     }
     void LoadSettings(Profile p){foreach(var s in sections.OrderBy(x=>x.Order))if(s.Load!=null)s.Load(p);}
     string ValidateSettings(){

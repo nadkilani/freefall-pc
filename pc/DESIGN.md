@@ -341,6 +341,11 @@ answers so they cannot replace a settings edit.
 winds down. A resume in another app instance needs a fresh choice, even with a
 remembered service. Stay paused and Stop both leave a new draft intact.
 
+**19 December 2026. Fewer settings.** Settings opens with six sections: Model, Live voice,
+the two shortcuts, Full access and Updates. The rest keep their defaults behind one quiet
+More settings button, closed each time Settings opens. Search, the section menu and a
+refused Save still reach every section.
+
 ## 10. Windows testing
 
 The development preview passed the desktop self-check and two-window practice check

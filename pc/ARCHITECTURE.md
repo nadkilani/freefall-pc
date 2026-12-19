@@ -182,7 +182,7 @@ All in `pc/Extensions.cs` unless noted. Call the `Add*` methods from your `Init_
 | Startup | `void Init_<Name>()` | Called once, in ordinal name order, after the window and settings load and before the settings page is built. An exception is shown as an Issue (fails `--check`) |
 | Self-test | `Task Check_<Name>()` | Awaited in order at the end of `--check`. Throw to fail; the exception goes to check.log |
 | Settings data | `public partial class Profile { public T Field; }` (pc/Profile.cs) | Saved with DPAPI in settings.dat. Public fields with defaults; old files keep the defaults |
-| Settings page | `AddSettingsSection(title, order, build, load, save, validate)` | `Func<FrameworkElement> build`, `Action<Profile> load`, `Action<Profile> save`, `Func<string> validate` (an error or null). Core orders: provider 100, dictation 200, instructions 300, toggles 400 to 420 |
+| Settings page | `AddSettingsSection(title, order, build, load, save, validate)` | `Func<FrameworkElement> build`, `Action<Profile> load`, `Action<Profile> save`, `Func<string> validate` (an error or null). Core orders: provider 100, dictation 200, instructions 300, toggles 400 to 420. Settings opens with the sections named in `EssentialSettings` (Extensions.cs); the rest show after More settings. To send the person to one of your controls, call `ShowSetting(control)`, not `BringIntoView` |
 | Request | `AddRequestFields(Action<RunPlan,Dictionary<string,object>>)` | Add fields; declare each one in Python |
 | Review | `AddApprovalLine(Func<RunPlan,string>)` | A paragraph in the approval dialog |
 | Before a run | `AddRunCheck(Func<RunPlan,string>)` | Return an error to show as an Issue and not start; may change `plan.Task` |
@@ -260,7 +260,7 @@ Harness helpers (`harness.py`):
 | `w.commands()`, `w.results()`, `w.trace(direction, type)` | What the brain sent the client, what the client answered, every message both ways |
 | `w.ended()` | Outcome and the names of `FREEFALL_*` and key variables left in the worker |
 
-A Python feature test usually looks like `test_a_test_feature_sees_both_directions` in test_worker.py. A C# feature adds `Check_<Name>()`; the Windows CI runs it in `JumpMaster.exe --check` (pc/SelfTest.cs) after the home, settings, companion, approval, demo and stop checks, which run in the dark and the light palette. Each state is saved as `<look>-<palette>-<state>.png` (states: `home-idle`, `home-running`, `home-done`, `settings-top`, `settings-end`, `companion`, `approval`), and check.log gets the visible word count of each. CI renders looks A, B and C (`verify.ps1 -Look B`) and uploads them in `shots/`: that is how a look is reviewed.
+A Python feature test usually looks like `test_a_test_feature_sees_both_directions` in test_worker.py. A C# feature adds `Check_<Name>()`; the Windows CI runs it in `JumpMaster.exe --check` (pc/SelfTest.cs) after the home, settings, companion, approval, demo and stop checks, which run in the dark and the light palette. Each state is saved as `<look>-<palette>-<state>.png` (states: `home-idle`, `home-running`, `home-done`, `settings-top`, `settings-end` (with More settings open), `companion`, `approval`), and check.log gets the visible word count of each. CI renders looks A, B and C (`verify.ps1 -Look B`) and uploads them in `shots/`: that is how a look is reviewed.
 
 ## C# 5 only
 

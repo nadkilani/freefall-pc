@@ -46,6 +46,10 @@ partial class Desktop {
         Edit();
         await Settle();
         Look("settings-top",win,0,true);
+        // The end of every section, as after pressing More settings: Look checks them all.
+        moreToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await Settle();
+        if(!moreSettings)throw new Exception("More settings did not open");
         Prefs.ScrollToEnd();
         await Settle();
         Look("settings-end",win,0,true);

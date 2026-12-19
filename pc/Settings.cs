@@ -113,6 +113,7 @@ partial class Desktop {
         EndVoice(); Silence();
         Home.Visibility=Visibility.Collapsed; Prefs.Visibility=Visibility.Visible;
         LoadSettings(cfg);
+        ShowMoreSettings(false);
         StopSettingsMotion();
         Prefs.ScrollToTop();
         RefreshSection();

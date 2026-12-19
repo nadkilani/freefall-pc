@@ -282,8 +282,9 @@ partial class Desktop {
         Restore();Edit();
         if(Prefs.Visibility!=Visibility.Visible || liveKeyBox==null)return;
         liveKeyWhy.Visibility=Visibility.Visible;
+        ShowSetting(liveKeyBox);
         liveKeyBox.Focus();
-        win.Dispatcher.BeginInvoke(new Action(delegate{liveKeyBox.BringIntoView();}),System.Windows.Threading.DispatcherPriority.Loaded);
+        win.Dispatcher.BeginInvoke(new Action(delegate{ShowSetting(liveKeyBox);}),System.Windows.Threading.DispatcherPriority.Loaded);
     }
     // Would Run show the dialog about what is shared before this Live session?
     bool LiveAsksFirst(){

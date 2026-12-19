@@ -74,13 +74,15 @@ partial class Desktop {
         bool model=sections.Any(s=>(s.Title=="Model" || (s.Title==null && s.Order<200)) && MatchesSetting(s,terms));
         foreach(var s in sections){
             bool continuation=s.Title==null && s.Order<200;
-            bool visible=!active || (continuation || s.Title=="Model"?model:MatchesSetting(s,terms));
+            // With no search, More settings decides (features/SettingsMore.cs).
+            bool visible=!active?s.Essential || moreSettings:(continuation || s.Title=="Model"?model:MatchesSetting(s,terms));
             s.View.Visibility=Show(visible);
             if(visible && !continuation)count++;
         }
         SettingsPlaceholder.Visibility=Show(SettingsQuery.Text.Length==0);
         SearchSummary.Visibility=Show(active);
         SectionPicker.Visibility=Show(!active);
+        if(moreToggle!=null)moreToggle.Visibility=Show(!active);
         NoSettings.Visibility=Show(active && count==0);
         SettingsMatches.Text=!active?"":count==0?"No matches":
             count==1?"1 match":count+" matches";

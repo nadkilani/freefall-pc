@@ -307,7 +307,7 @@ partial class Desktop {
                 if(fresh)win.Dispatcher.BeginInvoke(new Action(delegate{
                     Edit();
                     ShowReport(text);
-                    if(accessSection!=null)accessSection.BringIntoView();
+                    if(accessSection!=null)ShowSetting(accessSection);
                 }),System.Windows.Threading.DispatcherPriority.ApplicationIdle);
             }
         }catch(Exception){}
