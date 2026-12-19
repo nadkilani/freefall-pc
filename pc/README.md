@@ -265,7 +265,7 @@ Jump Master opens only an app the Start menu lists, by its name; a folder on thi
 
 ## Updates
 
-Settings, Updates shows the version you have. Jump Master checks for a newer version only when you press Check for updates, or once a day if you turn on "Check for updates once a day" (off by default). It reads only this project's releases on GitHub (github.com/nadkilani/jump-master).
+Settings, Updates shows the version you have. Jump Master checks for a newer version once a day, and when you press Check for updates. There is no switch for the daily check. It reads only this project's releases on GitHub (github.com/nadkilani/jump-master).
 
 This build trusts no update key, so a check says "Updates are not set up in this build", sends nothing and offers nothing. Get new versions from the releases page until a signed release says otherwise.
 

@@ -348,7 +348,9 @@ refused Save still reach every section. A second cut moved the finer choices out
 the six. Live voice opens with the service, the key and Speak replies; the pause, the OpenAI
 turn choice and the headphones switch are in Live voice timing. Full access opens with Turn
 everything on and its report; the five switches are in Full access, one at a time. Both new
-sections sit right after their parent in order, behind More settings.
+sections sit right after their parent in order, behind More settings. Updates lost its
+switch: Jump Master checks once a day for everyone, and Check for updates still checks at
+once.
 
 ## 10. Windows testing
 

@@ -76,8 +76,7 @@ fresh Windows 11 virtual machine or Windows Sandbox, as a standard (not administ
    on again only after you turn it on (the old sign-in shortcut goes with the old app). No SmartScreen warning for a
    signed release once the certificate has reputation; the publisher shows as yours.
 2. Start Jump Master from the Start menu. In Settings, enter a model and key, change a
-   setting, turn on "Start in the system tray when I sign in" and "Check for updates
-   once a day", and save.
+   setting, turn on "Start in the system tray when I sign in" and save.
 3. Install the new MSI over it (or use Install in Settings once the previous release
    trusts the update key). Windows Installer shows its own window. After it finishes,
    start Jump Master: the settings and key from step 2 are still there, Settings shows the

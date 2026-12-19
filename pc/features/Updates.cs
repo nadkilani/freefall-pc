@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
@@ -14,13 +15,11 @@ using System.Windows.Threading;
 
 // Check for updates (issue 35). The Python half is pc/freefall_pc/features/updates.py:
 // it reads this repository's releases, checks the signed manifest against the keys
-// pinned in the build, and downloads and hashes the installer. Nothing runs until the
-// person presses "Check for updates", or once a day when they turned that on. Nothing
+// pinned in the build, and downloads and hashes the installer. It runs when the person
+// presses "Check for updates", and once a day on its own (there is no switch). Nothing
 // is installed until they press "Install <version>"; then the file is hashed again
 // here, held open so it cannot change, and handed to Windows Installer with its own UI.
 partial class Desktop {
-    public partial class Profile { public bool UpdateDaily; }   // off unless the person turns it on
-
     const string AppVersion="0.5.13";                     // pc/VERSION and updates.VERSION say the same
     const string UpdateInstaller="JumpMaster-Setup-x64.msi";
     const string UpdateNotesPrefix="https://github.com/nadkilani/jump-master/releases/tag/v";   // the pinned feed
@@ -30,7 +29,6 @@ partial class Desktop {
     static readonly string UpdateStamp=Path.Combine(Folder,"update-check.txt");
 
     TextBlock updateFacts;
-    CheckBox updateDaily;
     Button updateCheck, updateInstall, updateNotes;
     string updateOffered;            // a newer version the last check found, or null
     string updateStatus="Not checked";
@@ -47,11 +45,9 @@ partial class Desktop {
             updateCheck.Margin=updateInstall.Margin=Theme.After;
             var buttons=new StackPanel{Orientation=Orientation.Horizontal};
             buttons.Children.Add(updateCheck);buttons.Children.Add(updateInstall);buttons.Children.Add(updateNotes);
-            updateDaily=Ui.Toggle("Check for updates once a day");
             ShowUpdate();
-            return Ui.Rows(updateFacts,buttons,updateDaily);
-        },delegate(Profile p){updateDaily.IsChecked=p.UpdateDaily;},
-        delegate(Profile p){p.UpdateDaily=updateDaily.IsChecked==true;},null);
+            return Ui.Rows(updateFacts,buttons);
+        },null,null,null);
         if(!testing){
             updateTimer=new DispatcherTimer{Interval=TimeSpan.FromMinutes(2)};
             updateTimer.Tick+=delegate{updateTimer.Interval=TimeSpan.FromHours(1);var t=DailyUpdateCheck();};
@@ -70,9 +66,10 @@ partial class Desktop {
         updateCheck.IsEnabled=updateInstall.IsEnabled=!updateWorking;
     }
 
-    // Only when asked: the button, or the daily check the person turned on.
+    // The daily check: at most once in 24 hours. A settings file with the old switch
+    // (UpdateDaily) still loads: JavaScriptSerializer skips the field, and the check runs.
     async Task DailyUpdateCheck(){
-        if(!cfg.UpdateDaily || updateWorking || testing)return;
+        if(updateWorking || testing)return;
         DateTime last;
         try{
             if(File.Exists(UpdateStamp) && DateTime.TryParse(File.ReadAllText(UpdateStamp).Trim(),null,System.Globalization.DateTimeStyles.RoundtripKind,out last)
@@ -241,7 +238,11 @@ partial class Desktop {
     }
 
     async Task Check_Updates(){
-        if(new Profile().UpdateDaily)throw new Exception("The daily update check is on by default");
+        // The daily check is on for everyone, with no switch, and an old settings file that
+        // had it off still loads.
+        if(json.Deserialize<Profile>("{\"UpdateDaily\":false,\"Marks\":false}").Marks)throw new Exception("An old settings file with the daily update switch did not load");
+        if(!DesktopPreview && Ui.SettingsCaptions(sections.First(s=>s.Title=="Updates").View).Any())
+            throw new Exception("Updates still has a switch: "+String.Join(", ",Ui.SettingsCaptions(sections.First(s=>s.Title=="Updates").View)));
         // The versions around this build's own, so the check holds for every release.
         int[] own=UpdateVersionParts(AppVersion);
         string next=own[0]+"."+own[1]+"."+(own[2]+1), major=(own[0]+1)+".0.0", older=own[0]+"."+own[1]+"."+(own[2]-1);
@@ -287,7 +288,7 @@ partial class Desktop {
         }finally{try{Directory.Delete(dir,true);}catch(IOException){}catch(UnauthorizedAccessException){}}
 
         if(DesktopPreview){
-            if(updateCheck!=null || updateInstall!=null || updateDaily!=null || updateTimer!=null)
+            if(updateCheck!=null || updateInstall!=null || updateTimer!=null)
                 throw new Exception("Preview exposed update controls");
             return;
         }

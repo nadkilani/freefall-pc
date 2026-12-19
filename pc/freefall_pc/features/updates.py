@@ -2,7 +2,7 @@
 
 This module registers no hooks and does nothing in a task worker. The desktop
 app runs it on its own, only when the person presses "Check for updates" or
-"Install <version>", or once a day if they turned that on:
+"Install <version>", and once a day (there is no setting for that):
 
     runtime\\python.exe -I -B -m freefall_pc.features.updates check
     runtime\\python.exe -I -B -m freefall_pc.features.updates download --to DIR
