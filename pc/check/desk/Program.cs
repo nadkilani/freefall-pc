@@ -147,6 +147,15 @@ static class Program {
             Expect(await link.Read("document.body.innerText")=="forged","the page's own script answers in the page's world");
             string apart=await link.ReadApart("document.body.innerText");
             Expect(apart.Contains("Count") && apart.Contains("entered") && !apart.Contains("forged"),"the page's text is read apart from the page's scripts: "+apart);
+            // The text a source is checked against has what the page shows inside a frame of its own site and a shadow root.
+            await link.Read("(function(){var f=document.createElement('iframe');f.srcdoc='<p>Inside the frame</p>';document.body.appendChild(f);"+
+                "var h=document.createElement('div');document.body.appendChild(h);h.attachShadow({mode:'open'}).innerHTML='<style>p{color:red}</style><p>Under the shadow</p>';return 1})()");
+            string whole="";
+            for(var waited=Stopwatch.StartNew();waited.ElapsedMilliseconds<5000 && !whole.Contains("Inside the frame");await Task.Delay(100))whole=await link.ReadApart(DeskProof.ReadText);
+            Expect(whole.Contains("Inside the frame") && whole.Contains("Under the shadow") &&
+                whole.Contains("Count") && !whole.Contains("color:red") && !whole.Contains("forged"),"a source's text has its frames and shadow roots: "+whole);
+            Expect(!(await link.ReadApart("document.body.innerText")).Contains("Inside the frame"),"the page's own text alone has neither");
+            await link.Read("(function(){var f=document.querySelector('iframe');f.parentNode.removeChild(f);return 1})()");
             // A new tab is followed, and closing it goes back to the one before.
             var made=await link.Call("Target.createTarget",DeskLink.Args("url","data:text/html,<title>Second tab</title>"),false);
             Expect(await Reads(link,"document.title","Second tab",8000),"the link followed a new tab");

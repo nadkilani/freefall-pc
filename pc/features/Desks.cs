@@ -859,7 +859,7 @@ partial class Desktop {
             if(clock.ElapsedMilliseconds>DeskProof.WaitMs)return null;
             await Task.Delay(100);
         }
-        string text=await link.ReadApart("document.body?document.body.innerText.slice(0,"+DeskProof.PageChars+"):''");
+        string text=await link.ReadApart(DeskProof.ReadText);
         return DeskProof.Words(columns,cells.Take(columns.Length).ToArray(),text);
     }
     static string DeskWord(Dictionary<string,object> data,string key){
