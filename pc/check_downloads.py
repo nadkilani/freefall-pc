@@ -12,8 +12,12 @@ def links(markdown):
     found = {}
     for label, url in re.findall(r"\[([^\]\n]+)\]\(([^)\s]+)\)", markdown):
         label = label.strip("*").casefold()
-        if label.startswith("windows installer"):
+        if label.startswith(("windows installer", "download for windows")):
             label = "windows installer"
+        elif label == "sha-256 checksums":
+            label = "checksums"
+        elif re.fullmatch(r"release v[0-9]+\.[0-9]+\.[0-9]+", label):
+            label = "release notes"
         if label in ("windows installer", "portable zip", "checksums", "release notes"):
             if label in found and found[label] != url:
                 raise ValueError(f"Conflicting links for {label}")
