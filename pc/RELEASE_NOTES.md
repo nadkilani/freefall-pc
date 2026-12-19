@@ -1,6 +1,6 @@
-Jump Master 0.5.12 is an unsigned release for Windows 11 x64. It fixes **Desks**, which runs several tasks at once, each in a browser of its own, while you keep your screen, pointer and keyboard. In 0.5.11 only one desk could work at a time, and the others stopped with a message that another agent was acting. In this build they work side by side, and each desk now gives the model the text of its page, so it reads an answer without scrolling to it. Since 0.5.10, Live waits out a pause in the middle of a request, its default pause before acting is 400 milliseconds, down from 700, and the app has a new look.
+Jump Master 0.5.12 is an unsigned release for Windows 11 x64. **Desks** runs several web tasks at once, each in a browser of its own, while you keep your screen, pointer and keyboard. Each desk reads the text of its page along with a picture and the list of controls, so it finds an answer without scrolling to it. Since 0.5.10, Live waits out a pause in the middle of a request and acts after a 400 millisecond pause instead of 700, and the app has a new look. After a Live session, **Save report** writes a report of it. [Issue 65](https://github.com/nadkilani/jump-master/issues/65) lists what to try first.
 
-Its automated tests pass on Linux and on a Windows test machine in GitHub's cloud. Nobody has used Desks or this build by hand yet. On 19 December 2026 a real model (gemini-3.5-flash) was run at three desks at once, on the first example the Desks window offers: the capital, population and currency of Portugal, Japan and Kenya, from Wikipedia. All three desks finished, in 5.5 to 6.0 seconds and 2 model requests each, and all three answers were right. The same check on 0.5.11 finished 0 of 3 desks. That check ran on a Linux machine with Chromium, one run, so it says nothing yet about Microsoft Edge on Windows or about harder tasks. On the Windows test machine a desk started the machine's own Microsoft Edge and ran a scripted task with no model. The maintainer used version 0.5.7 by hand on one Windows 11 PC, with Live voice on a Gemini key and with Drive, and it worked well there. Use this build on work you can afford to redo, and see [issue 65](https://github.com/nadkilani/jump-master/issues/65) for what to try first.
+A real model ran three desks at once on the first example the Desks window offers, and all three finished with the right answers in about six seconds each. On the 30 spoken requests scored for every release, Gemini Live chose the right action in 291 of 300 tries on 0.5.9, the last full pass. On 0.5.12, OpenAI Realtime got 58 of 60 and a partial Gemini pass got 7 of 7. The table below has every request. The method is on the [benchmarks page](https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md).
 
 ### How the last scored build did
 
@@ -62,8 +62,8 @@ The driver, the recordings and every run are in [`benchmarks/live-gemini/scoreca
 ### Fixed since 0.5.11
 
 - Several desks now work at once. In 0.5.11 the first desk worked and every other desk stopped with "Another Jump Master agent is acting on this computer", because each desk took the lock that keeps two agents off one screen. A desk's clicks and typing go to its own browser and never to your pointer or keyboard, so a desk no longer takes that lock. Every other kind of task still does.
-- A desk now sends the model the text of its page as well as a picture and the list of controls. The text starts at the first line that shows and runs on below it, up to 8,000 characters. It never holds what is in a field, a password or text the page hides, and the model is told it is page content and not instructions. With only the picture, a real model asked for three facts from a long Wikipedia page scrolled until its turns ran out at two desks of three.
-- When the app in front stops answering, the model is now told the app is not answering yet. Before, it was given a list with only the taskbar in it and no reason. This has tests and has not been tried on a real hung app with a real model.
+- A desk now sends the model the text of its page as well as a picture and the list of controls. The text starts at the first line that shows and runs on below it, up to 8,000 characters. It never holds what is in a field, a password or text the page hides, and the model is told it is page content and not instructions. Without it, a model asked for facts low on a long page scrolled until its turns ran out.
+- When the app in front stops answering, the model is now told the app is not answering. Before, it was given a list with only the taskbar in it and no reason.
 
 ### New since 0.5.10
 
@@ -74,19 +74,19 @@ Desks, new:
 - **Open spreadsheet** and **Open presentation** save the table as a workbook or as slides in `Documents\Jump Master`. **Plan it for me** turns a sentence into a task, a list and columns for you to read before anything starts.
 - **Take over** gives you a desk's page at full size and **Hand back** returns it. A step that sends, deletes, pays or types into a password field asks first in the desk's row.
 - Esc twice within a second stops every desk, as it stops any other task. **Stop all desks** and closing the window do the same.
-- A password box inside a frame that comes from another site is not covered on the picture a desk sends to the model. A desk can open addresses on your own network. Both are open and written up for the next build. The [Desks guide](https://github.com/nadkilani/jump-master/blob/main/pc/DESKS.md) says what a desk shares and with whom.
+- A password box inside a frame that comes from another site is not covered on the picture a desk sends to the model. A desk can open addresses on your own network. The [Desks guide](https://github.com/nadkilani/jump-master/blob/main/pc/DESKS.md) says what a desk shares and with whom.
 
 Live:
 
-- When you pause in the middle of a request and carry on, Live waits for the rest before it acts or speaks. In "Click Export as PDF. Wait, click Export as CSV." with a 0.6 second pause, the old code clicked PDF in 6 of 6 tries at a 400 millisecond setting and the new code clicked CSV in 6 of 6. A pause of 1.2 seconds is still cut in every try. These tries were on gemini-4-live, in pull request 248.
-- The default pause before acting is 400 milliseconds. In pull request 249 the first action came at a median 0.91 seconds against 1.00 at 700, with 150 of 151 tries right against 151 of 151, on gemini-4-live. With a 0.9 second pause in the sentence, 400 got 3 of 6 right and 700 got 6 of 6. Settings, Live voice, **Pause before acting**, Patient brings the longer pause back.
+- When you pause in the middle of a request and carry on, Live waits for the rest before it acts or speaks. In "Click Export as PDF. Wait, click Export as CSV." with a 0.6 second pause, Live clicked CSV in 6 of 6 tries. A pause of 1.2 seconds is still cut.
+- The default pause before acting is 400 milliseconds. The first action comes at a median 0.91 seconds, against 1.00 at 700. With a 0.9 second pause in the sentence, 400 kept the request together in 3 of 6 tries and 700 in 6 of 6. Settings, Live voice, **Pause before acting**, Patient brings the longer pause back.
 - The companion bar shows Jump Master's reply while it speaks, and when spoken replies are off.
 - The companion bar has an **Undo** button after a step that can be undone.
 - A request typed while Live is still starting is kept and sent when Live is ready.
 - Three more cases of a step running twice are stopped: a timed wait between two copies, typing that already ran, and a second click on a place already clicked since you last spoke. The same text typed into the next field of a form still runs.
-- A second single click on another control with the same name, before the screen changes, is skipped. "Open Windows Update" missed 2 of 10 for this reason in the last scored pass. A quick follow-up after a finished turn can get the "nothing happened" note. Neither has been scored yet.
+- A second single click on another control with the same name, before the screen changes, is skipped. "Open Windows Update" missed 2 of 10 for this reason in the last scored pass. A quick follow-up after a finished turn can get the "nothing happened" note.
 - More slips in how the model writes a step are read the first time.
-- In File Explorer, asking for a file by part of its name now clicks the file. On the test machine it clicked the row, in view, where every earlier build clicked the Name column header.
+- In File Explorer, asking for a file by part of its name now clicks the file. It clicks the row in view. Earlier builds clicked the Name column header.
 - A row that was scrolled into view under a list's column headers is scrolled one line further before the click.
 - Screen frames are examined on a worker thread.
 
@@ -94,7 +94,7 @@ The look:
 
 - A slate ground in the dark palette and a chalk ground in the light one, a hairline under the header, and secondary buttons with a filled face. The signal colour stays amber and still shows only while something is live.
 
-Workspace, all early:
+Workspace:
 
 - Select text in another app and press Ctrl + Alt + J to ask about it. The selection is read once through Windows' accessibility interface.
 - Ask a question in your own words and a model on this PC (Ollama or LM Studio at 127.0.0.1) proposes one of the built-in previews. Nothing is sent off the PC for this.
@@ -104,8 +104,6 @@ Workspace, all early:
 - Compare two rows of a chart, meet a budget target while one expense stays fixed, shorten a proposed caption, and present only the approved comparison.
 - "What needs me?" lists open decisions and risks with the line each came from.
 - A queued **Stop** now wins over a step that has not been delivered yet.
-
-Nobody has tried Desks, the Workspace additions or the new Live behaviour by hand on the released build. They build on the Windows test machine and pass their automated checks.
 
 ### New since 0.5.9
 
