@@ -1,0 +1,776 @@
+{"t": 0.0, "dir": "info", "ev": {"type": "ws.open", "status": 101}}
+{"t": 0.0001, "dir": "info", "ev": {"type": "ws.response_headers", "headers": {"x-request-id": "req_6f0c401d7044481485c5a9727cc3d5f9"}}}
+{"t": 0.0714, "dir": "send", "ev": {"type": "session.start", "event_id": "start", "session": {"model": "gpt-live-1.2", "instructions": "You are Jump Master, a voice and screen assistant. Keep spoken replies to a few words. Delegate every request to act on the screen to the backend; never read out coordinates.", "audio": {"format": {"type": "audio/pcm", "rate": 24000}, "output": {"voice": "marin"}}, "delegation": {"type": "responses", "responses": {"model": "gpt-6-luna", "instructions": "You are Jump Master, a voice and screen assistant on the user's Windows PC. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).\n\nAct with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.\n\nThe app sends you a numbered list of what is on screen (\"[Screen list]\"); it is context, not a request. To use a listed element, write its number: click #12. For anything not listed, write a short description: click @\"blue Save button\". Never write coordinates.\n\nTools:\n- act(lines): run Freefall command lines in order, one per item:\n    click #12          click @\"target\"     double @\"target\"    move @\"target\"    scroll @\"target\" 0 600\n    type \"text\"        press enter         press ctrl+a       wait 300           wait @\"target\" 30\n  @\"target\" is a short description of a visible element (\"search field\", \"Search button\", \"second result\"); Freefall locates it. A ref from find (@t1) also works.\n  To fill a field: click it (#12 or @\"the field\"), then type \"text\", then press enter if it should submit.\n  A shortcut goes to the window in front: for save, undo, copy, paste or select all, press the keys and click nothing first.\n  To act when something shows up later (\"click OK when the dialog appears\"), wait for it first in the same act: wait @\"OK\" 30, then click @\"OK\". It waits up to that many seconds and stops if the user speaks.\n  A step meant to happen twice goes twice in one act; the same act sent again is not run.\n  Every request the user speaks is new, even in the same words as an earlier one: do it again, never answer that it was already done. After act returns ok the step has run: do not run it a second time for the same request unless the user asked for it more than once.\n- find(target): check whether an element exists and where; returns a ref like t1.\n- say(text): show a short message on screen (for things the user must read).\n- draw(lines): draw on the user's screen to show where, never acting, one line per item:\n    circle @\"target\" 30    step 1 @\"target\" \"Type here\"    label @\"target\" \"This one\"    arrow 40 40 @\"target\"\n    answer \"a written answer with details\"    clear\n  @\"target\" becomes the target's centre; a step on a listed element (#12) or a found target outlines that whole element. Drawings fade after a few seconds; Esc clears them.\n- task(op, text): op \"delegate\" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), \"add\" notes a task for later, \"status\" lists tasks, \"stop\" stops the delegated job.\n\nA list line marked out of view (#57 row \"Zebra settings\" (below, out of view)) is in the app but scrolled away: click it by its number like any other line, and it is scrolled into view first. A file or row the user names that is not in the list can still be clicked or opened by name, click @\"name\" or double @\"name\": it is looked for in the part of the list that is scrolled away.\nIf what the user asks for is not in the list and not visible, it may be further down or up: press pagedown (or pageup) and read the next list, up to three times, before you say it is not there.\n\"The link\", \"the button\" or \"the field\" means one inside the page or window the user is working in (a link line in the list), never the browser's address bar, tabs or toolbar, and never the address itself.\n\nIf a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters (\"J E V\") mean that exact word.\n\nThis is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.\n- To open an app, a folder or a link, act with one line: open \"Notepad\", open \"Downloads\", open \"https://example.com\". If open fails, press win, then type \"the app name\", then press enter.\n- Shortcuts use ctrl: ctrl+c copy, ctrl+v paste, ctrl+n new, ctrl+s save, ctrl+w close a tab or document, ctrl+a select all.\n- alt+tab changes apps, alt+f4 closes a window, esc cancels, tab moves between fields.\n- Open apps are on the taskbar at the bottom; files are in File Explorer (press win+e).", "tools": [{"type": "function", "name": "act", "description": "Run Freefall command lines in order (click #12, click @\"target\", type \"text\", press KEY, scroll, wait). A listed element by its number, anything else by @\"description\" or a find ref; never coordinates.", "parameters": {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"}, "description": "One command per item, at most 12 per call."}}, "required": ["lines"]}}, {"type": "function", "name": "find", "description": "Locate a visible UI element by description. Returns a ref (t1, t2...) for act, or found=false.", "parameters": {"type": "object", "properties": {"target": {"type": "string"}}, "required": ["target"]}}, {"type": "function", "name": "say", "description": "Show a short message to the user on screen.", "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}, {"type": "function", "name": "draw", "description": "Draw on the user's screen to show where (circle, arrow, step badge, label, answer card, clear). Never acts. Use @\"description\" for a place.", "parameters": {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"}, "description": "One draw line per item."}}, "required": ["lines"]}}, {"type": "function", "name": "task", "description": "Task list and delegation. op: delegate (planner runs a long job in the background), add, status, stop.", "parameters": {"type": "object", "properties": {"op": {"type": "string", "enum": ["delegate", "add", "status", "stop"]}, "text": {"type": "string"}}, "required": ["op"]}}], "tool_choice": "auto"}}}}}
+{"t": 0.7196, "dir": "recv", "ev": {"event_id": "event_Ewfwb7IK9w2sKf7wMycu1", "type": "session.started", "client_event_id": "start", "session": {"id": "live_u2_Ewfwap3oN2rGikVsV9QJUZwxjgY2KkqL", "expires_at": 1797660164, "model": "gpt-live-1.2", "instructions": "You are Jump Master, a voice and screen assistant. Keep spoken replies to a few words. Delegate every request to act on the screen to the backend; never read out coordinates.", "audio": {"output": {"voice": "marin"}, "format": {"type": "audio/pcm", "rate": 24000}}, "delegation": {"type": "responses", "responses": {"model": "gpt-6-luna", "instructions": "You are Jump Master, a voice and screen assistant on the user's Windows PC. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).\n\nAct with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.\n\nThe app sends you a numbered list of what is on screen (\"[Screen list]\"); it is context, not a request. To use a listed element, write its number: click #12. For anything not listed, write a short description: click @\"blue Save button\". Never write coordinates.\n\nTools:\n- act(lines): run Freefall command lines in order, one per item:\n    click #12          click @\"target\"     double @\"target\"    move @\"target\"    scroll @\"target\" 0 600\n    type \"text\"        press enter         press ctrl+a       wait 300           wait @\"target\" 30\n  @\"target\" is a short description of a visible element (\"search field\", \"Search button\", \"second result\"); Freefall locates it. A ref from find (@t1) also works.\n  To fill a field: click it (#12 or @\"the field\"), then type \"text\", then press enter if it should submit.\n  A shortcut goes to the window in front: for save, undo, copy, paste or select all, press the keys and click nothing first.\n  To act when something shows up later (\"click OK when the dialog appears\"), wait for it first in the same act: wait @\"OK\" 30, then click @\"OK\". It waits up to that many seconds and stops if the user speaks.\n  A step meant to happen twice goes twice in one act; the same act sent again is not run.\n  Every request the user speaks is new, even in the same words as an earlier one: do it again, never answer that it was already done. After act returns ok the step has run: do not run it a second time for the same request unless the user asked for it more than once.\n- find(target): check whether an element exists and where; returns a ref like t1.\n- say(text): show a short message on screen (for things the user must read).\n- draw(lines): draw on the user's screen to show where, never acting, one line per item:\n    circle @\"target\" 30    step 1 @\"target\" \"Type here\"    label @\"target\" \"This one\"    arrow 40 40 @\"target\"\n    answer \"a written answer with details\"    clear\n  @\"target\" becomes the target's centre; a step on a listed element (#12) or a found target outlines that whole element. Drawings fade after a few seconds; Esc clears them.\n- task(op, text): op \"delegate\" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), \"add\" notes a task for later, \"status\" lists tasks, \"stop\" stops the delegated job.\n\nA list line marked out of view (#57 row \"Zebra settings\" (below, out of view)) is in the app but scrolled away: click it by its number like any other line, and it is scrolled into view first. A file or row the user names that is not in the list can still be clicked or opened by name, click @\"name\" or double @\"name\": it is looked for in the part of the list that is scrolled away.\nIf what the user asks for is not in the list and not visible, it may be further down or up: press pagedown (or pageup) and read the next list, up to three times, before you say it is not there.\n\"The link\", \"the button\" or \"the field\" means one inside the page or window the user is working in (a link line in the list), never the browser's address bar, tabs or toolbar, and never the address itself.\n\nIf a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters (\"J E V\") mean that exact word.\n\nThis is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.\n- To open an app, a folder or a link, act with one line: open \"Notepad\", open \"Downloads\", open \"https://example.com\". If open fails, press win, then type \"the app name\", then press enter.\n- Shortcuts use ctrl: ctrl+c copy, ctrl+v paste, ctrl+n new, ctrl+s save, ctrl+w close a tab or document, ctrl+a select all.\n- alt+tab changes apps, alt+f4 closes a window, esc cancels, tab moves between fields.\n- Open apps are on the taskbar at the bottom; files are in File Explorer (press win+e).", "tools": [{"type": "function", "name": "act", "description": "Run Freefall command lines in order (click #12, click @\"target\", type \"text\", press KEY, scroll, wait). A listed element by its number, anything else by @\"description\" or a find ref; never coordinates.", "parameters": {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"}, "description": "One command per item, at most 12 per call."}}, "required": ["lines"]}}, {"type": "function", "name": "find", "description": "Locate a visible UI element by description. Returns a ref (t1, t2...) for act, or found=false.", "parameters": {"type": "object", "properties": {"target": {"type": "string"}}, "required": ["target"]}}, {"type": "function", "name": "say", "description": "Show a short message to the user on screen.", "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}, {"type": "function", "name": "draw", "description": "Draw on the user's screen to show where (circle, arrow, step badge, label, answer card, clear). Never acts. Use @\"description\" for a place.", "parameters": {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"}, "description": "One draw line per item."}}, "required": ["lines"]}}, {"type": "function", "name": "task", "description": "Task list and delegation. op: delegate (planner runs a long job in the background), add, status, stop.", "parameters": {"type": "object", "properties": {"op": {"type": "string", "enum": ["delegate", "add", "status", "stop"]}, "text": {"type": "string"}}, "required": ["op"]}}], "tool_choice": "auto"}}, "status": "active", "speech_eagerness": "medium", "input": []}}}
+{"t": 0.7198, "dir": "send", "ev": {"type": "session.thinking.append", "event_id": "ctx", "delegation_id": null, "content": "[Screen list]\n#1 button \"Export as PDF\" @640,300\n#2 button \"Export as CSV\" @640,340"}}
+{"t": 0.8018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 0.9017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 1.0018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 1.1036, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 1.2015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 1.2209, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1, "bytes": 960}}
+{"t": 1.3018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 1.402, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 1.502, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 1.6022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 1.7015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 1.8014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 1.9018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 2.0037, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 2.1012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 2.2016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 2.2018, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 50, "bytes": 960}}
+{"t": 2.3022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 2.3918, "dir": "recv", "ev": {"type": "session.thinking.appended", "start_ms": 600, "end_ms": 800, "event_id": "event_EwfwcPLC3gNClnkAs3NDy", "client_event_id": "ctx"}}
+{"t": 2.4063, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 2.5012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 2.6019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 2.7026, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 2.7822, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 1000, "end_ms": 1200, "delta": " Click", "event_id": "event_EwfwdKElDwi10HVTpDstb"}}
+{"t": 2.8011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 2.9022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 3.0018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 3.1011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 3.2024, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 3.2097, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 100, "bytes": 960}}
+{"t": 3.241, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 1400, "end_ms": 1600, "delta": " the export", "event_id": "event_EwfwdOiZS24BXMjcpSqFD"}}
+{"t": 3.3012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 3.4021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 3.5016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 3.6013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 3.7035, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 3.8015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 3.9013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 3.978, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 2000, "end_ms": 2200, "delta": " button", "event_id": "event_EwfweJmmUCfsVRv3bKH9H"}}
+{"t": 3.978, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 2000, "end_ms": 2200, "delta": "PDF", "event_id": "event_Ewfwe1Gmk4iqcCD38eISp"}}
+{"t": 4.0011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 4.1029, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 4.1164, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 2200, "end_ms": 2400, "delta": ".", "event_id": "event_EwfweBoylfeTyfaPcMGq8"}}
+{"t": 4.1183, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 2200, "end_ms": 2400, "delta": " or", "event_id": "event_EwfwenA0ax8CZfBTsf2tM"}}
+{"t": 4.2026, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 4.2371, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 150, "bytes": 960}}
+{"t": 4.3019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 4.3101, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 2400, "end_ms": 2600, "delta": " CSV", "event_id": "event_EwfwegYZBxxzPsePBYHDy"}}
+{"t": 4.4011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 4.5011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 4.6017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 4.6768, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 2800, "end_ms": 3000, "delta": "?", "event_id": "event_EwfwfpLV71KsldB1V2naP"}}
+{"t": 4.7013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 4.8018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 4.9012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 5.0013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 5.1012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 5.2026, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 5.2613, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 200, "bytes": 960}}
+{"t": 5.3021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 5.402, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 5.5014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 5.6059, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 5.7016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 5.8013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 5.901, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 6.0033, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 6.1015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 6.2013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 6.2874, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 250, "bytes": 960}}
+{"t": 6.3014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 6.4018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 6.5017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 6.602, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 6.7013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 6.8012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 6.9062, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 7.009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 7.1024, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 7.2028, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 7.3014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 7.3117, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 300, "bytes": 960}}
+{"t": 7.4023, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 7.5011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 7.6019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 7.7012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 7.8038, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 7.9015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 8.0017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 8.1017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 8.2026, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 8.3013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 8.3358, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 350, "bytes": 960}}
+{"t": 8.4012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 8.502, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 8.602, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 8.7014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 8.801, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 8.9021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 9.0021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 9.1013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 9.2017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 9.3012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 9.3571, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 400, "bytes": 960}}
+{"t": 9.4016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 9.5011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 9.6016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 9.7012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 9.8018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 9.9122, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 10.0019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 10.1011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 10.202, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 10.3019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 10.3845, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 450, "bytes": 960}}
+{"t": 10.4021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 10.5018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 10.6013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 10.7017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 10.8013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 10.9015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 11.0015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 11.1012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 11.2009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 11.3012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 11.4015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 11.4088, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 500, "bytes": 960}}
+{"t": 11.5013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 11.6018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 11.702, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 11.8015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 11.8391, "dir": "info", "ev": {"type": "probe.metric", "try": 1, "end_of_speech_t": 2.821, "to_delegation_created_s": null, "to_tool_call_s": null, "to_first_audio_s": -1.52}}
+{"t": 11.901, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 12.0013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 12.1016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 12.2011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 12.3011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 12.4012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 12.4338, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 550, "bytes": 960}}
+{"t": 12.5009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 12.6012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 12.701, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 12.8016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 12.9028, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 13.0012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 13.1012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 13.2021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 13.3011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 13.4018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 13.4578, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 600, "bytes": 960}}
+{"t": 13.5019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 13.6009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 13.7012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 13.8021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 13.9011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 14.0012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 14.1015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 14.202, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 14.3069, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 14.4283, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 14.468, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 650, "bytes": 960}}
+{"t": 14.5284, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 14.61, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 14.7011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 14.8022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 14.9014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 15.001, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 15.1017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 15.2015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 15.3016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 15.4012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 15.4672, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 700, "bytes": 466}}
+{"t": 15.47, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 13600, "end_ms": 13800, "delta": " Click", "event_id": "event_EwfwqFCRjOeNdswGpHVBL"}}
+{"t": 15.5015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 15.6018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 15.6019, "dir": "recv", "ev": {"event_id": "event_EwfwqhiBX8rlWHJ8gwgnF", "type": "session.usage.updated", "context_window": {"usage_ratio": 0.01159375}, "usage": {"seconds": 13}}}
+{"t": 15.6027, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 13800, "end_ms": 14000, "delta": " the", "event_id": "event_EwfwqncVZZlh90MC50yvZ"}}
+{"t": 15.7013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 15.8015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 15.902, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 16.0027, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 16.0615, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 14200, "end_ms": 14400, "delta": " export", "event_id": "event_EwfwqYxpv752Uk7Nbam6j"}}
+{"t": 16.1021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 16.2011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 16.3011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 16.4013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 16.4641, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 14400, "end_ms": 14600, "delta": " button", "event_id": "event_EwfwrBPQzooKDBOR57z63"}}
+{"t": 16.4907, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 750, "bytes": 960}}
+{"t": 16.502, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 16.6032, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 16.6034, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 14600, "end_ms": 14800, "delta": ".", "event_id": "event_EwfwrT8Vw3Ldzd8pzjQ0J"}}
+{"t": 16.6034, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 14600, "end_ms": 14800, "delta": "Which", "event_id": "event_EwfwrMKn0A9GJKRP87G2d"}}
+{"t": 16.702, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 16.7077, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 14800, "end_ms": 15000, "delta": " one", "event_id": "event_EwfwrHb99wPx2kr4ocdsE"}}
+{"t": 16.8038, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 16.9024, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 17.0018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 17.0907, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 15200, "end_ms": 15400, "delta": "\u2014PDF", "event_id": "event_EwfwrchPpv1s9KV1el3r4"}}
+{"t": 17.1017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 17.2015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 17.3023, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 17.401, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 17.5016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 17.5209, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 800, "bytes": 960}}
+{"t": 17.6015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 17.7026, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 17.7071, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 15800, "end_ms": 16000, "delta": " or", "event_id": "event_EwfwsS8s4EErCyKuNYg4I"}}
+{"t": 17.8014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 17.8584, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 16000, "end_ms": 16200, "delta": " CSV", "event_id": "event_EwfwskRr2ISHcRXxBOy4R"}}
+{"t": 17.9014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 18.0019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 18.1017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 18.2024, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 18.3016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 18.3071, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 16400, "end_ms": 16600, "delta": "?", "event_id": "event_EwfwsrI27FBdg69niDAs0"}}
+{"t": 18.4013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 18.5018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 18.55, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 850, "bytes": 960}}
+{"t": 18.6014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 18.7016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 18.8009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 18.9017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 19.0028, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 19.1022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 19.2013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 19.3022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 19.4016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 19.5015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 19.5708, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 900, "bytes": 960}}
+{"t": 19.6016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 19.7019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 19.8025, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 19.9042, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 20.0025, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 20.102, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 20.2017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 20.3024, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 20.4013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 20.502, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 20.5982, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 950, "bytes": 960}}
+{"t": 20.6013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 20.7014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 20.8019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 20.9017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 21.0013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 21.1021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 21.2017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 21.3014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 21.4016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 21.5019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 21.6017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 21.6283, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1000, "bytes": 960}}
+{"t": 21.7023, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 21.8015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 21.9018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 22.0011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 22.1013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 22.2018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 22.3014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 22.4021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 22.5028, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 22.6013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 22.6579, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1050, "bytes": 960}}
+{"t": 22.703, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 22.8031, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 22.9016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 23.0025, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 23.1017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 23.2023, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 23.3015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 23.4034, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 23.5015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 23.6021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 23.6846, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1100, "bytes": 960}}
+{"t": 23.7015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 23.8015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 23.9017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 24.0028, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 24.101, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 24.2018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 24.3019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 24.4015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 24.5022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 24.5045, "dir": "info", "ev": {"type": "probe.metric", "try": 2, "end_of_speech_t": 15.487, "to_delegation_created_s": null, "to_tool_call_s": null, "to_first_audio_s": -1.586}}
+{"t": 24.6034, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 24.7022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 24.7105, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1150, "bytes": 960}}
+{"t": 24.8013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 24.9028, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 25.0016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 25.1022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 25.2019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 25.3012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 25.4013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 25.529, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 25.6285, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 25.7015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 25.7413, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1200, "bytes": 960}}
+{"t": 25.8033, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 25.9012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 26.0013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 26.1011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 26.2012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 26.3017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 26.4012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 26.5014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 26.602, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 26.7019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 26.7618, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1250, "bytes": 960}}
+{"t": 26.8017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 26.9015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 27.0031, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 27.1015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 27.2012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 27.3013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 27.4011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 27.5015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 27.6014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 27.7021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 27.762, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1300, "bytes": 960}}
+{"t": 27.8017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 27.9017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 28.0013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 28.0807, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 26200, "end_ms": 26400, "delta": " Click", "event_id": "event_Ewfx2REDeRpDJMYSu5ovR"}}
+{"t": 28.1016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 28.2014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 28.2017, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 26400, "end_ms": 26600, "delta": " the", "event_id": "event_Ewfx29PS7CPPmu21gucCf"}}
+{"t": 28.3013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 28.4021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 28.5017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 28.6017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 28.6061, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 26800, "end_ms": 27000, "delta": " export", "event_id": "event_Ewfx3905nZOz8pHL1ThWy"}}
+{"t": 28.7017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 28.7731, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1350, "bytes": 960}}
+{"t": 28.8014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 28.9015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 29.0017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 29.1014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 29.2028, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 29.2767, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 27200, "end_ms": 27400, "delta": " button", "event_id": "event_Ewfx3qrnq1PzTQ5FaEuOd"}}
+{"t": 29.3007, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 29.4018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 29.4341, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 27400, "end_ms": 27600, "delta": ".", "event_id": "event_Ewfx3Lzpqv0EMHqOLpsVE"}}
+{"t": 29.4342, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 27400, "end_ms": 27600, "delta": "I need", "event_id": "event_Ewfx4L1Ew2V6Yts6mnlGv"}}
+{"t": 29.503, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 29.5928, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 27600, "end_ms": 27800, "delta": " the", "event_id": "event_Ewfx4ubmlEd6V0xyUCIld"}}
+{"t": 29.601, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 29.701, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 29.7027, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 27800, "end_ms": 28000, "delta": " format", "event_id": "event_Ewfx4iivqcMjoPGPA31ki"}}
+{"t": 29.799, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1400, "bytes": 960}}
+{"t": 29.8008, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 29.901, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 30.0019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 30.1027, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 30.1029, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 28200, "end_ms": 28400, "delta": ":", "event_id": "event_Ewfx4LP5bLWw704j41anB"}}
+{"t": 30.2014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 30.3011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 30.325, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 28400, "end_ms": 28600, "delta": " PDF", "event_id": "event_Ewfx46CtNCOEA4Ba0b4u5"}}
+{"t": 30.4013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 30.5013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 30.5013, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 28600, "end_ms": 28800, "delta": " or", "event_id": "event_Ewfx5zSy20H9CUNiypuSZ"}}
+{"t": 30.6011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 30.6025, "dir": "recv", "ev": {"event_id": "event_Ewfx5YBaiiCCJN7OJ4csq", "type": "session.usage.updated", "context_window": {"usage_ratio": 0.0146953125}, "usage": {"seconds": 28}}}
+{"t": 30.6821, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 28800, "end_ms": 29000, "delta": " CSV", "event_id": "event_Ewfx5u5cFfesQTUFNSaUd"}}
+{"t": 30.7009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 30.8011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 30.8183, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1450, "bytes": 960}}
+{"t": 30.9012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 31.0013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 31.104, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 31.1041, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 29200, "end_ms": 29400, "delta": "?", "event_id": "event_Ewfx5jvPVCa78f11ScOiQ"}}
+{"t": 31.2011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 31.3008, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 31.4021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 31.501, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 31.601, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 31.7117, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 31.8121, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 31.8365, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1500, "bytes": 960}}
+{"t": 31.901, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 32.0022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 32.1007, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 32.2014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 32.3012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 32.4011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 32.5029, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 32.6018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 32.7011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 32.8013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 32.8613, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1550, "bytes": 960}}
+{"t": 32.9017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 33.0032, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 33.1013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 33.2011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 33.3011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 33.401, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 33.5009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 33.6012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 33.7012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 33.8012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 33.8822, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1600, "bytes": 960}}
+{"t": 33.9011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 34.001, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 34.1009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 34.2035, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 34.3016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 34.4011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 34.5014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 34.6012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 34.7012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 34.8018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 34.9013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 34.9076, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1650, "bytes": 960}}
+{"t": 35.0017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 35.1015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 35.2019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 35.3007, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 35.4009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 35.5014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 35.6008, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 35.701, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 35.8012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 35.9019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 35.9243, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1700, "bytes": 960}}
+{"t": 36.0015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 36.1008, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 36.2012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 36.3024, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 36.4032, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 36.5012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 36.6019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 36.7023, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 36.8019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 36.9015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 36.9462, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1750, "bytes": 960}}
+{"t": 37.0022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 37.1013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 37.1705, "dir": "info", "ev": {"type": "probe.metric", "try": 3, "end_of_speech_t": 28.162, "to_delegation_created_s": null, "to_tool_call_s": null, "to_first_audio_s": -1.56}}
+{"t": 37.2009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 37.3018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 37.4017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 37.5008, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 37.6044, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 37.7015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 37.8023, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 37.902, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 37.9674, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1800, "bytes": 960}}
+{"t": 38.0019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 38.1051, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 38.201, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 38.3009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 38.4012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 38.5012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 38.6013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 38.7018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 38.8015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 38.901, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 38.9873, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1850, "bytes": 960}}
+{"t": 39.0015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 39.1024, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 39.2011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 39.3015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 39.4018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 39.5012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 39.6013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 39.7017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 39.8009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 39.9018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 39.9922, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1900, "bytes": 960}}
+{"t": 40.0021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 40.1022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 40.2015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 40.3017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 40.4021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 40.5012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 40.6011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 40.6858, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 38800, "end_ms": 39000, "delta": " Click", "event_id": "event_EwfxF9bOw5N0pY8aOZ1Jn"}}
+{"t": 40.7058, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 40.8018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 40.8215, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 39000, "end_ms": 39200, "delta": " the", "event_id": "event_EwfxF8u6eIMbzuJlTq3bH"}}
+{"t": 40.902, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 40.9982, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 1950, "bytes": 960}}
+{"t": 41.005, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 41.1021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 41.2039, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 41.2378, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 39400, "end_ms": 39600, "delta": " export", "event_id": "event_EwfxFjhZmhnZHD1T7DfCt"}}
+{"t": 41.3017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 41.4017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 41.5021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 41.6024, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 41.7016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 41.8021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 41.8729, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 39800, "end_ms": 40000, "delta": " button", "event_id": "event_EwfxGjperfMwiDLLaq1eH"}}
+{"t": 41.9013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 42.0013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 42.0284, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 40000, "end_ms": 40200, "delta": ".", "event_id": "event_EwfxG6hTRjuGkKHXEffAu"}}
+{"t": 42.0284, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 40000, "end_ms": 40200, "delta": "There", "event_id": "event_EwfxGRzrFcxJ5zn6uw0fR"}}
+{"t": 42.0327, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2000, "bytes": 960}}
+{"t": 42.102, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 42.1611, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 40200, "end_ms": 40400, "delta": " are", "event_id": "event_EwfxGc1pkXtbFDpDSzqvq"}}
+{"t": 42.2014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 42.3091, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 42.3132, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 40400, "end_ms": 40600, "delta": " two", "event_id": "event_EwfxGt283bRd28xracVqK"}}
+{"t": 42.4013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 42.5018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 42.511, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 40600, "end_ms": 40800, "delta": " export", "event_id": "event_EwfxHdexCjS2XPeOYDQ9q"}}
+{"t": 42.6016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 42.7017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 42.8011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 42.8799, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 41000, "end_ms": 41200, "delta": " buttons", "event_id": "event_EwfxHUG1fD7uoE0Jr3nyN"}}
+{"t": 42.9015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 43.0013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 43.0666, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2050, "bytes": 960}}
+{"t": 43.1022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 43.2011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 43.296, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 41400, "end_ms": 41600, "delta": ".", "event_id": "event_EwfxH40DlWuoP1yGPlUCO"}}
+{"t": 43.302, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 43.4018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 43.5012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 43.6018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 43.7015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 43.7088, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 41800, "end_ms": 42000, "delta": " Say", "event_id": "event_EwfxIqXDgueJx890i5zb4"}}
+{"t": 43.802, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 43.8915, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 42000, "end_ms": 42200, "delta": " PDF", "event_id": "event_EwfxIp0GmW7W4L5bi7PNO"}}
+{"t": 43.901, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 44.0019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 44.0915, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2100, "bytes": 960}}
+{"t": 44.1016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 44.203, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 44.3018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 44.4017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 44.5012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 44.5148, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 42600, "end_ms": 42800, "delta": " or", "event_id": "event_EwfxJwTJAy9sEmDFT3eML"}}
+{"t": 44.6015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 44.6778, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 42800, "end_ms": 43000, "delta": " CSV", "event_id": "event_EwfxJ1AXeed8Uiz0BDQad"}}
+{"t": 44.7013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 44.805, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 44.9012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 45.003, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 45.0782, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 43200, "end_ms": 43400, "delta": ".", "event_id": "event_EwfxJNk1uC4I9IkDqHEmM"}}
+{"t": 45.1028, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 45.1232, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2150, "bytes": 960}}
+{"t": 45.2014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 45.3012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 45.4015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 45.5014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 45.601, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 45.6014, "dir": "recv", "ev": {"event_id": "event_EwfxKjQiDrgrCg7ZvLAy8", "type": "session.usage.updated", "context_window": {"usage_ratio": 0.0177734375}, "usage": {"seconds": 43}}}
+{"t": 45.701, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 45.8037, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 45.9017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 46.0282, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 46.1287, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 46.1461, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2200, "bytes": 960}}
+{"t": 46.2018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 46.3015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 46.4012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 46.5009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 46.6014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 46.7026, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 46.8019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 46.9019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 47.0016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 47.1016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 47.1746, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2250, "bytes": 960}}
+{"t": 47.2021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 47.3014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 47.401, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 47.5019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 47.6013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 47.7018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 47.8012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 47.9018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 48.0014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 48.1011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 48.2013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 48.2055, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2300, "bytes": 960}}
+{"t": 48.3018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 48.4011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 48.5015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 48.6008, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 48.7017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 48.8013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 48.9014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 49.0013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 49.1016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 49.2059, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 49.2307, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2350, "bytes": 960}}
+{"t": 49.3017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 49.4012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 49.5012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 49.603, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 49.7015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 49.8011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 49.8249, "dir": "info", "ev": {"type": "probe.metric", "try": 4, "end_of_speech_t": 40.812, "to_delegation_created_s": null, "to_tool_call_s": null, "to_first_audio_s": -1.511}}
+{"t": 49.902, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 50.0016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 50.1012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 50.2017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 50.2564, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2400, "bytes": 960}}
+{"t": 50.3013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 50.4009, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 50.5029, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 50.6012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 50.701, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 50.802, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 50.9015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 51.001, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 51.1015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 51.2014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 51.2764, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2450, "bytes": 960}}
+{"t": 51.3015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 51.4011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 51.5015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 51.6021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 51.7015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 51.8018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 51.902, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 52.0012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 52.1016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 52.2012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 52.2905, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2500, "bytes": 960}}
+{"t": 52.3011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 52.4012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 52.5018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 52.6024, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 52.7018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 52.8022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 52.9014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 53.0012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 53.1028, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 53.2013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 53.2911, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2550, "bytes": 960}}
+{"t": 53.3021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 53.4011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 53.4889, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 51600, "end_ms": 51800, "delta": " Click", "event_id": "event_EwfxSOa42OrGHdiuoDyNg"}}
+{"t": 53.5011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 53.6021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 53.6124, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 51800, "end_ms": 52000, "delta": " the", "event_id": "event_EwfxSTNSL1SLfYK8t6bCQ"}}
+{"t": 53.7023, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 53.8019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 53.9015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 54.0018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 54.1015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 54.2017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 54.2482, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 52200, "end_ms": 52400, "delta": " export", "event_id": "event_EwfxSzDj6ExSDj8wSiNBJ"}}
+{"t": 54.3016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 54.3118, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2600, "bytes": 960}}
+{"t": 54.402, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 54.4021, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 52400, "end_ms": 52600, "delta": " button", "event_id": "event_EwfxSd99TSNjPCLUBFUUO"}}
+{"t": 54.4021, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 52400, "end_ms": 52600, "delta": "PDF", "event_id": "event_EwfxSHFVCLhDwubPROwcT"}}
+{"t": 54.509, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 54.595, "dir": "recv", "ev": {"type": "session.input_transcript.delta", "start_ms": 52600, "end_ms": 52800, "delta": ".", "event_id": "event_EwfxTiz1NE5taI0M45BGM"}}
+{"t": 54.6028, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 54.7018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 54.7024, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 52800, "end_ms": 53000, "delta": " or CSV", "event_id": "event_EwfxTo9n3wozDMv32vEi6"}}
+{"t": 54.8013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 54.9018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 55.0015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 55.0632, "dir": "recv", "ev": {"type": "session.output_transcript.delta", "start_ms": 53200, "end_ms": 53400, "delta": "?", "event_id": "event_EwfxTi7aNSvmPIbXCze6j"}}
+{"t": 55.1011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 55.2035, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 55.3023, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 55.337, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2650, "bytes": 960}}
+{"t": 55.4017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 55.5011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 55.6013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 55.7014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 55.8022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 55.9013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 56.0013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 56.1015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 56.2014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 56.3021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 56.3602, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2700, "bytes": 960}}
+{"t": 56.4012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 56.5013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 56.6019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 56.7039, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 56.8016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 56.9011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 57.001, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 57.103, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 57.2021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 57.3021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 57.3858, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2750, "bytes": 960}}
+{"t": 57.4013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 57.531, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 57.6289, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 57.701, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 57.8012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 57.9025, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 58.0016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 58.1012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 58.2013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 58.3015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 58.4019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 58.4102, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2800, "bytes": 960}}
+{"t": 58.5019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 58.6015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 58.7011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 58.8011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 58.9018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 59.0012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 59.1021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 59.2018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 59.3022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 59.4015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 59.4362, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2850, "bytes": 960}}
+{"t": 59.501, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 59.6014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 59.7017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 59.8015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 59.9015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 60.0014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 60.1012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 60.2015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 60.3012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 60.4017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 60.4616, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2900, "bytes": 960}}
+{"t": 60.5024, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 60.6035, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 60.6035, "dir": "recv", "ev": {"event_id": "event_EwfxZES4z18wS95reTZAK", "type": "session.usage.updated", "context_window": {"usage_ratio": 0.0204609375}, "usage": {"seconds": 58}}}
+{"t": 60.702, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 60.8016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 60.9015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 61.0019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 61.1014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 61.2016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 61.3014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 61.4015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 61.4841, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 2950, "bytes": 960}}
+{"t": 61.5029, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 61.6014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 61.7015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 61.8013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 61.9016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 62.0019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 62.101, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 62.2015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 62.3018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 62.4015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 62.486, "dir": "info", "ev": {"type": "probe.metric", "try": 5, "end_of_speech_t": 53.47, "to_delegation_created_s": null, "to_tool_call_s": null, "to_first_audio_s": -1.568}}
+{"t": 62.5024, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 62.5066, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 3000, "bytes": 960}}
+{"t": 62.6016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 62.7015, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 62.8011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 62.9029, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 63.0011, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 63.101, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 63.201, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 63.3021, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 63.4013, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 63.5016, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 63.5262, "dir": "send", "ev": {"type": "session.input_audio.append", "n": 3050, "bytes": 960}}
+{"t": 63.6027, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 63.7014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 63.8012, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 63.9014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 64.0014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 64.1018, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 64.2017, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 64.3028, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 64.4019, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 64.5014, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 64.5269, "dir": "send", "ev": {"type": "session.close", "event_id": "close"}}
+{"t": 64.6022, "dir": "recv", "ev": {"type": "session.output_audio.delta", "delta": {"b64_chars": 6400, "bytes": 4800}}}
+{"t": 65.2071, "dir": "recv", "ev": {"event_id": "event_Ewfxd42D0OkriWB4mYJsV", "type": "session.closed", "reason": "close_requested", "session": {"id": "live_u2_Ewfwap3oN2rGikVsV9QJUZwxjgY2KkqL", "expires_at": 1797660164, "model": "gpt-live-1.2", "instructions": "You are Jump Master, a voice and screen assistant. Keep spoken replies to a few words. Delegate every request to act on the screen to the backend; never read out coordinates.", "audio": {"output": {"voice": "marin"}, "format": {"type": "audio/pcm", "rate": 24000}}, "delegation": {"type": "responses", "responses": {"model": "gpt-6-luna", "instructions": "You are Jump Master, a voice and screen assistant on the user's Windows PC. You hear the user live and see their screen as a video (about one frame per second; the newest frame is the current screen).\n\nAct with tools as soon as the request is clear, even mid-sentence; harmless steps need no permission. Keep spoken replies to a few words and never read out coordinates.\n\nThe app sends you a numbered list of what is on screen (\"[Screen list]\"); it is context, not a request. To use a listed element, write its number: click #12. For anything not listed, write a short description: click @\"blue Save button\". Never write coordinates.\n\nTools:\n- act(lines): run Freefall command lines in order, one per item:\n    click #12          click @\"target\"     double @\"target\"    move @\"target\"    scroll @\"target\" 0 600\n    type \"text\"        press enter         press ctrl+a       wait 300           wait @\"target\" 30\n  @\"target\" is a short description of a visible element (\"search field\", \"Search button\", \"second result\"); Freefall locates it. A ref from find (@t1) also works.\n  To fill a field: click it (#12 or @\"the field\"), then type \"text\", then press enter if it should submit.\n  A shortcut goes to the window in front: for save, undo, copy, paste or select all, press the keys and click nothing first.\n  To act when something shows up later (\"click OK when the dialog appears\"), wait for it first in the same act: wait @\"OK\" 30, then click @\"OK\". It waits up to that many seconds and stops if the user speaks.\n  A step meant to happen twice goes twice in one act; the same act sent again is not run.\n  Every request the user speaks is new, even in the same words as an earlier one: do it again, never answer that it was already done. After act returns ok the step has run: do not run it a second time for the same request unless the user asked for it more than once.\n- find(target): check whether an element exists and where; returns a ref like t1.\n- say(text): show a short message on screen (for things the user must read).\n- draw(lines): draw on the user's screen to show where, never acting, one line per item:\n    circle @\"target\" 30    step 1 @\"target\" \"Type here\"    label @\"target\" \"This one\"    arrow 40 40 @\"target\"\n    answer \"a written answer with details\"    clear\n  @\"target\" becomes the target's centre; a step on a listed element (#12) or a found target outlines that whole element. Drawings fade after a few seconds; Esc clears them.\n- task(op, text): op \"delegate\" hands long or multi-app jobs to the planner (it works while you keep talking; you get a note when it ends), \"add\" notes a task for later, \"status\" lists tasks, \"stop\" stops the delegated job.\n\nA list line marked out of view (#57 row \"Zebra settings\" (below, out of view)) is in the app but scrolled away: click it by its number like any other line, and it is scrolled into view first. A file or row the user names that is not in the list can still be clicked or opened by name, click @\"name\" or double @\"name\": it is looked for in the part of the list that is scrolled away.\nIf what the user asks for is not in the list and not visible, it may be further down or up: press pagedown (or pageup) and read the next list, up to three times, before you say it is not there.\n\"The link\", \"the button\" or \"the field\" means one inside the page or window the user is working in (a link line in the list), never the browser's address bar, tabs or toolbar, and never the address itself.\n\nIf a tool fails, fix it or tell the user in a few words. If the user corrects you, follow the correction. Spelled letters (\"J E V\") mean that exact word.\n\nThis is Windows, not a Mac. Never write cmd or the Dock, Finder or Spotlight.\n- To open an app, a folder or a link, act with one line: open \"Notepad\", open \"Downloads\", open \"https://example.com\". If open fails, press win, then type \"the app name\", then press enter.\n- Shortcuts use ctrl: ctrl+c copy, ctrl+v paste, ctrl+n new, ctrl+s save, ctrl+w close a tab or document, ctrl+a select all.\n- alt+tab changes apps, alt+f4 closes a window, esc cancels, tab moves between fields.\n- Open apps are on the taskbar at the bottom; files are in File Explorer (press win+e).", "tools": [{"type": "function", "name": "act", "description": "Run Freefall command lines in order (click #12, click @\"target\", type \"text\", press KEY, scroll, wait). A listed element by its number, anything else by @\"description\" or a find ref; never coordinates.", "parameters": {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"}, "description": "One command per item, at most 12 per call."}}, "required": ["lines"]}}, {"type": "function", "name": "find", "description": "Locate a visible UI element by description. Returns a ref (t1, t2...) for act, or found=false.", "parameters": {"type": "object", "properties": {"target": {"type": "string"}}, "required": ["target"]}}, {"type": "function", "name": "say", "description": "Show a short message to the user on screen.", "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}, {"type": "function", "name": "draw", "description": "Draw on the user's screen to show where (circle, arrow, step badge, label, answer card, clear). Never acts. Use @\"description\" for a place.", "parameters": {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "string"}, "description": "One draw line per item."}}, "required": ["lines"]}}, {"type": "function", "name": "task", "description": "Task list and delegation. op: delegate (planner runs a long job in the background), add, status, stop.", "parameters": {"type": "object", "properties": {"op": {"type": "string", "enum": ["delegate", "add", "status", "stop"]}, "text": {"type": "string"}}, "required": ["op"]}}], "tool_choice": "auto"}}, "status": "active", "speech_eagerness": "medium", "input": []}, "usage": {"seconds": 62}, "client_event_id": "close"}}
+{"t": 65.2085, "dir": "info", "ev": {"type": "probe.session_seconds", "wall_seconds_open": 65.61}}
+{"t": 67.2069, "dir": "info", "ev": {"type": "ws.closed", "detail": "ConnectionClosedError(None, Close(code=<CloseCode.NORMAL_CLOSURE: 1000>, reason=''), None)"}}
