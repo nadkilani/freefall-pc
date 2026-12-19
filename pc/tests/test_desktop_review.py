@@ -193,6 +193,69 @@ def test_no_summary_after_a_stale_step(emitted):
     assert [e["kind"] for e in emitted] == ["summary"]
 
 
+def test_a_summary_once_the_model_has_looked_again_past_a_stale_step(emitted):
+    """Seen with a real model at desks: a press named a table the loading page had already
+    replaced, was refused, and the model went on from the new picture to its answer. The
+    answer is the summary; it was dropped. It is still dropped when done came in the same
+    turn as the refused step: then nothing was looked at in between."""
+    class Ws:
+        request = None
+
+        async def close(self):
+            pass
+
+        async def send(self, msg):
+            pass
+
+    def turn(frame, *lines):
+        return {"type": "computer.commands", "data": {"cmds": [
+            {"cmd_id": cmd_id, "line": line, "seq": frame, "frame_seq": frame} for cmd_id, line in lines]}}
+
+    def stale(cmd_id):
+        return {"type": "computer.command.results", "data": {"results": [{"cmd_id": cmd_id, "ok": False, "error": "stale_target"}]}}
+    done = {"type": "task.updated", "data": {"task_id": 1, "state": "done", "notes": ["Capital: Tokyo"]}}
+
+    def pictures(activity, *numbers):
+        for n in numbers:
+            activity.observe_client({"type": "media.frame.meta", "data": {"seq": n, "width": 1280, "height": 800, "scale": 1.0}})
+
+    activity = Activity(Ws(), make_ctx())
+    pictures(activity, 5, 6, 7)
+    activity.project(turn(5, ("c1", "press #74")))
+    activity.observe_client(stale("c1"))
+    activity.project(turn(9, ("c2", 'type #3 "Tokyo"'), ("c3", "press #4")))
+    activity.project(turn(14, ("c4", 'done "Capital: Tokyo"')))
+    activity.project(json.loads(json.dumps(done)))
+    assert [e["text"] for e in emitted if e["kind"] == "summary"] == ["Capital: Tokyo"]
+
+    # Steps written from a picture taken before the refusal are not a new look.
+    emitted.clear()
+    activity = Activity(Ws(), make_ctx())
+    pictures(activity, 5, 6, 7)
+    activity.project(turn(5, ("c1", "press #74")))
+    activity.observe_client(stale("c1"))
+    activity.project(turn(7, ("c2", 'done "Sent"')))
+    activity.project(json.loads(json.dumps(done)))
+    assert [e for e in emitted if e["kind"] == "summary"] == []
+
+    emitted.clear()
+    activity = Activity(Ws(), make_ctx())
+    activity.project(turn(5, ("c1", "click 10 10"), ("c2", 'done "Sent"')))
+    activity.observe_client(stale("c1"))
+    activity.project(json.loads(json.dumps(done)))
+    assert [e for e in emitted if e["kind"] == "summary"] == [], "done in the turn of the refused step"
+
+    # A step refused in the last turn, after an earlier one the model got past.
+    emitted.clear()
+    activity = Activity(Ws(), make_ctx())
+    activity.project(turn(5, ("c1", "press #74")))
+    activity.observe_client(stale("c1"))
+    activity.project(turn(9, ("c2", "press #3"), ("c3", 'done "Sent"')))
+    activity.observe_client(stale("c2"))
+    activity.project(json.loads(json.dumps(done)))
+    assert [e for e in emitted if e["kind"] == "summary"] == []
+
+
 class Socket:
     request = close = None
 

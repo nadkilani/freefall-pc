@@ -33,7 +33,10 @@ class Activity:
         self.ws = ws
         self.frames = {}
         self.pointer_maps = {}
-        # A step refused as stale_target: the screen changed, so no summary is shown.
+        # A step refused as stale_target: the screen changed, so no summary is shown, until
+        # the planner has looked again. False, or the number of the first picture taken
+        # after the refusal: steps written from that picture or a later one come from a
+        # turn that had the new screen and was told of the refusal.
         self.stale = False
         self.request = ws.request
         self.close = ws.close
@@ -148,7 +151,7 @@ class Activity:
             fake.SCRIPTS["controls"] = [script, 'done "Local command completed"\n']
         if event.get("type") == "computer.command.results":
             if any(isinstance(r, dict) and r.get("error") == "stale_target" for r in data.get("results") or []):
-                self.stale = True
+                self.stale = max(self.frames, default=0) + 1
         if event.get("type") == "media.frame.meta":
             self.frames[data["seq"]] = data
             # A 45 s review can outlive the client's normal 64-frame history.
@@ -309,6 +312,9 @@ class Activity:
         elif kind == "computer.commands":
             for cmd in data["cmds"]:
                 line = cmd["line"]
+                seen = cmd.get("frame_seq")
+                if self.stale and type(seen) is int and seen >= self.stale:
+                    self.stale = False
                 if line.split(" ", 1)[0] not in ("say", "done", "wait", "answer"):
                     events.report("step", line)
                 point, frame = cmd.get("target"), self.frames.get(cmd.get("frame_seq"))
