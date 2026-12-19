@@ -145,33 +145,6 @@ h3 { font-size: 21px; line-height: 1.2; font-weight: 600; letter-spacing: -.015e
 .points strong { display: block; color: var(--ink); font-weight: 600; font-size: 21px; letter-spacing: -.015em }
 .split .shot { margin-inline: auto }
 
-/* Try it */
-.commands { display: grid; gap: 10px; margin-top: 30px }
-.commands button {
-  display: flex; align-items: baseline; gap: 16px; text-align: left; padding: 16px 20px; border-radius: 14px;
-  background: var(--paper); border: 1px solid transparent; font-size: 19px; letter-spacing: -.012em;
-}
-.commands button span { width: 104px; flex: none; font-size: 14px; color: var(--ink-2) }
-.commands button:hover { border-color: var(--line) }
-.commands button[aria-pressed=true] { border-color: var(--ink) }
-.commands button[aria-pressed=true] span { color: var(--ink) }
-.practice { background: var(--paper); border-radius: 18px; padding: 26px 28px 22px }
-.practice-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--ink-2) }
-.practice-head button { color: var(--link); font-size: 14px }
-.practice-body { text-align: center; padding: 46px 0 40px }
-.practice-body strong, .star { font-size: clamp(30px, 4vw, 44px); line-height: 1.2; font-weight: 600; letter-spacing: -.03em; vertical-align: middle }
-.star { color: var(--signal) }
-.mock-controls { display: flex; gap: 12px; justify-content: center; margin: 30px auto 4px }
-.mock-controls span, #review button {
-  padding: 10px 20px; border-radius: 980px; border: 1px solid var(--line); font-size: 16px; background: var(--paper); color: var(--ink);
-}
-.mock-controls span:first-child, #review #accept { background: var(--ink); color: #fff; border-color: var(--ink) }
-.practice:is([data-state=guide], [data-state=press]) .mock-controls span:first-child,
-.practice[data-state=review] .mock-controls span:last-child { outline: 2px solid var(--signal); outline-offset: 4px }
-#review { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 16px; padding: 16px 18px; border-radius: 14px; background: var(--paper-2) }
-#review[hidden] { display: none }
-#review span { width: 100%; font-weight: 600 }
-#result { color: var(--ink-2); font-size: 15px; min-height: 3em; text-align: center }
 
 /* Steps */
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 40px; margin-top: 64px; counter-reset: step; text-align: left }

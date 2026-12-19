@@ -72,7 +72,7 @@
       <p class="meta">Free and open source. <a href="https://github.com/nadkilani/jump-master/releases/tag/v0.5.13">Version 0.5.13</a> for Windows 11.</p>
     </div>
     <div class="stage">
-      <a class="stage-shot" href="assets/jump-master-demo.mp4" data-open-clip="reel" aria-label="Watch the 20-second film">
+      <a class="stage-shot" href="assets/jump-master-demo.mp4" data-open-clip="reel" aria-label="Watch the film">
         <img src="assets/app-live-light.png" width="720" height="471" alt="The Jump Master window during a Live session. It shows what you said, what it answered, the two steps it took, and the End and Mute buttons.">
       </a>
     </div>
@@ -85,7 +85,7 @@
       <div class="figures">
         <div><strong>0.9 s</strong><span>to the first action on Gemini Live<sup><a href="#note-1">1</a></sup></span></div>
         <div><strong>1.0 s</strong><span>on OpenAI Realtime<sup><a href="#note-1">1</a></sup></span></div>
-        <div><strong>291</strong><span>of 300 spoken requests done right<sup><a href="#note-2">2</a></sup></span></div>
+        <div><strong>297</strong><span>of 300 spoken requests done right<sup><a href="#note-2">2</a></sup></span></div>
       </div>
     </div>
   </section>
@@ -114,7 +114,7 @@
           </tbody>
         </table>
       </div>
-      <a class="more" href="https://github.com/nadkilani/jump-master/blob/main/pc/DESKS.md">How Desks works</a>
+      <a class="more" href="./desks/">How Desks works</a>
     </div>
   </section>
 
@@ -128,7 +128,7 @@
           <li><strong>Move the mouse and it stops.</strong></li>
         </ul>
       </div>
-      <img class="shot" src="assets/approval-light.png" width="454" height="351" loading="lazy" alt="Before a task starts, Jump Master says what the model will receive, what it will do in the app, and how to stop it.">
+      <img class="shot" src="assets/review-light.png" width="392" height="323" loading="lazy" alt="Jump Master asks before it sends a draft. The choices are Stop task, Decline and Allow once.">
     </div>
   </section>
 
@@ -139,30 +139,7 @@
     </div>
   </section>
 
-  <section id="try" class="section tint">
-    <div class="wrap split">
-      <div>
-        <h2>Try it here.</h2>
-        <div class="commands">
-          <button type="button" data-request="guide" aria-pressed="true"><span>Guide</span>“Show me Add star”</button>
-          <button type="button" data-request="press" aria-pressed="false"><span>Background</span>“Click Add star”</button>
-          <button type="button" data-request="review" aria-pressed="false"><span>Asks first</span>“Click Send”</button>
-        </div>
-        <noscript>Open Jump Master and choose Try real controls to try these on your PC.</noscript>
-      </div>
-      <div class="practice" data-state="guide">
-        <div class="practice-head"><span>Practice window</span><button type="button" id="reset">Reset</button></div>
-        <div class="practice-body">
-          <div><span class="star" aria-hidden="true">★</span> <strong id="count">0 stars</strong></div>
-          <div class="mock-controls" aria-hidden="true"><span>Add star</span><span>Send</span></div>
-        </div>
-        <div id="review" hidden><span>Send a practice receipt?</span><button id="decline">Decline</button><button id="accept">Allow once</button></div>
-        <p id="result" role="status">Guide highlights Add star on screen without clicking it.</p>
-      </div>
-    </div>
-  </section>
-
-  <section class="section" id="setup">
+  <section class="section tint" id="setup">
     <div class="wrap center">
       <h2>Three steps.</h2>
       <div class="steps">
@@ -186,7 +163,7 @@
     </div>
   </section>
 
-  <section class="section tint" id="questions">
+  <section class="section" id="questions">
     <div class="wrap faq">
       <h2>Questions.</h2>
       <details>
@@ -212,7 +189,7 @@
 <dialog id="film" aria-labelledby="video-title">
   <div class="movie-top">
     <div class="movie-tabs" role="tablist" aria-label="Choose recording">
-      <button type="button" role="tab" data-clip="reel" aria-selected="true" id="video-title">Overview, 0:20</button>
+      <button type="button" role="tab" data-clip="reel" aria-selected="true" id="video-title">Overview, 0:28</button>
       <button type="button" role="tab" data-clip="raw" aria-selected="false">Excel and Word, unedited, 0:45</button>
     </div>
     <form method="dialog"><button class="movie-close" aria-label="Close video">×</button></form>
@@ -220,14 +197,14 @@
   <video controls playsinline preload="metadata" width="1280" height="720" src="assets/jump-master-demo.mp4">
     <track default kind="captions" label="English" srclang="en" src="assets/jump-master-demo.vtt">
   </video>
-  <p id="video-note">Jump Master 0.5.13: Live voice, the companion bar and Desks.</p>
+  <p id="video-note">Made from screenshots of Jump Master 0.5.13. The second recording is unedited.</p>
 </dialog>
 
 <section class="notes" aria-label="Notes">
   <div class="wrap">
     <ol>
       <li id="note-1">Median time from the end of a spoken request to the first action. <a href="https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md">Benchmarks</a>.</li>
-      <li id="note-2">Thirty requests, ten tries each, on Gemini Live with version 0.5.9.</li>
+      <li id="note-2">Thirty requests, ten tries each, on Gemini Live with version 0.5.13.</li>
     </ol>
   </div>
 </section>
@@ -244,6 +221,7 @@
     </div>
     <nav aria-label="More information">
       <a href="./openai-skydive-alternative-windows/">Compare with Skydive</a>
+      <a href="./desks/">Desks</a>
       <a href="./in-development/">What’s new</a>
       <a href="https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md">Benchmarks</a>
       <a href="https://github.com/nadkilani/jump-master/blob/v0.5.13/pc/README.md">User guide</a>

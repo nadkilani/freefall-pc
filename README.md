@@ -4,11 +4,11 @@
 
 Jump Master is a free, MIT open-source desktop assistant for **Windows 11 x64**. Speak naturally to control any desktop app in under a second, steer from a 58 px floating companion bar, or spin up parallel browser **Desks** that research the web and export straight to Excel and PowerPoint—while your screen stays yours.
 
-[**Download for Windows (MSI)**](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Portable-x64.zip) · [**Website & Interactive Demo**](https://nadkilani.github.io/jump-master/) · [Release v0.5.13](https://github.com/nadkilani/jump-master/releases/tag/v0.5.13) · [SHA-256 Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/SHA256SUMS.txt)
+[**Download for Windows (MSI)**](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Setup-x64.msi) · [**Portable ZIP**](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Portable-x64.zip) · [**Website**](https://nadkilani.github.io/jump-master/) · [Release v0.5.13](https://github.com/nadkilani/jump-master/releases/tag/v0.5.13) · [SHA-256 Checksums](https://github.com/nadkilani/jump-master/releases/download/v0.5.13/SHA256SUMS.txt)
 
 ![Jump Master Flight Deck UI during a Live voice session showing user speech, reply, executed steps, End and Mute controls](pc/screenshots/home-live.png)
 
-| **0.9 s** | **19–31 ms** | **291 / 300** | **$0** |
+| **0.9 s** | **19–31 ms** | **297 / 300** | **$0** |
 |---|---|---|---|
 | Voice to first action (Gemini Live & OpenAI Realtime) | Native click dispatch in Chrome, Edge, Firefox & Explorer | Spoken requests nailed on real Gemini Live ([benchmarks](docs/benchmarks.md)) | App cost — bring your own key, local model, or zero-cloud commands |
 
@@ -96,7 +96,7 @@ Measured on recorded speech played against the live services. See [docs/benchmar
 |---|---|
 | Voice end to first action (Gemini Live) | **0.9 – 1.0 s** |
 | Voice end to first action (OpenAI Realtime) | **1.0 s** |
-| Spoken task accuracy — Gemini Live (30 tasks × 10) | **291 / 300** (v0.5.9) |
+| Spoken task accuracy — Gemini Live (30 tasks × 10) | **297 / 300** (v0.5.13) |
 | Spoken task accuracy — OpenAI Realtime (30 tasks × 2) | **58 / 60** (v0.5.12) |
 | Native click dispatch (Chrome, Edge, Firefox, Explorer, Paint) | **19 – 31 ms** |
 | Click Start Live to listening | **0.4 s** |
