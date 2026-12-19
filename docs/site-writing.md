@@ -7,7 +7,7 @@ The site should read like a finished product from a company that cares about det
 - White and the app's own warm off-white (`#f5f5f0`) for sections, one black section for contrast, near-black text (`#1d1d1f`), grey secondary text, blue for links and the download button. The app's orange appears only in pictures of the app.
 - The system font at large sizes with tight letter spacing. No monospace labels, no numbered cards, no pills or badges, no gradients, glass or glow.
 - One headline, one sentence or two under it, then a picture or three plain columns. Leave the space empty.
-- Pictures are real screenshots from the Windows test run of the current version (`docs/assets/app-live-light.png`, `companion-live-light.png`, `approval-light.png`). The Desks table on the home page is drawn in the page as an example.
+- Pictures are real screenshots from the Windows test run of the current version (`docs/assets/app-live-light.png`, `companion-live-light.png`, `review-light.png`). The Desks table on the home page is drawn in the page as an example.
 
 ## Words
 
