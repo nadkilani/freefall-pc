@@ -24,13 +24,25 @@ static class DeskProof {
         while(at+n<text.Length && Char.IsDigit(text[at+n]))n++;
         return n==3;
     }
+    // A comma that is a decimal mark, as in 12,50: one or two digits follow, and it is not one
+    // of a list's ("8,10,12"). Two numbers listed with a comma and no space read as one
+    // amount, which names a value as missing sooner than it finds one that is not there.
+    static bool DecimalMark(string text,int at){
+        int n=0;
+        while(at+1+n<text.Length && Char.IsDigit(text[at+1+n]))n++;
+        if(n<1 || n>2)return false;
+        int after=at+1+n, before=at-1;
+        if(after+1<text.Length && text[after]==',' && Char.IsDigit(text[after+1]))return false;
+        while(before>=0 && Char.IsDigit(text[before]))before--;
+        return !(before>0 && text[before]==',' && Char.IsDigit(text[before-1]));
+    }
     // Signs that stay with their number.
     const string Money="$\u20AC\u00A3\u00A5\u20B9";
     static bool Sign(char c){return c=='%' || Money.IndexOf(c)>=0;}
     // Text as it is compared: lower case, every mark a space, and a number's digits together:
-    // "10,639,726" is 10639726 and "10.6" stays 10.6. A currency or per cent sign stays with
-    // its number however the two are spaced ("$12", "$ 12", "12 %"), and a word written against
-    // a number is a word of its own ("$5USD" is $5 usd).
+    // "10,639,726" is 10639726, "10.6" stays 10.6 and "12,50" is 12.50. A currency or per cent
+    // sign stays with its number however the two are spaced ("$12", "$ 12", "12 %"), and a word
+    // written against a number is a word of its own ("$5USD" is $5 usd).
     public static string Flat(string text){
         text=text??"";
         var b=new StringBuilder(text.Length);
@@ -42,7 +54,7 @@ static class DeskProof {
                 b.Append(Char.ToLowerInvariant(c));continue;
             }
             bool between=i>0 && i+1<text.Length && Char.IsDigit(text[i-1]) && Char.IsDigit(text[i+1]);
-            if(between && c=='.'){b.Append('.');continue;}
+            if(between && (c=='.' || (c==',' && DecimalMark(text,i)))){b.Append('.');continue;}
             if(between && (c==',' || c=='\u00A0' || c=='\u202F' || c=='\u2009') && Groups(text,i+1))continue;
             if(Money.IndexOf(c)>=0){
                 // Before its number: "$12", or "$" and "12" on two lines of a price tag.

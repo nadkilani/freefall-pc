@@ -351,6 +351,10 @@ static class Program {
             DeskProof.OnPage("15 pipelines",prices)==true && DeskProof.OnPage("10 per user",prices)==true,"an amount is found with its sign, never as a bare number elsewhere: "+prices);
         Expect(DeskProof.OnPage("$8.48",prices)==true && DeskProof.OnPage("$5",prices)==true && DeskProof.OnPage("5 USD",prices)==true && DeskProof.OnPage("US $7",prices)==true &&
             DeskProof.OnPage("$7",prices)==true && DeskProof.OnPage("12\u20AC",prices)==true && DeskProof.OnPage("\u20AC12",prices)==false && DeskProof.OnPage("$12",prices)==false,"a sign stays with its number however the page spaces them: "+prices);
+        string comma=" "+DeskProof.Flat("Ab \u20AC12,50 pro Monat. Team 1.234,5 \u20AC. Enterprise 8,10,12 seats. 10,639,726 users")+" ";
+        Expect(DeskProof.OnPage("\u20AC12",comma)==false && DeskProof.OnPage("50",comma)==false && DeskProof.OnPage("\u20AC12,50",comma)==true && DeskProof.OnPage("\u20AC12.50",comma)==true &&
+            DeskProof.OnPage("1.234,5 \u20AC",comma)==true && DeskProof.OnPage("234",comma)==false && DeskProof.OnPage("10 seats",comma)==true && DeskProof.OnPage("10,639,726",comma)==true,
+            "a decimal comma keeps an amount whole: "+comma);
         Expect(DeskProof.OnPage("20%",prices)==true && DeskProof.OnPage("20",prices)==true && DeskProof.OnPage("15%",prices)==false,"a per cent sign stays with its number");
         Expect(DeskProof.OnPage("",page)==null && DeskProof.OnPage("not found",page)==null && DeskProof.OnPage("Yes",page)==null && DeskProof.OnPage("no",page)==null,"a bare yes or no, or nothing, is not looked for");
         var names=new[]{"Capital","Population","Free plan"};
