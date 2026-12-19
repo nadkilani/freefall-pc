@@ -1,4 +1,4 @@
-// Video modal (with reel / raw Windows recording switcher) + local interactive practice sandbox.
+// The film (two recordings) and the practice window. Both run in the page.
 // Never requests microphone or screen access.
 const movie = document.querySelector('#film');
 if (movie) {
@@ -10,12 +10,12 @@ if (movie) {
     reel: {
       src: 'assets/jump-master-demo.mp4',
       vtt: 'assets/jump-master-demo.vtt',
-      note: 'Jump Master v0.5.13 Flight Deck overview: Live voice, floating companion bar, and parallel Desks.'
+      note: 'Jump Master 0.5.13: Live voice, the companion bar and Desks.'
     },
     raw: {
       src: 'assets/voice-office.mp4',
       vtt: 'assets/voice-office.vtt',
-      note: 'Unedited Windows recording (v0.5.6): four spoken commands running live in Excel and Word with original timings.'
+      note: 'An unedited Windows recording from version 0.5.6: four spoken requests in Excel and Word at their real speed.'
     }
   };
 
@@ -69,23 +69,23 @@ if (panel) {
         break;
       case 'press':
         stars++;
-        result.textContent = 'Background clicked Add star directly. Your mouse never moved.';
+        result.textContent = 'Background pressed Add star. Your pointer did not move.';
         break;
       case 'review':
-        result.textContent = 'Paused for approval before a sensitive action. Choose Allow once or Decline.';
+        result.textContent = 'It stopped to ask before sending. Choose Allow once or Decline.';
         document.querySelector('#decline').focus({ preventScroll: true });
         break;
       case 'accept':
-        result.textContent = 'Approved once — practice receipt #' + (++receipts) + ' created for ' + count.textContent + '.';
+        result.textContent = 'Allowed once. Practice receipt ' + (++receipts) + ' sent for ' + count.textContent + '.';
         send.focus({ preventScroll: true });
         break;
       case 'decline':
-        result.textContent = 'Declined — no action ran.';
+        result.textContent = 'Declined. Nothing was sent.';
         send.focus({ preventScroll: true });
         break;
       case 'reset':
         stars = receipts = 0;
-        result.textContent = 'Reset. Pick a mode to see how Jump Master acts.';
+        result.textContent = 'Reset. Pick a request to see what Jump Master does.';
         break;
     }
     count.textContent = stars + (stars === 1 ? ' star' : ' stars');

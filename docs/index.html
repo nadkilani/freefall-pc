@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Jump Master | Talk to your Windows PC. Watch it work.</title>
-<meta name="description" content="Sub-second Live voice control, parallel browser Desks, and native Windows 11 automation. Bring Gemini Live, OpenAI Realtime, local models, or run zero-cloud local commands. Free and MIT open source.">
+<title>Jump Master. Talk to your Windows PC.</title>
+<meta name="description" content="Say what you want done. Jump Master sees your screen and does it, about a second after you stop talking. Free and open source, for Windows 11.">
 <link rel="canonical" href="https://nadkilani.github.io/jump-master/">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Jump Master">
-<meta property="og:title" content="Jump Master | Talk to your Windows PC. Watch it work.">
-<meta property="og:description" content="Sub-second Live voice control, parallel browser Desks, and native Windows 11 automation. Free and MIT open source.">
+<meta property="og:title" content="Jump Master. Talk to your Windows PC.">
+<meta property="og:description" content="Say what you want done. Jump Master sees your screen and does it, about a second after you stop talking. Free and open source, for Windows 11.">
 <meta property="og:url" content="https://nadkilani.github.io/jump-master/">
 <meta property="og:image" content="https://nadkilani.github.io/jump-master/assets/share.png">
-<meta property="og:image:alt" content="Jump Master Flight Deck UI for Windows 11 showing Live voice control and floating companion bar.">
+<meta property="og:image:alt" content="Jump Master for Windows 11 in a Live voice session.">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="./favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="./style.css">
@@ -21,7 +21,7 @@
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
   "name": "Jump Master",
-  "description": "Sub-second Live voice control, parallel browser Desks, and native Windows 11 automation. Bring Gemini Live, OpenAI Realtime, local models, or run zero-cloud local commands.",
+  "description": "Say what you want done. Jump Master sees your screen and does it, about a second after you stop talking. Free and open source, for Windows 11.",
   "url": "https://nadkilani.github.io/jump-master/",
   "sameAs": [
     "https://github.com/nadkilani/jump-master"
@@ -45,158 +45,135 @@
 
 <header class="wrap top">
   <a class="brand" href="./" aria-label="Jump Master home">
-    <svg width="28" height="24" viewBox="0 0 38 32" aria-hidden="true"><path fill="currentColor" d="M0 1h38l-6 9H6zm8 13h22l-6 9H14zm8 13h6l-3 5z"/></svg>
+    <svg viewBox="0 0 38 32" aria-hidden="true"><path fill="currentColor" d="M0 1h38l-6 9H6zm8 13h22l-6 9H14zm8 13h6l-3 5z"/></svg>
     Jump Master
   </a>
   <nav aria-label="Main">
-    <a href="#features">Features</a>
-    <a href="#try">Try it</a>
-    <a href="./openai-skydive-alternative-windows/">vs Skydive</a>
+    <a href="#live">Live</a>
+    <a href="#desks">Desks</a>
+    <a href="#control">Control</a>
+    <a href="./openai-skydive-alternative-windows/">Compare</a>
     <a href="./in-development/">What’s new</a>
-    <a href="#questions">FAQ</a>
-    <a class="git" href="https://github.com/nadkilani/jump-master">GitHub <span aria-hidden="true">↗</span></a>
+    <a href="https://github.com/nadkilani/jump-master">GitHub</a>
+    <a class="button keep" href="https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Setup-x64.msi">Download</a>
   </nav>
 </header>
 
 <main id="main">
-  <section class="wrap hero">
-    <div>
-      <p class="eyebrow"><span class="signal-dot"></span>Windows 11 · v0.5.13 · MIT Open Source</p>
-      <h1>Talk to your Windows PC. <span>Watch it work.</span></h1>
-      <p class="lede">Sub-second Live voice control across every app you use, a 58 px floating companion bar, and parallel browser Desks that research and export straight to Excel or PowerPoint.</p>
+  <section class="hero">
+    <div class="wrap center">
+      <p class="product">Jump Master</p>
+      <h1>Talk to your PC.</h1>
+      <p class="lede">Say what you want done. Jump Master sees your screen and does it, about a second after you stop talking.</p>
       <div class="actions">
-        <a class="button" href="https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Setup-x64.msi">
-          <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true" fill="currentColor"><path d="M0 0h9v9H0zm11 0h9v9h-9zM0 11h9v9H0zm11 0h9v9h-9z"/></svg>
-          Download for Windows
-        </a>
-        <a class="secondary" href="https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Portable-x64.zip">Portable ZIP ↓</a>
+        <a class="button" href="https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Setup-x64.msi">Download for Windows</a>
+        <a class="more" href="assets/jump-master-demo.mp4" data-open-clip="reel">Watch the film</a>
       </div>
-      <p class="meta">
-        <a href="https://github.com/nadkilani/jump-master/releases/tag/v0.5.13">v0.5.13</a> · Windows 11 x64 · Free &amp; open source ·
-        <a href="https://github.com/nadkilani/jump-master/releases/download/v0.5.13/SHA256SUMS.txt">SHA-256 checksums</a>
-      </p>
+      <p class="meta">Free and open source. <a href="https://github.com/nadkilani/jump-master/releases/tag/v0.5.13">Version 0.5.13</a> for Windows 11. <a href="https://github.com/nadkilani/jump-master/releases/download/v0.5.13/JumpMaster-Portable-x64.zip">Portable ZIP</a> · <a href="https://github.com/nadkilani/jump-master/releases/download/v0.5.13/SHA256SUMS.txt">Checksums</a></p>
     </div>
-
     <div class="stage">
-      <a class="stage-shot" href="assets/jump-master-demo.mp4" data-open-clip="reel" aria-label="Watch the 20-second Jump Master product overview">
-        <img src="assets/home-live.png" width="736" height="510" alt="Jump Master Flight Deck interface in a Live voice session showing user speech, reply, executed steps, End and Mute controls">
+      <a class="stage-shot" href="assets/jump-master-demo.mp4" data-open-clip="reel" aria-label="Watch the 20-second film">
+        <img src="assets/app-live-light.png" width="720" height="471" alt="The Jump Master window during a Live session. It shows what you said, what it answered, the two steps it took, and the End and Mute buttons.">
       </a>
-      <div class="stage-bar">
-        <a class="play-btn" href="assets/jump-master-demo.mp4" data-open-clip="reel">
-          <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="12" cy="12" r="11" opacity=".18"/><path d="M10 8l7 4-7 4V8z"/></svg>
-          Watch product reel <small>0:20</small>
-        </a>
-        <div class="stage-links">
-          <a href="assets/voice-office.mp4" data-open-clip="raw">Raw Excel &amp; Word recording (0:45) ↗</a>
-        </div>
+    </div>
+    <div class="hero-end"></div>
+  </section>
+
+  <section class="section tint" id="live">
+    <div class="wrap center">
+      <h2>You stop talking.<br>It starts working.</h2>
+      <p class="lede">Live listens as you talk and acts when you stop. It runs on Gemini Live or OpenAI Realtime, with your own key.</p>
+      <div class="figures">
+        <div><strong>0.9 s</strong><span>from the end of your request to the first action, on Gemini Live<sup><a href="#note-1">1</a></sup></span></div>
+        <div><strong>1.0 s</strong><span>on OpenAI Realtime<sup><a href="#note-1">1</a></sup></span></div>
+        <div><strong>291</strong><span>of 300 spoken requests done right in our test<sup><a href="#note-2">2</a></sup></span></div>
       </div>
     </div>
   </section>
 
-  <section class="proof" aria-label="Measured performance">
-    <div class="wrap proof-grid">
-      <div class="metric"><strong>0.9 s</strong><span>Voice to first action on Gemini Live &amp; OpenAI Realtime</span></div>
-      <div class="metric"><strong>19–31 ms</strong><span>Native click dispatch in Chrome, Edge, Firefox &amp; Explorer</span></div>
-      <div class="metric"><strong>291 / 300</strong><span>Spoken requests nailed on real Gemini Live (<a href="https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md">benchmarks</a>)</span></div>
-      <div class="metric"><strong>$0</strong><span>App cost — bring your own key, local model, or zero-cloud commands</span></div>
-    </div>
-  </section>
-
-  <section class="wrap section" id="features">
-    <div class="section-head">
-      <p class="eyebrow">Built like a flight instrument</p>
-      <h2>Voice speed, real desktop precision, zero lock-in.</h2>
-      <p class="lede">Jump Master reads native Windows UI Automation controls alongside the screen, clicks in milliseconds, and stays monochrome until it is actively sharing or acting.</p>
-    </div>
-
-    <div class="bento">
-      <article class="card">
-        <span class="card-tag">01 · Live Voice &amp; Companion</span>
-        <h3>Speak naturally. Steer without losing focus.</h3>
-        <p>Start Live with Gemini Live or OpenAI Realtime. While it works, Jump Master shrinks into a 58 px floating companion bar with a live audio meter, spoken reply readout, one-click Undo, instant Mute, and Esc twice to hard-stop.</p>
-        <div class="card-img">
-          <img src="assets/companion-live.png" width="528" height="106" loading="lazy" alt="Jump Master 58 pixel floating companion bar showing live audio meter, Listening state, keyboard toggle, Mute and End buttons">
-        </div>
-      </article>
-
-      <article class="card">
-        <span class="card-tag">02 · Parallel Desks</span>
-        <h3>Run up to 5 browsers at once while you keep working.</h3>
-        <p>Give Desks a question and a list of sites or companies. Each task gets its own isolated headless browser, writes structured rows into one live table, and exports native <code>.xlsx</code> spreadsheets or <code>.pptx</code> decks—no Office required.</p>
-        <div class="pill-row">
-          <span class="pill">Up to 5 parallel browsers</span>
-          <span class="pill">Native .xlsx &amp; .pptx</span>
-          <span class="pill">Take over &amp; hand back</span>
-        </div>
-        <a class="textlink" href="https://github.com/nadkilani/jump-master/blob/main/pc/DESKS.md">How Desks works ↗</a>
-      </article>
-
-      <article class="card">
-        <span class="card-tag">03 · Five Precision Modes</span>
-        <h3>Decide exactly how much control Jump Master gets.</h3>
-        <p>Switch between hands-free execution, background automation, visual guidance, dry-run planning, or parallel browser Desks on every task—with built-in approval gates before sending, deleting, paying, or entering passwords.</p>
-        <div class="pill-row">
-          <span class="pill">Drive</span>
-          <span class="pill">Background</span>
-          <span class="pill">Guide</span>
-          <span class="pill">Dry run</span>
-          <span class="pill">Desks</span>
-        </div>
-      </article>
-
-      <article class="card">
-        <span class="card-tag">04 · Your Keys, Your Models, Your PC</span>
-        <h3>Zero subscriptions. Zero telemetry.</h3>
-        <p>Connect Gemini Live, OpenAI Realtime, Anthropic, OpenRouter, DeepSeek, or a 100% local vision model in Ollama or LM Studio. Need zero cloud? Local commands sort Excel tables and format Word documents right on your PC.</p>
-        <div class="pill-row">
-          <span class="pill">Gemini Live</span>
-          <span class="pill">OpenAI Realtime</span>
-          <span class="pill">Anthropic</span>
-          <span class="pill">Ollama / LM Studio</span>
-          <span class="pill">Local commands</span>
-        </div>
-      </article>
-    </div>
-
-    <div class="spec-grid">
-      <div class="spec-box">
-        <h3>Five modes, one mental model</h3>
-        <ul class="spec-list">
-          <li><strong>Drive</strong><span>Real pointer and keyboard across the whole desktop or a single app.</span></li>
-          <li><strong>Background</strong><span>Clicks and types inside one chosen app while your mouse stays yours.</span></li>
-          <li><strong>Guide</strong><span>Draws crisp amber rings, arrows, and numbered steps—touches nothing.</span></li>
-          <li><strong>Dry run</strong><span>Plans every step in plain text before anything executes.</span></li>
-          <li><strong>Desks</strong><span>Parallel headless browsers collecting structured answers into one table.</span></li>
-        </ul>
-      </div>
-      <div class="spec-box">
-        <h3>Safety engineered into every layer</h3>
-        <ul class="spec-list">
-          <li><strong>Esc twice</strong><span>Global hardware stop ends any task, Live session, or Desk immediately.</span></li>
-          <li><strong>Review gates</strong><span>Pauses for explicit Allow once / Decline before send, delete, pay, or passwords.</span></li>
-          <li><strong>Password mask</strong><span>Blacks out password fields in screenshots and strips them from control text.</span></li>
-          <li><strong>Encrypted keys</strong><span>Saved with Windows DPAPI for your account only. Zero telemetry or accounts.</span></li>
-          <li><strong>Local test log</strong><span>Optional on-disk session log you can pack for bug reports or delete anytime.</span></li>
-        </ul>
+  <section class="section tint" style="padding-top:0">
+    <div class="wrap center">
+      <h2>Then it gets out of the way.</h2>
+      <p class="lede">While it works, Jump Master folds down to a bar 58 pixels tall. Mute it, undo the last step or end the session from there.</p>
+      <div class="figure">
+        <img src="assets/companion-live-light.png" width="576" height="138" loading="lazy" alt="The companion bar: a sound meter, the word Listening, the last words it heard, and Mute and End buttons.">
       </div>
     </div>
   </section>
 
-  <section id="try" class="band section">
+  <section class="section night" id="desks">
+    <div class="wrap center">
+      <h2>Five browsers.<br>One table.</h2>
+      <p class="lede">Give Desks a question and a list. Each item gets a browser of its own, off your screen, and the answers land in one table. Open it as a spreadsheet or a presentation.</p>
+      <div class="sheet" role="img" aria-label="An example Desks table with three companies and their price, free plan and source, one of them still working.">
+        <table>
+          <thead><tr><th>Item</th><th>Price</th><th>Free plan</th><th>Source</th></tr></thead>
+          <tbody>
+            <tr><td>Acme</td><td>9 USD a month</td><td>No</td><td>acme.example/pricing</td></tr>
+            <tr><td>Globex</td><td>15 USD a month</td><td>Yes, one project</td><td>globex.example/plans</td></tr>
+            <tr><td>Initech</td><td>12 USD a month</td><td>Yes, for 3 users</td><td>initech.example/pricing</td></tr>
+            <tr><td>Hooli</td><td class="working">Working</td><td></td><td></td></tr>
+          </tbody>
+        </table>
+        <div class="sheet-foot"><span>Open spreadsheet</span><span>Open presentation</span></div>
+      </div>
+      <a class="more" href="https://github.com/nadkilani/jump-master/blob/main/pc/DESKS.md">How Desks works</a>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap center">
+      <h2>You decide how much it does.</h2>
+      <p class="lede">Pick a mode for each task. Live works in whichever one you choose.</p>
+      <div class="columns">
+        <div><h3>Guide</h3><p>It draws rings, arrows and numbered steps on your screen and touches nothing.</p></div>
+        <div><h3>Background</h3><p>It works inside one app while your pointer and keyboard stay yours.</p></div>
+        <div><h3>Drive</h3><p>It uses the real pointer and keyboard, across the whole desktop or one app.</p></div>
+        <div><h3>Dry run</h3><p>It writes out the steps it would take and takes none of them.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section tint" id="control">
     <div class="wrap split">
       <div>
-        <p class="eyebrow">Interactive preview</p>
-        <h2>Point first. Act when you’re ready.</h2>
-        <p>Click any command below to see how Guide, Background, and Approval Review behave on screen—right inside your browser, with zero microphone or system access.</p>
+        <h2>You stay in charge.</h2>
+        <ul class="points">
+          <li><strong>Esc twice stops everything.</strong>Any task, any Live session, every desk.</li>
+          <li><strong>It asks first.</strong>Before it sends, deletes, pays or enters a password, you choose Allow once or Decline.</li>
+          <li><strong>Your hands win.</strong>Move the mouse or type, and the step it was on stops.</li>
+        </ul>
+      </div>
+      <img class="shot" src="assets/approval-light.png" width="454" height="351" loading="lazy" alt="Before a task starts, Jump Master says what the model will receive, what it will do in the app, and how to stop it.">
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="wrap center">
+      <h2>Your keys. Your models. Your PC.</h2>
+      <p class="lede">There is no Jump Master account and no subscription. The app collects no usage data.</p>
+      <div class="columns three">
+        <div><h3>Bring any model</h3><p>Gemini, OpenAI, Anthropic, OpenRouter, DeepSeek, or one that runs on your own PC through Ollama or LM Studio.</p></div>
+        <div><h3>Keys stay with you</h3><p>Windows encrypts each key for your account only. Password fields are blacked out before a picture of the screen is sent.</p></div>
+        <div><h3>Or use no cloud</h3><p>Local commands click named buttons and sort Excel tables on your PC. Nothing leaves it.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="try" class="section tint">
+    <div class="wrap split">
+      <div>
+        <h2>Try it here.</h2>
+        <p class="lede">Three requests on a practice window, in your browser. No microphone, nothing installed.</p>
         <div class="commands">
           <button type="button" data-request="guide" aria-pressed="true"><span>Guide</span>“Show me Add star”</button>
           <button type="button" data-request="press" aria-pressed="false"><span>Background</span>“Click Add star”</button>
-          <button type="button" data-request="review" aria-pressed="false"><span>Review</span>“Click Send”</button>
+          <button type="button" data-request="review" aria-pressed="false"><span>Asks first</span>“Click Send”</button>
         </div>
-        <noscript>Open Jump Master and choose Try real controls to test these commands locally.</noscript>
+        <noscript>Open Jump Master and choose Try real controls to try these on your PC.</noscript>
       </div>
       <div class="practice" data-state="guide">
-        <div class="practice-head"><span>Practice window</span><button type="button" id="reset">Reset ↺</button></div>
+        <div class="practice-head"><span>Practice window</span><button type="button" id="reset">Reset</button></div>
         <div class="practice-body">
           <div><span class="star" aria-hidden="true">★</span> <strong id="count">0 stars</strong></div>
           <div class="mock-controls" aria-hidden="true"><span>Add star</span><span>Send</span></div>
@@ -207,77 +184,68 @@
     </div>
   </section>
 
-  <section class="wrap section" id="setup">
-    <p class="eyebrow">Ready in 60 seconds</p>
-    <h2>Install, paste a free key, and start talking.</h2>
-    <div class="steps">
-      <div>
-        <h3>Install or unzip</h3>
-        <p>Run <strong>JumpMaster-Setup-x64.msi</strong> or extract the portable ZIP and launch <strong>JumpMaster.exe</strong>. No account required.</p>
+  <section class="section" id="setup">
+    <div class="wrap center">
+      <h2>Three steps to your first request.</h2>
+      <div class="steps">
+        <div>
+          <h3>Install it</h3>
+          <p>Run <strong>JumpMaster-Setup-x64.msi</strong>, or unzip the portable copy and open <strong>JumpMaster.exe</strong>.</p>
+        </div>
+        <div>
+          <h3>Add a key</h3>
+          <p>Press <strong>Get a free key</strong>. Google AI Studio opens, you copy a Gemini key, and Jump Master picks it up when you come back.</p>
+        </div>
+        <div>
+          <h3>Start Live</h3>
+          <p>Say “open Notepad and write a shopping list”. Press <kbd>Ctrl</kbd><kbd>Space</kbd> anywhere to bring up the bar.</p>
+        </div>
       </div>
-      <div>
-        <h3>Add a key—or go local</h3>
-        <p>Click <strong>Get a free key</strong> to open Google AI Studio, copy your Gemini key, and switch back—Jump Master validates and encrypts it automatically. Or pick OpenAI, Ollama, or Local commands.</p>
-      </div>
-      <div>
-        <h3>Click Start Live</h3>
-        <p>Say “open Notepad and write a shopping list” or press <kbd>Ctrl</kbd>+<kbd>Space</kbd> anywhere to summon the floating companion bar.</p>
-      </div>
+      <p class="hint"><a class="more" href="https://github.com/nadkilani/jump-master/blob/v0.5.13/pc/README.md">Read the user guide</a></p>
     </div>
-    <p class="hint">
-      <kbd>Esc</kbd><kbd>Esc</kbd> Stops any task, Live session, or Desk within a second.
-      <a href="https://github.com/nadkilani/jump-master/blob/v0.5.13/pc/README.md">Read the full user guide ↗</a>
-    </p>
   </section>
 
-  <section class="band section">
-    <div class="wrap split">
-      <div>
-        <p class="eyebrow">OpenAI Skydive on Windows</p>
-        <h2>Why wait for Mac-only Pro plans?</h2>
-        <p>OpenAI Skydive requires macOS 26 and a ChatGPT Pro or Business Premium subscription with weekly hour caps. Jump Master runs natively on Windows 11 today, works with any model you choose, adds parallel browser Desks, and is 100% MIT open source.</p>
-        <a class="textlink" href="./openai-skydive-alternative-windows/">See the full head-to-head comparison →</a>
+  <section class="section tint">
+    <div class="wrap tiles">
+      <div class="tile">
+        <h2>Jump Master and OpenAI Skydive.</h2>
+        <p>Skydive needs a Mac and a ChatGPT Pro plan. Jump Master runs on Windows 11 with the model you choose.</p>
+        <a class="more" href="./openai-skydive-alternative-windows/">Compare them</a>
       </div>
-      <div>
-        <p class="eyebrow">Workspace &amp; Routines</p>
-        <h2>Teach repeatable work once.</h2>
-        <p>Record multi-app routines with fillable weekly inputs, search encrypted local project snapshots, build boards from plain sentences, and review follow-ups from your phone—all included in v0.5.13.</p>
-        <a class="textlink" href="./in-development/">Explore all 10 workspace features →</a>
+      <div class="tile">
+        <h2>Teach it a routine once.</h2>
+        <p>Record steps across apps, fill in what changes each week, and run it again. Ten workspace features are in this version.</p>
+        <a class="more" href="./in-development/">See what’s new</a>
       </div>
     </div>
   </section>
 
-  <section class="wrap section faq" id="questions">
-    <div>
-      <p class="eyebrow">FAQ</p>
-      <h2>Straight answers</h2>
-      <p>Everything you need to know about pricing, privacy, verification, and speed.</p>
-      <a class="textlink" href="https://github.com/nadkilani/jump-master/issues">Ask a question on GitHub ↗</a>
-    </div>
-    <div>
+  <section class="section" id="questions">
+    <div class="wrap faq">
+      <h2>Questions.</h2>
       <details open>
-        <summary>What does Jump Master cost?</summary>
-        <p>Jump Master itself is $0 and MIT open source. Local commands and Ollama / LM Studio models cost nothing. Google offers a free Gemini API key with daily limits; beyond that, you pay your chosen provider directly for what you use—never a Jump Master subscription.</p>
+        <summary>What does it cost?</summary>
+        <p>Jump Master is free and open source under the MIT license. A model on your own PC and Local commands cost nothing. Google gives a free Gemini key with daily limits. Past that, you pay the service you chose for what you use.</p>
       </details>
       <details>
         <summary>What leaves my PC?</summary>
-        <p>With Local commands or a local model (Ollama / LM Studio), nothing leaves your PC. With a hosted model or Live voice, Jump Master sends your request, the shared window or screen, and (in Live) microphone audio only to the provider you chose. Password fields are masked automatically, keys are encrypted with Windows DPAPI, and Jump Master collects zero telemetry.</p>
+        <p>With Local commands or a model on your own PC, nothing. With a hosted model, your request and a picture of the window or screen you share go to the service you chose. In Live, your voice goes there too. Jump Master itself collects no usage data.</p>
       </details>
       <details>
-        <summary>Why does Windows SmartScreen show a prompt on install?</summary>
-        <p>Open-source releases are currently unsigned while code-signing is set up. Click <strong>More info → Run anyway</strong> after verifying the <a href="https://github.com/nadkilani/jump-master/releases/download/v0.5.13/SHA256SUMS.txt">SHA-256 checksum</a> from the <a href="https://github.com/nadkilani/jump-master/releases/tag/v0.5.13">GitHub release</a>.</p>
+        <summary>Why does Windows show a warning when I install it?</summary>
+        <p>The installer is not signed yet. Choose <strong>More info</strong>, then <strong>Run anyway</strong>. You can check the file first against the <a href="https://github.com/nadkilani/jump-master/releases/download/v0.5.13/SHA256SUMS.txt">checksums</a> on the <a href="https://github.com/nadkilani/jump-master/releases/tag/v0.5.13">release page</a>.</p>
       </details>
       <details>
-        <summary>How do I stay in control while it acts?</summary>
-        <p>Move your mouse or type to interrupt the active step, click <strong>Undo</strong> on the companion bar, or press <strong>Esc twice</strong> to stop everything immediately. Sensitive steps (sending messages, deleting files, paying, or entering passwords) always pause for your explicit approval.</p>
+        <summary>How do I stop it?</summary>
+        <p>Press Esc twice, or press End or Stop. Moving the mouse or typing stops the step it was on. Undo on the companion bar takes back the last step.</p>
       </details>
       <details>
-        <summary>How fast and accurate is Live?</summary>
-        <p>Live acts in 0.9–1.0 seconds after you finish speaking and dispatches clicks in 19–31 ms across Chrome, Edge, Firefox, Explorer, and Paint. On recorded speech benchmarks against the live APIs, Gemini Live scored 291/300 and OpenAI Realtime scored 58/60. <a href="https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md">Read the full benchmarks ↗</a></p>
+        <summary>How is the speed measured?</summary>
+        <p>We play recorded spoken requests to the live service and time the gap from the end of the recording to the first action. The <a href="https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md">benchmarks page</a> has every number and the method.</p>
       </details>
       <details>
-        <summary>How does it compare with OpenAI Skydive?</summary>
-        <p>Jump Master is an independent, MIT-licensed Windows 11 desktop assistant with no affiliation with OpenAI. <a href="./openai-skydive-alternative-windows/">Compare Jump Master and Skydive side by side →</a></p>
+        <summary>Is this made by OpenAI?</summary>
+        <p>No. Jump Master is an independent open-source project. It is not affiliated with OpenAI. <a href="./openai-skydive-alternative-windows/">See how it compares with Skydive.</a></p>
       </details>
     </div>
   </section>
@@ -286,29 +254,38 @@
 <dialog id="film" aria-labelledby="video-title">
   <div class="movie-top">
     <div class="movie-tabs" role="tablist" aria-label="Choose recording">
-      <button type="button" role="tab" data-clip="reel" aria-selected="true" id="video-title">Product overview (0:20)</button>
-      <button type="button" role="tab" data-clip="raw" aria-selected="false">Raw Excel &amp; Word recording (0:45)</button>
+      <button type="button" role="tab" data-clip="reel" aria-selected="true" id="video-title">Overview, 0:20</button>
+      <button type="button" role="tab" data-clip="raw" aria-selected="false">Excel and Word, unedited, 0:45</button>
     </div>
     <form method="dialog"><button class="movie-close" aria-label="Close video">×</button></form>
   </div>
   <video controls playsinline preload="metadata" width="1280" height="720" src="assets/jump-master-demo.mp4">
     <track default kind="captions" label="English" srclang="en" src="assets/jump-master-demo.vtt">
   </video>
-  <p id="video-note">Jump Master v0.5.13 Flight Deck overview: Live voice, floating companion bar, and parallel Desks.</p>
+  <p id="video-note">Jump Master 0.5.13: Live voice, the companion bar and Desks.</p>
 </dialog>
+
+<section class="notes" aria-label="Notes">
+  <div class="wrap">
+    <ol>
+      <li id="note-1">Median time from the end of a recorded spoken request to the first action, measured against the live service. Gemini Live measured 0.9 to 1.0 seconds and OpenAI Realtime 1.0 seconds. See the <a href="https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md">benchmarks</a>.</li>
+      <li id="note-2">Thirty spoken requests, ten tries each, on Gemini Live with version 0.5.9. The <a href="https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md">benchmarks</a> list every request.</li>
+    </ol>
+  </div>
+</section>
 
 <footer>
   <div class="wrap">
     <div>
       <a class="brand" href="./">
-        <svg width="24" height="20" viewBox="0 0 38 32" aria-hidden="true"><path fill="currentColor" d="M0 1h38l-6 9H6zm8 13h22l-6 9H14zm8 13h6l-3 5z"/></svg>
+        <svg viewBox="0 0 38 32" aria-hidden="true"><path fill="currentColor" d="M0 1h38l-6 9H6zm8 13h22l-6 9H14zm8 13h6l-3 5z"/></svg>
         Jump Master
       </a>
-      <p>Independent Windows 11 desktop assistant built on <a href="https://github.com/walidboulanouar/freefall">Freefall</a>.<br>MIT license. No affiliation with OpenAI.</p>
+      <p>An independent Windows 11 assistant built on <a href="https://github.com/walidboulanouar/freefall">Freefall</a>. MIT license. Not affiliated with OpenAI.</p>
       <p><a href="https://www.opensourcealternatives.to"><img src="https://www.opensourcealternatives.to/badge-osa.svg" alt="As seen on Open Source Alternatives" width="189" height="14"></a></p>
     </div>
     <nav aria-label="More information">
-      <a href="./openai-skydive-alternative-windows/">vs Skydive</a>
+      <a href="./openai-skydive-alternative-windows/">Compare with Skydive</a>
       <a href="./in-development/">What’s new</a>
       <a href="https://github.com/nadkilani/jump-master/blob/main/docs/benchmarks.md">Benchmarks</a>
       <a href="https://github.com/nadkilani/jump-master/blob/v0.5.13/pc/README.md">User guide</a>
