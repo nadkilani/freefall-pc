@@ -12,6 +12,7 @@ The site should read like a finished product from a company that cares about det
 ## Words
 
 - Say what it does in the words a person would use out loud. "Talk to your PC." "You stay in charge."
+- The home page stays under 500 words on screen. A section is a headline and a picture or a number, with one or two sentences at most. Detail goes in the user guide.
 - No hype words, no exclamation marks, no em dashes, no arrows in running text.
 - A number goes in large type with a short caption, and its source goes in a numbered note at the foot of the page that links to `docs/benchmarks.md`. Name the version a score was measured on.
 - State only what the app does today. Limits live in the user guide and the questions section, said once.
