@@ -235,6 +235,55 @@ fn confirmations_are_denied_and_queries_never_read_other_apps() {
 }
 
 #[test]
+fn a_desk_page_text_goes_with_its_table_and_a_new_text_is_a_new_table() {
+    let (mut c, mut brain, h) = session(Mode::Background, true);
+    h.tree.borrow_mut().push(button("Search", [600, 300, 80, 30], true));
+    let mut frame = |brain: &mut Brain| {
+        assert!(c.capture_once().unwrap());
+        brain.expect("media");
+        brain.expect("media.frame.meta");
+        brain.expect("ax.elements")
+    };
+    // A backend with no page text (every one but a desk): no field.
+    let plain = frame(&mut brain);
+    assert!(plain.get("page_text").is_none(), "{plain}");
+    // A desk: the text goes with the table, a new table though the
+    // elements are the same.
+    *h.page_text.borrow_mut() = Some("Portugal\nCapital | Lisbon".into());
+    let first = frame(&mut brain);
+    assert_eq!(first["page_text"], json!("Portugal\nCapital | Lisbon"));
+    assert_ne!(first["table"], plain["table"]);
+    assert!(first.get("unchanged").is_none(), "{first}");
+    // The same text and elements: unchanged, and the text is not sent again.
+    let same = frame(&mut brain);
+    assert_eq!(
+        (same["table"].clone(), same["unchanged"].clone()),
+        (first["table"].clone(), json!(true))
+    );
+    assert!(same.get("page_text").is_none(), "{same}");
+    // Scrolled: the elements are the same, the text is not. A table in full.
+    *h.page_text.borrow_mut() = Some("Currency | Euro (EUR)".into());
+    let scrolled = frame(&mut brain);
+    assert_ne!(scrolled["table"], first["table"]);
+    assert!(scrolled.get("unchanged").is_none(), "{scrolled}");
+    assert_eq!(scrolled["page_text"], json!("Currency | Euro (EUR)"));
+    // More than the protocol carries is cut to it, by characters.
+    *h.page_text.borrow_mut() = Some("é".repeat(MAX_PAGE_TEXT + 5));
+    let long = frame(&mut brain);
+    assert_eq!(long["page_text"].as_str().unwrap().chars().count(), MAX_PAGE_TEXT);
+    // A read that fails sends an empty table and no text of the page before.
+    *h.fail_trees.borrow_mut() = 1;
+    let failed = frame(&mut brain);
+    assert_eq!(failed["elements"], json!([]));
+    assert!(failed.get("page_text").is_none(), "{failed}");
+    // No text any more (an empty page): a new table without the field.
+    *h.page_text.borrow_mut() = None;
+    let back = frame(&mut brain);
+    assert!(back.get("page_text").is_none(), "{back}");
+    assert_eq!(back["elements"][0]["title"], json!("Search"));
+}
+
+#[test]
 fn private_background_session_acts_on_the_target_without_the_pointer() {
     let (mut c, mut brain, h) = session(Mode::Background, true);
     h.tree.borrow_mut().extend([

@@ -50,7 +50,7 @@ use windows::Win32::UI::Accessibility::{
     UIA_NativeWindowHandlePropertyId, UIA_PROPERTY_ID, UIA_ProcessIdPropertyId, UIA_SelectionItemPatternId,
     UIA_TogglePatternId, UIA_ValuePatternId, UIA_WindowIsModalPropertyId, UIA_ClassNamePropertyId,
     UIA_IsDialogPropertyId, UIA_IsItemContainerPatternAvailablePropertyId, UIA_ItemContainerPatternId,
-    UIA_VirtualizedItemPatternId, TreeScope_Element,
+    UIA_VirtualizedItemPatternId, TreeScope_Element, UIA_E_TIMEOUT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GW_OWNER, GWL_STYLE, GetForegroundWindow, GetWindow, GetWindowLongW, IsHungAppWindow, IsWindow, SMTO_ABORTIFHUNG,
@@ -287,8 +287,14 @@ impl WinAx {
                     // Closed between the list and the read: nothing to say.
                     // SAFETY: a plain query on a window handle.
                     if missed.is_none() && unsafe { IsWindow(Some(probe::hwnd(*root))) }.as_bool() {
+                        // Out of time: said as not responding (desktop::front_unread).
+                        let busy = if e.code().0 as u32 == UIA_E_TIMEOUT {
+                            format!("{}: ", desktop::NOT_RESPONDING)
+                        } else {
+                            String::new()
+                        };
                         missed = Some(format!(
-                            "uia: no answer from a window after {} ms: {e}",
+                            "uia: {busy}no answer from a window after {} ms: {e}",
                             began.elapsed().as_millis()
                         ));
                     }
@@ -663,6 +669,7 @@ impl Accessibility for WinAx {
             },
             Err(why) => out.front_refused = Some((*why).to_string()),
         }
+        out.front_unread = out.front_refused.as_deref().and_then(desktop::front_unread);
         for (pid, hwnd) in &plan.taskbars {
             // A taskbar that cannot be read leaves the window in front.
             let _ = part(self, *pid, &[(*hwnd, *hwnd)], false);

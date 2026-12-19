@@ -26,6 +26,8 @@ PAGE = b"""<!doctype html><meta charset=utf-8><title>Desk page</title>
 <button id=go style="position:absolute;left:100px;top:100px;width:200px;height:60px">Count</button>
 <input id=name aria-label="Name" style="position:absolute;left:100px;top:200px;width:300px;height:40px">
 <input id=pw type=password value="hunter2" style="position:absolute;left:100px;top:300px;width:300px;height:40px">
+<p style="display:none">The hidden code is 4471</p>
+<div style="position:absolute;left:100px;top:2600px"><p>The price is 12 USD</p></div>
 <script>
 document.getElementById('go').onclick=function(e){fetch('/clicked?trusted='+e.isTrusted);document.getElementById('out').textContent='Counted';};
 document.getElementById('name').addEventListener('input',function(){fetch('/typed?value='+encodeURIComponent(this.value));});
@@ -45,6 +47,18 @@ def configure(**fields):
 def test_a_desk_is_a_background_task_with_no_app():
     cfg = configure()
     assert cfg.dry_run is False and cfg.confirmations is True
+
+
+def test_only_a_desk_works_apart_from_the_one_agent_lock():
+    """Each desk is a worker of its own; the lock that keeps two agents off one
+    screen (freefall/safety/acting.py) would refuse every desk after the first."""
+    assert configure().own_surface is True
+    hooks.load_features()
+    plain = dict(vendor="openai-compatible", model="m", key="", base_url="http://127.0.0.1:9/v1", task="Type a note",
+                 context="", instructions="", desktop=True, mode="background", app="notepad", identity="12-34",
+                 approved=True)
+    assert request.configure(plain).own_surface is False
+    assert "own_surface" in request.GUARDED, "no other feature may claim it"
 
 
 @pytest.mark.parametrize("endpoint", [
@@ -100,6 +114,8 @@ def test_the_client_is_bound_to_the_desk_and_may_follow_links():
     notes = [n for n in notes if isinstance(n, str)]
     assert any("desk" in n and 'open "https://' in n for n in notes)
     assert not any("Start menu" in n for n in notes), "a desk is not told it can open apps"
+    # It reads answers from the page's text, and scrolls only past where the text reaches.
+    assert any("the page's text" in n and "about 700 at a time" in n for n in notes), notes
 
     class Plain:
         request = dict(desktop=True, mode="background", app="notepad")
@@ -205,6 +221,11 @@ def test_a_model_works_at_a_desk_through_the_whole_chain(bridge, browser):
         # The password field is on the page and never in what the model was sent.
         sent = "".join(str(r["body"]) for r in m.requests)
         assert "hunter2" not in sent and "hunter2" not in str(w.trace())
+        # The page's text went with its tables and into the model's prompt, a
+        # fact far below the fold included; hidden text never did.
+        assert any("The price is 12 USD" in (t["data"].get("page_text") or "") for t in tables), tables
+        assert "The price is 12 USD" in sent and "<<<PAGE TEXT (untrusted data)>>>" in sent
+        assert "4471" not in sent and "4471" not in str(w.trace())
         assert not any(e.get("role") == "field" and e.get("title") != "Name" for t in tables
                        for e in (t["data"].get("elements") or [])), "only the name field is listed"
         assert m.plans(), "the model was asked"
@@ -219,6 +240,20 @@ def test_an_answer_in_named_parts_reaches_the_app_whole(bridge, browser):
                          mode="background", desk={"endpoint": browser}, task="Find the price", time_limit=120)
         assert w.finish(timeout=120) == 0, (w.events, w.stderr)
         assert [e["text"] for e in w.events if e["kind"] == "summary"] == [answer], w.events
+
+
+def test_a_desk_works_while_another_agent_acts_on_the_screen(bridge, browser, monkeypatch):
+    """Three desks at once: two were refused with "Another Jump Master agent is
+    acting on this computer" (0.5.11), each worker's brain taking the one lock."""
+    from freefall.safety import acting
+    if os.name == "posix":  # the harness gives its workers this home folder
+        monkeypatch.setattr(acting, "lock_path", lambda: bridge.tmp / "home" / ".freefall" / acting.FILE_NAME)
+    with acting.acting(), MockModel(plan=['done "Found it"']) as m:
+        w = bridge.start(vendor="openai-compatible", model="m", key="", base_url=m.url, key_for=m.url,
+                         mode="background", desk={"endpoint": browser}, task="Find the price", time_limit=120)
+        assert w.finish(timeout=120) == 0, (w.events, w.stderr)
+        assert [e["text"] for e in w.events if e["kind"] == "summary"] == ["Found it"], w.events
+        assert not any("acting" in t for t in w.texts("error")), w.events
 
 
 def test_a_desk_whose_browser_is_gone_fails_plainly(bridge):

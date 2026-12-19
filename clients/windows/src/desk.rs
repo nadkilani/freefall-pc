@@ -473,13 +473,22 @@ function editor(el){
     };
 }
 
-/// The script that reads a page's controls. Returns JSON: `nodes`, each with
-/// role, names, the rectangle of what shows of it in page pixels and the
-/// dialog it sits in, and `dialogs` with their title and text. A control is
-/// listed when the middle of what shows of it is in the view and is the
-/// control itself (or its label): never one scrolled out of its frame, never
-/// one under something else. A password field is reported by its rectangle
-/// alone: never its name, never its value.
+/// The script that reads a page's controls and its text. Returns JSON:
+/// `nodes`, each with role, names, the rectangle of what shows of it in page
+/// pixels and the dialog it sits in, `dialogs` with their title and text, and
+/// `text`. A control is listed when the middle of what shows of it is in the
+/// view and is the control itself (or its label): never one scrolled out of
+/// its frame, never one under something else. A password field is reported
+/// by its rectangle alone: never its name, never its value.
+///
+/// `text` is the page's readable text in document order, through open shadow
+/// roots and same-site frames, from the first text whose box ends below the
+/// top of the view and on below it, at most 8000 characters: whitespace
+/// collapsed, a line for each block and table row, ` | ` between cells.
+/// Only text nodes are read, so a field's value never is (a password field's
+/// included), and never what is in a field, a script, a style, a template or
+/// a list of options, nor anything not drawn (display none, visibility
+/// hidden, no size) or hidden from screen readers (aria-hidden).
 const READ_PAGE: &str = concat!(
     "(function(){",
     page_helpers!(),
@@ -590,7 +599,47 @@ function walk(root,ox,oy,doc,clip){
   }
 }
 walk(document,0,0,document,[-1e9,-1e9,1e9,1e9]);
-return JSON.stringify({nodes:nodes,dialogs:dialogs});
+var text='',pend='',TEXT_LIMIT=8000,seen=0,GAPS={'':0,' ':1,' | ':2,'\n':3};
+var SKIP={SCRIPT:1,STYLE:1,NOSCRIPT:1,TEMPLATE:1,INPUT:1,TEXTAREA:1,SELECT:1,OPTION:1,DATALIST:1};
+function gap(g){if(GAPS[g]>GAPS[pend])pend=g;}
+function read(node,oy,shown,cell){
+  if(text.length>=TEXT_LIMIT||++seen>200000)return;
+  if(node.nodeType===3){
+    var raw=node.data;
+    if(!shown||!raw)return;
+    if(!/\S/.test(raw)){gap(' ');return;}
+    var range=node.ownerDocument.createRange();range.selectNodeContents(node);
+    var b=range.getBoundingClientRect();
+    if(b.width<=0||b.height<=0||b.bottom<=0||b.bottom+oy<=0)return;
+    if(/^\s/.test(raw))gap(' ');
+    if(text&&pend)text+=pend;
+    text+=raw.replace(/\s+/g,' ').trim();pend='';
+    if(/\s$/.test(raw))gap(' ');
+    return;
+  }
+  if(node.nodeType!==1)return;
+  var el=node,t=el.tagName,r=(el.getAttribute('role')||'').toLowerCase();
+  if(SKIP[t]||el.getAttribute('aria-hidden')==='true'||el.isContentEditable||r==='textbox'||r==='searchbox')return;
+  var s=el.ownerDocument.defaultView.getComputedStyle(el);
+  if(!s||s.display==='none')return;
+  if(t==='BR'){gap(cell?' ':'\n');return;}
+  var d=s.display,isCell=d==='table-cell',block=!isCell&&d.indexOf('inline')!==0&&d!=='contents';
+  var edge=cell?' ':'\n';
+  if(isCell)gap(' | ');else if(block)gap(edge);
+  var inner=innerOf(el);
+  if(inner){
+    var box=frameBox(el);
+    if(box&&inner.body)read(inner.body,oy+box[1],true,cell);
+  }else{
+    var kids=el.shadowRoot?el.shadowRoot.childNodes:el.childNodes;
+    if(t==='SLOT'&&el.assignedNodes){var given=el.assignedNodes();if(given.length)kids=given;}
+    var vis=s.visibility==='visible';
+    for(var i=0;i<kids.length;i++)read(kids[i],oy,vis,cell||isCell);
+  }
+  if(block)gap(edge);
+}
+read(document.body||document.documentElement,0,true,false);
+return JSON.stringify({nodes:nodes,dialogs:dialogs,text:text.slice(0,TEXT_LIMIT)});
 })()"#
 );
 
@@ -658,6 +707,16 @@ var out=new Uint8Array(await blob.arrayBuffer()),s='';
 for(var j=0;j<out.length;j+=32768)s+=String.fromCharCode.apply(null,out.subarray(j,j+32768));
 return btoa(s);
 })"#;
+
+/// The page's text from a read of [`READ_PAGE`]; None when it holds none.
+pub fn page_text_from(read: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(read).ok()?;
+    v["text"]
+        .as_str()
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+}
 
 /// The page read into nodes, rects in pixels of the frame that shows `region` at `frame`.
 pub fn nodes_from(read: &str, owner: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
@@ -809,17 +868,22 @@ impl Capture for DeskCapture {
 
 struct DeskAx {
     b: Shared,
+    /// The text the last read of the page found, until the session takes it.
+    text: Option<String>,
 }
 
 impl Accessibility for DeskAx {
     fn tree(&mut self, target: TargetBinding, region: [f64; 4], frame: [u32; 2]) -> Result<Vec<AxNode>, String> {
+        self.text = None;
         let read = self.b.borrow_mut().eval(READ_PAGE)?;
-        nodes_from(
-            read.as_str().ok_or("the page's controls could not be read")?,
-            target,
-            region,
-            frame,
-        )
+        let read = read.as_str().ok_or("the page's controls could not be read")?;
+        let nodes = nodes_from(read, target, region, frame)?;
+        self.text = page_text_from(read);
+        Ok(nodes)
+    }
+
+    fn page_text(&mut self) -> Option<String> {
+        self.text.take()
     }
 
     fn act(&mut self, _target: TargetBinding, element: &AxElement, action: &AxAction) -> Result<&'static str, String> {
@@ -1297,7 +1361,10 @@ pub fn backends(endpoint: &str) -> Result<(Backends, TargetBinding), String> {
     Ok((
         Backends {
             capture: Box::new(DeskCapture { b: b.clone(), owner }),
-            ax: Box::new(DeskAx { b: b.clone() }),
+            ax: Box::new(DeskAx {
+                b: b.clone(),
+                text: None,
+            }),
             input: Box::new(DeskInput {
                 b: b.clone(),
                 at: (VIEW[0] as f64 / 2.0, VIEW[1] as f64 / 2.0),
@@ -1441,6 +1508,27 @@ mod tests {
             "the gate reads OK under its question"
         );
         assert!(nodes_from("not json", OWNER, [0.0, 0.0, 1.0, 1.0], [1, 1]).is_err());
+    }
+
+    #[test]
+    fn a_page_read_gives_its_text_beside_its_controls() {
+        let read = r#"{"nodes":[{"r":"link","t":"Lisbon","e":true,"x":10,"y":10,"w":50,"h":20,"d":-1}],
+            "dialogs":[],"text":"  Portugal\nCapital | Lisbon\nCurrency | Euro (EUR)\n"}"#;
+        assert_eq!(
+            page_text_from(read).as_deref(),
+            Some("Portugal\nCapital | Lisbon\nCurrency | Euro (EUR)")
+        );
+        assert_eq!(
+            nodes_from(read, OWNER, [0.0, 0.0, 1280.0, 800.0], VIEW).unwrap().len(),
+            1
+        );
+        for none in [
+            r#"{"nodes":[],"dialogs":[]}"#,
+            r#"{"nodes":[],"dialogs":[],"text":" \n "}"#,
+            "not json",
+        ] {
+            assert_eq!(page_text_from(none), None, "{none}");
+        }
     }
 
     #[test]

@@ -106,6 +106,30 @@ const MANY: &str = r#"<!doctype html><meta charset=utf-8><title>Many</title>
 <iframe src="/inner"></iframe><iframe src="/inner"></iframe><iframe src="/inner"></iframe><iframe src="/inner"></iframe>
 "#;
 
+/// A page with text that shows, text that does not, and fields: what a desk
+/// sends of its text.
+const TEXT: &str = r#"<!doctype html><meta charset=utf-8><title>Text</title>
+<body style="font:16px sans-serif;margin:20px">
+<h1>Portugal</h1>
+<p>A country in   southwestern
+Europe.<br>Second line.</p>
+<table><tr><th>Capital</th><td>Lisbon</td></tr><tr><th>Currency</th><td><div>Euro</div><div>(EUR)</div></td></tr></table>
+<p style="display:none">Hidden by display</p>
+<p style="visibility:hidden">Hidden by visibility</p>
+<p aria-hidden="true">Hidden from readers</p>
+<p><label>Password <input type=password value="hunter2"></label></p>
+<p><label>Name <input value="typed value"></label> <textarea>draft words</textarea></p>
+<p><select><option>Red</option><option selected>Green</option></select></p>
+<div contenteditable>notes in an editor</div>
+<div id=host></div>
+<iframe src="/inner-text" style="width:400px;height:60px;border:0"></iframe>
+<script>var never='script words';
+document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<p>Shadow words</p>';</script>
+<div style="height:2400px"></div>
+<p>The price is 12 USD</p>
+</body>"#;
+const INNER_TEXT: &str = "<!doctype html><meta charset=utf-8><body style=\"margin:0\"><p>Frame words</p>";
+
 fn serve() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -129,6 +153,8 @@ fn serve() -> u16 {
                     Some("/small") => SMALL,
                     Some("/edit") => EDIT,
                     Some("/many") => MANY,
+                    Some("/text") => TEXT,
+                    Some("/inner-text") => INNER_TEXT,
                     _ => HOME,
                 };
                 let _ = write!(
@@ -765,4 +791,77 @@ fn a_desk_reads_the_page_it_shows_when_the_browser_starts_a_new_process_for_it()
             "/many top"
         );
     }
+}
+
+#[test]
+fn a_desk_reads_the_text_of_its_page_from_the_top_of_the_view() {
+    let Some(browser) = find_browser() else {
+        assert!(
+            std::env::var("FREEFALL_DESK_E2E").is_err(),
+            "FREEFALL_DESK_E2E is set and no browser was found"
+        );
+        eprintln!("no Edge or Chromium found: the desk test did not run");
+        return;
+    };
+    let port = serve();
+    let running = launch(&browser);
+    let mut d = Desk::at(&running);
+    d.open(&format!("http://127.0.0.1:{port}/text"), "Portugal");
+    // The frame's text is there once the frame has loaded.
+    let until = Instant::now() + Duration::from_secs(10);
+    let text = loop {
+        d.table();
+        let text = d.b.ax.page_text().expect("a desk sends its page's text");
+        if text.contains("Frame words") || Instant::now() > until {
+            break text;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(d.b.ax.page_text(), None, "taken once");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(
+        lines[..5],
+        [
+            "Portugal",
+            "A country in southwestern Europe.",
+            "Second line.",
+            "Capital | Lisbon",
+            "Currency | Euro (EUR)"
+        ],
+        "{text}"
+    );
+    for shown in ["Password", "Name", "Shadow words", "Frame words", "The price is 12 USD"] {
+        assert!(text.contains(shown), "{shown:?} in {text}");
+    }
+    for never in [
+        "hunter2",
+        "typed value",
+        "draft words",
+        "Red",
+        "Green",
+        "notes in an editor",
+        "script words",
+        "Hidden",
+    ] {
+        assert!(!text.contains(never), "{never:?} in {text}");
+    }
+    // Typed into a field: still not in the text.
+    d.look
+        .eval("document.querySelector('input:not([type])').value='Ada typed'")
+        .unwrap();
+    d.table();
+    assert!(!d.b.ax.page_text().unwrap().contains("Ada typed"));
+    // Scrolled down: the text starts at what shows now.
+    d.look.eval("window.scrollTo(0, document.body.scrollHeight)").unwrap();
+    d.table();
+    let below = d.b.ax.page_text().unwrap();
+    assert_eq!(below, "The price is 12 USD");
+    // A failed read has no text.
+    drop(running);
+    assert!(
+        d.b.ax
+            .tree(d.owner, [0.0, 0.0, VIEW[0] as f64, VIEW[1] as f64], VIEW)
+            .is_err()
+    );
+    assert_eq!(d.b.ax.page_text(), None);
 }

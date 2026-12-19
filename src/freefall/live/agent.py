@@ -31,6 +31,7 @@ from .. import draw
 from ..audio.utterance import is_stop
 from ..commands import POINTER, VERB_ALIASES, VERBS, Command, Rejected, element_name, parse_line, quote
 from ..decide.base import Question
+from ..elements import NOT_ANSWERING_REASON
 from ..types import Frame, ToolSpec
 from .base import PER_MINUTE, LiveBackend, LiveEvent, Usage
 from . import resolve
@@ -1347,6 +1348,13 @@ class LiveAgent:
             return False
         return await self.send_list(elements)
 
+    def _front_not_answering(self) -> bool:
+        """The client's newest table says the app in front is not answering
+        (`front_unread`): the list holds the taskbar alone for now."""
+        store = getattr(self.resolver, "elements", None)
+        latest = getattr(store, "latest", None)
+        return getattr(latest, "front_unread", None) is not None
+
     async def send_list(self, elements: list[dict]) -> bool:
         """Send the numbered list for these elements as context, when it
         differs from the last one sent and frames are not held."""
@@ -1354,7 +1362,7 @@ class LiveAgent:
         async with self._list_lock:
             if r is None or not self.lists_ok or self._held():
                 return False
-            text, entries = r.screen.build(elements)
+            text, entries = r.screen.build(elements, not_answering=self._front_not_answering())
             if text == r.screen.last_text or (not entries and not r.screen.sent):
                 return False
             wire = r.screen.format_update(text, entries)
@@ -1836,6 +1844,8 @@ class LiveAgent:
                     c = confirm(entry, known)
         if c is None:
             sent = known is not None and await self.send_list(known)
+            if self._front_not_answering():
+                return None, f"#{n} ({entry.describe()}) is not listed now: {NOT_ANSWERING_REASON}"
             fresh = "a new screen list was sent" if sent else "the newest screen list shows what is there"
             return None, f"#{n} ({entry.describe()}) is no longer on screen; {fresh}"
         x, y = centre(c)
@@ -1985,6 +1995,8 @@ class LiveAgent:
         waits = {} if wait_s is None else {"wait_s": wait_s}
         f = await r.find(desc, virtual=virtual, **waits)
         if f is None:
+            if self._front_not_answering():
+                return None, f"could not find {desc!r}: {NOT_ANSWERING_REASON}"
             return None, f"could not find {desc!r} on screen"
         if f.error is not None:
             return None, f.error
