@@ -10,14 +10,15 @@ using System.Text;
 static class DeskProof {
     public const int PageChars=600000;   // the most of a page's text that is read
     public const int WaitMs=6000;        // the longest a page gets to come back
-    // The script that reads a page's text: the page's own, then what the page shows from inside
-    // its open shadow roots and its frames of the same site, as the text a desk's model is
-    // given has all three. A frame of another site cannot be read from the page and is left out.
-    public static readonly string ReadText="(function(){var most="+PageChars+",text=document.body?document.body.innerText+'\\n':'';"+
-        "function read(root,deep){if(deep>8)return;var all=root.querySelectorAll('*');"+
-        "for(var i=0;i<all.length&&text.length<most;i++){var el=all[i],shadow=el.shadowRoot,inner=null;"+
-        "if(shadow){for(var k=0;k<shadow.children.length;k++){var c=shadow.children[k];if(c.tagName!=='STYLE'&&c.tagName!=='SCRIPT'&&c.tagName!=='TEMPLATE')text+=(c.innerText||'')+'\\n';}read(shadow,deep+1);}"+
-        "else if(el.tagName==='IFRAME'||el.tagName==='FRAME'){try{inner=el.contentDocument;}catch(e){}if(inner&&inner.body){text+=inner.body.innerText+'\\n';read(inner,deep+1);}}}}"+
+    // The script that reads a page's text: the page's own, then that of each frame of the same
+    // site the page shows, as the text a desk's model is given has both. A frame that is not
+    // drawn (display none, visibility hidden, no size) is left out: its text is not on the
+    // page for a person. A frame of another site cannot be read from the page, and the text
+    // inside a shadow root is not read: a value there is named as not found.
+    public static readonly string ReadText="(function(){var most="+PageChars+",text='';"+
+        "function shown(el){var b=el.getBoundingClientRect();return b.width>0&&b.height>0&&(!el.checkVisibility||el.checkVisibility({visibilityProperty:true}));}"+
+        "function read(d,deep){if(!d||!d.body)return;text+=d.body.innerText+'\\n';if(deep>8)return;"+
+        "var f=d.querySelectorAll('iframe,frame');for(var i=0;i<f.length&&text.length<most;i++){var inner=null;if(!shown(f[i]))continue;try{inner=f[i].contentDocument;}catch(e){}read(inner,deep+1);}}"+
         "read(document,0);return text.slice(0,most);})()";
     public const string NotOpenedWords="Its source is not a page this desk had open";
     public static string FoundWords(int values){return values==1?"1 value found on its source page":values+" values found on its source page";}
